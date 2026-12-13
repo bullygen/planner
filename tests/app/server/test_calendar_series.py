@@ -104,7 +104,7 @@ def test_line_window_retains_original_brackets_and_scales_to_visible_segment():
 def test_schedule_overview_covers_the_last_action_and_half_open_boundaries():
     from aps_app.projects.calendar import window
     actions = [SimpleNamespace(name=f'scan-{i}', goal_id='target', start_s=float(i), duration_s=1., resources=['station'],
-                               kind='scan', target_id='source', locked=False) for i in range(20_000)]
+                               kind='scan', target_id='source', block_id=None, locked=False) for i in range(20_000)]
     scene = SimpleNamespace(horizon_s=20_000., time_quantum_s=0.5, config={}, epoch_utc='2020-01-01T00:00:00Z',time_scale='UTC',
                             profile=SimpleNamespace(scheduler='gds'),provenance={})
     plan = SimpleNamespace(actions=actions,goals=SimpleNamespace(items={}),scenario=scene, state_trace=[],

@@ -289,7 +289,7 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .solver-inspector table {width:100%;table-layout:fixed;overflow-wrap:anywhere;text-align:left}
 .solver-inspector td,.solver-inspector th {padding:.3rem;border-bottom:1px solid #d7e2e5}
 .calendar-data-controls {display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}
-.calendar-data-controls button::before {content:'';display:inline-block;width:0;height:0;border-top:.3em solid transparent;border-bottom:.3em solid transparent;border-left:.45em solid currentColor;margin-right:.5rem}
+.calendar-data-controls button[aria-expanded]::before {content:'';display:inline-block;width:0;height:0;border-top:.3em solid transparent;border-bottom:.3em solid transparent;border-left:.45em solid currentColor;margin-right:.5rem}
 .calendar-data-controls button[aria-expanded=true]::before {transform:rotate(90deg)}
 .chart-picker {max-width:58rem;background:#f7fafb;border:1px solid #b2c5cc;padding:.7rem;margin:.5rem 0}
 .chart-picker>label {display:grid;gap:.3rem}
@@ -319,10 +319,14 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 @media(max-width:550px){.order-review ul {columns:1}}
 .order-columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:1rem;padding:.4rem;max-height:18rem;overflow:auto}
 .order-columns ul {columns:auto}
+.spatial-views {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(28rem,100%),1fr));gap:1rem}
+.spatial-views h4 {margin:.5rem 0}
+.spatial-views label {display:flex;align-items:center;gap:.45rem;margin:.5rem 0}
+.spatial-views select {min-width:0;max-width:100%}
 .station-map,.orbit-globe {height:clamp(240px,43vh,460px);width:100%;position:relative;border:1px solid #bccdd3}
 .station-map button.station-pin {width:16px;min-width:0;min-height:0;height:16px;padding:0;border:2px solid white;background:#647682;border-radius:50%;box-shadow:0 0 0 1px #345463}
-.station-map button.station-pin[data-active=true] {background:#147c70}
-.station-map button.station-pin[aria-pressed=true] {outline:3px solid #a84819}
+.station-map button.station-pin[data-active=true] {background:#147c70;z-index:2}
+.station-map button.station-pin[aria-pressed=true] {outline:3px solid #a84819;z-index:3}
 
 .calendar-key .action-kind::before { background: var(--action-color); }
 

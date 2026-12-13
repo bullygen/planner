@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {distinctTitles,readableName} from '../presentation.ts';
 import type * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/CesiumWidget/CesiumWidget.css';
 type Runtime=Pick<typeof Cesium,'BoundingSphere'|'Cartesian3'|'Color'|'HeadingPitchRange'|'Matrix4'|
@@ -12,11 +13,12 @@ function load():Promise<Runtime>{
   return loaded??=import(/* @vite-ignore */entry).catch(error=>{loaded=undefined;throw error;});
 }
 type Sample={t:number;xyz:[number,number,number];segment:number};
-export type Track={object:string;output:string;source_frame:string;source_unit:string;epoch_utc:string;time_scale:string;frame:string;transform:string;
+export type Track={object:string;title?:string;output:string;source_frame:string;source_unit:string;epoch_utc:string;time_scale:string;frame:string;transform:string;
   direction_itrs:[number,number,number]|null;recorded_links:{action:string;station:string|null;xyz:[number,number,number]}[];provider:string|null;samples:Sample[];cursor_sample_s:number|null;segments_available:boolean;record_count:number};
-export default function OrbitView({tracks,time,onTime}:{tracks:Track[];time:number;onTime:(t:number)=>void}){
+export default function OrbitView({tracks,time,onTime,trackId,onTrack}:{tracks:Track[];time:number;onTime:(t:number)=>void;trackId:string;onTrack:(id:string)=>void}){
   const host=useRef<HTMLDivElement>(null),widget=useRef<Cesium.CesiumWidget|null>(null),runtime=useRef<Runtime|null>(null);
-  const [ready,setReady]=useState(false),[error,setError]=useState(''),[trackId,setTrackId]=useState('');
+  const [ready,setReady]=useState(false),[error,setError]=useState('');
+  const names=distinctTitles(tracks.map(t=>({id:t.output,title:t.title || (t.object==='spacecraft'?'Аппарат':t.object)})),'Аппарат');
   const track=tracks.find(t=>t.output===trackId)??tracks[0], last=useRef('');
   const cb=useRef(onTime);cb.current=onTime;
   useEffect(()=>{
@@ -78,12 +80,12 @@ export default function OrbitView({tracks,time,onTime}:{tracks:Track[];time:numb
   return <section aria-label="Орбита аппарата"><link rel="stylesheet" href={folder+'credits.css'} precedence="cesium"/>
     <h4>Орбита аппарата</h4><div className="orbit-globe" ref={host} data-ready={ready}/>
     {error&&<p role="alert">{error}</p>}
-    {track&&<>{tracks.length>1&&<label>Траектория<select value={track.output} onChange={e=>setTrackId(e.target.value)}>{tracks.map((t,i)=><option key={t.output} value={t.output}>{t.object} ({i+1})</option>)}</select></label>}
+    {track&&<>{tracks.length>1&&<label>Траектория<select value={track.output} onChange={e=>onTrack(e.target.value)}>{names.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>}
       <div className="calendar-data-controls"><button onClick={()=>frame(true)}>Земля и траектория</button><button onClick={()=>frame(false)}>Выделенный участок</button></div>
-      <p>{track.provider??track.object}, {track.source_frame} ({track.source_unit}), пересчёт в {track.frame} (м). Эпоха {track.epoch_utc}.</p>
+      <p>{names.find(n=>n.id===track.output)?.title}, {track.source_frame} ({track.source_unit}), пересчёт в {track.frame} (м). Эпоха {track.epoch_utc}.</p>
       {track.direction_itrs&&<small>Стрелка показывает направление телескопа в выбранном отсчёте. Длина условная.</small>}
-      {track.recorded_links.length>0&&<p>Геометрия связи: {track.recorded_links.map(l=>l.station??l.action).join(', ')}</p>}
-      <small>{track.transform}. Сохранённых отсчётов в интервале: {track.record_count}. Интерполяция отключена.</small>
+      {track.recorded_links.length>0&&<p>Связь со станциями — {track.recorded_links.map(l=>readableName(l.station,'Станция')).join(', ')}</p>}
+      <small>{track.transform}. Сохранено отсчётов за интервал — {track.record_count}. Интерполяция отключена.</small>
       {track.samples.length>0?<label>Отсчёт<select aria-label="Отсчёт орбиты" value={track.cursor_sample_s??''} onChange={e=>onTime(Number(e.target.value))}>
         {track.samples.map(s=><option key={s.t} value={s.t}>{s.t} с</option>)}</select></label>:<p>В этом интервале нет отсчётов.</p>}
       {track.cursor_sample_s!==null && track.cursor_sample_s!==time && <small>Курсор {time} с. Ближайший отсчёт {track.cursor_sample_s} с.</small>}

@@ -1,9 +1,21 @@
 import {useRef,useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {request} from '../api.ts';
 import {readableName} from '../presentation.ts';
 export type ScanScope={id:string;goal:string};
 export type PlotField={id:string;label:string;unit:string|null;source:string;input_ref?:string;participant_title?:string;role?:string;line_shape?:'hv'|'linear';kind?:'number'|'switch'|'category';constraint_goals?:string[]};
 export const baselinePanel='panel:baselines';
-export const rulePanel='panel:constraints', tablePanel='panel:conditions', networkPanel='panel:network',mapPanel='panel:map',orbitPanel='panel:orbit';
+export const rulePanel='panel:constraints', tablePanel='panel:conditions', networkPanel='panel:network';
+
+export function useCalendarFields({address,step,variant}:{address:string;step:string|null;variant?:string},enabled=true){
+  const params=new URLSearchParams();
+  if(step!==null)params.set('step',step);
+  if(variant!==undefined)params.set('variant',variant);
+  const url=address+'/series?'+params;
+  const fields=useQuery({queryKey:['calendar-fields',url],enabled,staleTime:Infinity,
+    queryFn:()=>request<{fields:PlotField[];spatial?:string[];baseline_datasets?:string[]}>(url)});
+  return {url,params,fields};
+}
 
 export function LanePicker({choices,hidden,change}:{choices:{id:string;title:string}[];hidden:Set<string>;change:(next:Set<string>)=>void}) {
   return <section className="chart-picker" aria-label="Дорожки расписания">
@@ -27,7 +39,6 @@ export function plotSource(field:PlotField, fields:PlotField[]) {
   return [participant,ambiguous && readableName(field.source,'Источник')].filter(Boolean).join(', ');
 }
 function groupFor(f:PlotField){
-  if(f.id===mapPanel||f.id===orbitPanel)return 'География и орбиты';
   if(f.id.startsWith('panel:'))return 'Диагностика';
   if(f.id.includes('/values:') && (f.label.includes('phases') || f.label.includes('axis_motion') || f.label.split(' / ').length>3))return 'Дополнительные поля';
   if(f.source.startsWith('Предел ресурса') || f.source.startsWith('Ресурсы'))return 'Ресурсы';
@@ -57,7 +68,7 @@ function ChoiceRows({rows,draft,toggle,search}:{rows:PlotField[];draft:Set<strin
       {items.map(f=>option(f,true))}</details> : option(items[0],false))}</>;
 }
 
-export function ChartPicker({fields,selected,scope,scans,onApply,loading,error,network,spatial,baselines}:{fields:PlotField[];selected:string[];scope:ScanScope|null;scans:ScanScope[];onApply:(ids:string[],scope:ScanScope|null)=>void;loading:boolean;error?:string;network:boolean;baselines:boolean;spatial:string[]}){
+export function ChartPicker({fields,selected,scope,scans,onApply,loading,error,network,baselines}:{fields:PlotField[];selected:string[];scope:ScanScope|null;scans:ScanScope[];onApply:(ids:string[],scope:ScanScope|null)=>void;loading:boolean;error?:string;network:boolean;baselines:boolean}){
   const [draft,setDraft]=useState(()=>new Set(selected)),[search,setSearch]=useState('');
   const list=useRef<HTMLDivElement>(null);
   const [filter,setFilter]=useState(scope);
@@ -66,8 +77,6 @@ export function ChartPicker({fields,selected,scope,scans,onApply,loading,error,n
     {id:tablePanel,label:'Таблица условий',source:'Диагностика',unit:null}];
   if(baselines)extra.push({id:baselinePanel,label:'Базы РСДБ',source:'Измерения',unit:null});
   if(network)extra.push({id:networkPanel,label:'Решение сети GDS',source:'Диагностика',unit:null});
-  if(spatial.includes('map'))extra.push({id:mapPanel,label:'Карта станций',source:'География',unit:null});
-  if(spatial.includes('orbit'))extra.push({id:orbitPanel,label:'Орбита аппарата',source:'Орбита',unit:null});
   const text=search.trim().toLocaleLowerCase('ru');
   const groups=new Map<string,PlotField[]>();
   const available=[...fields,...extra].filter(f=>!filter || !f.constraint_goals || f.constraint_goals.includes(filter.goal));

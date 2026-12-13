@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
 import type { Branch, Job } from '../api.ts';
@@ -8,6 +8,7 @@ import type { RJSFSchema } from '@rjsf/utils';
 import { solverField } from '../../generated/validators.ts';
 import { downloadText, inputFilename, readableName, when, shownJson, solverTitles } from '../presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
+import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
 import { changesOf, editsOf, insertions, nextSlotId, repairScopes, type Patch, type Slot } from './calendar-draft.ts';
 import SlotForm, { BlockMembers } from './calendar-slots.tsx';
@@ -23,7 +24,7 @@ type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInte
     physical_checks?:number;last_candidate_violation_count?:number;
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
-type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
+type Props = { project: string; branch: Branch; user: string; spatial:boolean; editable: boolean; budget: Budget | null;
   environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulers?: Record<string,{solver_methods?:string[];local_window?:boolean;global_repair?:boolean}>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair' | 'evaluate';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
@@ -59,6 +60,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [selected, select] = useState(''), [zone, setZone] = useState('UTC');
   const [station,setStation]=useState('');
+  const [track,setTrack]=useState('');
   const [activity,setActivity]=useState<PickedActivity|null>(null);
   const [cursor,setCursor]=useState<number|null>(null);
   const [range, setRange] = useState<[number, number] | null>(null), [offset, setOffset] = useState(0);
@@ -221,7 +223,16 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     const b=a+length;
     setRange([a,b]);setLeft(String(a));setRight(String(b));setOffset(0);
   }
-  return <><p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
+  return <>
+    {props.spatial && (query.isPlaceholderData ? <p role="status">Загрузка интервала…</p> :
+      <SpatialPanels address={address} step={step} variant={variant} range={visible}
+        time={cursor ?? action?.start_s ?? visible[0]} station={station} onStation={setStation} track={track} onTrack={setTrack}
+        onTime={pickTime} onScan={(key,t)=>{
+          select(key);setActivity(null);setCursor(t);
+          if(!plan.actions.some(a=>a.id===key) || t<visible[0] || t>=visible[1])visit([t,t+visible[1]-visible[0]]);
+        }}/>)}
+    <Activity mode={props.spatial?'hidden':'visible'}>
+    <p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
     <SlotOrigin origin={plan.solver_origin} titles={titles} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
     <details><summary>Период отображения</summary><label>Часовой пояс<select value={zone} onChange={e => setZone(e.target.value)}>
@@ -276,9 +287,8 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {activity && <p className="selected-activity" role="status" aria-label="Выбранная операция">
       <strong>{readableName(plan.resource_labels?.[activity.actor] ?? activity.actor,'Участник')}, {activityStyle(activity.mode).label}</strong>
       {', '+activity.target+', '+activity.start_s.toLocaleString('ru-RU',{maximumFractionDigits:2})+'–'+(activity.start_s+activity.duration_s).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с, '+(basisLabels[activity.basis] ?? activity.basis)}</p>}
-    <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
-        select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
-      }} networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
+    <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation}
+      networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
       actions={actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density}
       edits={draft.edits} clockUtc={plan.clock_ticks_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
       range={visible} quantum={plan.quantum_s} horizon={plan.horizon_s} zone={zone} editable={canEdit} selected={id} cursor={cursor}
@@ -355,7 +365,8 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         <button disabled={!canSave || !canRun || scope==='local' && (!action || action.locked || draft.edits[id]?.locked)} onClick={() => void submit('repair')}>Ремонт в очереди</button></div></details>}
       {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущие данные ветви</button>}
       {draft.pending && <button disabled={busy} onClick={() => void submit(draft.pending!.mode)}>Повторить неподтверждённое действие</button>}</>}
-    </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}</>;
+    </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
+    </Activity></>;
 }
 
 export default function Calendar(props: Props) {
@@ -379,7 +390,7 @@ export default function Calendar(props: Props) {
   const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
   const runs=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
   return <div className="calendar-pane">
-    <header><h2 id="calendar-title">Расписание</h2></header>
+    <header><h2 id="calendar-title">{props.spatial?'Карта и орбита':'Расписание'}</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>
@@ -397,7 +408,7 @@ export default function Calendar(props: Props) {
     {state.data?.error != null && <pre role="alert">{shownJson(state.data.error)}</pre>}
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
-    {chosen && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}
-    {outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
+    {chosen && !state.error && !outputs.error && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}
+    {!props.spatial && outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
   </div>;
 }

@@ -1,4 +1,4 @@
-import {readableName} from '../presentation.ts';
+import {distinctTitles,readableName} from '../presentation.ts';
 import {useEffect,useRef,useState} from 'react';
 import {Map as GeoMap,Marker,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -40,8 +40,9 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
       map.on('error',e=>{if(alive)setError(e.error.message);});
       map.once('load',()=>{if(alive)setReady(true);});
       const stations=geo.stations;
-      if(stations.length===1)map.jumpTo({center:[stations[0].lon_deg,stations[0].lat_deg],zoom:2});
-      if(stations.length>1){
+      if(stations.length && stations.every(s=>s.lon_deg===stations[0].lon_deg && s.lat_deg===stations[0].lat_deg)){
+        map.jumpTo({center:[stations[0].lon_deg,stations[0].lat_deg],zoom:2});
+      }else if(stations.length>1){
         const lon=stations.map(s=>s.lon_deg),lat=stations.map(s=>s.lat_deg);
         map.fitBounds([[Math.min(...lon),Math.min(...lat)],[Math.max(...lon),Math.max(...lat)]],{padding:50,maxZoom:4,duration:0});
       }
@@ -50,13 +51,14 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
     const observer=new ResizeObserver(()=>engine.current?.resize());if(host.current)observer.observe(host.current);
     return ()=>{alive=false;abort.abort();observer.disconnect();markers.current.forEach(m=>m.remove());markers.current.clear();engine.current?.remove();engine.current=null;};
   },[]);
+  const stations=distinctTitles(data.stations.map(s=>({...s,title:s.name})),'Станция');
   useEffect(()=>{
     const map=engine.current;if(!ready||!map)return;
-    for(const station of data.stations){
+    for(const station of stations){
       let marker=markers.current.get(station.id);
       if(!marker){
         const pin=document.createElement('button');pin.type='button';pin.className='station-pin';
-        pin.title=readableName(station.name,'Станция');pin.setAttribute('aria-label',pin.title);
+        pin.title=station.title;pin.setAttribute('aria-label',pin.title);
         pin.onclick=()=>latest.current.onStation(station.id);
         marker=new Marker({element:pin}).setLngLat([station.lon_deg,station.lat_deg]).addTo(map);
         markers.current.set(station.id,marker);
@@ -69,8 +71,8 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
     <div ref={host} className="station-map" aria-label="Географическая карта" data-ready={ready}/>
     <small>Суша Natural Earth. Координаты станций ITRS, эллипсоид WGS 84.</small>
     {error&&<p role="alert">{error}</p>}
-    <label>Станция<select aria-label="Станция на карте" value={selected} onChange={ev=>onStation(ev.target.value)}>
-      <option value="">Все станции</option>{data.stations.map((s,i)=><option key={s.id} value={s.id}>{readableName(s.name,'Станция '+(i+1))}</option>)}</select></label>
+    {!!stations.length && <label>Станция<select aria-label="Станция на карте" value={station?.id??''} onChange={ev=>onStation(ev.target.value)}>
+      <option value="">Все станции</option>{stations.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
     {station&&<><p>{fmt(station.lat_deg)}° широты, {fmt(station.lon_deg)}° долготы, высота {fmt(station.height_m)} м.</p>
       <p>{pending?'Чтение интервала…':`На ${fmt(data.time_s)} с — ${station.active_count?station.active.map(id=>readableName(id,'Скан')).join(', '):'станция свободна'}.`}</p>
       {!pending&&data.visits.length>0&&<label>Скан станции<select aria-label="Скан станции" value="" onChange={ev=>{

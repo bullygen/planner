@@ -285,8 +285,11 @@ def project_series(project, publications, job, output, plan, step, field, start,
         prefix=source+'/values:'
         if field is not None and not (field.startswith(source+':') or field.startswith(prefix)):
             continue
-        if field is None and trace_field=='telemetry' and 'orbit' not in spatial and position_series(entity, plan.scenario):
-            spatial.append('orbit')
+        if field is None and trace_field=='telemetry':
+            if 'orbit' not in spatial and position_series(entity, plan.scenario):
+                spatial.append('orbit')
+            if 'map' not in spatial and world and next(station_rows(entity.schedule),None) is not None:
+                spatial.append('map')
         rows = saved_rows(store, project.name, owner, trace_field)
         units=raw.published_units(entity)
         if trace_field=='records':

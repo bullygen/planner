@@ -886,13 +886,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if calendar:
                 from planner.domain.jobs.run_outputs import selected_plan
                 plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
-                if calendar in ('map','orbit'):
-                    from aps_app.projects.calendar.spatial import spatial_view
-                    return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
-                        layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
-                        publications=publications,job=job,output=output,step=step,store=self.store)
                 world = None
-                if calendar == 'window' or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
+                if calendar in ('window', 'map', 'orbit') or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
                     stamp = plan.scenario.provenance.get('system_program', {})
                     name = stamp.get('system_name')
                     if name:
@@ -901,6 +896,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         item = self._snapshot(project_id,revision).get_item(name)
                         if isinstance(item, DataProduct) and digest(item.data) == stamp.get('system_hash'):
                             world = item.data
+                if calendar in ('map','orbit'):
+                    from aps_app.projects.calendar.spatial import spatial_view
+                    return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
+                        layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
+                        publications=publications,job=job,output=output,step=step,store=self.store,world=world)
                 if calendar == 'window':
                     from aps_app.projects.calendar import window
                     from aps_app.projects.calendar.series import channels, saved_rows

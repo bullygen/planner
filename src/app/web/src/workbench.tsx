@@ -46,7 +46,7 @@ const AgentAccess = lazy(() => import('./knowledge/agent-access.tsx'));
 const Knowledge = lazy(() => import('./knowledge/knowledge.tsx'));
 const Calendar = lazy(() => import('./calendar/calendar.tsx'));
 const SourceView = lazy(() => import('./workspace/source-view.tsx'));
-const boardTitles = {world: 'Мир и модели', pipeline: 'Схема вычислений', calendar: 'Расписание'};
+const boardTitles = {world: 'Мир и модели', pipeline: 'Схема вычислений', calendar: 'Расписание', spatial: 'Карта и орбита'};
 type BoardMode = keyof typeof boardTitles;
 type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>; engines: Record<string, any>[] };
   input_forms: Record<string, any>; system_inputs: Record<string, any>; form_schemas: Record<string, FormDescriptor> };
@@ -222,7 +222,7 @@ function MainBoard({api}: IDockviewPanelProps) {
   const work = useWork();
   useEffect(() => { api.setTitle(boardTitles[work.boardMode]); }, [api, work.boardMode]);
   return <>
-    <Activity mode={work.boardMode === 'calendar' ? 'visible' : 'hidden'}>{work.calendar}</Activity>
+    <Activity mode={work.boardMode === 'calendar' || work.boardMode === 'spatial' ? 'visible' : 'hidden'}>{work.calendar}</Activity>
     {work.boardMode === 'pipeline' && <Canvas />}
     {work.boardMode === 'world' && <WorldBoard world={work.worldActions.world} pipeline={work.pipeline}
     bindings={work.bindings} positions={work.worldPositions} move={work.setWorldPositions} visibleModels={work.visibleModels}
@@ -491,7 +491,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [bindings, changeBindings] = useState<Record<string, string>>(() => initial?.bindings ?? {});
   const [positions, setPositions] = useState<Positions>(() => initial?.positions ?? {});
   const [selected, select] = useState<string | null>(null);
-  const [boardMode, setBoardMode] = useState<BoardMode>(initial?.boardMode === 'calendar' && !branch.access.read_paths.includes('') ? 'world' : initial?.boardMode ?? 'world');
+  const [boardMode, setBoardMode] = useState<BoardMode>((initial?.boardMode === 'calendar' || initial?.boardMode === 'spatial') && !branch.access.read_paths.includes('') ? 'world' : initial?.boardMode ?? 'world');
   const [world, changeWorld] = useState<World | null>(initial?.world ?? null);
   const [worldDirty, setWorldDirty] = useState(initial?.worldDirty ?? false);
   const [worldOrigin, setWorldOrigin] = useState<{ name: string; revision: string } | null>(initial?.worldOrigin ?? null);
@@ -1010,7 +1010,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     runtime: runtime.data, runOptions:options.data, environment, formDraft:peer?null:formDraft, setFormDraft, checkConnection, proposed, acceptConnection,
     pending, retry: send, reconcile, canRun, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
     formContext, boardMode, calendar: branch.access.read_paths.includes('') && <Suspense fallback={<span>Загрузка расписания…</span>}><Calendar project={project} branch={branch} user={user}
-          editable={editable} budget={budget} options={options.data} environment={environment}
+          spatial={boardMode==='spatial'} editable={editable} budget={budget} options={options.data} environment={environment}
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
           schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
           onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
@@ -1057,7 +1057,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           {!!unassigned.length && <small>Назначьте объекты всем входам.</small>}
           {usesDraftWorld && <small>Заполните и сохраните мир, чтобы сохранить вычисления.</small>}
         </>}
-        {branch.access.read_paths.includes('') && <button aria-pressed={boardMode === 'calendar'} onClick={() => { setBoardMode('calendar'); showPanel(null); }}>Расписание</button>}
+        {branch.access.read_paths.includes('') && (['calendar','spatial'] as const).map(mode=>
+          <button key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}>{boardTitles[mode]}</button>)}
         {boardMode === 'world' && shownWorld && <><span>{readableName(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
           <button disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
       </nav>

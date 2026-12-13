@@ -1,13 +1,12 @@
 import {dragInterval,calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
 import {slotTime, type Member} from './calendar-draft.ts';
-import {SpatialPanels} from './calendar-spatial.tsx';
 import type {ReactNode} from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import type { Annotations, Data, Layout, LayoutAxis, PlotlyHTMLElement, PlotRelayoutEvent, Shape } from 'plotly.js';
 import { request } from '../api.ts';
-import {ChartPicker, LanePicker, cleanField, plotSource, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
+import {ChartPicker, LanePicker, cleanField, plotSource, baselinePanel, rulePanel, tablePanel, networkPanel, useCalendarFields, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
 import BaselineInspector from './calendar-baselines.tsx';
 import {SolverInspector} from './calendar-solver.tsx';
 import { plotEngine } from './plot-engine.ts';
@@ -25,7 +24,7 @@ type Curve = {field:Field; groups:Group[]; axis:AxisTicks|null};
 type EditableShape = Partial<Shape> & {editable:boolean};
 export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
 type Props = {
-  address:string; step:string|null; variant?:string; preferences:string; selectedGoal:string; station:string; onStation:(id:string)=>void; onScan:(id:string,t:number)=>void; networkAvailable:boolean; zone:string;
+  address:string; step:string|null; variant?:string; preferences:string; selectedGoal:string; station:string; onStation:(id:string)=>void; networkAvailable:boolean; zone:string;
   resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; edits:Record<string,Interval>; selected:string;
   quantum:number; range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
   onWindow:(r:Range)=>void; onActivity:(activity:PickedActivity)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
@@ -467,10 +466,7 @@ async function loadChannels(url:string,field:Field,start:number,end:number,scope
   }
 }
 export default function CalendarFigure(props:Props){
-  const params=new URLSearchParams();
-  if(props.step!==null)params.set('step',props.step);
-  if(props.variant!==undefined)params.set('variant',props.variant);
-  const url=props.address+'/series?'+params,storage='aps-plots:'+props.preferences;
+  const storage='aps-plots:'+props.preferences;
   const [{selected,scope},setOrder]=useState<{selected:string[];scope:ScanScope|null}>(()=>{
     try{
       const saved=JSON.parse(sessionStorage.getItem(storage) ?? '[]'),ids=Array.isArray(saved)?saved:saved.selected;
@@ -481,8 +477,7 @@ export default function CalendarFigure(props:Props){
   });
   const [choosing,setChoosing]=useState(false),[expanded,setExpanded]=useState(false);
   const [opened,setOpened]=useState<string[]>([]);
-  const fields=useQuery({queryKey:['calendar-fields',url],enabled:choosing || selected.includes(baselinePanel) || selected.includes(mapPanel) || selected.includes(orbitPanel) || (expanded && selected.some(id=>!id.startsWith('panel:'))),
-    queryFn:()=>request<{fields:Field[];spatial?:string[];baseline_datasets?:string[]}>(url),staleTime:Infinity});
+  const {url,fields}=useCalendarFields(props,choosing || selected.includes(baselinePanel) || (expanded && selected.some(id=>!id.startsWith('panel:'))));
   const visibleFields=useMemo(()=>expanded ? selected.flatMap(id=>fields.data?.fields.filter(f=>f.id===id) ?? []) : [],
     [expanded,selected,fields.data]);
   const previousSeries=useRef(new Map<string,Series>());
@@ -509,10 +504,8 @@ export default function CalendarFigure(props:Props){
     try{sessionStorage.setItem(storage,JSON.stringify(order));}catch{/* the active figure remains available */}
   }
   const plotCount=selected.filter(id=>!id.startsWith('panel:')).length;
-  const spatial=fields.data?.spatial ?? [];
   const datasets=fields.data?.baseline_datasets ?? [];
-  const panels=[...(datasets.length?[{id:baselinePanel,name:'Базы РСДБ'}]:[]),{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Решение сети GDS'},
-    ...(spatial.includes('map')?[{id:mapPanel,name:'Карта станций'}]:[]),...(spatial.includes('orbit')?[{id:orbitPanel,name:'Орбита аппарата'}]:[])]
+  const panels=[...(datasets.length?[{id:baselinePanel,name:'Базы РСДБ'}]:[]),{id:rulePanel,name:'Граф ограничений'},{id:tablePanel,name:'Таблица условий'},{id:networkPanel,name:'Решение сети GDS'}]
     .filter(x=>selected.includes(x.id) && (x.id!==networkPanel||props.networkAvailable));
   const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);
   const toolbar=<>
@@ -523,16 +516,13 @@ export default function CalendarFigure(props:Props){
   return <section aria-label="Интерактивное расписание">
     <Figure props={props} curves={curves} toolbar={toolbar}>
       {choosing && <ChartPicker fields={fields.data?.fields ?? []} selected={selected} scope={scope} scans={props.actions} loading={fields.isPending}
-        network={props.networkAvailable} spatial={spatial} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
+        network={props.networkAvailable} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
           setOpened(old=>old.filter(id=>ids.includes(id)));if(!ids.some(id=>!id.startsWith('panel:')))setExpanded(false);}}/>}
     </Figure>
     {opened.includes(baselinePanel) && !!datasets.length && <BaselineInspector key={url}
       url={url.replace('/series?','/baselines?')} datasets={datasets}/>}
     {[rulePanel,tablePanel,networkPanel].some(id=>opened.includes(id)) && <SolverInspector address={props.address} step={props.step} variant={props.variant}
       selected={props.selectedGoal} scope={scope} rules={opened.includes(rulePanel)} table={opened.includes(tablePanel)} network={opened.includes(networkPanel)}/>}
-    {(opened.includes(mapPanel)||opened.includes(orbitPanel)) && <SpatialPanels url={url.replace('/series?','?')}
-      map={opened.includes(mapPanel)} orbit={opened.includes(orbitPanel)} time={props.cursor??props.actions.find(a=>a.id===props.selected)?.start_s??props.range[0]}
-      range={props.range} station={props.station} onStation={props.onStation} onTime={props.onPickTime} onScan={props.onScan}/>}
     {visibleFields.map((field,i)=>results[i].error && <p key={field.id} role="alert">{results[i].error}</p>)}
     {visibleFields.map((field,i)=>results[i].data && !curves[i].groups.length && <small key={field.id}>Нет отсчётов для {cleanField(field.label)}</small>)}
     {visibleFields.map((field,i)=>results[i].data?.partial && <small key={field.id}>Часть ряда «{cleanField(field.label)}»</small>)}

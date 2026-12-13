@@ -48,10 +48,10 @@ def geographic_zones(plan):
     return {'type':'FeatureCollection','features':features}
 
 
-def geography(plan,t,resource=None):
+def geography(plan,t,resource=None,*,stations=None):
     import erfa
     points={}
-    for r in station_rows(plan):
+    for r in station_rows(plan) if stations is None else stations:
         key=r['station_id']
         lon,lat,height=erfa.gc2gd(1,r['ecef_m'])
         points[key]={'id':key,'name':str(r.get('name') or key),'lon_deg':math.degrees(lon),'lat_deg':math.degrees(lat),
