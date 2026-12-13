@@ -58,6 +58,7 @@ TITLES = {
     'optimization/06_system_design.py': 'Выбор параметров общего опыта и повторный расчёт найденного варианта',
     'optimization/07_external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
     'optimization/08_external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
+    'optimization/09_antenna_study.py': 'Серия опытов на трёх антеннах и поиск L1 с метрикой из скрипта',
     'scenarios/01_user_blocks.py': 'Свой блок и явные области анализа одного исполнения',
     'scenarios/02_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
     'scenarios/03_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',

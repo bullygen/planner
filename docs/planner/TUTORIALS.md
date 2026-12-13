@@ -86,6 +86,7 @@
 | [06. Выбор параметров общего опыта и повторный расчёт найденного варианта](../../tutorials/optimization/06_system_design.py) | `--directory` |
 | [07. Внешний оптимизатор SciPy через стандартный L1 API](../../tutorials/optimization/07_external_optimizer.py) | `--output` |
 | [08. Замена L2 алгоритмом назначения SciPy и ремонт расписания](../../tutorials/optimization/08_external_scheduler.py) | См. функции в файле |
+| [09. Серия опытов на трёх антеннах и поиск L1 с метрикой из скрипта](../../tutorials/optimization/09_antenna_study.py) | `--output`, `--algorithm`, `--metric`, `--limit`, другие — в файле |
 
 ## Сценарии нескольких предметных областей
 

@@ -359,7 +359,7 @@ class Evaluate(PlannerOperation):
             result.provenance['decision_changes'] = decision_changes(obj, result.schedule)
             return self.keep(result)
 
-        units = objective_units(obj.scenario)
+        units = objective_units(obj.scenario, script=False)
         engines = _science_engines(self.planner.registry, obj.scenario)
         _, science_engine = engines
         limit = attributes.get('repair_limit', 3)

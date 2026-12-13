@@ -160,3 +160,63 @@ def test_sensitivity_uses_control_and_reports_each_configuration(tmp_path):
     result = planner.optimize(intent, mode='sensitivity', configurations=[{'changes': [], 'regressors': [1]}])
     assert result.results['records'][0]['feasible']
     assert calls and progress == [{'configuration': 1, 'budget': 1}]
+
+
+def test_script_scores_cached_physics_before_front_registration(tmp_path):
+    import astropy.units as u
+    from planner.integration import Module
+
+    planner, candidate, _, _ = context(tmp_path)
+    intent = candidate.clone()
+    intent.scenario.config['objectives'] = [
+        dict(name='duration', source='script', metric='integration', direction='max', unit='ms'),
+        dict(name='stations', source='script', metric='participants', direction='max', unit='1')]
+    engine = Module('script-test', 'L1', lambda _, search: search, ('antennaarray',)).engine()
+    calls = []
+
+    def evaluate(point):
+        calls.append(planner.evaluate(point))
+        return calls[-1]
+
+    def score(physical):
+        action = physical.twin.executed_actions[0]
+        physical.schedule.name = 'changed'
+        return {'duration': action.duration_s * u.s, 'stations': (len(action.resources), '1')}
+
+    response = planner.evaluate(intent, raise_on_error=False)
+    assert not response.ok and 'OBJECTIVE_INVALID' in response.error
+    assert 'schedule' not in planner.metrics.snapshot()
+    original = engine.context(candidate, 'optimize', evaluator=evaluate, directory=tmp_path)
+    raw = original.evaluate(candidate)
+    edited = raw.clone()
+    edited.objectives['scheduled_time'] += 1
+    with pytest.raises(PlannerError, match='OPTIMIZER_RESULT_INVALID'):
+        original.front([edited])
+    search = engine.context(intent, 'optimize', evaluator=evaluate, directory=tmp_path)
+    with pytest.raises(PlannerError, match='OBJECTIVE_INVALID'):
+        search.evaluate(candidate)
+    selected = search.evaluate(candidate, score=score)
+    result = search.front([selected])
+    assert result['evaluation_count'] == 1
+    assert result['front'][0]['objectives'] == {'duration': 25000., 'stations': 3.}
+    assert result['objective_units'] == {'duration': 'ms', 'stations': '1'}
+    assert result['front'][0]['schedule'] == raw.schedule.name != 'changed'
+    assert raw.objectives['scheduled_time'] == 25.
+    with pytest.raises(PlannerError, match='OPTIMIZER_RESULT_INVALID'):
+        search.front([raw])
+    selected.objectives['duration'] += 1
+    with pytest.raises(PlannerError, match='OPTIMIZER_RESULT_INVALID'):
+        search.front([selected])
+    for invalid, reason in [(None, 'OBJECTIVE_UNAVAILABLE'), (1, 'OBJECTIVE_INVALID'),
+                            (1 * u.K, 'UNIT_INCOMPATIBLE'), ((float('nan'), 's'), 'METRIC_VALUE_INVALID')]:
+        with pytest.raises(PlannerError, match=reason):
+            search.evaluate(candidate, score=lambda _: {'stations': (3, '1'), 'duration': invalid}
+                            if invalid is not None else {})
+    rejected = search.evaluate(candidate, score=lambda _: None)
+    assert not rejected.feasible and not rejected.objectives
+    assert search.front([])['feasible_count'] == 0
+    with pytest.raises(PlannerError, match='OPTIMIZER_RESULT_INVALID'):
+        search.front([rejected])
+    assert original.evaluate(candidate).to_dict() == raw.to_dict()
+    assert len(calls) == 1
+    planner.close()

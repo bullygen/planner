@@ -34,6 +34,16 @@ class EvaluationCache:
         self.versions = software_manifest() if versions is None else deepcopy(versions)
         self.input_provider = input_provider or evaluation_input_manifest
 
+    @classmethod
+    def for_planner(cls, planner):
+        """Общий набор физических опытов EDA и L1 внутри одного каталога запуска."""
+        from planner.ports.execution.context import engine_context
+        context = engine_context(planner)
+        if context.run_directory is None:
+            raise PlannerError("RUN_CONTEXT_REQUIRED", "Укажите каталог запуска для сохранения опытов")
+        versions = {"software": context.software_manifest(), "project": context.project_id}
+        return cls(context.run_directory / "evaluations", versions=versions, input_provider=context.evaluation_inputs)
+
     def read(self, key, scenario):
         """Check the stored evaluation before reuse or inclusion in the final front."""
         path = safe_path(self.root, f"{key}.json")

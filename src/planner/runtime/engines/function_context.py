@@ -153,20 +153,38 @@ class Context:
         """Научные действия, объявленные один раз в observation_kinds модуля."""
         return self.engine.exposure_actions(self.source.schedule)
 
-    def evaluate(self, candidate):
-        """Настоящий L2–L4 evaluator с общим дисковым кэшем и проверкой остановки."""
+    def evaluate(self, candidate, *, score=None):
+        """Оценить вход L2–L4. Для критериев L1 с источником script вызовите с score.
+
+        score получает копию успешной оценки с телеметрией и данными L4.
+        Верните по имени критерия Quantity или пару (число, единица).
+        None исключает точку из поиска. В кэше остаётся физическая оценка.
+        """
         self.check()
         if 'evaluator' not in self.inputs:
             raise PlannerError('MODULE_EVALUATOR_UNAVAILABLE', 'Оценивание кандидатов доступно в контексте L1')
+        from planner.domain.mission.objectives import objective_units, script_evaluation
+        units = objective_units(self.scenario, script=score is not None)
+        if score is not None and (not callable(score) or not units):
+            raise PlannerError('OBJECTIVE_INVALID', 'Задайте функцию score и критерии с источником script')
+        context = self.engine.execution_context
         if self._cache is None:
             from planner.runtime.runs.cache import EvaluationCache
             from planner.runtime.provenance import software_manifest
-            context = self.engine.execution_context
-            self._cache = EvaluationCache(self.inputs['directory'] / 'evaluations', versions={
-                'software': context.software_manifest() if context else software_manifest(),
-                'module': self.engine.module.implementation()},
-                input_provider=context.evaluation_inputs if context else None)
+            if (score is not None and context and context.run_directory is not None
+                    and self.inputs['directory'] == context.run_directory / 'outer'):
+                self._cache = EvaluationCache.for_planner(context)
+            else:
+                self._cache = EvaluationCache(self.inputs['directory'] / 'evaluations', versions={
+                    'software': context.software_manifest() if context else software_manifest(),
+                    'module': self.engine.module.implementation()},
+                    input_provider=context.evaluation_inputs if context else None)
         result, key = self._cache.evaluate(candidate, self.inputs['evaluator'])
+        if score is not None and result.feasible:
+            physical = context.materialize(result) if context else result
+            scores = score(physical.clone() if physical is result else physical)
+            self.check()
+            result = script_evaluation(result, units, scores)
         self._evaluations[key] = {'fingerprint': result.fingerprint(), 'feasible': result.feasible,
             'schedule': result.schedule.name, 'objectives': deepcopy(result.objectives),
             'objective_units': deepcopy(result.objective_units)}
@@ -210,6 +228,18 @@ class Context:
             key = fingerprints.get(evaluation.fingerprint())
             if key is None or not evaluation.feasible:
                 raise PlannerError('OPTIMIZER_RESULT_INVALID', 'Фронт должен состоять из допустимых оценок этого вызова')
+            context = self.engine.execution_context
+            if context is not None and context.project is not None:
+                # После возобновления в новом проекте в кэше есть оценка, а в проекте ещё нет её плана.
+                from planner.domain.jobs.publications import record_publication
+                plan = evaluation.schedule
+                stored = context.project.get_all().get(plan.name)
+                if stored is None:
+                    require_checked(plan)
+                    context.project.add_item(plan.clone())
+                    record_publication(context.project, plan)
+                elif stored.fingerprint() != plan.fingerprint():
+                    raise PlannerError('RESULT_COLLISION', 'Сохранённое расписание отличается от выбранного')
             saved = self._evaluations[key]
             rows[key] = {'cache_key': key, **{name: deepcopy(saved[name])
                          for name in ('schedule', 'objectives', 'objective_units')}}

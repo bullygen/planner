@@ -146,6 +146,22 @@ def test_arbitrary_program_uses_installed_planner_and_declared_inputs_outputs(ri
     assert jobs.get(job['id'])['executor_stopped_at'] is not None
 
 
+def test_antenna_series_inside_worker(rig):
+    store, project, jobs, executor, runtime, _, enqueue, _ = rig
+    program = Path('tutorials/optimization/09_antenna_study.py').read_text()
+    job = enqueue(program, {'type': 'object', 'required': ['trials', 'best']})
+    claim = jobs.claim(job_id=job['id'], pool_id='scripts', executor='podman')
+    supervise_job(store, jobs, claim, executor='podman', container_executor=executor)
+    final = jobs.get(job['id'])
+    assert final['status'] == 'COMPLETE', (final, getattr(runtime, 'result', None))
+    result = store.open(project.name).get_item(final['result_name'])
+    report = json.loads(store.read_artifact(project.name, result.artifacts['answer']))
+    trials = report['trials']
+    assert [row['settle_s'] for row in trials] == [.5, 1, 2, 5]
+    assert trials[report['best']]['noise_jy'] == pytest.approx(.2)
+    assert trials[0]['margin_s'] - trials[2]['margin_s'] == pytest.approx(1.5)
+
+
 def test_script_reads_pinned_results_with_verified_external_telemetry(rig):
     store, project, jobs, executor, runtime, _, enqueue, _ = rig
     data = store.put_artifact(project.name, b'[{"time_s":3}]', role='TwinRunResult.telemetry').to_dict()

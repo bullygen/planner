@@ -29,6 +29,7 @@
   {"file": "tutorials/optimization/06_system_design.py", "args": ["--directory", "{work}/out/system-design"]},
   {"file": "tutorials/optimization/07_external_optimizer.py", "args": []},
   {"file": "tutorials/optimization/08_external_scheduler.py", "args": []},
+  {"file": "tutorials/optimization/09_antenna_study.py", "args": ["--output", "{work}/out/antenna-study"]},
   {"file": "tutorials/scenarios/01_user_blocks.py", "args": ["--output", "{work}/out/blocks.json"]},
   {"file": "tutorials/scenarios/02_svlbi_orbit_window.py", "args": ["--orbit", "{models}/soap/Files/final_orbit370.txt", "--search-start-utc", "2030-05-19T01:32:00Z", "--search-end-utc", "2030-05-19T01:42:00Z", "--search-step-s", "30", "--window-s", "60", "--max-mean-projection-m", "200000000", "--native", "--output", "{work}/out/orbit-window.json"]},
   {"file": "tutorials/scenarios/03_svlbi_service_chain.py", "args": ["--output", "{work}/out/service.json"]},
