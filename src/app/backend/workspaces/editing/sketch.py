@@ -3,8 +3,8 @@
 import json
 from functools import cache
 
-from aps_app.projects.code.managed import generate, parse as parse_literal, source_hash
-from aps_app.projects.code.physical_sources import board_program, model_rows, with_worlds
+from aps_app.projects.code.managed import parse as parse_literal, source_hash
+from aps_app.projects.code.physical_sources import board_source, model_rows
 from aps_app.projects.code.project_source import ProjectSource, parse
 from planner.errors import PlannerError
 from planner.world_source import render_world, read_world_source, refresh_world_source
@@ -26,18 +26,13 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
     resolved = {key: value or (world["name"] if key == "world" else key) for key, value in bindings.items()}
     get = cache(get)
     models = model_rows(world, get, partial=True)
-    try:
-        # Drawn objects can have no model yet. The builder reads their physical declarations individually.
-        program = board_program(graph, resolved) if graph.get("steps") else generate(graph)
-    except PlannerError as error:
-        if error.code not in {
-            "1287_SOURCE_ORDER_UNSUPPORTED",
-            "1296_SOURCE_REFERENCE_UNSUPPORTED",
-            "1298_SOURCE_ROUNDTRIP",
-            "0947_PROJECT_SOURCE_INVALID",
-        }:
-            raise
-        program = generate(graph)
+
+    def available(name):
+        return world if name == world["name"] else get(name)
+
+    # Drawn objects can have no model yet. The builder reads their physical declarations individually.
+    occupied = () if resolved.get("world") == world["name"] else ("world.py",)
+    program = board_source(graph, resolved, read_input=available, partial=True, occupied=occupied)
     context = {
         "revision": revision,
         "world_header": {key: value for key, value in world.items() if key != "data"},
@@ -49,11 +44,6 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
     }
     stem = None
     if isinstance(program, ProjectSource):
-        def available(name):
-            return world if name == world["name"] else get(name)
-
-        occupied = () if resolved.get("world") == world["name"] else ("world.py",)
-        program = with_worlds(program, available, board_snapshot="physical_inputs.json", partial=True, occupied=occupied)
         result = dict(program.files)
         context["manifest"] = program.manifest
         worlds = program.manifest.get("physical_worlds", {})

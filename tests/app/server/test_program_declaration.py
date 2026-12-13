@@ -59,6 +59,8 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     import gzip
     import json
     import runpy
+    from unittest.mock import patch
+    from aps_app.projects.code import project_source
     from pathlib import Path
     from aps_app.projects.code.physical_sources import board_program
     from aps_app.projects.inputs.scenarios import SCENARIOS
@@ -70,7 +72,9 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         source = parse(declaration(text)[3], {'main.py': text})
         with gzip.open(root / 'src/app/backend/projects/scenario_inputs' / (scenario + '.json.gz')) as stream:
             snapshot = json.load(stream)['project']
-        rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
+        with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
+            rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
+        assert validations.call_count == 1, scenario
         assert parse(rendered.manifest, rendered.files).entity == source.entity, scenario
         # The generated files must also run as ordinary Python in a copied directory.
         directory = tmp_path / scenario

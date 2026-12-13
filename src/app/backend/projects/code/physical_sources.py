@@ -5,7 +5,9 @@ from copy import deepcopy
 from functools import cache
 import json
 
-from aps_app.projects.code.project_source import analysis_script, bind_inputs, fail, finish, generate_program, parse, symbol
+from aps_app.projects.code.managed import generate
+from aps_app.projects.code.project_source import analysis_script, bind_inputs, fail, finish, generate_calculation, parse, symbol
+from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
 from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
                                   selected_files, shared_telescope)
@@ -135,10 +137,11 @@ def project_inputs(bindings, worlds, get):
     return {name: item for name in names if (item := get(name)) is not None}
 
 
-def bind_additional(files, worlds, other):
+def bind_additional(files, worlds, other, rendered=None):
+    """Write each new world input once. Keep unchanged inputs from the project."""
     for index, stem in enumerate(sorted(worlds.values())):
         path = stem + "_inputs.json"
-        inputs = json.loads(files[path])
+        inputs = rendered[stem]["physical_inputs"] if rendered and stem in rendered else json.loads(files[path])
         if index == 0 and other:
             inputs["project_inputs"] = other
         else:
@@ -155,7 +158,7 @@ def world_inputs(files, stem, additional):
     return inputs
 
 
-def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, partial=False, input_files=None):
+def attach(source, get, occupied=(), *, prepared=()):
     """Expand a legacy program at its accepted revision, without executing its builder."""
     if source.get("format_id") != "aps-project-source-2.0" or source["manifest"].get("physical_worlds"):
         return source
@@ -165,12 +168,21 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
     if any("prepared" in row and source["bindings"][alias] in prepared for alias, row in inputs.items()):
         return source
     desc = deepcopy(source["manifest"])
-    role = desc["sections"].get("project")
-    if not role:
+    files = dict(source["files"])
+    if not _add_worlds(desc, files, source["bindings"], cache(get), occupied):
         return source
-    worlds, files = {}, dict(source["files"])
-    get = cache(get)
-    for alias, name in source["bindings"].items():
+    path, name = symbol(desc["sections"]["project"]["symbol"])
+    files[path] = bind_builder(files[path], name, desc["physical_worlds"].values())
+    return {**source, **finish(desc, files).document()}
+
+
+def _add_worlds(desc, files, bindings, get, occupied=(), *, partial=False, input_files=None):
+    if desc.get("physical_worlds"):
+        return True
+    if get is None or "project" not in desc["sections"]:
+        return False
+    worlds, rendered = {}, {}
+    for alias, name in bindings.items():
         entity = get(name)
         if not entity or entity.get("format_id") != "experiment-system-1.0":
             continue
@@ -182,22 +194,14 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
         worlds[alias] = stem
         models = model_rows(entity, get, partial=partial)
         selected = selected_files(entity, models, input_files)
-        result = render_world(
+        rendered[stem] = render_world(
             entity, models, explicit_models=True, input_file=stem + "_inputs.json", partial=partial, input_files=selected
         )
-        files[stem + ".py"] = result["source_text"]
-        files[stem + "_inputs.json"] = (
-            json.dumps(result["physical_inputs"], ensure_ascii=False, indent=2) + "\n"
-        )
-    if not worlds:
-        return source
-    bind_additional(files, worlds, project_inputs(source["bindings"], worlds, get))
-    desc["physical_worlds"] = worlds
-    if not preserve_builder:
-        return {**source, "manifest": desc, "files": files}
-    path, name = symbol(role["symbol"])
-    files[path] = bind_builder(files[path], name, worlds.values())
-    return {**source, **finish(desc, files).document()}
+        files[stem + ".py"] = rendered[stem]["source_text"]
+    if worlds:
+        desc["physical_worlds"] = worlds
+        bind_additional(files, worlds, project_inputs(bindings, worlds, get), rendered)
+    return bool(worlds)
 
 
 def _copy_name(name, project, pending):
@@ -398,11 +402,10 @@ def refresh(parsed, before, bindings, get, *, registered_files=None, partial=Fal
             compact=folded
     for alias in changed:
         stem=worlds[alias]
-        path, datafile=stem+'.py',stem+'_inputs.json'
-        new=rendered[stem]
-        files[path]=refresh_world_source(files[path],compact.get(path,new['source_text']))
-        files[datafile]=json.dumps(new['physical_inputs'],ensure_ascii=False,indent=2)+'\n'
-    bind_additional(files, worlds, project_inputs(bindings, worlds, get))
+        path = stem + '.py'
+        files[path] = refresh_world_source(files[path], compact.get(path, rendered[stem]['source_text']))
+    bind_additional(files, worlds, project_inputs(bindings, worlds, get),
+                    {worlds[alias]: rendered[worlds[alias]] for alias in changed})
     return finish(desc, files)
 
 
@@ -527,35 +530,53 @@ def author_notes(text, program):
     return title, notes
 
 
-def board_program(entity, bindings, *, read_input=None, input_files=None):
-    """Build the complete input set for a new program drawn on the board."""
-    if read_input is None:
-        return generate_program(entity, bindings, {})
-    read_input = cache(read_input)
-    inputs = {name: read_input(name) for name in dict.fromkeys(bindings.values())}
-    parsed = generate_program(entity, bindings, inputs)
-    if any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
-        return with_worlds(parsed, read_input, board_snapshot='physical_inputs.json', input_files=input_files)
+def board_source(entity, bindings, **options):
+    """Keep a literal PipelineDefinition when the board has no linear Python representation."""
+    try:
+        return board_program(entity, bindings, **options)
+    except PlannerError as error:
+        if error.code not in {"1287_SOURCE_ORDER_UNSUPPORTED", "1296_SOURCE_REFERENCE_UNSUPPORTED",
+                              "1298_SOURCE_ROUNDTRIP", "0947_PROJECT_SOURCE_INVALID"}:
+            raise
+    return generate(entity)
+
+
+def board_program(entity, bindings, *, read_input=None, input_files=None, partial=False, occupied=()):
+    """Build and check the final program once, with its own physical inputs."""
+    inputs = {}
+    if read_input is not None:
+        read_input = cache(read_input)
+        if not partial:
+            inputs = {name: read_input(name) for name in bindings.values()}
+    desired, desc, body = generate_calculation(entity, bindings)
+    # The original input size limit applies before we split worlds into files.
+    snapshot = text_file(json.dumps({'type': 'MissionProject', 'name': 'experiment', 'items': inputs},
+                                    ensure_ascii=False, allow_nan=False, separators=(',', ':')))
+    files = {}
+    if _add_worlds(desc, files, bindings, read_input, occupied, partial=partial, input_files=input_files):
+        _world_main(desc, files, body, partial=partial)
+    else:
+        desc["data_files"] = ["physical_inputs.json"]
+        files["physical_inputs.json"] = snapshot
+        files["main.py"] = "\n".join([
+            'from pathlib import Path', 'from planner import MissionPlanner',
+            'from planner.client.project_inputs import load_project_inputs',
+            '', 'INPUT_VERSIONS = {}', '', 'def make_project():',
+            '    return load_project_inputs(Path(__file__).with_name("physical_inputs.json"), INPUT_VERSIONS)',
+            '', body, '', 'def main():', '    project = make_project()', '    with MissionPlanner(project) as planner:',
+            '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
+    parsed = parse(desc, files)
+    if parsed.entity != desired:
+        fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
     return parsed
 
 
 def canonical_program(source, get):
     """Expand a packaged tutorial into editable project files."""
-    return with_worlds(parse(source["manifest"], source["files"]), get).document()
-
-
-def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=None, occupied=()):
-    """Keep the original calculation and validate the final Python files together."""
-    material = attach(parsed.document(), get, occupied, preserve_builder=False, partial=partial, input_files=input_files)
-    if not material["manifest"].get("physical_worlds"):
-        return parsed
-    desc = deepcopy(material["manifest"])
-    files = dict(material["files"])
-    if board_snapshot is not None:
-        files.pop(board_snapshot)
-        desc["data_files"].remove(board_snapshot)
-        if not desc["data_files"]:
-            del desc["data_files"]
+    parsed = parse(source["manifest"], source["files"])
+    desc, files = parsed.manifest, dict(parsed.files)
+    if not _add_worlds(desc, files, parsed.bindings, cache(get)):
+        return parsed.document()
     program = desc["sections"]["program"]
     path, function = symbol(program["symbol"])
     # The program itself, including comments and free analysis inside it, remains verbatim.
@@ -570,11 +591,9 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
                 fail("Выберите отдельное имя для функции анализа")
             files[script] = analysis_script(parsed.modules[path], name)
             analysis["symbol"] = f"{script}:{name}"
-    desc["sections"]["project"].pop("versions",None)
     for row in program["inputs"].values():
         row.pop("prepared", None)
-    preparation = bool(desc.get("generators"))
-    if preparation:
+    if desc.get("generators"):
         # Managed worlds prepare their actual program inputs. Personal generator contracts stay in legacy workspaces.
         desc.pop("parameters", None)
         for generator in desc["generators"].values():
@@ -582,6 +601,20 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
                              data_files=[stem+"_inputs.json" for stem in desc["physical_worlds"].values()], parameters=[])
             if analysis:
                 generator["files"].append(script)
+    _world_main(desc, files, body)
+    title, notes = author_notes(parsed.files[path], function)
+    if title:
+        files[path] = title + "\n\n" + files[path]
+    if notes:
+        physical = desc["physical_worlds"].get("world", next(iter(desc["physical_worlds"].values()))) + ".py"
+        files[physical] = "\n".join(notes) + "\n\n" + files[physical]
+    return parse(desc, files).document()
+
+
+def _world_main(desc, files, body, *, partial=False):
+    desc["sections"]["project"].pop("versions", None)
+    path, function = symbol(desc["sections"]["program"]["symbol"])
+    preparation = bool(desc.get("generators"))
     world_files = ", ".join(map(repr, _world_paths(desc["physical_worlds"].values())))
     launcher = "run_world_program(main, make_project, __file__)" if preparation else "main()"
     imports = "load_world_project, run_world_program" if preparation else "load_world_project"
@@ -606,11 +639,3 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
             desc.setdefault('dependencies',[]).append('telescope.py')
             for generator in desc.get('generators',{}).values():
                 generator['files'].append('telescope.py')
-    if board_snapshot is None:
-        title, notes = author_notes(parsed.files[path], function)
-        if title:
-            files[path] = title + "\n\n" + files[path]
-        if notes:
-            physical = desc["physical_worlds"].get("world", next(iter(desc["physical_worlds"].values()))) + ".py"
-            files[physical] = "\n".join(notes) + "\n\n" + files[physical]
-    return parse(desc, files)

@@ -5,7 +5,6 @@ collection builders remain user code; the selected region has one linear control
 flow and lowers to the existing MSB PipelineDefinition.
 """
 
-import json
 import keyword
 import re
 from copy import deepcopy
@@ -312,7 +311,7 @@ def _expression(value, names):
     return expression(value)
 
 
-def generate_program(entity, bindings, inputs):
+def generate_calculation(entity, bindings):
     """Emit editable planner calls for a board-authored sequential program."""
     from planner.program_source import project_program
 
@@ -321,16 +320,11 @@ def generate_program(entity, bindings, inputs):
     if not ordered:
         fail('Добавьте операцию в граф')
     desc = project_program(desired['name'], inputs=bindings, region='calculation')
-    desc['data_files'] = ['physical_inputs.json']
     program = desc['sections']['program']
     program['profile'] = desired['profile']
     program['graph_metadata'] = {key: desired[key] for key in ('isactive', 'provenance', 'payload_refs') if key in desired}
     names = {alias: identifier(alias) for alias in bindings}
-    lines = ['from pathlib import Path', 'from planner import MissionPlanner',
-             'from planner.client.project_inputs import load_project_inputs',
-             '', 'INPUT_VERSIONS = {}', '', 'def make_project():',
-             '    return load_project_inputs(Path(__file__).with_name("physical_inputs.json"), INPUT_VERSIONS)',
-             '', 'def run_experiment(planner, project):']
+    lines = ['def run_experiment(planner, project):']
     for alias, name in bindings.items():
         lines.append(f'    {alias} = project.get_item({name!r})')
     lines.append('    # aps:region calculation v2')
@@ -352,15 +346,8 @@ def generate_program(entity, bindings, inputs):
         call = cst.Call(cst.Attribute(cst.Name('planner'), cst.Name(operation)), args)
         lines.extend([f'    # aps:node {identity}', f'    {result} = ' + cst.Module([]).code_for_node(call)])
         names[identity] = result
-    lines.extend(['    # aps:end calculation', '    return ' + result, '', 'def main():',
-                  '    project = make_project()', '    with MissionPlanner(project) as planner:',
-                  '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
-    parsed = parse(desc, {'main.py': '\n'.join(lines),
-                         'physical_inputs.json': json.dumps({'type': 'MissionProject', 'name': 'experiment', 'items': inputs},
-                                                          ensure_ascii=False, allow_nan=False, separators=(',', ':'))})
-    if parsed.entity != desired:
-        fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
-    return parsed
+    lines.extend(['    # aps:end calculation', '    return ' + result])
+    return desired, desc, '\n'.join(lines)
 
 
 def rebind(parsed, bindings):

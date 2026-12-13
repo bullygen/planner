@@ -603,12 +603,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             return managed.patch(source['source_text'], entity).document()
         if bindings and contains(access['read_paths'], ''):
             require(access, 'read', path='')
-            try:
-                return physical_sources.board_program(entity, bindings, read_input=None if preview else read_input, input_files=None if preview else file_names()).document()
-            except PlannerError as error:
-                # A non-sequential graph retains the literal PipelineDefinition representation.
-                if error.code not in {'1287_SOURCE_ORDER_UNSUPPORTED', '1296_SOURCE_REFERENCE_UNSUPPORTED', '1298_SOURCE_ROUNDTRIP', '0947_PROJECT_SOURCE_INVALID'}:
-                    raise
+            return physical_sources.board_source(entity, bindings, read_input=None if preview else read_input,
+                                                 input_files=None if preview else file_names()).document()
         return managed.generate(entity).document()
 
     def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None, file_selection=None):
