@@ -7,14 +7,14 @@ import pytest
 from planner.runtime.registry import EngineRegistry
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
-from planner.plugins.twin.spacecraft.spacecraft_failures import PENDING
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import failure_catalogue
-from planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
+from planner.plugins.twin.spacecraft.faults.failures import SUPPORTED
+from planner.plugins.twin.spacecraft.faults.failures import PENDING
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.failures import compile_failures
+from planner.plugins.twin.spacecraft.faults.failures import failure_catalogue
+from planner.plugins.twin.spacecraft.faults.failures import validate_named_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from planner.plugins.twin.fault_dispatch import selected_model
+from planner.plugins.twin.failures.dispatch import selected_model
 from tests.fixtures.power_inputs import reference_solar_array
 from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
 

@@ -98,7 +98,7 @@ def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, faile
 
 
 def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
-    from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
+    from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
     actions = [Action(name=str(i), goal_id=str(i), target_id='', kind='downlink', start_s=0., duration_s=2.,
         parameters={'data_mode': 'duplicate', 'data_stream_id': 'packet-set', 'channel_rates_bps': [600e6],
                     'group_fractions': [1., 0.]}) for i in range(2)]

@@ -10,7 +10,7 @@ from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Go
     ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.fault_dispatch import selected_model, validate_faults
+from planner.plugins.twin.failures.dispatch import selected_model, validate_faults
 from planner.plugins.twin.uncertainty import assess_ensemble, fault_variant
 from planner.plugins.science.degradation import validate_comparisons
 

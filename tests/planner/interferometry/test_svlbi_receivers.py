@@ -16,7 +16,7 @@ from tests.planner.interferometry.test_svlbi_windows import TwinFixture
 
 from planner.domain import TimeWindow, Action, ScheduleCandidate
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.spacecraft.receiver_modes import configure_receiver_mode
+from planner.plugins.twin.spacecraft.radio.receiver_modes import configure_receiver_mode
 from tests.fixtures.interferometry import demo_intent
 from tests.fixtures.spacecraft import demo_resources
 

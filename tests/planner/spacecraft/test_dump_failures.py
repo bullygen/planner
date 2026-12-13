@@ -9,10 +9,10 @@ from planner.domain import Action, DynamicConstraintFeedback, ObservationGoal, T
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import validate_named_failures
+from planner.plugins.twin.spacecraft.faults.dump_feedback import dump_feedback
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.failures import compile_failures
+from planner.plugins.twin.spacecraft.faults.failures import validate_named_failures
 from planner.plugins.twin.recovery import repair_case
 from tests.planner.spacecraft.test_dump_stabilization import plan
 from tests.planner.spacecraft.test_dump_stabilization import telemetry

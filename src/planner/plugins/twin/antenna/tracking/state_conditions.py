@@ -3,7 +3,7 @@
 
 def antenna_state_sources(station_id):
     """Единицы принадлежат тому же reader, который оценивает условие в L3."""
-    from planner.plugins.twin.antenna.antenna_routines import STATE_UNITS
+    from planner.plugins.twin.antenna.tracking.routines import STATE_UNITS
 
     titles = {
         "az_deg": "Азимут",

@@ -169,8 +169,8 @@ def test_state_proof_cannot_be_reused_for_other_conditions_or_incomplete_checks(
 
 def external_twin(schedule, context):
     """Настоящая модель с другим именем L3; общий конструктор не выбирает её по ID."""
-    from planner.plugins.twin.antenna.antenna_routines import condition_samples
-    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.tracking.routines import condition_samples
+    from planner.plugins.twin.antenna.tracking.state import forecast_state_reader
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
     result = AntennaTwin().simulate_nominal(schedule, seed=context.seed)

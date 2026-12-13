@@ -12,14 +12,14 @@ import math
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.spacecraft_masks import KINDS as DATA_FAULTS
 from planner.plugins.science.spacecraft.spacecraft_masks import compile_events
-from planner.plugins.twin.spacecraft.spacecraft_hardware import (
+from planner.plugins.twin.spacecraft.equipment.hardware import (
     KINDS as HARDWARE_FAULTS, compile_events as compile_hardware, fault_profile, piecewise_value,
 )
-from planner.plugins.twin.spacecraft.spacecraft_links import STATION_FAULT
-from planner.plugins.twin.spacecraft.spacecraft_links import compile_station_events
+from planner.plugins.twin.spacecraft.radio.links import STATION_FAULT
+from planner.plugins.twin.spacecraft.radio.links import compile_station_events
 from planner.physics.spacecraft.propulsion import DUMP_FAILURE_KIND as DUMP_FAULT, compile_events as compile_dumps
-from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND as PARAMETER_FAULT
-from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import sampling_override
+from planner.plugins.twin.spacecraft.faults.parameter_failures import KIND as PARAMETER_FAULT
+from planner.plugins.twin.spacecraft.faults.parameter_failures import sampling_override
 
 SCHEMA = 'spacecraft-failure-models-1.0'
 SUPPORTED = ('solar_generation_low', 'battery_capacity_degraded', *DATA_FAULTS, *HARDWARE_FAULTS, STATION_FAULT, DUMP_FAULT, PARAMETER_FAULT)

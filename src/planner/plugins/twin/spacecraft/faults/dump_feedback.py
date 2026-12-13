@@ -9,7 +9,9 @@ import math
 import numpy as np
 
 from planner.domain import Violation
-from planner.physics.spacecraft.propulsion import propulsion_actions, stabilization_after_dump, stabilization_policies
+from planner.physics.spacecraft.propulsion import (
+    propulsion_actions, repair_duration, stabilization_after_dump, stabilization_policies,
+)
 
 
 def dump_feedback(schedule, telemetry):
@@ -72,8 +74,7 @@ def dump_feedback(schedule, telemetry):
         required = stabilization_after_dump(delta_v * 1000., policy=receipt['policy'])
         # Физическое правило остаётся вещественным. Repair получает ближайшую
         # допустимую длительность на сетке планирования, округлённую вверх.
-        quantum = schedule.scenario.time_quantum_s
-        scheduled = math.ceil((required - 1e-8) / quantum) * quantum
+        scheduled = repair_duration(required, schedule.scenario.time_quantum_s)
         durations[p["stabilization_goal_id"]] = scheduled
         receipt.update(delta_v_for_policy_mm_s=delta_v * 1000., required_stabilization_s=required,
                        scheduled_minimum_s=scheduled)

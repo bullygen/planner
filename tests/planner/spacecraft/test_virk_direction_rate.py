@@ -13,7 +13,7 @@ from planner.physics.astrometry.geometry import earth_matrix
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.spacecraft.orientation import direction_rate_lower_bound
 from planner.physics.spacecraft.orientation import validate_virk_configuration
-from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
+from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
 from tests.fixtures.spacecraft import demo_intent
 
 
@@ -52,7 +52,7 @@ def test_invalid_mount_cannot_silently_pass(key, value):
 
 
 def test_trace_checks_resultant_across_batch_boundary_and_keeps_links_separate(monkeypatch):
-    monkeypatch.setattr('planner.plugins.twin.spacecraft.spacecraft_geometry.GEOMETRY_BATCH_SIZE', 4)
+    monkeypatch.setattr('planner.plugins.twin.spacecraft.equipment.geometry.GEOMETRY_BATCH_SIZE', 4)
     intent = demo_intent(exposure_s=2., scan_count=1)
     intent.scenario.horizon_s = 8.
     config = intent.scenario.config

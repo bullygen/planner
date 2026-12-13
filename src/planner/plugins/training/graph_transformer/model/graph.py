@@ -73,7 +73,7 @@ def common_graph(intent):
     stations = {s["station_id"]: s for s in scenario.config.get("stations", [])}
     checkpoint = None
     if scenario.scenario == "antennaarray":
-        from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+        from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
         checkpoint = execution_checkpoint(scenario)
     hubs = {}
     for resource in resources:

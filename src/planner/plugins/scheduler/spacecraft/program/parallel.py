@@ -37,7 +37,7 @@ def install_context(problem, goals, *, origin_s, quantum_s):
 def install_duplicate_streams(problem, goals):
     """Копии одного потока начинаются вместе; optional отсутствующий канал допустим."""
     from itertools import combinations
-    from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
+    from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
     indices = {goal.name: i for i, goal in enumerate(goals)}
     for group in duplicate_groups(goals, placed=False).values():
         for first, second in combinations(group, 2):

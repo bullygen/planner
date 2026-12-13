@@ -9,16 +9,16 @@ import math
 from copy import deepcopy
 
 from planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate
-from planner.plugins.twin.antenna.antenna_execution import SCHEMA
-from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-from planner.plugins.twin.antenna.antenna_execution import seal_execution
+from planner.plugins.twin.antenna.tracking.execution import SCHEMA
+from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
+from planner.plugins.twin.antenna.tracking.execution import seal_execution
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import available
 from planner.physics.astrometry.time import antenna_event_offset
 from planner.physics.antenna.antenna_motion import braking_motion
 from planner.physics.antenna.antenna_motion import require_axis_limits
-from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.storage.local_project_store import digest
 
 

@@ -30,7 +30,7 @@ class SystemTwin:
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
         'ground_drive_limits': '../experiment/antenna/system_transfers.py',
-        'spacecraft_pointing': 'spacecraft/spacecraft_transition.py',
+        'spacecraft_pointing': 'spacecraft/telemetry/transition.py',
         'spacecraft_duration': '../scheduler/spacecraft/dynamics/callbacks.py',
         'checker': '../scheduler/checker.py',
         'formulas': '../../domain/formula_constraints.py',

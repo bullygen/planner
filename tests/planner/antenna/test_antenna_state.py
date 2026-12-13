@@ -8,7 +8,7 @@ from planner.domain import Action, EngineProfile, Goals, ObservationGoal, Scenar
 from planner.errors import PlannerError
 from planner.physics.antenna import antenna
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.storage.local_project_store import digest
 
 

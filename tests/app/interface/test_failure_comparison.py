@@ -3,7 +3,7 @@
 import pytest
 
 from planner.domain import EnsembleResult
-from planner.plugins.twin.failure_comparison import group, report
+from planner.plugins.twin.failures.comparison import group, report
 
 SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
          {'name':'completion','metric':'completion','direction':'max','unit':'1'}]

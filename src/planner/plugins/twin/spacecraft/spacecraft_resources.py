@@ -21,13 +21,13 @@ from planner.physics.instrumentation.instrument_bands import declared_receiver_g
 from planner.physics.spacecraft.solar import solar_array_power
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft import _resource_core
-from planner.plugins.twin.spacecraft.spacecraft_hardware import (
+from planner.plugins.twin.spacecraft.equipment.hardware import (
     cryocooler_available, data_losses, disabled_bands, hardware_timeline,
     nonnegative, piecewise_value, profile_edges,
 )
-from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
-from planner.plugins.twin.spacecraft.spacecraft_downlink import transfer_flows
-from planner.plugins.twin.spacecraft.spacecraft_downlink import transmitted_volumes
+from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
+from planner.plugins.twin.spacecraft.radio.downlink import transfer_flows
+from planner.plugins.twin.spacecraft.radio.downlink import transmitted_volumes
 
 AUTHORITATIVE_MODE_POWER_W = {
     ("GP2",): 640., ("GP3",): 1248., ("GP4",): 1248., ("GP5",): 1248.,
@@ -177,13 +177,13 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             or any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check))
             or max_violation_records is not None and (type(max_violation_records) is not int or max_violation_records < 1)):
         raise PlannerError("RESOURCE_LEDGER_INVALID", "Неверные sinks или предел сохраняемых нарушений")
-    from planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
+    from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
     validate_attached_passport(schedule.scenario)
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
     thermal = validate_thermal(schedule.scenario)
     cryo_available = cryocooler_available(schedule.scenario.config)
     config = schedule.scenario.config["resources"]
-    from planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
+    from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
     battery, storage = validate_battery(schedule.scenario), config["storage"]
     readout_policy = storage.get('readout_policy')
     if readout_policy not in (None, 'proportional'):
@@ -208,7 +208,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     quantum = float(config["integration_step_s"])
     if not math.isfinite(quantum) or quantum <= 0:
         raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
-    from planner.plugins.twin.spacecraft.spacecraft_reception import ReceiverAdmissions
+    from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
     reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
     from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
     from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
@@ -216,16 +216,16 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                                         schedule=schedule, prefix=True)
     if reception is not None:
         edges.update(reception.edges)
-    from planner.plugins.twin.spacecraft.spacecraft_links import compile_station_events
-    from planner.plugins.twin.spacecraft.spacecraft_links import channel_states
+    from planner.plugins.twin.spacecraft.radio.links import compile_station_events
+    from planner.plugins.twin.spacecraft.radio.links import channel_states
     stations = compile_station_events(schedule.scenario, schedule.scenario.config.get('ground_station_unavailability', []),
                                       schedule=schedule, prefix=True)
     for event in stations:
         edges.update((event['start_s'], event['end_s']))
-    from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK, delivery_clock
+    from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK, delivery_clock
     clock = delivery_clock(schedule.scenario)
     lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] or readout_policy is not None else None
-    from planner.plugins.twin.spacecraft.spacecraft_propulsion import native_propellant_history
+    from planner.plugins.twin.spacecraft.equipment.propulsion import native_propellant_history
     propulsion = native_propellant_history(schedule, native_telemetry)
     if propulsion:
         edges.update(propulsion["edges"])
@@ -370,7 +370,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             raise PlannerError("RESOURCE_NUMERIC_INVALID", "Баланс данных вышел за числовую область") from error
         transferred = transmitted_volumes(flows, memory['sent_bytes'], dt, readout_policy=readout_policy)
         if lineage is not None:
-            from planner.plugins.twin.spacecraft.spacecraft_downlink import readout_routes
+            from planner.plugins.twin.spacecraft.radio.downlink import readout_routes
             for group, sent in enumerate(memory['sent_bytes']):
                 lineage.consume(group, sent, timing={'start_s': start, 'end_s': finish,
                     'initial_bytes': float(used[group]), 'production_bytes_s': float(recording[group]),

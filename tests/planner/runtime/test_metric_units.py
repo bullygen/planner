@@ -175,7 +175,7 @@ def test_cache_checks_custom_evaluator_and_saved_unit_metadata(tmp_path):
 
 def test_builtin_l3_units_are_scenario_specific(monkeypatch):
     from planner.plugins.twin.antenna import antennaarray
-    from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+    from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
     plan, _, _ = objects()
     plan.scenario.scenario = 'antennaarray'
     monkeypatch.setattr(antennaarray, "require_checked", lambda _: None)

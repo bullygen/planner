@@ -1,7 +1,7 @@
 """ВИРК-М/БРТК: только готовые отсчёты, без орбиты, SOAP или L4."""
 
 import pytest
-from planner.plugins.twin.spacecraft.spacecraft_link_views import project_rows
+from planner.plugins.twin.spacecraft.radio.link_views import project_rows
 
 
 def geometry(action='send-a', index=0, **changes):

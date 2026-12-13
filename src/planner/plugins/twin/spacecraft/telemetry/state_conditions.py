@@ -3,7 +3,7 @@
 
 def spacecraft_state_sources(scenario):
     """Не включать отсутствующую тепловую модель или необъявленные маховики."""
-    from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+    from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
 
     wheels = len(scenario.config.get("wheel_momentum_limits_nms", []))
     units = telemetry_units(wheels, scenario.config.get("orientation", {}))

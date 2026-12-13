@@ -3,8 +3,8 @@
 from tests.app.antenna.test_antenna_state import checked_plan
 from planner.plugins.scheduler.checker import check_schedule
 
-from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
+from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 

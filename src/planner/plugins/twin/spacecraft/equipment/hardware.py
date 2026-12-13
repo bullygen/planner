@@ -10,8 +10,8 @@ import math
 from planner.errors import PlannerError
 from planner.physics.instrumentation.instrument_bands import cryogenic_groups
 from planner.physics.instrumentation.instrument_bands import declared_receiver_groups
-from planner.plugins.twin.spacecraft.spacecraft_links import CHANNEL_FAULTS
-from planner.plugins.twin.spacecraft.spacecraft_links import channel_bindings
+from planner.plugins.twin.spacecraft.radio.links import CHANNEL_FAULTS
+from planner.plugins.twin.spacecraft.radio.links import channel_bindings
 
 KINDS = ('cryocooler_failure', 'one_receiver_group_failure', 'formatter_storage_group_failure', *CHANNEL_FAULTS)
 

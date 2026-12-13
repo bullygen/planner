@@ -12,7 +12,7 @@ from planner.runtime.telemetry import telemetry_series, telemetry_summary
 from planner.runtime.extensions import ApplicationPlugin, TelemetryView
 from planner.runtime.registry import EngineRegistry
 from planner.errors import PlannerError
-from planner.plugins.twin.spacecraft.spacecraft_link_views import window_records
+from planner.plugins.twin.spacecraft.radio.link_views import window_records
 
 
 def geometry(action='send-a', index=0, **changes):

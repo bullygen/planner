@@ -42,7 +42,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
         'delivery_schema': '../data_transport/schemas/delivery-observations-1.0.json', 'delivery_metrics': '../data_transport/delivery_metrics.py',
         'delivery_time': 'spacecraft_delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
         'fifo': '../../twin/spacecraft/spacecraft_storage.py', 'fluid_clock': '../../../physics/data_transport/fluid_fifo.py',
-        'clock_parameters': '../../twin/spacecraft/spacecraft_delivery_clock.py', 'parameters': '../../parameters.py',
+        'clock_parameters': '../../twin/spacecraft/radio/delivery_clock.py', 'parameters': '../../parameters.py',
         'fragment_coverage': '../../../physics/data_transport/coverage.py'}
 
     def __init__(self):

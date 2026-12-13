@@ -9,7 +9,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from planner.domain.plans import require_checked
-from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import advance_drive_state
 from planner.physics.antenna.antenna import initial_drive_state

@@ -463,5 +463,5 @@ SOAP до обнаружения условия сохраняется в про
 Исходники: [исполнитель и проба перехода](../../../../src/planner/plugins/twin/spacecraft/soap_twin.py),
 [контракт прибора](../../../../src/planner/plugins/twin/spacecraft/spacecraft_instrument.py),
 [покрытие телеметрии](../../../../src/planner/plugins/twin/spacecraft/spacecraft_trace_contract.py),
-[ресурсная сводка](../../../../src/planner/plugins/twin/spacecraft/spacecraft_ledger.py),
-[обратная связь по переходам](../../../../src/planner/plugins/twin/spacecraft/spacecraft_transition.py).
+[ресурсная сводка](../../../../src/planner/plugins/twin/spacecraft/equipment/ledger.py),
+[обратная связь по переходам](../../../../src/planner/plugins/twin/spacecraft/telemetry/transition.py).

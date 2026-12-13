@@ -6,7 +6,7 @@
 """
 
 from planner.errors import PlannerError
-from planner.plugins.twin.parameter_sampling import validate_distribution
+from planner.plugins.twin.failures.parameter_sampling import validate_distribution
 
 KIND = 'SOAP_model_parameter_perturbation'
 

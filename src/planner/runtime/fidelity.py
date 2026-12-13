@@ -17,7 +17,7 @@ TIERS = ("F2", "F3", "F4")
 
 def validate_assessment(scenario, registry, assessment):
     """Проверить единицы и sampling protocol до L2/F1 общего workflow."""
-    from planner.plugins.twin.parameter_sampling import prepare_sampling
+    from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
     from planner.plugins.twin.uncertainty import _validate_configuration, assessment_engines
     if not isinstance(assessment, dict) or set(assessment) - {"configuration", "fidelity_policy"} or "configuration" not in assessment:
         raise PlannerError("FIDELITY_POLICY_INVALID", "Нужны configuration и необязательная fidelity_policy")
@@ -106,7 +106,7 @@ def assess_fidelity(schedule, registry, configuration, policy, *, control=None, 
     from planner.plugins.twin.uncertainty import _validate_configuration, assessment_engines
     _validate_configuration(configuration | {"samples_per_stratum": stages[0]["samples_per_stratum"], "confidence": look_confidence})
     assessment_engines(schedule.scenario, registry, configuration)
-    from planner.plugins.twin.parameter_sampling import prepare_sampling
+    from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
     prepare_sampling(configuration, schedule.scenario, registry, schedule=schedule)
     checked = registry.resolve("scheduler", schedule.scenario).check(schedule, twin=None, dynamics=False)
     require_checked(checked)

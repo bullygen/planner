@@ -10,10 +10,10 @@ from planner.runtime.registry import default_registry
 from planner.domain import Action, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.parameter_sampling import prepare_sampling
+from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_parameter_failures import KIND
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.parameter_failures import KIND
 from planner.plugins.twin.uncertainty import assess_ensemble
 from tests.fixtures.spacecraft import demo_intent
 from tests.planner.runtime.test_science_degradation import fixture as laboratory

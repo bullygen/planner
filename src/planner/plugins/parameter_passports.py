@@ -11,7 +11,7 @@ from typing import ClassVar
 from planner.domain import DataProduct, ExperimentIntent
 from planner.errors import PlannerError
 from planner.plugins.parameters import FORMAT, ParameterRegistry, read_registry, registry_product
-from planner.plugins.twin.spacecraft.spacecraft_passport import (
+from planner.plugins.twin.spacecraft.telemetry.passport import (
     BINDINGS,
     binding_report,
     configuration_value,

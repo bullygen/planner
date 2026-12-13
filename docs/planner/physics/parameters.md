@@ -313,4 +313,4 @@ print([(row['parameter_id'], row['value_status']) for row in report['rows'][:3]]
 Исходники: [общий паспорт](../../../src/planner/plugins/parameters.py),
 [JSON-схема](../../../src/planner/plugins/parameter-registry-1.0.schema.json),
 [привязка к задаче](../../../src/planner/plugins/parameter_passports.py),
-[связи с физическими полями аппарата](../../../src/planner/plugins/twin/spacecraft/spacecraft_passport.py).
+[связи с физическими полями аппарата](../../../src/planner/plugins/twin/spacecraft/telemetry/passport.py).

@@ -15,7 +15,7 @@ from planner.plugins.training.graph_transformer.metrics.label_sources import (
 from planner.plugins.training.graph_transformer.metrics.physical_labels import capture, selected_values
 from planner.plugins.twin.antenna.antenna_label_sources import sources as antenna_sources
 from planner.plugins.twin.label_sources import empty_sources, origin, state_field
-from planner.plugins.twin.spacecraft.spacecraft_label_sources import sources as spacecraft_sources
+from planner.plugins.twin.spacecraft.telemetry.label_sources import sources as spacecraft_sources
 from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 

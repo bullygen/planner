@@ -159,16 +159,16 @@ def application_plugin():
         assess_antenna_recovery,
         validate_configuration,
     )
-    from planner.plugins.twin.failure_comparison_task import FailureComparison
+    from planner.plugins.twin.failures.comparison_task import FailureComparison
     from planner.plugins.twin.ledger_task import EvaluateResourceLedger
     from planner.plugins.twin.recovery import assess_recovery
     from planner.plugins.twin.recovery import validate_configuration as validate_recovery
-    from planner.plugins.twin.recovery_tasks import RecoverSchedule
-    from planner.plugins.twin.spacecraft.spacecraft_link_views import provide_link_plot
+    from planner.plugins.twin.recovery.tasks import RecoverSchedule
+    from planner.plugins.twin.spacecraft.radio.link_views import provide_link_plot
     TRANSITION_TASKS, scopes = (), {}
     if 'gds' not in missing:
         from planner.plugins.scheduler.optimization.statistics import measure_gds
-        from planner.plugins.twin.spacecraft.transition_tasks import TASKS as TRANSITION_TASKS
+        from planner.plugins.twin.spacecraft.telemetry.transition_tasks import TASKS as TRANSITION_TASKS
         scopes['gds'] = lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')
     from planner.plugins.twin.telemetry_views import provide_telemetry
     tasks = (*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, SynthesizeInstrument, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles)

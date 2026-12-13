@@ -14,7 +14,7 @@ from planner.physics.spacecraft.orientation import orientation_margins
 from planner.physics.spacecraft.orientation import orientation_margins_batch
 from planner.physics.spacecraft.orientation import validate_orientation_configuration
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
+from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from soap_adapter.outputs import parse_timestamp
 from planner.ports.simulator import SimulationResult, SimulationStatus

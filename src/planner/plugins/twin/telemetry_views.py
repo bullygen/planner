@@ -13,7 +13,7 @@ def describe(field, scenario):
     """Метаданные величины и её собственного момента отсчёта."""
     kind = getattr(scenario, "scenario", None)
     if kind in {"spacecraft", "svlbi"}:
-        from planner.plugins.twin.spacecraft.spacecraft_link_views import description
+        from planner.plugins.twin.spacecraft.radio.link_views import description
         link = description(field)
         if link is not None:
             return link
@@ -61,7 +61,7 @@ def _group_label(key):
 
 def group_metadata(row, component):
     """Ключ ряда и подпись физически независимого канала."""
-    from planner.plugins.twin.spacecraft.spacecraft_link_views import group_metadata as link_group
+    from planner.plugins.twin.spacecraft.radio.link_views import group_metadata as link_group
     link = link_group(row, component)
     if link is not None:
         return link
@@ -71,7 +71,7 @@ def group_metadata(row, component):
 
 def include_antenna_history(rows, scenario):
     """Итератор не копирует массив истории ради визуализации."""
-    from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+    from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
     checkpoint = execution_checkpoint(scenario, require_history=True)
     return chain(checkpoint["history"]["telemetry"], rows) if checkpoint else rows
 
@@ -81,7 +81,7 @@ def provide_telemetry(scenario):
     kind = getattr(scenario, "scenario", None)
     if kind not in ("antennaarray", "spacecraft", "svlbi"):
         return None
-    from planner.plugins.twin.spacecraft.spacecraft_link_views import project_rows
+    from planner.plugins.twin.spacecraft.radio.link_views import project_rows
     return TelemetryView(describe=describe, group=group_metadata,
         augment_schedule_rows=include_antenna_history if kind == "antennaarray" else None,
         excluded_fields=("time_s", "start_s", "end_s", "slew_start_s", "link_index", "mount_solution_index"),

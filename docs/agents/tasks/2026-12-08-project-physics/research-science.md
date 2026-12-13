@@ -14,13 +14,13 @@
 
 ## 4. Режимы приёмника
 
-В [MountedReceiver](../../../../src/planner/authoring.py) метод `spectrum` вызывает `radiometer_model.assign_reference`, а `sefd` читает профиль однополосного радиометра. `World.observe` сохраняет цель, приборы и время. В `plugins/twin/spacecraft/receiver_modes.py` режим задаёт также потоки записи и мощность. Выбор опорной экспозиции и расход энергии требуют разных проверок.
+В [MountedReceiver](../../../../src/planner/authoring.py) метод `spectrum` вызывает `radiometer_model.assign_reference`, а `sefd` читает профиль однополосного радиометра. `World.observe` сохраняет цель, приборы и время. В `plugins/twin/spacecraft/radio/receiver_modes.py` режим задаёт также потоки записи и мощность. Выбор опорной экспозиции и расход энергии требуют разных проверок.
 
 Владельцы — API мира и поставщик прибора. Проверить новый режим внешнего прибора с опорным измерением без изменения ядра. Сначала воспроизвести ограничение привязки к встроенному радиометру. Проверить, что обработка опорного сигнала перешла к поставщику, а Python, конструктор и worker передают одинаковый режим и параметры. Сохранить чтение прежнего `spectrum`, SEFD в эквивалентных единицах, проверку принадлежности экспозиции и результаты `experiment/test_authoring.py`, `spacecraft/test_spectral_radiometry.py`.
 
 ## 8. Две диаграммы и время распространения
 
-- На борту [geometry_trace](../../../../src/planner/plugins/twin/spacecraft/spacecraft_geometry.py) проверяет видимость, механику и скорость. При заданном `axis_drive` функция `tracker_trace` в `transmitter_axes.py` дополнительно сравнивает ошибку наведения с учётом погрешности ориентации с половиной ширины луча.
+- На борту [geometry_trace](../../../../src/planner/plugins/twin/spacecraft/equipment/geometry.py) проверяет видимость, механику и скорость. При заданном `axis_drive` функция `tracker_trace` в `transmitter_axes.py` дополнительно сравнивает ошибку наведения с учётом погрешности ориентации с половиной ширины луча.
 - В общей программе [run_transfers](../../../../src/planner/plugins/experiment/data_transport/system_transfers.py) передаёт траекторию наземному L3 и проверяет исполнение приёма до подтверждения бортового баланса. [receiver_configuration](../../../../src/planner/plugins/experiment/antenna/system_transfers.py) принимает ёмкость и её источник. Отдельный допуск по ширине луча станции на этом пути не обнаружен. Проверить также одиночный расчёт КА без наземного L3.
 - [receiver_admission](../../../../src/planner/plugins/experiment/data_transport/reception.py) использует одновременные интервалы. `spacecraft_delivery_clock.py` описывает заданную задержку доставки. Она сама по себе не подтверждает геометрию в два разных момента. Отдельного пути `uplink` по этому имени в Python planner не найдено.
 

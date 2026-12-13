@@ -69,7 +69,7 @@ class EopObservationEngine:
 
     def exposure_actions(self, schedule):
         """ПВЗ: длительности сетевых science_scan, без slew/idle/settle."""
-        from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+        from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
         return [a.name for a in [*completed_history_actions(schedule.scenario), *schedule.actions] if a.kind == "science_scan"]
 
     @measured_engine_method('l4_synthetic_runs')

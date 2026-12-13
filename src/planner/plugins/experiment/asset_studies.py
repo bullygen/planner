@@ -19,7 +19,7 @@ from planner.physics.units import convert_value, physical_unit
 from planner.plugins.experiment.intent_experiment import science_check
 from planner.plugins.scheduler.shared_contacts import coordinate_contacts, validate_planning
 from planner.plugins.science_channels import channel_engines, read_channel_result, validate_channels
-from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
 from planner.ports.operation import object_schema
 from planner.ports.runtime_budget import memory_budget_bytes
 from planner.ports.tasks import ScenarioTask

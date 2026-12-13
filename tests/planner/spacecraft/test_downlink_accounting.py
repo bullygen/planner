@@ -85,7 +85,7 @@ def test_one_transmitter_cannot_serve_two_simultaneous_actions():
 
 
 def test_channel_and_ssd_failures_stop_counts_at_event_boundaries():
-    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     from tests.planner.spacecraft.test_spacecraft_data_failures import fault
     plan = schedule()
     plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 30.
@@ -99,7 +99,7 @@ def test_channel_and_ssd_failures_stop_counts_at_event_boundaries():
 
 
 def test_summary_includes_initial_buffer_denominator_units_and_producer():
-    from planner.plugins.twin.spacecraft.spacecraft_label_sources import sources
+    from planner.plugins.twin.spacecraft.telemetry.label_sources import sources
     twin = execution()
     for row, a, b in zip(twin.feedback.resource_profiles, (80., 160.), (0., 0.), strict=True):
         row.update(downlink_a_bytes=a, downlink_b_bytes=b)

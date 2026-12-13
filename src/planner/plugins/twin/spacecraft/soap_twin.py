@@ -118,66 +118,66 @@ class SoapTwin:
 
     IMPLEMENTATION_FILES = {
         'project_files': 'soap_storage.py',
-        "units": 'spacecraft_units.py', "routine_monitor": 'spacecraft_routine_monitor.py',
+        "units": 'telemetry/units.py', "routine_monitor": 'telemetry/routine_monitor.py',
                             "svlbi_sequence": '../../scheduler/spacecraft/observation_sequence.py',
-                            "svlbi_receivers": 'receiver_modes.py',
-                            "transition_measurements": 'spacecraft_transition.py',
-                            "parameter_passport": 'spacecraft_passport.py',
+                            "svlbi_receivers": 'radio/receiver_modes.py',
+                            "transition_measurements": 'telemetry/transition.py',
+                            "parameter_passport": 'telemetry/passport.py',
                             "parameter_registry": '../../parameters.py',
                             "parameter_schema": '../../parameter-registry-1.0.schema.json',
                             'program_labels': '../../scheduler/spacecraft/program/labels.py',
                             'program_metrics': '../../outer/spacecraft/spacecraft_programs.py',
                             "receiver_groups": '../../../physics/instrumentation/instrument_bands.py',
-                            "label_sources": 'spacecraft_label_sources.py', "label_contract": '../label_sources.py',
+                            "label_sources": 'telemetry/label_sources.py', "label_contract": '../label_sources.py',
                             "simulator_request": '../../../ports/simulator.py', "simulator_adapter": 'soap_adapter/adapter.py',
-                            "recovery": 'spacecraft_recovery.py', "recovery_assessment": '../recovery.py',
-                            "named_failures": 'spacecraft_failures.py',
-                            "parameter_failures": 'spacecraft_parameter_failures.py', "parameter_sampling": '../parameter_sampling.py',
-                            "dump_failures": 'spacecraft_dump_failures.py', "dump_feedback": 'spacecraft_dump_feedback.py',
+                            "recovery": 'faults/recovery.py', "recovery_assessment": '../recovery/__init__.py',
+                            "named_failures": 'faults/failures.py',
+                            "parameter_failures": 'faults/parameter_failures.py', "parameter_sampling": '../failures/parameter_sampling.py',
+                            "dump_failures": 'faults/dump_failures.py', "dump_feedback": 'faults/dump_feedback.py',
                             "propulsion_contract": '../../../physics/spacecraft/propulsion.py',
-                            "hardware_failures": 'spacecraft_hardware.py', "storage_lineage": 'spacecraft_storage.py',
-                            "link_availability": 'spacecraft_links.py',
-                            "receiver_admission": 'spacecraft_reception.py',
+                            "hardware_failures": 'equipment/hardware.py', "storage_lineage": 'spacecraft_storage.py',
+                            "link_availability": 'radio/links.py',
+                            "receiver_admission": 'radio/reception.py',
                             "receiver_format": '../../experiment/data_transport/reception.py',
                             "trajectory_reader": 'ephemerides.py',
                             "source_trajectory": '../../../physics/spacecraft/trajectory.py',
                             "trajectory_format": '../../science/astrometry/trajectories.py',
                             "observation_masks": '../../science/spacecraft/spacecraft_masks.py',
                             'interval_coverage': '../../../physics/data_transport/coverage.py',
-                            "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'spacecraft_geometry.py',
-                            "wheel_inputs": 'spacecraft_wheels.py', "transmitter_axes": 'transmitter_axes.py',
+                            "trace_contract": 'spacecraft_trace_contract.py', "geometry": 'equipment/geometry.py',
+                            "wheel_inputs": 'equipment/wheels.py', "transmitter_axes": 'radio/transmitter_axes.py',
                             "orientation": '../../../physics/spacecraft/orientation.py', "instrument": 'spacecraft_instrument.py',
                             'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             "ground_drive": '../antenna/ground_drive.py', "antenna_trace": '../antenna/antennaarray.py',
                             "antenna_kinematics": '../../../physics/antenna/antenna.py', "antenna_axis_motion": '../../../physics/antenna/antenna_motion.py',
                             "sky_field": '../../../physics/spacecraft/sky_field.py',
                             "resource_balance": 'spacecraft_resources.py', "thermal_inputs": 'spacecraft_thermal.py',
-                            "battery_inputs": 'spacecraft_battery.py',
-                            "resource_ledger": 'spacecraft_ledger.py', "ledger_contract": '../resource_ledger.py',
+                            "battery_inputs": 'equipment/battery.py',
+                            "resource_ledger": 'equipment/ledger.py', "ledger_contract": '../resource_ledger.py',
                             "execution_metrics": '../../outer/spacecraft/spacecraft_metrics.py',
-                            "downlink_streams": 'spacecraft_downlink.py', "delivery_clock": 'spacecraft_delivery_clock.py',
+                            "downlink_streams": 'radio/downlink.py', "delivery_clock": 'radio/delivery_clock.py',
                             "fifo_clock": '../../../physics/data_transport/fluid_fifo.py', "freshness_inputs": '../../../physics/data_transport/freshness.py',
                             "routine_conditions": '../../../domain/simulation/routine_conditions.py', "condition_feedback": '../routine_monitor.py'}
 
     def configuration_unit(self, path, scenario):
         """Ресурсы КА/SVLBI и явно описанные механические входы certified SOAP."""
         from planner.domain.data.parameter_units import matched_unit
-        from planner.plugins.twin.spacecraft.spacecraft_units import CONFIGURATION_UNITS
+        from planner.plugins.twin.spacecraft.telemetry.units import CONFIGURATION_UNITS
         return matched_unit(path, CONFIGURATION_UNITS)
 
     def failure_model(self):
         """Воздействия КА находятся в L3-плагине; реестр MSB о них не знает."""
-        from planner.plugins.twin.spacecraft import spacecraft_failures
-        return spacecraft_failures
+        from planner.plugins.twin.spacecraft.faults import failures
+        return failures
 
     def recovery_model(self):
         """Подготовка событий spacecraft/SVLBI; общий APS не знает виды отказов."""
-        from planner.plugins.twin.spacecraft import spacecraft_recovery
-        return spacecraft_recovery
+        from planner.plugins.twin.spacecraft.faults import recovery
+        return recovery
 
     def resource_ledger(self, **configuration):
         """Отдельная модель балансов; не выдаёт resource-only расчёт за SOAP dynamics."""
-        from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+        from planner.plugins.twin.spacecraft.equipment.ledger import SpacecraftResourceLedger
         return SpacecraftResourceLedger(**configuration)
 
     def __init__(self, simulator=None, *, artifact_store=None, project_id=None, run_directory=None, pinned_inputs=None, ground_twin=None):
@@ -191,7 +191,7 @@ class SoapTwin:
         self.resource_control_check = None
         self.last_native_result = None
         self.receiver_admissions = None
-        from planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
+        from planner.plugins.twin.spacecraft.faults.failures import SUPPORTED
         self.spec = engine_spec(type(self), "twin", "soap", configuration_units=True, stateful=False, prefix_replay=True,
                                 fault_models=list(SUPPORTED), runtime_inputs=True,
                                 wheel_momenta=True, transition=True, resource_ledger=True, routine_conditions=True, routine_abort="forecast_cut",
@@ -367,19 +367,19 @@ class SoapTwin:
         """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
         self.last_native_result = None
         require_checked(schedule)
-        from planner.plugins.twin.spacecraft.spacecraft_reception import ReceiverAdmissions
+        from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
         reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
                      if self.receiver_admissions is not None else None)
-        from planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
+        from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
         validate_attached_passport(schedule.scenario)
         config = schedule.scenario.config
-        from planner.plugins.twin.spacecraft.spacecraft_wheels import validated_wheel_limits
+        from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
         validate_thermal(schedule.scenario)
-        from planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
+        from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
         validate_battery(schedule.scenario)
-        from planner.plugins.twin.spacecraft.spacecraft_hardware import cryocooler_available
+        from planner.plugins.twin.spacecraft.equipment.hardware import cryocooler_available
         cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
@@ -413,7 +413,7 @@ class SoapTwin:
         # L3 КА: импорт ресурcной модели ленивый. Регистрация SOAP-плагина не
         # навязывает native resource extension пользователю антенного сценария.
         from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-        from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
+        from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
         ephemeris = [row for row in telemetry if row["table"] == "ephemeris"]
         errors = [*output_errors, *geometry_trace(schedule, ephemeris)]
         failed_links = {name for violation in errors for name in violation.activity_ids}
@@ -422,7 +422,7 @@ class SoapTwin:
         if reception is not None and result.ok and not output_errors:
             from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_telemetry
             from planner.plugins.experiment.data_transport.reception import trajectory_geometry_hash
-            from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+            from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
             for data in reception.receivers.values():
                 orbit = trajectory_from_telemetry(schedule, telemetry, telemetry_units(wheel_count, config.get('orientation', {})),
                                                    max_gap_s=data['max_gap_s'])
@@ -433,11 +433,11 @@ class SoapTwin:
                                                                                     receiver_admissions=self.receiver_admissions,
                                                                                     control_check=self.resource_control_check)
         errors.extend(resource_errors)
-        from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import confirm_recovery_execution
-        from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
+        from planner.plugins.twin.spacecraft.faults.dump_feedback import confirm_recovery_execution
+        from planner.plugins.twin.spacecraft.faults.dump_feedback import dump_feedback
         propulsion_errors, realized_durations, momentum_dumps = dump_feedback(schedule, telemetry)
         errors.extend(propulsion_errors)
-        from planner.plugins.twin.spacecraft.spacecraft_transition import action_duration_feedback
+        from planner.plugins.twin.spacecraft.telemetry.transition import action_duration_feedback
         duration_errors, duration_hints, native_durations = action_duration_feedback(schedule, result)
         errors.extend(duration_errors)
         realized_durations.update(duration_hints)
@@ -445,7 +445,7 @@ class SoapTwin:
             errors.append(Violation(name="soap-result", code=error_code(f"SOAP_{result.status.value}"),
                                     message="SOAP не подтвердил полное исполнение последовательности",
                                     observed=[issue.to_dict() for issue in result.issues]))
-        from planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
+        from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_violations
         errors.extend(initial_wheel_violations(payload, limits, schedule.scenario.horizon_s))
         if not any(row["table"] == "telemetry" for row in telemetry):
             errors.append(Violation(name="telemetry-missing", code="1495_TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
@@ -548,7 +548,7 @@ class SoapTwin:
             final["wheel_momenta_nms"] = [native[-1].get(f"rw_{i+1}") for i in range(len(limits))]
             # Скорость самого SOAP учитывает собранный им tensor инерции.
             final["angular_velocity_body_rad_s"] = [native[-1][f"omega_{axis}"] for axis in "xyz"]
-        from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+        from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
         output = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
                              executed_actions=executed, final_state=final, telemetry=[*telemetry, *resource_trace],
                              telemetry_units=telemetry_units(wheel_count, config.get("orientation", {})),
@@ -563,7 +563,7 @@ class SoapTwin:
                                             "Удержание проверяется на выходной сетке SOAP; точность задаётся output_step"])
         from planner.physics.telemetry import soap_position_series
         output.provenance['position_series'] = soap_position_series(schedule.scenario, result.release)
-        from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+        from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
         output = monitor_spacecraft(schedule, output)
         if 'ground_drive' in config:
             from planner.plugins.twin.antenna.antennaarray import AXIS_SAMPLE_UNITS
@@ -576,7 +576,7 @@ class SoapTwin:
         summary = summarize(output)
         output.metrics, output.metric_units = summary['metrics'], summary['metric_units']
         output.provenance['execution_metrics'] = summary['provenance']
-        from planner.plugins.twin.spacecraft.spacecraft_label_sources import sources
+        from planner.plugins.twin.spacecraft.telemetry.label_sources import sources
         output.provenance['label_sources'] = sources(output)
         return output
 

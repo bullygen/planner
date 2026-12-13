@@ -8,6 +8,11 @@ PROPULSION_KINDS = {"momentum_dump", "stabilize_after_dump"}
 DUMP_FAILURE_KIND = 'dump_long_stabilization'
 
 
+def repair_duration(required_s, quantum_s):
+    """Round up a duration for rescheduling. Keep the original value in telemetry."""
+    return math.ceil((required_s - 1e-8) / quantum_s) * quantum_s
+
+
 def stabilization_after_dump(delta_v_mm_s, *, policy):
     """User-declared requirement: offset_s + slope_s_per_mm_s * measured Δv."""
     if type(delta_v_mm_s) not in (int, float) or not math.isfinite(delta_v_mm_s) or delta_v_mm_s < 0:

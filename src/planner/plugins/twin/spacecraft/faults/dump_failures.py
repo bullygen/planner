@@ -1,11 +1,9 @@
 """An explicit changed recovery requirement; native propulsion is still measured by SOAP."""
 
-import math
-
 from planner.domain import DynamicConstraintFeedback
 from planner.physics.spacecraft.propulsion import DUMP_FAILURE_KIND
 from planner.physics.spacecraft.propulsion import compile_events as compile_events
-from planner.physics.spacecraft.propulsion import stabilization_after_dump, stabilization_policies
+from planner.physics.spacecraft.propulsion import repair_duration, stabilization_after_dump, stabilization_policies
 
 KIND = DUMP_FAILURE_KIND
 
@@ -19,5 +17,5 @@ def repair_feedback(schedule):
     for goal in schedule.goals.get_items():
         if goal.name in policies:
             required = stabilization_after_dump(0., policy=policies[goal.name])
-            durations[goal.parameters['stabilization_goal_id']] = math.ceil((required - 1e-8) / quantum) * quantum
+            durations[goal.parameters['stabilization_goal_id']] = repair_duration(required, quantum)
     return DynamicConstraintFeedback(name='dump-stabilization-requirement', realized_durations=durations)

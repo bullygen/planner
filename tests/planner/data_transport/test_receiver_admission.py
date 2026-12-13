@@ -6,7 +6,7 @@ import pytest
 
 from tests.planner.data_transport.reception_cases import reception_case
 from planner.errors import PlannerError
-from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+from planner.plugins.twin.spacecraft.equipment.ledger import SpacecraftResourceLedger
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.experiment.data_transport.reception import receiver_admission
 

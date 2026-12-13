@@ -385,6 +385,6 @@ $$
 
 Исходники: [исполнение сети](../../../../src/planner/plugins/twin/antenna/antennaarray.py),
 [двухосевое движение и слежение](../../../../src/planner/physics/antenna/antenna.py),
-[состояние на отсечке](../../../../src/planner/plugins/twin/antenna/antenna_state.py),
+[состояние на отсечке](../../../../src/planner/plugins/twin/antenna/tracking/state.py),
 [резерв сети](../../../../src/planner/physics/antenna/antenna_network.py),
 [счётчик перенаведений](../../../../src/planner/physics/antenna/antenna_counters.py).

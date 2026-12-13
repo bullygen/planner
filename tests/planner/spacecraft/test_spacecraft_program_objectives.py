@@ -206,7 +206,7 @@ def test_spacecraft_robust_science_loss_keeps_completed_critical_command():
     from planner.runtime.registry import EngineRegistry, engine_spec
     from planner.domain import DynamicConstraintFeedback, TwinRunResult
     from planner.plugins.scheduler.checker import check_schedule
-    from planner.plugins.twin.spacecraft import spacecraft_failures
+    from planner.plugins.twin.spacecraft.faults import failures as spacecraft_failures
     from planner.plugins.twin.uncertainty import assess_ensemble
 
     class LiteralTwin:

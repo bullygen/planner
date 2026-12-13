@@ -37,8 +37,8 @@ class SpacecraftResourceLedger:
             raise PlannerError("RESOURCE_LEDGER_UNSUPPORTED", "Этот ledger относится к КА/КРСДБ")
         if any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check)):
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Sink/check должны быть вызываемыми")
-        from planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
-        from planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
+        from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
+        from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
         validate_attached_passport(schedule.scenario)
         validate_battery(schedule.scenario)
@@ -133,7 +133,7 @@ class SpacecraftResourceLedger:
         units = {key: "J" if key.endswith("_j") else "byte" for key in totals}
         units.update(samples="1", retained_samples="1", violation_records="1", retained_violation_records="1")
         units.update({"summary." + key: unit for key, unit in list(units.items())})
-        from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+        from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
         units.update({"final_state." + key: unit for key, unit in telemetry_units(0, {}).items() if key in final})
         return ResourceLedgerReport(status, final, summary, coverage, units,
                                     tuple(violation.to_dict() for violation in violations))

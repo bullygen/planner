@@ -50,7 +50,7 @@ def observation_speed(execution, records):
     physical = [a for a in execution.executed_actions if a.kind == 'science_scan']
     physical_ids = {a.name for a in physical}
     scans = sorted((a for a in physical if a.name in ids), key=lambda a: a.start_s)
-    from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+    from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
     planned = [a for a in [*completed_history_actions(execution.schedule.scenario), *execution.schedule.actions] if a.kind == 'science_scan']
     starts = [a.start_s for i, a in enumerate(scans) if i == 0 or a.target_id != scans[i - 1].target_id]
     switches = np.diff(starts)

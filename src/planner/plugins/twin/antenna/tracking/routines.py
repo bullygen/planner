@@ -5,7 +5,7 @@ import math
 from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
 from planner.domain import Violation
 from planner.errors import PlannerError
-from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+from planner.plugins.twin.antenna.tracking.state import forecast_state_reader
 from planner.plugins.twin.routine_monitor import before_cut
 from planner.plugins.twin.routine_monitor import termination_violation
 
@@ -19,7 +19,7 @@ def tracking_reader(scenario, action, initial_reader, *, trajectories=None):
     from planner.physics.astrometry.geometry import eop_values
     stations = {s["station_id"]: s for s in scenario.config["stations"]}
     sources = {s["source_id"]: s for s in scenario.config["sources"]}
-    from planner.plugins.twin.antenna.antenna_state import _directions
+    from planner.plugins.twin.antenna.tracking.state import _directions
     directions=_directions(scenario,trajectories)
     sources.update({name:{'source_id':name} for name,_ in directions})
     eop = eop_values(scenario.config)

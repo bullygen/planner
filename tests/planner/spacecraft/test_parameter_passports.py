@@ -231,7 +231,7 @@ def test_l3_rechecks_changed_values_before_resource_or_native_execution(consumer
 
 
 def test_changed_passport_hash_and_missing_binding_are_not_accepted():
-    from planner.plugins.twin.spacecraft.spacecraft_passport import validate_attached_passport
+    from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
     current = attach_passport(intent(), registry_product(device_registry()))
     current.scenario.config["parameter_registry"]["revision"] += 1
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):

@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from planner.errors import PlannerError
-from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK, delivery_clock
+from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK, delivery_clock
 
 
 def configure_delivery_routes(intent, routes, *, readout_policy=None):

@@ -14,7 +14,7 @@ def describe_antenna_input(intent):
     """
     scene = intent.scenario
     from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
-    from planner.plugins.twin.antenna.state_conditions import antenna_state_sources
+    from planner.plugins.twin.antenna.tracking.state_conditions import antenna_state_sources
     objects = []
     try:
         from planner.plugins.experiment.antenna.instruments import instrument_definitions

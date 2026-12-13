@@ -22,7 +22,7 @@ from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import RESUL
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import check_transition
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_request
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_schema
-from planner.plugins.twin.spacecraft.spacecraft_transition import action_duration_feedback
+from planner.plugins.twin.spacecraft.telemetry.transition import action_duration_feedback
 from planner.storage.local_project_store import ProjectStore, file_digest
 
 

@@ -22,7 +22,7 @@ from planner.physics.antenna.antenna import (
 )
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values, source_coordinates
-from planner.plugins.twin.antenna.antenna_execution import completed_history_actions, execution_checkpoint
+from planner.plugins.twin.antenna.tracking.execution import completed_history_actions, execution_checkpoint
 from planner.ports.execution.measurements import measured_engine_method
 from planner.runtime.engines.implementation import engine_spec
 
@@ -159,7 +159,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
             states.update(pending)
             trace.extend(pending_trace)
             executed.append(action.clone())
-    from planner.plugins.twin.antenna.antenna_routines import monitor_antenna
+    from planner.plugins.twin.antenna.tracking.routines import monitor_antenna
     return monitor_antenna(schedule, violations, trace, states, executed, trajectories=trajectories,
                            assessment=condition_assessment)
 
@@ -169,7 +169,7 @@ class AntennaTwin:
 
     SCENARIOS = ('antennaarray',)
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
-    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'antenna_routines.py',
+    IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'tracking/routines.py',
                             'instruments': '../../experiment/antenna/instruments.py', 'recorder':'station_recording.py',
                             'instrument_measurement_contract': '../../../domain/simulation/science.py',
                             'event_time': '../../../physics/astrometry/time.py',
@@ -177,7 +177,7 @@ class AntennaTwin:
                             'source_trajectory': '../../../physics/spacecraft/trajectory.py',
                             'trajectory_format': '../../science/astrometry/trajectories.py',
                             "label_sources": 'antenna_label_sources.py', "label_contract": '../label_sources.py',
-                            "routine_conditions": '../../../domain/simulation/routine_conditions.py', "state_reader": 'antenna_state.py',
+                            "routine_conditions": '../../../domain/simulation/routine_conditions.py', "state_reader": 'tracking/state.py',
                             "condition_feedback": '../routine_monitor.py', "drive_counters": '../../../physics/antenna/antenna_counters.py',
                             "antenna_geometry": '../../../physics/antenna/antenna.py', "horizon_mask": '../../../physics/antenna/antenna_horizon.py',
                             "execution_measurements": '../../../ports/execution/measurements.py',

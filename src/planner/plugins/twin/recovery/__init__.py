@@ -165,7 +165,7 @@ def assess_recovery(schedule, registry, configuration, *, control=None, progress
             progress({'completed': len(rows), 'total': len(cases), 'case': case['name']})
     details, metrics, units = degradation.summarize(rows, specs, alpha=configuration.get('cvar_alpha', .95),
                                                   probabilities=configuration.get('quantiles', [.05, .5, .95]))
-    from planner.plugins.twin.failure_comparison import group as comparison_group, report as comparison_report
+    from planner.plugins.twin.failures.comparison import group as comparison_group, report as comparison_report
     comparison = comparison_report(schedule_hash(schedule), 'finite_weighted_event_scenarios', specs,
         [comparison_group(row['case'], row['weight'], [row], specs, success_field='repair_success') for row in rows])
     return {'schema': 'recovery-1.0', 'estimator': 'finite_weighted_event_scenarios', 'samples': rows,

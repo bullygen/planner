@@ -80,8 +80,8 @@
 | --- | ---: | ---: | ---: |
 | [Внешний пакет SOAP](spacecraft/soap_adapter/src/soap_adapter/) | 22 | 0 | 0 |
 | [Физика антенны](../src/planner/physics/antenna/) | 6 | 5 | 0 |
-| [L3 антенны](../src/planner/plugins/twin/antenna/) | 13 | 11 | 7 |
-| [L3 КА вместе с внутренним адаптером](../src/planner/plugins/twin/spacecraft/) | 37 | 35 | 20 |
+| [L3 антенны](../src/planner/plugins/twin/antenna/) | 14 | 11 | 7 |
+| [L3 КА вместе с внутренним адаптером](../src/planner/plugins/twin/spacecraft/) | 41 | 35 | 20 |
 
 Пять физических модулей антенны используют общую ошибку APS. Для самостоятельного пакета потребуется также отделить расчёт направления и контроль вычислительного бюджета в [antenna.py](../src/planner/physics/antenna/antenna.py). Если переносить весь L3, придётся также отделить цели, расписание и результат исполнения.
 

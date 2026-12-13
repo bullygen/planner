@@ -94,7 +94,7 @@ class IntentEvaluationFamily:
         if execution is not None and execution.success:
             scopes.append('model_feasible')
             checks['dynamics'] = {'status': 'VALID', 'source_ref': reference}
-            from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+            from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
             native = native_evidence(execution)
             if native['status'] == 'SUCCESS' and native['binary_hash'] and native['inputs_unchanged']:
                 scopes.append('SOAP_dynamic')

@@ -129,7 +129,7 @@ def readout_routes(flows, group, clock, *, readout_policy=None):
     скоростям чтения группы. Без этого явного правила содержимое нескольких
     независимых потоков остаётся неизвестным, даже при известных объёмах.
     """
-    from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import station_clock
+    from planner.plugins.twin.spacecraft.radio.delivery_clock import station_clock
     selected = sorted((flow for flow in flows if flow['rates_bytes_s'][group] > 0), key=lambda flow: flow['flow_id'])
     if not selected:
         return []

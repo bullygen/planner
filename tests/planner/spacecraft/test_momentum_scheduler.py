@@ -143,7 +143,7 @@ def test_session_defers_future_requests_and_preserves_previous_dump_constraints(
 
 
 def test_initial_limit_uses_input_before_first_native_output():
-    from planner.plugins.twin.spacecraft.spacecraft_wheels import initial_wheel_violations
+    from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_violations
     from tests.planner.fixtures.propulsion import automatic_demo_intent
     source = automatic_demo_intent()
     payload = source.scenario.config["soap_payload"]

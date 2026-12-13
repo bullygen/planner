@@ -163,7 +163,7 @@ min gap не применяется к виртуальным точкам 0 и 
 
 def schedule_visit_violations(schedule):
     """Проверить будущее вместе с исполненной историей, включая границы repair."""
-    from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+    from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
     from planner.domain.models import Violation
     actions = schedule.actions
     if schedule.scenario.scenario == 'antennaarray':

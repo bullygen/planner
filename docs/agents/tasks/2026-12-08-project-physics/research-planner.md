@@ -16,13 +16,6 @@
 | `science/spacecraft` | 18 / 9 | `reduction` для spectral_radiometer и reference_subtraction. `coverage` для masks, delivery, solar_disk. Пакеты `catalogue_inputs` с catalogue_identity и `spacecraft_observations` с programs. Сохранить отложенный импорт SolarDiskTrace. |
 | Обучение, `data` | 11 / 8 | `generation_steps` для production, sampling, rollouts. Контракты со схемами оставить рядом с schemas. |
 | Обучение, `workflow` | 10 / 7 | `selection` для active_learning, active_criteria, active_evidence. |
-| `twin` | 15 / 9 | `failures` для fault_dispatch, failure_comparison, failure_comparison_task, parameter_sampling. `recovery` сделать пакетом с recovery_tasks. |
-| `twin/antenna` | 13 / 9 | `tracking` для execution, state, routines, state_conditions. |
-| `twin/spacecraft` | 34 / 9 | `radio` для receiver_modes, delivery_clock, downlink, link_views, links, reception, transmitter_axes. `equipment` для battery, geometry, hardware, propulsion, wheels, ledger. `faults` для dump_feedback, dump_failures, failures, parameter_failures, recovery. `telemetry` для label_sources, passport, routine_monitor, transition, units, state_conditions, transition_tasks. |
-
-## Где можно убрать повторы
-
-* В [repair_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_failures.py) и [dump_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_feedback.py) совпадает округление длительности вверх с допуском 1e-8. Оставить одну функцию округления. До исполнения расчёт использует нулевое изменение скорости, после него использует измерение SOAP. Это разные физические входы.
 
 ## Что проверять при переносе
 
@@ -38,5 +31,5 @@
 
 ## Выполнение пункта Р1 для planner
 
-1. Исполнитель плагинов отдельно переносит L3, L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
+1. Исполнитель плагинов отдельно переносит L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
 2. Ведущий сверяет sdist, wheel и editable, запускает обе проверки границ пакетов из [пункта Р1](plan.md), пересчитывает дерево и строки. Закрепляет правило в AGENTS.md.

@@ -5,7 +5,7 @@ import math
 from planner.errors import PlannerError
 from planner.physics.data_transport.coverage import complete_receipt_time, received_intervals
 from planner.plugins.science.spacecraft.spacecraft_masks import intersect
-from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import ROUTED_CLOCK
+from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK
 
 
 def _receiver(clock, requested):

@@ -22,7 +22,7 @@ from planner.plugins.science.spacecraft import spacecraft_masks as masks
 from planner.plugins.science.spacecraft import spacecraft_programs as programs
 from planner.plugins.science.svlbi_image_metrics import image_fidelity
 from planner.plugins.science.svlbi_records import geometry_record, RECORD_SCHEMA, RECORD_UNITS
-from planner.plugins.twin.spacecraft.spacecraft_links import station_intervals
+from planner.plugins.twin.spacecraft.radio.links import station_intervals
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import source_coordinates
 from planner.physics.statistics.statistics import covariance_matrix
@@ -256,10 +256,10 @@ class VisibilityObservationEngine:
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py',
                             'ariadna_inputs': 'astrometry/ariadna_inputs.py', 'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
-                            'receiver_modes': '../twin/spacecraft/receiver_modes.py',
+                            'receiver_modes': '../twin/spacecraft/radio/receiver_modes.py',
                             'calibration_catalogue': '../../physics/astrometry/calibration.py',
                             'calibration_contract': '../scheduler/spacecraft/calibrations/interferometry.py',
-                            "station_availability": '../twin/spacecraft/spacecraft_links.py',
+                            "station_availability": '../twin/spacecraft/radio/links.py',
                             "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}
 
     observation_assessment = staticmethod(masks.data_assessment)

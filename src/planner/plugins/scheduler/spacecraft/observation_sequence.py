@@ -20,7 +20,7 @@ def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):
     particular calibration order is an explicit scheduling constraint. Calibration
     can serve any declared set of observations, including a single observation.
     """
-    from planner.plugins.twin.spacecraft.receiver_modes import mode_violations
+    from planner.plugins.twin.spacecraft.radio.receiver_modes import mode_violations
     from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_violations
 
     actions = sequence_actions(schedule)

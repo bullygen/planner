@@ -171,7 +171,7 @@ def test_executed_calibration_with_lost_data_is_distinct_from_unexecuted():
     twin = TwinFixture()
     plan = GdsScheduler(twin).plan(program())
     calibration = next(a for a in plan.actions if a.kind == "calibration")
-    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     apply_failures(plan, [{"type": "calibrator_unavailable", "source_ids": [calibration.target_id],
                           "start_s": calibration.start_s, "end_s": calibration.get_end_s()}])
     execution = twin.simulate_nominal(plan)

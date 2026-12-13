@@ -29,7 +29,7 @@ def test_observe_receive_observe_preserves_one_station_history(monkeypatch):
     assert rows[2]["entry_state"]["ready_s"] == rows[1]["end_s"] == 17.0
     assert len(result.final_state) == 3
     assert result.final_state["a"]["az_deg"] == pytest.approx(4.0)
-    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.tracking.state import forecast_state_reader
 
     read = forecast_state_reader(plan, result.telemetry, trajectories={"spacecraft": trajectory})
     assert read(16.0)["states"]["a"]["active_scan_id"] == "contact"

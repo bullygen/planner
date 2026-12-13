@@ -250,7 +250,7 @@ class SpacecraftCallbacks:
         else:
             self.native_evaluations += 1
             result = self.twin.simulate_nominal(checked, scenario.seed)
-            from planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
+            from planner.plugins.twin.spacecraft.faults.recovery import data_violations
             data_errors = data_violations(result)
             from planner.domain.simulation import native_result_view
             native = native_result_view(result.provenance.get("soap_result"))
@@ -269,7 +269,7 @@ class SpacecraftCallbacks:
                 answer["success"] = False
                 self.unconfirmed_statuses.add(computation)
             if evidence or duration_only:
-                from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+                from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
                 answer["evidence"] = native_evidence(result)
             if duration_only:
                 encoded, begin, _ = next(record for record in reversed(records) if record[0] < 0)
@@ -280,7 +280,7 @@ class SpacecraftCallbacks:
                     if ready is not None:
                         answer["sampled_ready_duration_s"] = ready - begin
             if evidence:
-                from planner.plugins.twin.spacecraft.spacecraft_transition import sampled_margins
+                from planner.plugins.twin.spacecraft.telemetry.transition import sampled_margins
                 answer["margins"] = sampled_margins(result, start_s=measurement_start_s)
                 answer["violation_details"] = [v.to_dict() for v in [*result.feedback.violations, *data_errors]]
                 answer["schedule"] = checked.to_dict()

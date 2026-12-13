@@ -11,10 +11,10 @@ from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from planner.plugins.twin.spacecraft import spacecraft_recovery
+from planner.plugins.twin.spacecraft.faults import recovery as spacecraft_recovery
 
 from planner.plugins.twin.recovery import assess_recovery, repair_case
-from planner.plugins.twin.spacecraft.spacecraft_failures import SUPPORTED
+from planner.plugins.twin.spacecraft.faults.failures import SUPPORTED
 from tests.planner.runtime.test_science_degradation import fixture as lab_fixture
 from tests.planner.spacecraft.test_spacecraft_events import context
 
@@ -193,7 +193,7 @@ def test_fifo_loss_before_failure_is_not_recreated_by_full_prefix_replay():
     from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
     from tests.planner.spacecraft.test_spacecraft_data_failures import recording
     from tests.planner.spacecraft.test_spacecraft_data_failures import fault
-    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule()
     plan.actions = [recording('past', 0., 2.), recording('future', 2., 6.)]
@@ -247,7 +247,7 @@ def test_later_hardware_fault_retains_prior_failure_and_fifo_history():
     from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
     from tests.planner.spacecraft.test_spacecraft_data_failures import recording
     from tests.planner.spacecraft.test_spacecraft_data_failures import fault
-    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule(); plan.actions = [recording('scan', 0., 6., ('GP4',))]
     apply_failures(plan, [fault('one_receiver_group_failure', at=2., band='GP4')])

@@ -12,6 +12,7 @@ from pathlib import Path
 from planner.domain import Violation
 from planner.errors import PlannerError
 from planner.physics.astrometry.time import utc_time
+from planner.physics.spacecraft.propulsion import repair_duration
 from planner.physics.units import convert_value
 
 
@@ -54,8 +55,7 @@ def action_duration_feedback(schedule, native):
                                  "measurement_source": "SOAP.OutputInfo.ACTUAL_DURATION"})
             if reported > action.duration_s + duration_roundoff_s(row['start_time_utc'], reported):
                 # Repair резервирует ближайшее целое число базовых квантов.
-                quantum = schedule.scenario.time_quantum_s
-                hints[action.goal_id] = math.ceil((reported - 1e-8) / quantum) * quantum
+                hints[action.goal_id] = repair_duration(reported, schedule.scenario.time_quantum_s)
                 errors.append(Violation(name="native-duration-" + action.name, code="1211_SLEW_DURATION_TOO_SHORT",
                     message="SOAP сообщил срок перенаведения больше выделенного интервала",
                     activity_ids=[action.name], observed=reported, limit=action.duration_s,

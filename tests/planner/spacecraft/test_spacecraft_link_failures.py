@@ -5,8 +5,8 @@ import pytest
 
 from planner.domain import Action
 from planner.errors import PlannerError
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
 from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks

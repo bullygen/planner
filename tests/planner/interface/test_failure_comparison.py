@@ -7,8 +7,8 @@ import pytest
 from planner.domain import EnsembleResult, MissionProject
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.twin.failure_comparison import group, report
-from planner.plugins.twin.failure_comparison_task import comparison_view, FailureComparison
+from planner.plugins.twin.failures.comparison import group, report
+from planner.plugins.twin.failures.comparison_task import comparison_view, FailureComparison
 
 SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
          {'name':'completion','metric':'completion','direction':'max','unit':'1'}]

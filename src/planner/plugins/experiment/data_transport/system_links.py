@@ -5,7 +5,7 @@ from copy import deepcopy
 from planner.domain import ScenarioSnapshot
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import eop_values
-from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import (
+from planner.plugins.twin.spacecraft.radio.delivery_clock import (
     ROUTED_CLOCK,
     delivery_clock,
     station_clock,

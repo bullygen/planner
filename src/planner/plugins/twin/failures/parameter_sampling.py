@@ -11,7 +11,7 @@ from planner.domain.data.parameter_units import prepare_parameters
 from planner.errors import PlannerError
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.units import physical_unit
-from planner.plugins.twin.fault_dispatch import selected_model, validate_faults
+from planner.plugins.twin.failures.dispatch import selected_model, validate_faults
 
 
 def validate_distribution(configuration):

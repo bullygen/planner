@@ -16,15 +16,15 @@ from planner.plugins.science.spacecraft.spacecraft_masks import duration
 from planner.plugins.science.spacecraft.spacecraft_masks import intersect
 from planner.plugins.science.spacecraft.spacecraft_masks import union
 from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
-from planner.plugins.twin.spacecraft.spacecraft_hardware import disabled_bands
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.failures import compile_failures
+from planner.plugins.twin.spacecraft.equipment.hardware import disabled_bands
 from planner.storage.local_project_store import digest
 
 
 def repair_feedback(schedule):
     """Известные проектные сроки; физически измеряемые сроки остаются за L3."""
-    from planner.plugins.twin.spacecraft.spacecraft_dump_failures import repair_feedback as dump_requirements
+    from planner.plugins.twin.spacecraft.faults.dump_failures import repair_feedback as dump_requirements
     return dump_requirements(schedule)
 
 

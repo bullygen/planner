@@ -8,11 +8,11 @@ from tests.planner.antenna.test_antenna_state import checked_plan
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from planner.plugins.twin.antenna.antenna_execution import (
+from planner.plugins.twin.antenna.tracking.execution import (
     completed_history_actions,
     execution_checkpoint,
 )
-from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
 

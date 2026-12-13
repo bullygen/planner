@@ -86,7 +86,7 @@ def test_canonical_request_rejects_unknown_controls(field, value):
 def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_path):
     import shutil
     from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from planner.plugins.twin.spacecraft.spacecraft_transition import native_evidence
+    from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
     from types import SimpleNamespace
     store = ProjectStore(tmp_path / 'data')
     project = store.create('capture')

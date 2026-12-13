@@ -35,8 +35,8 @@ class GdsScheduler:
                             "ground_acquisition": "../../twin/antenna/ground_drive.py",
                             "orbit_sampling": "../../../physics/astrometry/ariadna_sampling.py",
                             "ground_array": '../../science/astrometry/ground_array.py',
-                            "recovery_data": '../../twin/spacecraft/spacecraft_recovery.py',
-                            "dump_requirements": '../../twin/spacecraft/spacecraft_dump_failures.py',
+                            "recovery_data": '../../twin/spacecraft/faults/recovery.py',
+                            "dump_requirements": '../../twin/spacecraft/faults/dump_failures.py',
                             "propulsion_contract": '../../../physics/spacecraft/propulsion.py',
                             "soft_preferences": '../constraints/preferences.py', "preference_contract": '../../../domain/preferences.py',
                             "network_preferences": 'network_preferences.py',
@@ -57,19 +57,19 @@ class GdsScheduler:
                             "observation_goal": '../../experiment/spacecraft/observation_goal.py',
                             "observation_predicates": '../spacecraft/program/predicates.py',
                             "observation_condition_groups": '../../../domain/rules/observation_conditions.py',
-                            "spacecraft_callbacks": '../spacecraft/dynamics/callbacks.py', "antenna_conditions": '../../twin/antenna/antenna_routines.py',
-                            "transition_evidence": '../../twin/spacecraft/spacecraft_transition.py',
+                            "spacecraft_callbacks": '../spacecraft/dynamics/callbacks.py', "antenna_conditions": '../../twin/antenna/tracking/routines.py',
+                            "transition_evidence": '../../twin/spacecraft/telemetry/transition.py',
                             "spacecraft_controls": '../spacecraft/dynamics/controls.py',
                             "concurrent_resources": '../constraints/concurrent_resources.py',
                             "resource_contract": '../../../domain/plans/concurrent_resources.py',
                             "spacecraft_parallel": '../spacecraft/program/parallel.py',
-                            "downlink_streams": '../../twin/spacecraft/spacecraft_downlink.py',
+                            "downlink_streams": '../../twin/spacecraft/radio/downlink.py',
                             "downlink_goals": '../spacecraft/program/downlink.py',
                             'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             "spacecraft_calibration": '../spacecraft/calibrations/options.py',
                             "svlbi_calibration": '../spacecraft/calibrations/interferometry.py',
                             "svlbi_sequence": '../spacecraft/observation_sequence.py',
-                            "svlbi_receivers": '../../twin/spacecraft/receiver_modes.py',
+                            "svlbi_receivers": '../../twin/spacecraft/radio/receiver_modes.py',
                             "roll_contract": '../spacecraft/calibrations/roll.py',
                             "antenna_counters": '../../../physics/antenna/antenna_counters.py',
                             "antenna_geometry": '../../../physics/antenna/antenna.py', "horizon_mask": '../../../physics/antenna/antenna_horizon.py',
@@ -213,7 +213,7 @@ class GdsScheduler:
         for source in source_rows:
             source_coordinates(source)
         if scenario.scenario == "antennaarray":
-            from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+            from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
             checkpoint = execution_checkpoint(scenario)
             if checkpoint and (window is None or window.start_s < checkpoint["resume_s"]):
                 raise PlannerError("ANTENNA_EVENT_WINDOW_INVALID", "Для событийного продолжения нужно окно после окончания торможения", resume_s=checkpoint["resume_s"])

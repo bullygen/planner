@@ -16,7 +16,7 @@ from planner.physics.spacecraft.orientation import orientation_margins
 from planner.physics.spacecraft.orientation import orientation_margins_batch
 from planner.physics.spacecraft.orientation import virk_geometry
 from planner.physics.spacecraft.orientation import virk_geometry_batch
-from planner.plugins.twin.spacecraft.spacecraft_geometry import geometry_trace
+from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
 from tests.fixtures.spacecraft import demo_intent
 
 
@@ -65,7 +65,7 @@ def test_vector_virk_keeps_geodetic_horizon_and_both_mount_branches():
 
 
 def test_l3_preserves_every_sample_and_downlink_on_chunk_boundary(monkeypatch):
-    monkeypatch.setattr('planner.plugins.twin.spacecraft.spacecraft_geometry.GEOMETRY_BATCH_SIZE', 4)
+    monkeypatch.setattr('planner.plugins.twin.spacecraft.equipment.geometry.GEOMETRY_BATCH_SIZE', 4)
     source = demo_intent(exposure_s=3., scan_count=1)
     source.scenario.horizon_s = 8.
     payload = source.scenario.config["soap_payload"]

@@ -10,7 +10,7 @@ from planner.errors import PlannerError
 from planner.operations.workflow import objective_values
 from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
 from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-from planner.plugins.twin.spacecraft.spacecraft_units import telemetry_units
+from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
 from tests.fixtures.spacecraft import demo_intent
 
 
@@ -130,7 +130,7 @@ def test_resource_counters_distinguish_generation_from_recording_after_ssd_failu
     from tests.planner.spacecraft.test_spacecraft_data_failures import recording
     from tests.planner.spacecraft.test_spacecraft_data_failures import fault
     from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
-    from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
+    from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule()
     plan.actions = [recording('data', 0., 6.)]

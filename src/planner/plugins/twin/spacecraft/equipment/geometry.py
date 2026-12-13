@@ -124,6 +124,6 @@ def geometry_trace(schedule, rows):
                 if not schedule.scenario.sandbox:
                     fail("0742_MOUNT_DYNAMICS_UNKNOWN", "Динамический запас привода ВИРК-М не подтверждён", row, action)
     if any('axis_drive' in link.get('mount', {}) for action in downlinks for link in action.parameters.get('ground_links', [])):
-        from planner.plugins.twin.spacecraft.transmitter_axes import tracker_trace
+        from planner.plugins.twin.spacecraft.radio.transmitter_axes import tracker_trace
         errors.extend(tracker_trace(schedule, rows, eop))
     return errors

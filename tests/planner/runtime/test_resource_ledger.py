@@ -9,7 +9,7 @@ from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
 from planner.domain import Action, ExperimentIntent
 from planner.errors import PlannerError
 from planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
-from planner.plugins.twin.spacecraft.spacecraft_ledger import SpacecraftResourceLedger
+from planner.plugins.twin.spacecraft.equipment.ledger import SpacecraftResourceLedger
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
 from planner.plugins.parameter_passports import attach_passport
@@ -95,7 +95,7 @@ def test_full_energy_ledger_includes_efficiencies_and_curtailment(surplus, initi
 
 
 def test_independent_conservation_check_rejects_inconsistent_step_output(monkeypatch):
-    from planner.plugins.twin.spacecraft import spacecraft_ledger
+    from planner.plugins.twin.spacecraft.equipment import ledger as spacecraft_ledger
     actual = spacecraft_ledger.spacecraft_resource_trace
     def corrupted(*args, **kwargs):
         violations, trace, final = actual(*args, **kwargs)

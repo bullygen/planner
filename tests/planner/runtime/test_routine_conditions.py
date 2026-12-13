@@ -39,7 +39,7 @@ def spacecraft_result(condition, phase="abort"):
 
 
 def test_soap_abort_preserves_actual_cut_state_and_only_completed_science():
-    from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+    from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
     condition = rule("charge < 5400", fields={"charge": "battery_charge_ah"}, units={"charge": "C"}, state_source="spacecraft_resources")
     schedule, result = spacecraft_result(condition)
     original = schedule.to_dict()
@@ -56,7 +56,7 @@ def test_soap_abort_preserves_actual_cut_state_and_only_completed_science():
 
 
 def test_dynamic_precondition_is_checked_at_entry_not_last_state():
-    from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+    from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
     condition = rule("charge >= 2", fields={"charge": "battery_charge_ah"}, units={"charge": "A h"}, state_source="spacecraft_resources")
     schedule, result = spacecraft_result(condition, "precondition")
     result = monitor_spacecraft(schedule, result)
@@ -66,7 +66,7 @@ def test_dynamic_precondition_is_checked_at_entry_not_last_state():
 
 
 def test_missing_entry_sample_cannot_be_interpolated_or_treated_as_success():
-    from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+    from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
     schedule, result = spacecraft_result(rule())
     result.telemetry = [row for row in result.telemetry if row.get("table") != "telemetry" or row["time_s"] != 1.]
     with pytest.raises(PlannerError, match="ROUTINE_STATE_UNAVAILABLE"):

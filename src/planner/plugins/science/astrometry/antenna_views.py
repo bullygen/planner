@@ -17,8 +17,8 @@ def draw_schedule(figure, axis, entity, kind, field):
     actions = getattr(schedule, "actions", [])
     history_names, interrupted_names, checkpoint = set(), set(), None
     if getattr(getattr(schedule, "scenario", None), "scenario", None) == "antennaarray":
-        from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
-        from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+        from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
+        from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
         from planner.domain import Action
         checkpoint = execution_checkpoint(schedule.scenario)
         if checkpoint:

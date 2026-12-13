@@ -11,7 +11,7 @@ import math
 from planner.domain import ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
-from planner.plugins.scheduler.spacecraft.propulsion_actions import stabilization_after_dump
+from planner.physics.spacecraft.propulsion import repair_duration, stabilization_after_dump
 
 
 def configuration(intent, quantum, *, window=None):
@@ -216,7 +216,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                         if goal.kind != "stabilize_after_dump":
                             continue
                         duration = measured.get(name, hints.get(name, goal.duration_s))
-                        duration = math.ceil((duration - 1e-8) / quantum) * quantum
+                        duration = repair_duration(duration, quantum)
                         if duration > goal.duration_s + 1e-8:
                             goal.duration_s = duration; changed = True
                     if not changed:

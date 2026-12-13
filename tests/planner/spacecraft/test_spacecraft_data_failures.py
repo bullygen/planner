@@ -7,8 +7,8 @@ from planner.domain import Action, DynamicConstraintFeedback, Goals, Observation
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
-from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
+from planner.plugins.twin.spacecraft.faults.failures import apply_failures
+from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
@@ -226,7 +226,7 @@ def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branc
 def test_abort_snapshot_does_not_import_future_ssd_loss_or_forget_failed_downlink():
     from tests.planner.runtime.test_routine_conditions import spacecraft_result
     from tests.planner.runtime.test_routine_conditions import rule
-    from planner.plugins.twin.spacecraft.spacecraft_routine_monitor import monitor_spacecraft
+    from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
     plan, run = spacecraft_result(rule())  # Abort at t=2, exactly on resource grid.
     config = schedule().scenario.config['resources']
     plan.scenario.config['resources'] = config

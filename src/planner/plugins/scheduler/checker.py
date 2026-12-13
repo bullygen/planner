@@ -48,7 +48,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                                 activity_ids=[action.name] if action else []))
 
     if scenario.scenario == "antennaarray":
-        from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
+        from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
         checkpoint = execution_checkpoint(scenario)
         if checkpoint and checkpoint["resume_s"] > scenario.horizon_s:
             fail("0063_ANTENNA_RECOVERY_OUTSIDE_HORIZON", "Управляемое торможение заканчивается за горизонтом плана")
@@ -105,7 +105,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             fail("0473_GOAL_DUPLICATE", f"Цель {goal.name} исполнена несколько раз")
     errors.extend(resource_policy.violations(result.actions))
     if scenario.scenario in {'spacecraft', 'svlbi'}:
-        from planner.plugins.twin.spacecraft.spacecraft_downlink import duplicate_groups
+        from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
         try:
             duplicate_groups(result.actions, placed=True)
         except PlannerError as error:
@@ -227,7 +227,7 @@ def _check_selected_twin(result, selected_twin, errors, fail):
     twin_result = checked_twin_result(full_rollout(result, scenario.seed), result, expected_hash=identity)
     errors.extend(twin_result.feedback.violations)
     if scenario.scenario in ('spacecraft', 'svlbi'):
-        from planner.plugins.twin.spacecraft.spacecraft_recovery import data_violations
+        from planner.plugins.twin.spacecraft.faults.recovery import data_violations
         errors.extend(data_violations(twin_result))
     if not twin_result.success and not twin_result.feedback.violations:
         fail('1603_TWIN_UNCONFIRMED', 'Цифровой двойник не подтвердил исполнение')

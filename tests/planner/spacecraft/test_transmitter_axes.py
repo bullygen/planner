@@ -5,7 +5,7 @@ import pytest
 
 from planner.domain import Action
 from planner.physics.spacecraft.orientation import virk_geometry_batch
-from planner.plugins.twin.spacecraft.transmitter_axes import tracker_trace
+from planner.plugins.twin.spacecraft.radio.transmitter_axes import tracker_trace
 
 
 @pytest.mark.parametrize(('horizon', 'last_sample'), [(3, 3), (2, 2), (3, 2)])

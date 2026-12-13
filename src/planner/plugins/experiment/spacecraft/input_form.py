@@ -43,10 +43,10 @@ def validate_spacecraft_input(data):
     from planner.physics.astrometry.geometry import eop_values, source_coordinates
     from planner.physics.instrumentation.instrument_bands import cryogenic_groups
     from planner.physics.spacecraft.orientation import validate_orientation_configuration
-    from planner.plugins.twin.spacecraft.spacecraft_battery import validate_battery
-    from planner.plugins.twin.spacecraft.spacecraft_delivery_clock import delivery_clock
+    from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
+    from planner.plugins.twin.spacecraft.radio.delivery_clock import delivery_clock
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-    from planner.plugins.twin.spacecraft.spacecraft_wheels import validated_wheel_limits
+    from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
     from planner.plugins.experiment.spacecraft.system_program import instrument_definitions
     from planner.plugins.experiment.spacecraft.system_transfers import transmitter_definitions
 

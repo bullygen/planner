@@ -43,7 +43,7 @@ def exposure_seconds(schedule, observation, executed_actions=None):
     ids = observation.exposure_actions(schedule)
     history = []
     if schedule.scenario.scenario == 'antennaarray':
-        from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+        from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
         history = completed_history_actions(schedule.scenario)
     planned = {a.name: a for a in [*history, *schedule.actions]}
     if len(ids) != len(set(ids)) or not set(ids) <= planned.keys():
@@ -123,7 +123,7 @@ def _validate_configuration(configuration):
     if (not strata or len({s["name"] for s in strata}) != len(strata) or np.any(probabilities < 0)
             or not np.isfinite(probabilities).all() or not np.isclose(probabilities.sum(), 1., atol=1e-12, rtol=0)):
         raise PlannerError("FAULT_PROBABILITIES_INVALID", "Имена strata уникальны; вероятности несовместных strata дают 1")
-    from planner.plugins.twin.parameter_sampling import validate_distribution
+    from planner.plugins.twin.failures.parameter_sampling import validate_distribution
     validate_distribution(configuration)
 
 
@@ -153,7 +153,7 @@ def fault_variant(schedule, changes, *, remove_failed_stations=False, failures=N
     require_checked(schedule)
     variant = schedule.clone()
     if failures:
-        from planner.plugins.twin.fault_dispatch import selected_model
+        from planner.plugins.twin.failures.dispatch import selected_model
         from planner.runtime.registry import registry_scope
         with registry_scope(registry) as active:
             model = selected_model(variant.scenario, active)
@@ -224,7 +224,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
     require_checked(schedule)
     _validate_configuration(configuration)
     engines = assessment_engines(schedule.scenario, registry, configuration)
-    from planner.plugins.twin.parameter_sampling import prepare_sampling
+    from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
     base, sampling = prepare_sampling(configuration, schedule.scenario, registry, schedule=schedule)
     count = configuration["samples_per_stratum"]
     comparisons = configuration.get('science_degradation', [])
@@ -393,7 +393,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         interval_high += probability * interval[1]
         summary = {"name": stratum["name"], "probability": probability, "successes": successes,
                    "samples": count, "conditional_success_interval": interval}
-        from planner.plugins.twin.failure_comparison import group as comparison_group
+        from planner.plugins.twin.failures.comparison import group as comparison_group
         comparisons_by_stratum.append(comparison_group(stratum['name'], probability, local, comparisons, interval=interval))
         if schedule.scenario.scenario == 'antennaarray':
             from planner.physics.antenna.antenna_network import summarize_network_samples
@@ -415,14 +415,14 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
               "science_enabled": observation is not None,
               "exposure_scope": "L4_selected_observations" if observation is not None else "L3_observation_execution",
               "data_latency": schedule.scenario.config.get("data_latency", {"status": "not_modeled"})}
-    from planner.plugins.twin.failure_comparison import report as comparison_report
+    from planner.plugins.twin.failures.comparison import report as comparison_report
     result['failure_comparison'] = comparison_report(schedule_hash(schedule), 'stratified_monte_carlo', comparisons, comparisons_by_stratum)
     if any(plan['conditional'] for plan in sampling):
         result['sampling_protocol'].update(scheme='stratified_conditional_gaussian_units_v1',
             strata_parameter_transforms=[{'stratum': stratum['name'], 'conditional_override': plan['conditional'],
                 'parameter_transform': plan['prepared'][2]} for stratum, plan in zip(strata, sampling, strict=True)])
     if any(stratum.get('failures') for stratum in strata):
-        from planner.plugins.twin.fault_dispatch import selected_model
+        from planner.plugins.twin.failures.dispatch import selected_model
         result['failure_model_registry'] = selected_model(schedule.scenario, registry).failure_catalogue()
     failures = Counter(code for row in rows for code in set(row["failure_modes"]))
     reference_calls = sum(r['reference_twin_called'] for r in rows)

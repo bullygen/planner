@@ -6,7 +6,7 @@ L4. Отсутствие пригодных данных не приписыва
 
 from collections import Counter, defaultdict
 
-from planner.plugins.twin.antenna.antenna_execution import completed_history_actions
+from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
 from planner.errors import PlannerError
 
 

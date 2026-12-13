@@ -498,7 +498,7 @@ def revise_observations(plan, program, *, name, changes):
 def spacecraft_parameter_fields(product):
     """List the spacecraft model fields with their units and documented values."""
     from planner.plugins.parameters import read_registry
-    from planner.plugins.twin.spacecraft.spacecraft_passport import BINDINGS
+    from planner.plugins.twin.spacecraft.telemetry.passport import BINDINGS
 
     registry = read_registry(product)
     fields = []

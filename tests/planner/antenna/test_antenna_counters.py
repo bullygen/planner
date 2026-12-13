@@ -5,15 +5,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from planner.plugins.twin.antenna.antenna_execution import execution_checkpoint
-from planner.plugins.twin.antenna.antenna_execution import seal_execution
+from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
+from planner.plugins.twin.antenna.tracking.execution import seal_execution
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import initial_drive_state
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.antenna.antenna_counters import count_to_gds
 from planner.plugins.scheduler.antenna.tracking import callbacks
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.antenna.antenna_state import antenna_state_at
+from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 
@@ -99,7 +99,7 @@ def test_event_braking_and_resume_do_not_invent_completed_slew(monkeypatch, at, 
     assert checkpoint['resume_states']['A']['long_slew_count'] == expected
     assert checkpoint['long_slew_thresholds_deg']['A'] == 3.
     # Снимок во время управляемого торможения не прибавляет ещё один slew.
-    from planner.plugins.twin.antenna.antenna_state import forecast_state_reader
+    from planner.plugins.twin.antenna.tracking.state import forecast_state_reader
     state = forecast_state_reader(draft, [])((at + checkpoint['resume_s']) / 2.)['states']['A']
     assert state['long_slew_count'] == expected
     draft.scenario.config['stations'][0]['long_slew_threshold_deg'] = 4.

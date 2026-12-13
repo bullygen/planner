@@ -14,7 +14,7 @@ def describe_spacecraft_input(intent):
     scene = intent.scenario
     from planner.plugins.experiment.spacecraft.system_program import instrument_definitions
     from planner.plugins.experiment.spacecraft.system_transfers import transmitter_definitions
-    from planner.plugins.twin.spacecraft.state_conditions import spacecraft_state_sources
+    from planner.plugins.twin.spacecraft.telemetry.state_conditions import spacecraft_state_sources
     try:
         native = scene.config['soap_payload']['spacecraft']
         if not isinstance(native, dict) or not native:

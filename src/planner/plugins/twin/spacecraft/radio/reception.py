@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.twin.spacecraft.spacecraft_links import channel_bindings
+from planner.plugins.twin.spacecraft.radio.links import channel_bindings
 from planner.plugins.experiment.data_transport.reception import read_receiver_admission
 
 

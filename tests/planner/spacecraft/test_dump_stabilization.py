@@ -4,7 +4,7 @@ import pytest
 
 from planner.domain import Action, ScheduleCandidate, TimeWindow
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import dump_feedback
+from planner.plugins.twin.spacecraft.faults.dump_feedback import dump_feedback
 from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
@@ -140,7 +140,7 @@ def test_action_cannot_weaken_declared_recovery_requirements(field, value):
 
 
 def test_late_pointing_or_block_mask_rejects_science_after_recovery():
-    from planner.plugins.twin.spacecraft.spacecraft_dump_feedback import confirm_recovery_execution
+    from planner.plugins.twin.spacecraft.faults.dump_feedback import confirm_recovery_execution
     schedule = plan(duration=84.)
     rows = telemetry(schedule)
     schedule.scenario.horizon_s = 140.
