@@ -4,17 +4,17 @@
 между его отсчётами значения не интерполируются и пересечения не угадываются.
 """
 
-import ast
 import math
 from copy import deepcopy
 from functools import lru_cache
 
-from planner.domain.rules.expressions import FUNCTIONS, evaluate_expression, validate_expression
+from planner.domain.rules.expressions import FUNCTIONS, evaluate_expression, expression_variables
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter, physical_unit
 from planner.ports.runtime_budget import check_budget
 
 TIME_NAMES = {"start", "duration", "time", "elapsed"}
+PHASES = (("routine_preconditions", "precondition"), ("routine_abort_conditions", "abort"))
 
 
 @lru_cache(maxsize=256)
@@ -26,17 +26,7 @@ def _unit(value):
 @lru_cache(maxsize=256)
 def _names(source):
     """Кэш только синтаксиса, без состояния модели или результатов предиката."""
-    if not isinstance(source, str) or not source or len(source) > 4096:
-        raise PlannerError("ROUTINE_CONDITION_INVALID", "Нужна формула длиной 1–4096 символов")
-    try:
-        return (
-            frozenset(
-                node.id for node in ast.walk(ast.parse(source, mode="eval")) if isinstance(node, ast.Name)
-            )
-            - FUNCTIONS.keys()
-        )
-    except SyntaxError as error:
-        raise PlannerError("ROUTINE_CONDITION_INVALID", "Некорректная формула условия процедуры") from error
+    return expression_variables(source) - FUNCTIONS.keys()
 
 
 def condition_spec(rule, *, sandbox=True):
@@ -78,7 +68,6 @@ def condition_spec(rule, *, sandbox=True):
     source_text = expression.get("source", "")
     if not isinstance(source_text, str):
         raise PlannerError("ROUTINE_CONDITION_INVALID", "Формула должна быть строкой")
-    validate_expression(source_text)
     names = _names(source_text)
     if names - TIME_NAMES - fields.keys():
         raise PlannerError("ROUTINE_CONDITION_INVALID", "Неизвестная переменная в условии процедуры")
@@ -101,12 +90,22 @@ def _convert(source, target):
 
 def condition_value(rule, action, sample, *, sandbox=True):
     """Вычислить bool по одному фактическому отсчёту выбранного источника."""
-    rule, expression, fields, names = condition_spec(rule, sandbox=sandbox)
-    origin = getattr(action, "parameters", {}).get("routine_clock_origin_s", 0.0)
+    return sample_value(condition_spec(rule, sandbox=sandbox), action, sample)
+
+
+def clock_origin(parameters):
+    origin = parameters.get("routine_clock_origin_s", 0.0)
     if type(origin) not in (int, float) or not math.isfinite(origin):
         raise PlannerError(
             "ROUTINE_CLOCK_INVALID", "Начало отсчёта процедуры должно быть конечным числом секунд"
         )
+    return origin
+
+
+def sample_value(spec, action, sample):
+    """Проверить один отсчёт по уже разобранному условию."""
+    rule, expression, fields, names = spec
+    origin = clock_origin(getattr(action, "parameters", {}))
     clock = {
         "start": action.start_s - origin,
         "duration": action.duration_s,
@@ -149,10 +148,7 @@ def condition_inputs(schedule):
     result = []
     for action in schedule.actions:
         goal = goals[action.goal_id]
-        for field, phase in (
-            ("routine_preconditions", "precondition"),
-            ("routine_abort_conditions", "abort"),
-        ):
+        for field, phase in PHASES:
             for rule in goal.parameters.get(field, []):
                 if phase == "precondition" and not rule.get("expression", {}).get("state_fields"):
                     continue
@@ -196,7 +192,8 @@ def validate_condition_assessment(schedule, result):
                 and type(row.get("last_s")) in (int, float)
                 and math.isfinite(row["last_s"])
             ]
-            if events and any(action.get_end_s() > min(events) for action in result.executed_actions):
+            cutoff = min(events, default=None)
+            if cutoff is not None and any(action.get_end_s() > cutoff for action in result.executed_actions):
                 raise PlannerError(
                     "CONDITION_TERMINATION_INVALID",
                     "Действия после отсечки не могут быть выданы за завершённые",
@@ -289,12 +286,9 @@ def first_termination(schedule, samples, *, assessment=None):
         if earliest is not None and action.start_s > earliest["time_s"]:
             break
         goal = goals[action.goal_id]
-        for parameter, phase in (
-            ("routine_preconditions", "precondition"),
-            ("routine_abort_conditions", "abort"),
-        ):
+        for parameter, phase in PHASES:
             for rule in goal.parameters.get(parameter, []):
-                condition_spec(rule, sandbox=schedule.scenario.sandbox)
+                spec = condition_spec(rule, sandbox=schedule.scenario.sandbox)
                 if phase == "precondition" and not rule.get("expression", {}).get("state_fields"):
                     continue  # Временные предусловия уже проверяет общий checker.
                 if assessment is not None:
@@ -312,7 +306,7 @@ def first_termination(schedule, samples, *, assessment=None):
                     }
                     assessment["checks"].append(measured)
                 found, previous = False, -float("inf")
-                for sample in samples(action, rule, phase == "precondition"):
+                for sample in samples(action, deepcopy(rule), phase == "precondition"):
                     check_budget()
                     at_s = sample["time_s"]
                     if (
@@ -333,7 +327,7 @@ def first_termination(schedule, samples, *, assessment=None):
                     found, previous = True, at_s
                     if earliest is not None and at_s > earliest["time_s"]:
                         break
-                    value, context = condition_value(rule, action, sample, sandbox=schedule.scenario.sandbox)
+                    value, context = sample_value(spec, action, sample)
                     if assessment is not None:
                         measured["samples"] += 1
                         if measured["first_s"] is None:

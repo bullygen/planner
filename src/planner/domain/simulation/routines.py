@@ -1,7 +1,6 @@
 """Общие hard guards процедур L2, одинаковые для GDS, ручного и learned плана."""
 
 from copy import deepcopy
-import math
 from types import SimpleNamespace
 
 from planner.domain.models import RoutineDefinition
@@ -123,17 +122,15 @@ def routine_allowed(goal, start_s, *, duration_s=None, sandbox=True):
 Другие физические предусловия требуют сценарного обработчика. Неизвестная
 переменная не получает выдуманного начального состояния/нулевого значения.
 """
-    from planner.domain.simulation.routine_conditions import condition_spec, condition_value
-    origin = goal.parameters.get('routine_clock_origin_s', 0.)
-    if type(origin) not in (int, float) or not math.isfinite(origin):
-        raise PlannerError('ROUTINE_CLOCK_INVALID', 'Начало отсчёта процедуры должно быть конечным числом секунд')
+    from planner.domain.simulation.routine_conditions import clock_origin, condition_spec, sample_value
+    clock_origin(goal.parameters)
     allowed = True
     action = SimpleNamespace(start_s=start_s, duration_s=goal.duration_s if duration_s is None else duration_s,
                              parameters=goal.parameters)
     for rule in goal.parameters.get("routine_preconditions", []):
-        _, _, fields, _ = condition_spec(rule, sandbox=sandbox)
-        if fields:
+        spec = condition_spec(rule, sandbox=sandbox)
+        if spec[2]:
             continue  # Фактическое состояние проверяется физическим provider/L3.
-        result, _ = condition_value(rule, action, {"time_s": start_s, "values": {}, "units": {}}, sandbox=sandbox)
+        result, _ = sample_value(spec, action, {"time_s": start_s})
         allowed = allowed and result
     return allowed
