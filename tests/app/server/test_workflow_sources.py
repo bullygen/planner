@@ -6,6 +6,7 @@ import pytest
 from aps_app.projects.code.managed import generate
 from aps_app.db.schema import revisions
 from aps_app.projects.service import ProjectService
+from aps_app.workspaces.service import Workspaces
 from sqlalchemy import select
 
 from planner.domain import ArtifactRef, DataProduct, EngineProfile, PipelineDefinition
@@ -24,6 +25,73 @@ def workspace(database, tmp_path):
 def graph(name='graph'):
     return PipelineDefinition(name=name, profile=EngineProfile(name='explicit'), steps={
         'stable': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
+
+
+def test_hosted_write_cannot_add_a_second_workflow(workspace):
+    service, project, revision = workspace
+    first = service.configure(project, 'work', 'owner', base_revision=revision, entity=graph('observing'))
+    result = service.configure(project, 'work', 'owner', base_revision=first['revision'],
+                               entity=graph('another'), source_origin='observing')
+    assert result['status'] == 'invalid', result
+    assert result['code'].endswith('_SOURCE_NAME_MISMATCH')
+    latest = service.read(project, 'work', 'owner')
+    assert latest['revision'] == first['revision'] and latest['active_workflow'] == 'observing'
+    assert set(latest['project']['items']) == {'metadata', 'observing'}
+
+
+def test_processing_form_is_a_world_setting_and_does_not_replace_the_board(workspace):
+    from planner.plugins.experiment.forms.workflow import processing_input_form
+
+    service, project, revision = workspace
+    service.plugins = None
+    form = processing_input_form().draft
+    form['provenance']['input_form'] = 'analysis_workflow'
+    form['name'] = 'channel'
+    processing = service.configure(project, 'work', 'owner', base_revision=revision, entity=form)
+    assert processing['status'] == 'accepted', processing
+    saved = service.read(project, 'work', 'owner')
+    assert saved['active_workflow'] is None
+    changes, _ = Workspaces(service)._prepared_changes(saved['project']['items'], [graph()], lambda _: None)
+    assert changes[0]['state'] == 'new'
+    board = service.configure(project, 'work', 'owner', base_revision=processing['revision'], entity=graph())
+    assert board['status'] == 'accepted', board
+    fake = dict(form, name='fake', steps=graph()['steps'])
+    assert service.configure(project, 'work', 'owner', base_revision=board['revision'], entity=fake)['status'] == 'invalid'
+    proposal = service.propose(project, 'owner', branch='work', revision=board['revision'],
+                               title='Processing', request_key='processing')
+    service.decide_review(project, 'owner', proposal['id'], action='accept', expected_target=revision)
+    merged = service.read(project, 'main', 'owner')
+    assert merged['active_workflow'] == 'graph'
+    assert merged['project']['items']['channel']['steps'] == form['steps']
+
+
+def test_review_cannot_merge_two_first_workflows_with_different_names(workspace):
+    service, project, revision = workspace
+    service.fork(project, revision, 'alternative', 'owner')
+    proposals = []
+    for branch in ('work', 'alternative'):
+        first = service.configure(project, branch, 'owner', base_revision=revision, entity=graph(branch))
+        proposals.append(service.propose(project, 'owner', branch=branch, revision=first['revision'],
+                                         title=branch, request_key=branch))
+    accepted = service.decide_review(project, 'owner', proposals[0]['id'], action='accept', expected_target=revision)
+    target = accepted['result_revision']
+    assert service.review_preview(project, 'owner', proposals[1]['id'])['conflicts'] == ['alternative']
+    with pytest.raises(PlannerError, match='REVIEW_CONFLICT'):
+        service.decide_review(project, 'owner', proposals[1]['id'], action='accept', expected_target=target)
+    assert service.read(project, 'main', 'owner')['revision'] == target
+
+
+def test_prepared_snapshots_can_introduce_only_the_first_workflow(workspace):
+    service, project, revision = workspace
+    preparation = Workspaces(service)
+    def states(revision):
+        items = service.read(project, 'work', 'owner', revision=revision)['project']['items']
+        changes, _ = preparation._prepared_changes(items, [graph('first'), graph('extra')], lambda _: None)
+        return [item['state'] for item in changes]
+
+    assert states(revision) == ['new', 'conflict']
+    accepted = service.configure(project, 'work', 'owner', base_revision=revision, entity=graph('first'))
+    assert states(accepted['revision']) == ['unchanged', 'conflict']
 
 
 def test_current_workflow_uses_revisions_instead_of_named_copies(workspace):

@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 import httpx
-from planner.client import RemotePlanner
+from planner.client import RemoteError, RemotePlanner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture_api import credential
@@ -19,9 +19,16 @@ def run(url, project, revision):
                 url, project_id=project, token=token, allow_insecure=True, timeout=20) as remote:
             options = {'bindings': {'input': 'python-input'}, 'request_key': 'second-account'}
             first = remote.submit_pipeline('work', revision, 'workflow', **options)
+            try:
+                remote.submit_pipeline('work', revision, 'workflow', bindings={'input': 'input'}, request_key='wrong-input')
+            except RemoteError as error:
+                assert error.code == '1253_SOURCE_BINDINGS_MISMATCH', error
+            else:
+                raise AssertionError('The server accepted a different input for a saved program')
             retry = remote.submit_pipeline('work', revision, 'workflow', **options)
             assert retry.job_id == first.job_id and first.wait(timeout=18)['status'] == 'COMPLETE'
             result = first.result()
+            assert result['revision'] == first.revision
             print(json.dumps({'job': first.job_id, 'revision': first.revision, 'value': result['result']['data']['steps']['step_1']['output']['value']}))
 
 

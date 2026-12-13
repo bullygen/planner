@@ -6,6 +6,7 @@ import time
 
 from sqlalchemy import update
 
+from aps_app.projects.code import board_workflow
 from aps_app.projects.code.managed import generate, source_hash
 from aps_app.projects.code.preparation.outputs import MAX_BYTES, document as prepared_document
 from aps_app.db.schema import branches, workspaces
@@ -201,7 +202,7 @@ class PreparedInputs(GeneratorControls):
     @staticmethod
     def _prepared_changes(current, entities, source_guard):
         allowed = configurable_types()
-        has_workflow = any(item['type'] == 'PipelineDefinition' for item in current.values())
+        has_workflow = any(map(board_workflow, current.values()))
         changes, normalized = [], []
         for row in entities:
             source_guard(row)
@@ -211,7 +212,7 @@ class PreparedInputs(GeneratorControls):
                 raise PlannerError('PREPARATION_INVALID', 'Некорректная конфигурация', object_name=row.get('name')) from error
             previous = current.get(row['name'])
             state = 'new' if previous is None else 'unchanged' if digest(previous) == digest(entity) else 'conflict'
-            if row['type'] == 'PipelineDefinition' and state == 'new':
+            if board_workflow(entity) and state == 'new':
                 state = 'conflict' if has_workflow else 'new'
                 has_workflow = True
             changes.append({'name': row['name'], 'type': row['type'], 'state': state, 'sha256': digest(entity)})
@@ -290,7 +291,7 @@ class PreparedInputs(GeneratorControls):
                             response = planner.configure(snapshot, entity=entity, raise_on_error=False)
                             if not response.ok:
                                 raise PlannerError('CONFIGURATION_INVALID', 'MSB отклонил подготовленную конфигурацию', object_name=entity['name'])
-                            if entity['type'] == 'PipelineDefinition':
+                            if board_workflow(entity):
                                 graphs.append(generate(snapshot.get_item(entity['name']).to_dict()).document() | {'generated_from_snapshot': True})
                         actual = snapshot.get_item(entity['name']).to_dict()
                         documents[entity['name']] = document['producer'] | {'format_id': 'aps-prepared-origin-1.0',

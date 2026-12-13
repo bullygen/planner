@@ -1,10 +1,21 @@
 import type {RJSFSchema} from '@rjsf/utils';
+import type {Edge, Node} from '@xyflow/react';
 import {distinctTitles, readableName} from '../../ide_extension/presentation.cjs';
 export {distinctTitles, projectLabels, readableName, technicalField, shownJson} from '../../ide_extension/presentation.cjs';
 
 export function stepLabel(id: unknown, fallback = 'Шаг') {
   const match = typeof id === 'string' && /^@?step_([1-9]\d*)$/.exec(id);
   return match ? 'Шаг ' + match[1] : readableName(id, fallback);
+}
+
+export function boardEdges(nodes: Node[], edges: Edge[]) {
+  const names = new Map(nodes.map(node => [node.id, readableName(node.data.label, 'Объект').replace(/\s+/g, ' ')]));
+  const visible = edges.filter(edge => names.has(edge.source) && names.has(edge.target));
+  for (const edge of visible) {
+    const ends = names.get(edge.source) + ' и ' + names.get(edge.target);
+    edge.ariaLabel ??= [ends, readableName(edge.label, '')].filter(Boolean).join(', ');
+  }
+  return visible;
 }
 
 export function inputFilename(name: string) {

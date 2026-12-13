@@ -65,7 +65,7 @@ try {
       await page.getByText('Добавить конфигурацию', { exact: true }).click();
     if (mode === '--forms') {
       await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
-      await page.getByLabel('Имя версии обработки', { exact: false }).fill('processing_form');
+      await page.getByLabel('Название обработки', { exact: false }).fill('processing_form');
       await page.getByLabel('Название канала', { exact: false }).fill('explicit_nominal_channel');
       await page.getByRole('button', { name: 'Сохранить конфигурацию', exact: true }).click();
       await expect(page.getByRole('option', { name: 'processing_form', exact: true })).toBeAttached();
@@ -73,14 +73,17 @@ try {
       await page.getByLabel('Форма конфигурации').selectOption('input:experiment_system');
       await expect(page.locator('.rjsf')).toContainText('Состав и связи эксперимента');
       await expect(page.locator('.rjsf')).not.toContainText('Форма недоступна');
+      const processing = page.getByLabel('Обработка результата', { exact: true });
+      await processing.selectOption({label:'processing_form'});
+      await expect(processing).toHaveValue(JSON.stringify('processing_form'));
       await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
-      await page.getByLabel('Имя версии обработки', { exact: false }).fill('unfinished_form');
+      await page.getByLabel('Название обработки', { exact: false }).fill('unfinished_form');
       await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
       await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
         await page.getByText('Добавить конфигурацию', { exact: true }).click();
-      await expect(page.getByLabel('Имя версии обработки', { exact: false })).toHaveValue('unfinished_form');
+      await expect(page.getByLabel('Название обработки', { exact: false })).toHaveValue('unfinished_form');
     }
     await page.getByLabel('Форма конфигурации').selectOption('');
     async function saveInput(name, value) {
@@ -95,7 +98,7 @@ try {
     }
     if (mode === '--concurrent') await saveInput('python-input', 9);
     await saveInput('input', 4);
-    await page.getByLabel('Объект', { exact: true }).selectOption('input');
+    await page.getByLabel('Объект', { exact: true }).selectOption(mode === '--concurrent' ? 'python-input' : 'input');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
     await page.getByRole('button', { name: 'inspect Вход: object. Результат: object', exact: true }).click();
@@ -107,6 +110,7 @@ try {
       await expect(page.locator('.connection-check')).toContainText('COMPATIBLE');
     }
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
+    await expect(page.locator('.canvas .react-flow__edge')).toHaveAttribute('aria-label', /Шаг 1 inspect/);
     async function saveCalculations() {
       const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
       await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
@@ -124,6 +128,8 @@ try {
     }
     const first = await readBranch();
     assert.equal(first.active_workflow, 'workflow');
+    if (mode === '--forms')
+      assert.equal(first.project.items.processing_form.steps.analysis.channels[0].channel_id, 'explicit_nominal_channel');
     assert.equal(first.revision, (await firstSave.json()).revision);
     if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
@@ -157,8 +163,23 @@ try {
       await page.getByRole('button', { name: 'Показать блок на доске', exact: true }).click();
       await expect(page.locator('.react-flow__node')).toHaveCount(2);
       const field = page.getByLabel('get (JSON)', { exact: true });
+      const preview = request => request.method() === 'POST' && request.url().endsWith('/live-preview');
+      if (mode === '--workspace') {
+        await page.route('**/live-preview', async route => {
+          if (preview(route.request())) {
+            await expect(page.getByRole('button', {name:'Сохранить вычисления', exact:true})).toBeDisabled();
+          }
+          await route.continue();
+        });
+      }
+      const sending = mode === '--workspace' && page.waitForRequest(preview);
       await field.fill('"name"');
+      if (sending) await sending;
       const edit = await saveCalculations();
+      if (sending) {
+        await page.unroute('**/live-preview');
+        assert.ok((await (await sending).response())?.ok());
+      }
       const second = await readBranch();
       assert.equal(edit.request().postDataJSON().source_origin, first.active_workflow);
       assert.equal(second.active_workflow, first.active_workflow);
@@ -198,18 +219,22 @@ try {
         finally { lossCount++; finishLoss(); }
       });
     }
-    let paired;
+    let paired, browserRevision;
     if (mode === '--concurrent') {
-      const projects = await (await context.request.get(url + '/api/v1/projects')).json();
-      const project = projects.find(p => p.title === 'Browser route').id;
+      if (await objects.getAttribute('aria-selected') !== 'true') await objects.click();
+      await page.getByLabel('Объект', { exact: true }).selectOption('input');
+      await page.getByRole('button', { name: 'Изменить вход', exact: true }).click();
+      browserRevision = (await (await saveCalculations()).json()).revision;
+      assert.notEqual(browserRevision, first.revision);
+      assert.equal((await readBranch()).active_workflow, first.active_workflow);
+      const project = first.project_id;
       const root = url + '/api/v1/projects/' + project;
       const session = await (await context.request.get(url + '/api/session')).json();
       const grant = await context.request.put(root + '/members/route-other', {
         headers: {'X-CSRF-Token':session.csrf_token}, data:{role:'operator'},
       });
       assert.equal(grant.status(), 200, await grant.text());
-      const branch = await (await context.request.get(root + '/branches/work')).json();
-      paired = promisify(execFile)(python, ['-I', 'tests/app/web/concurrent_client.py', url, project, branch.revision],
+      paired = promisify(execFile)(python, ['-I', 'tests/app/web/concurrent_client.py', url, project, first.revision],
         { timeout: 28000 }).then(({stdout}) => JSON.parse(stdout), error => ({error: String(error)}));
     }
     await page.getByRole('button', { name: 'Запустить', exact: true }).click();
@@ -250,7 +275,8 @@ try {
       const browserId = result.manifest.name;
       assert.notEqual(browserId, sdk.job);
       assert.deepEqual(runs.runs.map(r => r.id).sort(), [browserId, sdk.job].sort());
-      assert.equal(result.revision, sdk.revision);
+      assert.equal(result.revision, browserRevision);
+      assert.equal(sdk.revision, first.revision);
       assert.deepEqual(sdk.value, {value:9});
       assert.deepEqual(result.result.data.steps.step_1.output.value, {value:4});
       const events = await (await context.request.get(projectRoot + '/events')).json();
@@ -264,7 +290,7 @@ try {
         headers: {'X-CSRF-Token':session.csrf_token}
       });
       assert.equal(revoked.status(), 200, await revoked.text());
-      console.log('Browser + RemotePlanner:', browserId, sdk.job, 'revision', sdk.revision);
+      console.log('Browser', browserId, result.revision, 'RemotePlanner', sdk.job, sdk.revision);
     }
     if (['--source', '--workspace'].includes(mode) && !result.manifest.provenance.experiment_revision.workflow_source?.source_hash)
       throw new Error('Worker result did not preserve the pinned workflow source');

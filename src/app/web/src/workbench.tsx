@@ -4,7 +4,7 @@ import AuthoringLibrary, {FieldValue, type ProfileRef} from './world/authoring-l
 import WorldSource, {type PhysicalChanges} from './world/world-source.tsx';
 import {useWorkspacePreview,type BoardDraft} from './workspace/workspace-preview.ts';
 import './workbench-vendors.css';
-import { downloadText, projectLabels, stepLabel, readableName, shownJson, technicalField } from './presentation.ts';
+import { boardEdges, downloadText, projectLabels, stepLabel, readableName, shownJson, technicalField } from './presentation.ts';
 import { Activity, createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent, IDockviewPanelProps } from 'dockview-react';
@@ -133,8 +133,7 @@ function Canvas() {
   const graph = useMemo(() => {
     const view = overview ?? graphWindow(fullGraph, page);
     const verbs = new Set(Object.values(work.runtime?.catalogue.operations ?? {}).map(row => row.contract.operation));
-    const result = { nodes: view.nodes, edges: view.edges };
-    result.nodes = result.nodes.map(node => {
+    const nodes = view.nodes.map(node => {
       const step = work.pipeline.steps[node.id];
       const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
       const input = work.branch.project.items?.[work.bindings[node.id]];
@@ -156,14 +155,14 @@ function Canvas() {
         input: step ? portLabel(op?.input_port) : null,
         output: step ? portLabel(op?.output_port) : input && portLabel({types:[input.type],formats:typeof input.format_id==='string'?[input.format_id]:[]}) } };
     });
-    const edgeIds = new Set(result.edges.map(edge => edge.id));
-    result.edges = result.edges.map(edge => {
+    const edgeIds = new Set(view.edges.map(edge => edge.id));
+    const edges = view.edges.map(edge => {
       const pair = edge.source + ':' + edge.target;
       const combined = edgeIds.has('data:' + pair) && edgeIds.has('order:' + pair);
       return { ...edge, sourceHandle: 'result', targetHandle: 'obj', labelStyle:overview ? {fontSize:14} : undefined, label: combined
         ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
     });
-    return result;
+    return { nodes, edges: boardEdges(nodes, edges) };
   }, [overview, fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch, work.worldActions.labelFor]);
   const outside = useMemo(() => {
     if (!grouped || !work.selected) return [];
@@ -233,9 +232,14 @@ function MainBoard({api}: IDockviewPanelProps) {
   </>;
 }
 
+function boardWorkflow(item: Entity) {
+  return item.type === 'PipelineDefinition' && (item.provenance as {input_form?:string} | undefined)?.input_form !== 'analysis_workflow';
+}
+
 function Palette() {
   const work = useWork();
   const {labelFor}=work.worldActions;
+  const inputs = Object.values(work.branch.project.items ?? {}).filter(item => !boardWorkflow(item));
   const [search, setSearch] = useState('');
   const [object, setObject] = useState('');
   const [alias, setAlias] = useState('input');
@@ -258,11 +262,11 @@ function Palette() {
   return <section className="panel-content">
     {work.boardMode === 'world' && <><WorldPalette actions={work.worldActions} /><AuthoringLibrary world={work.worldActions} save={(entity,profile)=>work.saveEntity(entity,undefined,undefined,profile)}/></>}
     <h2>Объекты проекта</h2>
-    <ul className="object-list">{Object.values(work.branch.project.items ?? {}).filter(item => item.type !== 'PipelineDefinition').map(item => <li key={item.name}>
+    <ul className="object-list">{inputs.map(item => <li key={item.name}>
       <button onClick={() => {
         if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
         else setObject(item.name);
-      }}>{labelFor(item.name)}<small>{item.type}</small></button>
+      }}>{labelFor(item.name)}<small>{item.type === 'PipelineDefinition' ? 'Обработка результата' : item.type}</small></button>
       {work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
         disabled={!work.editable || work.busy} onClick={() => { if (work.copyConfiguration(item)) setConfigurationOpen(true); }}>
         Изменить {labelFor(item.name)}</button>}
@@ -270,7 +274,7 @@ function Palette() {
     <fieldset disabled={!(work.editable || work.canRun) || work.busy}>
       <legend>Вход вычислений</legend>
       <label htmlFor="input-object">Объект</label><select id="input-object" value={object} onChange={event => setObject(event.target.value)}>
-        <option value="">Выберите объект</option>{Object.values(work.branch.project.items ?? {}).filter(item => item.type !== 'PipelineDefinition').map(item =>
+        <option value="">Выберите объект</option>{inputs.map(item =>
           <option key={item.name} value={item.name}>{labelFor(item.name)}</option>)}</select>
       <label>Имя входа<input value={alias} onChange={event => setAlias(event.target.value)} /></label>
       <button onClick={() => {
@@ -522,7 +526,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [saved, setSaved] = useState<{ revision: string; name: string; pinned?: boolean } | null>(null);
   const [sourceOrigin, setSourceOrigin] = useState<string | null>(initial?.sourceOrigin ?? null);
   const [dirty, setDirty] = useState(initial?.dirty ?? !!initial);
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<'saving' | 'submitting' | null>(null);
+  const busy = !!activity;
   const [message, setMessage] = useState(initial ? 'Восстановлен черновик этой вкладки.' : '');
   const [jobId, setJobId] = useState<string | null>(() => sessionStorage.getItem(jobKey));
   const [pending, setPending] = useState<Submission[]>(() => pendingSubmissions(localStorage, receiptPrefix));
@@ -834,11 +839,12 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     setPipeline(connectObject(pipeline, proposed.source, proposed.target)); setProposed(null);
   }
   async function saveEntity(entity: Entity,jsonOrigin?: string, revision=baseRevision, profile?:ProfileRef) {
-    if (entity.type === 'PipelineDefinition') throw new Error('Вычисления сохраняются на доске «Вычисления» или в IDE.');
+    if (boardWorkflow(entity)) throw new Error('Вычисления сохраняются на доске «Вычисления» или в IDE.');
     const parent = (entity.provenance as {derived_from?:{project_id?:string;object_name?:string}} | undefined)?.derived_from;
     if (!jsonOrigin && parent?.project_id===project && entity.type!=='PipelineDefinition') jsonOrigin=parent.object_name;
-    setBusy(true);
+    setActivity('saving');
     try {
+      await privateView.beforeSave();
       const answer = await request<{ revision: string }>(base + '/configure', { base_revision: revision, entity, ...(profile?{library_profile:profile}:{}), ...(jsonOrigin?{json_origin:jsonOrigin}:{}) });
       setBaseRevision(answer.revision); const refreshed=await refreshBranch();
       const target = modelTarget.current;
@@ -856,11 +862,12 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         }
       }
       return {...answer,entity:refreshed.data?.project.items?.[entity.name]};
-    } finally { setBusy(false); }
+    } finally { setActivity(null); }
   }
   async function saveGraph() {
-    setBusy(true); setMessage('');
+    setActivity('saving'); setMessage('');
     try {
+      await privateView.beforeSave();
       let name = branch.active_workflow ?? pipeline.name;
       if (!branch.active_workflow) {
         let index = 2;
@@ -877,13 +884,13 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     } catch (error) {
       const detail = error instanceof ApiError && error.body.draft_id ? ' Черновик сохранён.' : '';
       setMessage(String(error) + detail);
-    } finally { setBusy(false); }
+    } finally { setActivity(null); }
   }
   async function send(submission: Submission) {
     if (sending.current) return;
     sending.current = true;
     showPanel('execution');
-    setBusy(true); setMessage('');
+    setActivity('submitting'); setMessage('');
     try {
       persistSubmission(localStorage, receiptPrefix, submission);
       setPending(pendingSubmissions(localStorage, receiptPrefix));
@@ -898,16 +905,16 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         setPending(pendingSubmissions(localStorage, receiptPrefix));
       }
       setMessage(String(error));
-    } finally { sending.current = false; setBusy(false); }
+    } finally { sending.current = false; setActivity(null); }
   }
   async function reconcile(submission: Submission) {
-    setBusy(true);
+    setActivity('submitting');
     try {
       const answer = await request<{ job_id: string }>(projectUrl(project) + '/submissions?request_key=' + encodeURIComponent(submission.key));
       setJobId(answer.job_id); localStorage.removeItem(receiptPrefix + submission.key);
       showPanel('execution');
       setPending(pendingSubmissions(localStorage, receiptPrefix)); setMessage('Найдена принятая заявка.');
-    } catch (error) { setMessage(String(error)); } finally { setBusy(false); }
+    } catch (error) { setMessage(String(error)); } finally { setActivity(null); }
   }
   async function submit() {
     if (!saved || missingBindings(bindings).length || !budget || !options.data || pending.length) return;
@@ -938,7 +945,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     }
     return Object.keys(draft).length?draft:null;
   },[dirty,pipeline,bindings,world,worldAlias,worldDirty,formDraft]);
-  const privateView=useWorkspacePreview(project,branchName,editable && !scope ? sourceOrigin : null,baseRevision,editDraft);
+  const privateView=useWorkspacePreview(project,branchName,editable && !scope && activity!=='saving' ? sourceOrigin : null,baseRevision,editDraft);
   const localChanges=dirty || worldDirty || !!formDraft || localPython || Object.keys(positions).length>0 || Object.keys(worldPositions).length>0;
   const peer=space==='constructor' && privateView.view && (previewMode==='editor' || previewMode==='auto' && !localChanges)
     ? privateView.view : null;

@@ -8,6 +8,7 @@ from sqlalchemy import and_, insert, literal, select, update
 
 from aps_app.db.schema import accounts, branches, reviews, revisions
 from aps_app.projects.access import encode, require
+from aps_app.projects.code import board_workflow
 from aps_app.projects.events import append_event
 from planner import MissionPlanner
 from planner.domain import ArtifactRef
@@ -89,7 +90,7 @@ class ProjectReviews:
             now = _version(*current, name)
             if now == new:
                 continue
-            if new is not None and source_doc['items'][name]['type'] == 'PipelineDefinition':
+            if new is not None and board_workflow(source_doc['items'][name]):
                 if name != workflow or target_workflow not in (None, name):
                     conflicts.append(name)
                     continue

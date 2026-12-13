@@ -26,6 +26,7 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
   const [sendError,setSendError]=useState('');
   const [client]=useState(()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''));
   const sequence=useRef(0),posted=useRef(false);
+  const pending=useRef(new Set<Promise<void>>());
   const scope=branchUrl(project,branch),root=projectUrl(project)+'/workspaces/';
   useEffect(()=>{
     const controller=new AbortController();
@@ -86,11 +87,18 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
     const timer=setTimeout(()=>{
       posted.current=!!draft;
       const body={...base,side:'board',client_id:client,seq:++sequence.current,...(draft?{board:draft}:{clear:true})};
-      void request(root+workspace_id+'/live-preview',body).then(()=>{if(active)setSendError('');})
+      const post=request(root+workspace_id+'/live-preview',body).then(()=>{if(active)setSendError('');})
         .catch(reason=>{if(active)setSendError(String(reason));});
+      pending.current.add(post);
+      void post.finally(()=>pending.current.delete(post));
     },180);
     return ()=>{active=false;clearTimeout(timer);};
   },[root,link,graph,revision,draft,client]);
   const current=link?.graph_name===graph && link.base_revision===revision;
-  return {view:current?incoming.view:null,message:current?(incoming.message||sendError):''};
+  function beforeSave(){
+    // A new revision invalidates this preview. Do not clear the old base after publication.
+    posted.current=false;
+    return Promise.all(pending.current);
+  }
+  return {beforeSave,view:current?incoming.view:null,message:current?(incoming.message||sendError):''};
 }

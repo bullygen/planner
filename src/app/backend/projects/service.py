@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, insert, select, update
 
+from aps_app.projects.code import board_workflow
 from aps_app.projects.code.physical_sources import preserve_json_numbers
 from aps_app.db.schema import (
     accounts,
@@ -38,7 +39,7 @@ from aps_app.projects.revisions.sharing import ProjectSharing
 from aps_app.projects.revisions.reviews import ProjectReviews, _ancestors
 from planner import MissionPlanner
 from planner.workflow import PIPELINE_OPERATIONS, request_operations
-from planner.domain import DataProduct, ArtifactRef, MissionProject
+from planner.domain import DataProduct, ArtifactRef, MissionProject, PipelineDefinition
 from planner.storage.model_inputs import model_files
 from planner.errors import PlannerError
 from planner.domain.content import digest, json_bytes
@@ -100,7 +101,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def _active_workflow(connection, row, document):
         items = document['items']
         paths = {encode(('items', name)): name for name, item in items.items()
-                 if item.get('type') == 'PipelineDefinition'}
+                 if board_workflow(item)}
         if len(paths) < 2:
             return next(iter(paths.values()), None)
         # Older projects can carry several named declarations. Resolve the
@@ -488,13 +489,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     if source_guard is not None:
                         source_guard(entity)
                     source_document = parsed.document()
-                if entity.get('type') == 'PipelineDefinition':
+                if board_workflow(entity):
                     from aps_app.projects.code.storage import source_for_revision
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
                         parent, hidden = source_for_revision(self, project_id, row, project, access, origin, connection=connection)
                     if not code_edit:
                         source_document = self._graph_source(connection, project_id, project, access, parent, entity, bindings)
+                elif code_edit:
+                    raise PlannerError('SOURCE_ENTITY_INVALID', 'Сохраните обработку результата в форме опыта')
                 if source_document is not None and self._active_workflow(connection, row, before) not in (None, entity['name']):
                     raise PlannerError('SOURCE_NAME_MISMATCH', 'Сохраните вычисления под именем принятой схемы ветви')
                 if bindings is not None:
@@ -518,7 +521,6 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 revised_workflow = (entity['name'] if source_document is not None
                                     and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
                 if code_edit:
-                    from planner.domain import PipelineDefinition
                     from planner.workflow import validate_pipeline
                     validate_pipeline(planner, PipelineDefinition.from_dict(entity), bindings=bindings, execution_kind='trainer')
                 response = planner.configure(project, entity=entity, raise_on_error=False,
@@ -572,7 +574,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                             if contains(access['read_paths'], encode(('items', target)))}
             else:
                 item = self._snapshot(project_id, row).to_dict().get('items', {}).get(object_name)
-                if item is None or item.get('type') != 'PipelineDefinition':
+                if item is None or not board_workflow(item):
                     raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Вычислительный граф не найден')
             return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings,
                     'pinned_inputs': raw is not None and source.get('format_id') == 'aps-project-source-2.0'}
@@ -668,7 +670,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
     def preview_graph(self, project_id, branch_id, actor, *, revision, entity, bindings, source_origin=None):
         """Project the current draft without storing a revision or a workspace file."""
-        if not isinstance(entity, dict) or entity.get('type') != 'PipelineDefinition' or not isinstance(bindings, dict):
+        if not isinstance(entity, dict) or not board_workflow(entity) or not isinstance(bindings, dict):
             raise PlannerError('INPUT_INVALID', 'Укажите вычислительный граф и его входы')
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
@@ -809,12 +811,16 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if publication is not None:
                 context['workspace'] = publication.context
             source_ref = json.loads(row['source_refs']).get(object_name)
+            if not source_ref and operation in PIPELINE_OPERATIONS:
+                item = snapshot.get_item(object_name)
+                if isinstance(item, PipelineDefinition) and not board_workflow(item.to_dict()):
+                    raise PlannerError('SOURCE_ENTITY_INVALID', 'Запустите обработку вместе с опытом')
             if source_ref and operation in PIPELINE_OPERATIONS:
                 from aps_app.projects.code.storage import read_source
                 source = read_source(self, project_id, row, snapshot, access, object_name, connection=connection)
-                if source.get('format_id') == 'aps-project-source-2.0' and attributes.get('bindings') != source['bindings']:
-                    raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Inputs запуска должны совпадать с принятым исходным проектом')
                 if source.get('format_id') == 'aps-project-source-2.0':
+                    if attributes.get('bindings') != source['bindings']:
+                        raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы запуска должны совпадать с сохранённой программой')
                     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'], connection=connection)
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],

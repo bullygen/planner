@@ -2,7 +2,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
 import type { Entity } from '../api.ts';
-import { distinctTitles, projectLabels, stepLabel, readableName } from '../presentation.ts';
+import { boardEdges, distinctTitles, projectLabels, stepLabel } from '../presentation.ts';
 import { catalogueTarget } from './goals.ts';
 import { formatLabel } from '../workflow/typed-graph.ts';
 
@@ -371,12 +371,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));
   }
-  const known = new Map(nodes.map(node => [node.id, readableName(node.data.label,'Объект')]));
-  const visibleEdges = edges.filter(edge => known.has(edge.source) && known.has(edge.target));
-  for (const edge of visibleEdges) {
-    const ends = known.get(edge.source)+' и '+known.get(edge.target);
-    edge.ariaLabel ??= [ends,readableName(edge.label,'')].filter(Boolean).join(', ');
-  }
+  const visibleEdges = boardEdges(nodes, edges);
   if (visibleEdges.length !== edges.length) nodes.find(node => node.id === 'world')!.data.description += ', Не разрешены связи: ' + (edges.length - visibleEdges.length);
   return { nodes, edges: visibleEdges };
 }

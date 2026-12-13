@@ -2,6 +2,7 @@
 
 import json
 
+from aps_app.projects.code import board_workflow
 from aps_app.projects.code.managed import generate, parse, source_hash
 from aps_app.projects.access import contains, encode, require
 from planner.domain import ArtifactRef
@@ -51,7 +52,7 @@ def source_for_revision(service, project_id, row, project, access, object_name, 
     """Separate private bindings from the source visible to the editor."""
     require(access, 'read', path=encode(('items', object_name)))
     entity = project.to_dict().get('items', {}).get(object_name)
-    if entity is None or entity.get('type') != 'PipelineDefinition':
+    if entity is None or not board_workflow(entity):
         raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Граф не найден или недоступен')
     reference = json.loads(row['source_refs']).get(object_name)
     if reference is None:
