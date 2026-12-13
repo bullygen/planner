@@ -151,9 +151,14 @@ try {
   }
   await btn('Python вычислений').click();
   const operations=new Set();
-  if(['S06','S07'].includes(id)){
-    await inspect('Этапы обучения');
+  if(['S06','S07','S08'].includes(id)){
+    const navigation=page.locator('.canvas .training-navigation');
+    await expect(navigation).toBeVisible();
+    if(await btn('К этапам').isVisible())await btn('К этапам').click();
+    await expect(btn('Все шаги')).toBeVisible();
+    await inspect('Этапы вычислений');
     await btn('Все шаги').click();
+    await expect(btn('К этапам')).toBeVisible();
   }
   await page.locator('.canvas .react-flow__controls-fitview').click();
   for(const [key,row] of Object.entries(branch.project.items[scenario.graph].steps)){
