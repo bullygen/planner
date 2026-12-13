@@ -5,57 +5,9 @@ PlannerNetwork, optimizer и run_epoch заменяются; backward/step/solve
 """
 
 import json
-from copy import deepcopy
-from types import SimpleNamespace as NS
 
-import pytest
-import torch
 from planner.plugins.training.graph_transformer.learning import trainer as learning
-from tests.fixtures.training_inputs import smoke_training_configuration
-
-
-@pytest.fixture
-def scripted_trainer(manifest_factory, monkeypatch):
-    """Штатный orchestrator получает готовые epochs; нет forward/backward/step."""
-    from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
-    planner, make = manifest_factory
-    original = episodes.episode_record
-    def measured(context, row):
-        episode = deepcopy(original(context, row))
-        episode.update(simulation_success=False, evaluation_ref=row['reference'],
-                       simulation_summary={'status': 'simulation_failure', 'full_native_calls': 0})
-        return canonical_fields(episode, {'generator': {'plugin_version': 'fixture'}, 'generator_parameters': {},
-            'actions': episode['plan']}, {'simulation_success': False, 'physical_outcome': {}})
-    monkeypatch.setattr(episodes, 'episode_record', measured)
-    dataset, _ = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False)
-    config = {**smoke_training_configuration(), 'cpu_threads': 1,
-              'stages': [{'name': stage, 'epochs': 2} for stage in learning.STAGES]}
-    class Model:
-        def __init__(self, *args):
-            self.value = 0.; self.shape = torch.zeros(1)
-        def parameters(self): return iter([self.shape])
-        def to(self, device): assert device == 'cpu'; return self
-        def state_dict(self): return {'literal': torch.tensor([self.value])}
-        def load_state_dict(self, state): self.value = float(state['literal'][0])
-        def __call__(self, *args): pytest.fail('Forward forbidden')
-    class Optimizer:
-        def __init__(self): self.counter = 0
-        def state_dict(self): return {'counter': self.counter}
-        def load_state_dict(self, state): self.counter = state['counter']
-        def step(self): pytest.fail('Optimizer step forbidden')
-    calls = []
-    def epoch(context, model, optimizer, dataset, manifest, config, limits, *, stage, split, epoch, seed, device):
-        calls.append((stage, split, epoch, optimizer.counter))
-        if split == 'train':
-            model.value = float(epoch); optimizer.counter += 1
-        labels = {'policy': 1} if stage == learning.STAGES[0] else {'duration_s': 1}
-        loss = {1: 5., 2: 1., 3: 9., 4: 3., 5: 6., 6: 8.}[epoch]
-        return {'loss': loss, 'samples': 1, 'label_counts': labels, 'literal_random': float(torch.rand(1)[0])}
-    monkeypatch.setattr(learning, 'PlannerNetwork', Model)
-    monkeypatch.setattr(learning, 'make_optimizer', lambda *args: Optimizer())
-    monkeypatch.setattr(learning, 'run_epoch', epoch)
-    return NS(planner=planner, dataset=dataset, config=config, calls=calls)
+from tests.fixtures.training_workflow import scripted_trainer as scripted_trainer
 
 
 def test_worker_pause_resume_uses_same_checkpoint_directory_and_saved_request(scripted_trainer, monkeypatch):

@@ -5,16 +5,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from planner import MissionPlanner
-from planner.domain import (
-    BenchmarkRun,
-    DataProduct,
-    DatasetManifest,
-    ModelRegistryEntry,
-    ScenarioGeneratorConfig,
-    TrainingRun,
-)
-from planner.plugins.training.core.storage import publish_json
 from planner.plugins.training.graph_transformer.workflow.project import (
     FORMAT,
     REQUIRED_ROLES,
@@ -23,37 +13,8 @@ from planner.plugins.training.graph_transformer.workflow.project import (
     read_project,
     validate_project,
 )
-from planner.storage.local_project_store import ProjectStore, digest
-
-
-@pytest.fixture
-def project_fixture(tmp_path):
-    store = ProjectStore(tmp_path / 'data')
-    project = store.create('training-composition')
-    planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run')
-    source = ScenarioGeneratorConfig(name='source-v1', config={'generation': {'families': []},
-        'teacher': {'restarts': 2}, 'simulation': {'workers': 1}, 'science': {'enabled': False}})
-    # Неизвестный прибор: JSON-пути не требуют его схемы в domain или в MSB.
-    settings = DataProduct(name='laboratory-v1', format_id='lab-settings-1.0',
-        data={'simulator': {'engine': 'lab-twin', 'voltage': 3.5}, 'science': {'engine': 'lab-science', 'unit': 'V'}})
-    weights = store.put_artifact(project.name, b'fixed-file-not-a-real-checkpoint', role='model-weights', media_type='application/octet-stream')
-    contract = publish_json(planner, 'model-contract', {'fixture': True, 'weights_sha256': weights.sha256})
-    dataset = DatasetManifest(name='dataset', manifest={'dataset_id': 'ready-fixture'})
-    run = TrainingRun(name='completed', config={'learning_rate': .01}, state='COMPLETE', artifacts=[weights, contract])
-    benchmark = BenchmarkRun(name='comparison', model_hash=contract.sha256, dataset_hash=digest(dataset.manifest))
-    entry = ModelRegistryEntry(name='experimental', contract={'fixture': True}, artifacts=[weights, contract])
-    for item in (source, settings, dataset, run, benchmark, entry):
-        project.add_item(item)
-    bindings = {role: [] for role in ROLES}
-    bindings.update({
-        'ScenarioGeneratorConfig': [{'name': source.name}],
-        'TeacherEngineConfig': [{'name': source.name, 'path': ['config', 'teacher']}],
-        'SimulatorConfig': [{'name': settings.name, 'path': ['data', 'simulator']}],
-        'L4Config': [{'name': settings.name, 'path': ['data', 'science']}],
-        'DatasetManifest': [{'name': dataset.name}], 'TrainingRun': [{'name': run.name}],
-        'ModelArtifact': [{'name': entry.name, 'artifact_role': role} for role in ('model-weights', 'model-contract')],
-        'BenchmarkRun': [{'name': benchmark.name}], 'ModelRegistryEntry': [{'name': entry.name}]})
-    return planner, bindings
+from planner.storage.local_project_store import digest
+from tests.fixtures.training_workflow import project_fixture as project_fixture
 
 
 def save(planner, bindings, parent=None):

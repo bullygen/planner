@@ -14,7 +14,7 @@ from planner.plugins.training.core.storage import (
     read_json,
 )
 from planner.plugins.training.graph_transformer.data.batches.production import select_simulation_batch
-from tests.planner.training.graph_transformer.workflow.test_training_workflow_contract import workflow
+from tests.fixtures.training_workflow import workflow as workflow
 
 
 def make_sources(planner, instances):

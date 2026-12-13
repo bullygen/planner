@@ -8,9 +8,9 @@ from planner.runtime import extensions
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job
 from planner.integration import Module, plugin
-from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore
-from tests.app.training.core.test_external_modules import PARAMETERS, predict, train
+from tests.fixtures.antenna import demo_intent
+from tests.fixtures.training_external import PARAMETERS, predict, train
 
 
 def test_external_training_catalogue_and_trainer_queue(tmp_path, monkeypatch):

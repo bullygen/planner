@@ -1,64 +1,10 @@
 """Training §40: MSB/JSON/journal с малыми подставными результатами, без расчётов."""
 
 import json
-from copy import deepcopy
 
-import pytest
-
-from planner import MissionPlanner
-from planner.domain import DatasetManifest, ScenarioGeneratorConfig, TeacherPlans, TrainingInstances
+from planner.domain import DatasetManifest
 from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
-from planner.storage.local_project_store import ProjectStore
-
-OPERATIONS = ["generate_training_instances", "solve_teacher", "perturb_plans",
-              "select_simulation_batch", "simulate_training", "run_science_generator", "build_dataset"]
-
-
-def configuration():
-    return {"generation": {"families": [], "max_instances": 1},
-            "teacher": {"restarts": 2, "physical_checks": False},
-            "perturbations": {"per_plan": 0, "seed": 7, "move_slots": 1},
-            "selection": {"max_rollouts": 0, "per_instance": 0},
-            "simulation": {"workers": 1, "diagnostic_every": 0},
-            "science": {"enabled": False, "workers": 1},
-            "dataset": {"max_pairs_per_instance": 0}}
-
-
-@pytest.fixture
-def workflow(tmp_path, monkeypatch):
-    from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data.batches import production as dataset
-    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
-    store = ProjectStore(tmp_path / "data")
-    project = store.create("workflow")
-    source = ScenarioGeneratorConfig(name="fixture-source", config=configuration())
-    project.add_item(source)
-    planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run",
-                             journal_path=tmp_path / "run" / "journal.json")
-    reference = store.put_artifact(project.name, b'[]', role="fixture-instances", media_type="application/json")
-    calls = []
-    def generate(_planner, settings):
-        calls.append((OPERATIONS[0], deepcopy(settings)))
-        return TrainingInstances(name="instances", configuration=settings, artifacts=[reference])
-    def stage(operation):
-        def execute(_planner, obj, **settings):
-            if operation == "solve_teacher":
-                assert isinstance(obj, TrainingInstances)
-            else:
-                assert isinstance(obj, TeacherPlans)
-            calls.append((operation, deepcopy(settings)))
-            if operation == "build_dataset":
-                return DatasetManifest(name="dataset", manifest={"fixture": True}, artifacts=[reference])
-            return TeacherPlans(name=operation, instances_ref=reference, configuration={"stage": operation, **settings})
-        return execute
-    monkeypatch.setattr(dataset, "generate_instances", generate)
-    for name, operation in (("solve_teacher", "solve_teacher"), ("perturb_plans", "perturb_plans"),
-                            ("select_simulation_batch", "select_simulation_batch")):
-        monkeypatch.setattr(dataset, name, stage(operation))
-    monkeypatch.setattr(evaluation, "simulate_batch", stage("simulate_training"))
-    monkeypatch.setattr(evaluation, "run_science_batch", stage("run_science_generator"))
-    monkeypatch.setattr(episodes, "build_dataset", stage("build_dataset"))
-    return planner, project.get_item(source.name), calls
+from tests.fixtures.training_workflow import OPERATIONS, workflow as workflow
 
 
 def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypatch):

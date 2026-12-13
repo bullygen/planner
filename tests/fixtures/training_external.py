@@ -29,6 +29,3 @@ def predict(source, context):
 
 PARAMETERS = {'type': 'object', 'properties': {'steps': {'type': 'integer', 'minimum': 1, 'default': 3}},
               'additionalProperties': False}
-
-
-__test__ = False
