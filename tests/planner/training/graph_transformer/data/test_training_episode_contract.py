@@ -45,19 +45,29 @@ def test_canonical_episode_keeps_plan_generator_and_unknown_results(ready_episod
 
 
 @pytest.mark.parametrize('outcome', [None, False, True])
-def test_unavailable_failed_and_successful_simulation_remain_distinct(ready_episode, outcome):
+def test_simulation_outcome_and_label_sources(ready_episode, outcome):
     labels = deepcopy(ready_episode.labels)
     labels['simulation_success'] = outcome
     value = ready_episode.make(labels)
     assert value['simulation_success'] is outcome
     assert value['simulation_summary']['status'] == labels['status']
     assert value['violations'] == [{'code': 'FIXTURE_FAILURE'}]
+    assert value['science_evaluation'] is None
+    assert value['fast_labels'] == {'l2_feasible': True, 'constraint_score': None, 'estimated_duration': 3., 'estimated_objectives': {}}
+    assert value['expensive_labels']['simulation_success'] is outcome
+    assert value['expensive_labels']['l4_science'] is None
+    sources = value['label_sources']
+    assert sources['duration_s']['tier'] == sources['p_structural_feasible']['tier'] == 'fast'
+    assert ('p_simulation_success' in sources) is (outcome is not None)
+    assert ('resource:memory_bytes' in sources) is (outcome is not None)
     if outcome is None:
         assert value['simulation'] is None
+        assert value['expensive_labels']['physical_outcome'] is None
     else:
         assert value['simulation']['success'] is outcome
         assert value['simulation']['final_state'] == {'memory_bytes': 12.}
-    assert value['science_evaluation'] is None
+        assert sources['resource:memory_bytes']['field'] == 'physical_outcome.memory_bytes'
+        assert sources['p_simulation_success']['stage'] == 'L3'
 
 
 def test_science_is_referenced_and_does_not_become_a_fast_objective(ready_episode):

@@ -28,25 +28,6 @@ def science_episode(data, fidelity):
     return data.make(labels)
 
 
-@pytest.mark.parametrize('success', [None, False, True])
-def test_fast_and_physical_labels_have_separate_sources(ready_episode, success):
-    labels = deepcopy(ready_episode.labels)
-    labels['simulation_success'] = success
-    value = ready_episode.make(labels)
-    assert value['fast_labels'] == {'l2_feasible': True, 'constraint_score': None, 'estimated_duration': 3., 'estimated_objectives': {}}
-    assert value['expensive_labels']['simulation_success'] is success
-    sources = value['label_sources']
-    assert sources['duration_s']['tier'] == sources['p_structural_feasible']['tier'] == 'fast'
-    assert ('p_simulation_success' in sources) is (success is not None)
-    assert ('resource:memory_bytes' in sources) is (success is not None)
-    if success is not None:
-        assert sources['resource:memory_bytes']['field'] == 'physical_outcome.memory_bytes'
-        assert sources['p_simulation_success']['stage'] == 'L3'
-    else:
-        assert value['expensive_labels']['physical_outcome'] is None
-    assert value['expensive_labels']['l4_science'] is None
-
-
 def test_proxy_science_remains_proxy_and_cannot_merge_into_another_fidelity(ready_episode):
     proxy = science_episode(ready_episode, 'proxy')
     synthetic = science_episode(ready_episode, 'synthetic')
