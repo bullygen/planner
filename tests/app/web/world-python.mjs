@@ -6,7 +6,7 @@ import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/tes
 const root=process.argv.at(-1), browser=await chromium.launch();
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 function fluxJy(source) {
-  const match=source.match(/\.sefd = ([0-9.e+-]+) \* u.Jy/);
+  const match=source.match(/'sefd': ([0-9.e+-]+) \* u\.Jy/);
   return match ? Number(match[1]) : NaN;
 }
 const button=name=>page.getByRole('button',{name,exact:true});
@@ -23,6 +23,7 @@ try {
   const code=page.getByLabel('Код мира на Python');
   await expect(code).toHaveValue(/1000\.0 \* u.Jy/);
   const original=await code.inputValue();
+  assert.match(original,/world\.model\(/);
   const edited=original.replace(/exposure=4(?:\.0)? \* u.s/,'exposure=4100 * u.ms').replace('1000.0 * u.Jy','1.8 * u.kJy')
     +'\n# My observation\ndef my_analysis():\n    return 17\n';
   await code.fill(edited);

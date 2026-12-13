@@ -91,6 +91,13 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     assert projects.read_bindings(project,'work','owner',object_name=graph,revision=base)['bindings']=={'world':created['world']}
     bindings=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
     world=current[bindings['world']]
+    preview = projects.preview_world(project, 'work', 'owner', revision=branch['revision'], entity=world)
+    assert 'world.model(' in preview['source_text'] and "'egm_path': 'EGM2008.dat'" in preview['source_text']
+    assert preview['physical_inputs']['items'] == {}
+    revised = preview['source_text'].replace('EGM2008.dat', 'EGM96.dat')
+    parsed = projects.preview_world(project, 'work', 'owner', revision=branch['revision'], entity=world, source_text=revised)
+    model, = parsed['models'].values()
+    assert model['scenario']['config']['soap_payload']['filenames']['egm_path'] == 'EGM96.dat'
     assert standalone.get_item(world['name']).data==world['data']
     for binding in world['data']['model_bindings']:
         assert standalone.get_item(binding['input_ref']).to_dict()==current[binding['input_ref']]

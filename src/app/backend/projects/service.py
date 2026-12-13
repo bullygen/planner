@@ -659,7 +659,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if file_selection is not None:
                 return select_file(entity, models, registered_files=choices, **file_selection)
             if source_text is None:
-                preview = render_world(entity, models, explicit_models=has_tables,
+                preview = render_world(entity, models, explicit_models=bool(models) or has_tables,
                                        input_files=selected_files(entity, models, choices))
                 if previous_source:
                     preview['source_text'] = refresh_world_source(previous_source, preview['source_text'])
