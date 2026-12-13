@@ -38,10 +38,10 @@ class SpacecraftResourceLedger:
         if any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check)):
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Sink/check должны быть вызываемыми")
         from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-        from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
+        from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-        validate_attached_passport(schedule.scenario)
-        validate_battery(schedule.scenario)
+        registry, _ = checked_passport(schedule.scenario)
+        validate_battery(schedule.scenario, registry=registry)
         validate_thermal(schedule.scenario)
         missing = [action.name for action in schedule.actions if action.parameters.get("additional_power_w") is None]
         if missing:

@@ -7,9 +7,8 @@ registry_product/read_registry, со схемой, единицами и про�
 """
 
 import json
-import math
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -20,6 +19,7 @@ from referencing import Registry
 
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
+from planner.ports.schema import finite_number, validate_science_data
 from planner.storage.local_project_store import digest
 
 FORMAT = "parameter-registry-1.0"
@@ -38,42 +38,38 @@ QUANTITY_UNITS = {
 
 
 @lru_cache(maxsize=1)
-def _schema():
+def _validator():
     """Читать поставляемую схему; пользовательская data_schema её не заменяет."""
     path = Path(__file__).with_name(f"{FORMAT}.schema.json")
     schema = json.loads(path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    return schema
+    return Draft202012Validator(schema, registry=Registry())
 
 
 def registry_schema():
     """Независимая копия JSON Schema для общего DataProduct и форм плагина."""
-    return deepcopy(_schema())
+    return deepcopy(_validator().schema)
 
 
 def _finite(value, *, field):
     """Отвергнуть bool/NaN/Inf и слишком большие целые до численной конверсии."""
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    if not valid:
+    if not finite_number(value):
         raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужно конечное число", field=field)
-    return value
 
 
 def _validate_structure(data):
     """Общий preflight JSON; в том числе прямой Python-конструктор проверяет схему."""
-    try:
-        json.dumps(data, allow_nan=False)
-        first = next(Draft202012Validator(_schema(), registry=Registry()).iter_errors(data), None)
-    except (ValueError, TypeError, OverflowError) as error:
-        raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужны конечные JSON данные") from error
-    if first is not None:
-        raise PlannerError("PARAMETER_REGISTRY_INVALID", "Паспорт не соответствует схеме",
-                           path=list(first.absolute_path), reason=first.message)
+    validate_science_data(data, _validator(), code="PARAMETER_REGISTRY_INVALID",
+                          invalid_json="Нужны конечные JSON данные", invalid_schema="Паспорт не соответствует схеме")
     if type(data["revision"]) is not int:
         raise PlannerError("PARAMETER_REGISTRY_INVALID", "revision должна быть целым числом")
+
+
+def _validate_single(record, configuration_id="record-check"):
+    _validate_structure({"schema_version": FORMAT, "registry_id": "record-check",
+                         "configuration_id": configuration_id, "revision": 1,
+                         "model_fidelity": "parameter_only", "validity_scope": "structural",
+                         "parameters": [record]})
 
 
 @dataclass(frozen=True)
@@ -106,30 +102,20 @@ class ParameterRecord:
                 object.__setattr__(self, field, tuple(value))
         raw = self.to_dict()
         configuration_id = self.coverage[0] if self.coverage else "invalid-empty-coverage"
-        _validate_structure({"schema_version": FORMAT, "registry_id": "record-check",
-                             "configuration_id": configuration_id, "revision": 1,
-                             "model_fidelity": "parameter_only", "validity_scope": "structural",
-                             "parameters": [raw]})
+        _validate_single(raw, configuration_id)
         _validate_record(raw, configuration_id)
 
     def to_dict(self):
         """JSON-совместимая запись без общей изменяемой памяти с паспортом."""
-        result = asdict(self)
-        for key in ("parameter_bounds", "coverage", "model_assumptions", "allowed_values"):
-            if result[key] is not None:
-                result[key] = list(result[key])
-        return result
+        return {key: list(value) if isinstance(value, tuple) else value for key, value in vars(self).items()}
 
     @classmethod
     def from_dict(cls, data):
         """Прочитать запись в её собственных областях применимости, без выбора реестра."""
-        document = {"schema_version": FORMAT, "registry_id": "record-check", "configuration_id": "record-check",
-                    "revision": 1, "model_fidelity": "parameter_only", "validity_scope": "structural",
-                    "parameters": [deepcopy(data)]}
-        _validate_structure(document)
+        _validate_single(data)
         # Конструктор проверит единицы и содержимое самой записи. Принадлежность
         # выбранной конфигурации проверяется при помещении записи в реестр.
-        return cls(**document["parameters"][0])
+        return cls(**data)
 
     def require_value(self, unit=None):
         """Получить явное число; unknown и диапазон без выбранного числа дают отказ."""
@@ -164,7 +150,9 @@ class ParameterRegistry:
                 raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра в паспорте",
                                    parameter_id=record.parameter_id)
             seen.add(record.parameter_id)
-            _validate_record(record.to_dict(), self.configuration_id)
+            if self.configuration_id not in record.coverage:
+                raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Источник не относится к выбранной конфигурации",
+                                   parameter_id=record.parameter_id, configuration_id=self.configuration_id)
 
     def to_dict(self):
         """Паспорт не заявляет SOAP/science/hardware validity по наличию чисел."""
@@ -208,33 +196,29 @@ class ParameterRegistry:
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужен JSON объект паспорта")
         _validate_structure(data)
         records, identifiers = [], set()
-        for raw in data["parameters"]:
-            record = deepcopy(raw)
+        for record in data["parameters"]:
             identifier = record["parameter_id"]
             if identifier in identifiers:
                 raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра: источники нельзя усреднять",
                                    parameter_id=identifier)
             identifiers.add(identifier)
-            _validate_record(record, data["configuration_id"])
-            for key in ("parameter_bounds", "coverage", "model_assumptions", "allowed_values"):
-                if record.get(key) is not None:
-                    record[key] = tuple(record[key])
+            # При нескольких ошибках неверная единица предшествует чужой конфигурации.
+            if data["configuration_id"] not in record["coverage"]:
+                _validate_record(record, data["configuration_id"])
             records.append(ParameterRecord(**record))
-        return cls(data["registry_id"], data["configuration_id"], data["revision"], tuple(records))
+        return cls(data["registry_id"], data["configuration_id"], data["revision"], records)
 
     def merge(self, other):
         """Объединить согласованные записи одной конфигурации, сохранив обе версии."""
-        left, right = self.from_dict(self.to_dict()), self.from_dict(other.to_dict())
-        if left.configuration_id != right.configuration_id:
+        if self.configuration_id != other.configuration_id:
             raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Паспорта относятся к разным конфигурациям")
-        records = {record.parameter_id: record for record in left.parameters}
-        for record in right.parameters:
+        records = {record.parameter_id: record for record in self.parameters}
+        for record in other.parameters:
             if record.parameter_id in records and records[record.parameter_id] != record:
                 raise PlannerError("PARAMETER_CONFLICT", "Значения или источники параметра противоречат друг другу",
                                    parameter_id=record.parameter_id)
             records[record.parameter_id] = record
-        return self.from_dict({**left.to_dict(), "revision": max(left.revision, right.revision) + 1,
-                               "parameters": [record.to_dict() for record in records.values()]})
+        return replace(self, revision=max(self.revision, other.revision) + 1, parameters=tuple(records.values()))
 
 
 def _validate_record(record, configuration_id):
@@ -297,7 +281,6 @@ def _validate_record(record, configuration_id):
 def registry_product(registry, *, name="parameter-passport", provenance=None):
     """Сохранить паспорт через существующий DataProduct; новый MSB класс не нужен."""
     from planner.domain import DataProduct
-    registry = ParameterRegistry.from_dict(registry.to_dict())
     return DataProduct(name=name, format_id=FORMAT, data=registry.to_dict(), data_schema=registry_schema(),
                        provenance={**deepcopy(provenance or {}), "parameter_registry_hash": registry.content_hash,
                                    "demonstration": registry.demonstration, "validity_scope": "structural"})

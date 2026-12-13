@@ -364,15 +364,15 @@ class SoapTwin:
         from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
         reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
                      if self.receiver_admissions is not None else None)
-        from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
-        validate_attached_passport(schedule.scenario)
+        from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
+        registry, _ = checked_passport(schedule.scenario)
         config = schedule.scenario.config
         from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
         validate_thermal(schedule.scenario)
         from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-        validate_battery(schedule.scenario)
+        validate_battery(schedule.scenario, registry=registry)
         from planner.plugins.twin.spacecraft.equipment.hardware import cryocooler_available
         cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization

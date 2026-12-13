@@ -4,9 +4,8 @@
 Этот контракт не нужен антенному twin и не подтверждает калибровку модели.
 """
 
-import math
-
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def validate_thermal(scenario):
@@ -25,12 +24,7 @@ def validate_thermal(scenario):
     if not isinstance(thermal, dict):
         raise PlannerError("THERMAL_INPUT_INVALID", "thermal должен содержать параметры теплового узла")
     for field in fields:
-        value = thermal.get(field)
-        try:
-            valid = type(value) in (int, float) and math.isfinite(value)
-        except OverflowError:
-            valid = False
-        if not valid:
+        if not finite_number(thermal.get(field)):
             raise PlannerError("THERMAL_INPUT_INVALID", "Нужен конечный числовой параметр тепловой модели", field=field)
     for field in ("initial_temperature_k", "min_temperature_k", "max_temperature_k",
                   "heat_capacity_j_k", "tolerance_k", "max_step_s"):
@@ -45,11 +39,7 @@ def validate_thermal(scenario):
     if thermal["min_temperature_k"] > thermal["max_temperature_k"]:
         raise PlannerError("THERMAL_INPUT_INVALID", "Минимальная температура не превышает максимальную")
     event_tolerance = thermal.get("event_time_tolerance_s", 1e-6)
-    try:
-        valid = type(event_tolerance) in (int, float) and math.isfinite(event_tolerance) and event_tolerance > 0
-    except OverflowError:
-        valid = False
-    if not valid:
+    if not finite_number(event_tolerance) or event_tolerance <= 0:
         raise PlannerError("THERMAL_INPUT_INVALID", "Нужен положительный event_time_tolerance_s")
     # Начальная температура вне рабочего диапазона — физическое нарушение,
     # а не ошибка формата. Сохраняем её для отчёта L3 о начальном состоянии.

@@ -1,6 +1,7 @@
 """Адресные записи: разделение потока, копии, разные часы и неизвестные сведения."""
 
 from copy import deepcopy
+from unittest.mock import patch
 
 import pytest
 from tests.planner.spacecraft.test_delivery_clock import plan_with_clock
@@ -82,7 +83,9 @@ def test_parallel_shares_assemble_once_at_common_receiver_and_ignore_integration
     for step in (2.0, 0.25):
         plan = routed_case(step=step)
         original = deepcopy(plan.to_dict())
-        execution, rows = run(plan)
+        with patch.object(ParameterRegistry, "from_dict", wraps=ParameterRegistry.from_dict) as read:
+            execution, rows = run(plan)
+        read.assert_called_once_with(plan.scenario.config["parameter_registry"])
         assert plan.to_dict() == original
         assert sum(sum(row["sent_bytes"]) for row in rows) == 20.0
         assert sum(row["downlink_a_bytes"] for row in rows) == 10.0

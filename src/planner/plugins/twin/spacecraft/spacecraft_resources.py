@@ -177,22 +177,18 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             or any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check))
             or max_violation_records is not None and (type(max_violation_records) is not int or max_violation_records < 1)):
         raise PlannerError("RESOURCE_LEDGER_INVALID", "Неверные sinks или предел сохраняемых нарушений")
-    from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
-    validate_attached_passport(schedule.scenario)
+    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
+    registry, _ = checked_passport(schedule.scenario)
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
     thermal = validate_thermal(schedule.scenario)
     cryo_available = cryocooler_available(schedule.scenario.config)
     config = schedule.scenario.config["resources"]
     from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-    battery, storage = validate_battery(schedule.scenario), config["storage"]
+    battery, storage = validate_battery(schedule.scenario, registry=registry), config["storage"]
     readout_policy = storage.get('readout_policy')
     if readout_policy not in (None, 'proportional'):
         raise PlannerError('STORAGE_READOUT_POLICY_INVALID', 'Поддержано явное proportional или отсутствие правила распределения')
     cold_groups = set(cryogenic_groups(config))
-    raw_registry = schedule.scenario.config.get('parameter_registry')
-    if raw_registry is not None:
-        from planner.plugins.parameters import ParameterRegistry
-        raw_registry = ParameterRegistry.from_dict(raw_registry)
     charge = float(battery["initial_charge_ah"])
     capacities = np.array(storage["capacity_bytes"], dtype=float)
     used = np.array(storage["initial_used_bytes"], dtype=float)
@@ -223,7 +219,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     for event in stations:
         edges.update((event['start_s'], event['end_s']))
     from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK, delivery_clock
-    clock = delivery_clock(schedule.scenario)
+    clock = delivery_clock(schedule.scenario, registry=registry)
     lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] or readout_policy is not None else None
     from planner.plugins.twin.spacecraft.equipment.propulsion import native_propellant_history
     propulsion = native_propellant_history(schedule, native_telemetry)
@@ -327,7 +323,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         contributors = [[] for _ in range(count)] if lineage is not None else None
         for action in active:
             for stream in action.parameters.get('recording_streams', []):
-                rates = recording_rates([stream], count, parameter_registry=raw_registry)
+                rates = recording_rates([stream], count, parameter_registry=registry)
                 band = stream_band(action, stream) if lineage is not None else None
                 if band in unavailable_bands:
                     continue

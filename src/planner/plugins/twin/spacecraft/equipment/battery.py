@@ -9,9 +9,10 @@ import math
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
 from planner.plugins.parameters import ParameterRegistry
+from planner.ports.schema import finite_number
 
 
-def validate_battery(scenario):
+def validate_battery(scenario, *, registry=None):
     """Проверить токовую шину, КПД, начальный заряд и hard bounds до SOAP."""
     resources = scenario.config.get("resources")
     if not isinstance(resources, dict):
@@ -22,23 +23,16 @@ def validate_battery(scenario):
     if not isinstance(battery, dict):
         raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужны явные параметры аккумулятора")
     for field in fields:
-        value = battery.get(field)
-        try:
-            valid = type(value) in (int, float) and math.isfinite(value)
-        except OverflowError:
-            valid = False
-        if not valid:
+        if not finite_number(battery.get(field)):
             raise PlannerError("BATTERY_INVALID", "Нужно конечное числовое поле аккумулятора", field=field)
     capacity = battery["capacity_ah"]
     if (capacity <= 0 or not 0 <= battery["critical_ah"] <= battery["reserve_ah"] <= capacity
             or not 0 <= battery["initial_charge_ah"] <= capacity or battery["bus_voltage_v"] <= 0
             or not 0 < battery["charge_efficiency"] <= 1 or not 0 < battery["discharge_efficiency"] <= 1):
         raise PlannerError("BATTERY_INVALID", "Неверные пределы, начальный заряд, напряжение или КПД АКБ")
-    raw = scenario.config.get("parameter_registry")
-    record = None
-    if raw is not None:
+    if registry is None and (raw := scenario.config.get("parameter_registry")) is not None:
         registry = ParameterRegistry.from_dict(raw)
-        record = next((r for r in registry.parameters if r.parameter_id == "battery.capacity"), None)
+    record = registry and next((r for r in registry.parameters if r.parameter_id == "battery.capacity"), None)
     declared = (record is not None and record.source_kind != "unknown"
                 and (record.value is not None or record.parameter_bounds is not None))
     if not declared and capacity > 70 and scenario.scenario in {"spacecraft", "svlbi"}:

@@ -54,10 +54,12 @@ def configuration_value(config, path):
 
 def binding_report(scenario, registry):
     """Сверить единицы и значения перед привязкой; не запускать баланс или SOAP."""
-    registry = ParameterRegistry.from_dict(registry.to_dict())
+    return _compare(scenario, registry, scenario.config.get("parameter_registry"))
+
+
+def _compare(scenario, registry, previous=None):
     if scenario.scenario not in {"spacecraft", "svlbi"}:
         raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Этот адаптер привязки относится к КА/КРСДБ")
-    previous = scenario.config.get("parameter_registry")
     if previous is not None:
         old = ParameterRegistry.from_dict(previous)
         if old.configuration_id != registry.configuration_id:
@@ -71,9 +73,9 @@ def binding_report(scenario, registry):
             continue
         path, unit = binding.path, binding.unit
         current = configuration_value(scenario.config, path)
-        row = {"parameter_id": record.parameter_id, "path": list(path), "model_unit": unit}
+        row = {"parameter_id": record.parameter_id, "path": list(path), "model_unit": unit, "model_value": current}
         if current is None:
-            report.append({**row, "status": "model_input_missing", "model_value": None})
+            report.append({**row, "status": "model_input_missing"})
             continue
         # Общий converter отвергает bool/NaN/Inf и несовместимые размерности.
         try:
@@ -81,7 +83,7 @@ def binding_report(scenario, registry):
         except OverflowError as error:
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "Числовой вход модели слишком велик",
                                parameter_id=record.parameter_id) from error
-        row.update(model_value=configuration_value(scenario.config, path), passport_unit=record.unit)
+        row["passport_unit"] = record.unit
         bounds = record.parameter_bounds
         if bounds is not None and ((bounds[0] is not None and current < bounds[0])
                                    or (bounds[1] is not None and current > bounds[1])):
@@ -99,16 +101,20 @@ def binding_report(scenario, registry):
     return report
 
 
-
 def validate_attached_passport(scenario):
     """Отклонить повреждённую привязку и противоречие новых настроек прежнему паспорту."""
+    return checked_passport(scenario)[1]
+
+
+def checked_passport(scenario):
+    """Вернуть проверенные параметры и отчёт для одного расчёта текущей модели."""
     raw = scenario.config.get("parameter_registry")
     binding = scenario.config.get("parameter_registry_binding")
     if raw is None and binding is None:
-        return None
+        return None, None
     if raw is None or not isinstance(binding, dict):
         raise PlannerError("PARAMETER_REGISTRY_CHANGED", "Неполная привязка паспорта параметров")
     registry = ParameterRegistry.from_dict(raw)
     if binding.get("registry_hash") != registry.content_hash:
         raise PlannerError("PARAMETER_REGISTRY_CHANGED", "Паспорт изменился после привязки к эксперименту")
-    return binding_report(scenario, registry)
+    return registry, _compare(scenario, registry)

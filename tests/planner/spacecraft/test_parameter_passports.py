@@ -111,10 +111,13 @@ def test_structural_passport_cannot_claim_execution_or_change_schema(changes):
 
 
 def test_direct_typed_constructors_also_validate_and_own_collections():
-    raw = record()
+    raw = record(allowed_values=[20., 25.])
     typed = ParameterRecord(**raw)
     raw["coverage"].append("another-instrument")
     raw["parameter_bounds"][1] = 1000.
+    raw["allowed_values"].clear()
+    typed.to_dict()["model_assumptions"].clear()
+    assert typed.allowed_values == (20., 25.) and typed.model_assumptions == ("Заданные тестовые значения",)
     assert typed.coverage == ("laboratory",) and typed.parameter_bounds == (10., 30.)
     with pytest.raises(FrozenInstanceError):
         typed.value = 21.
@@ -146,6 +149,8 @@ def test_conflicting_sources_are_not_averaged_and_merging_keeps_inputs():
         left.merge(registry(record(value=25.)))
     with pytest.raises(PlannerError, match="PARAMETER_CONFLICT"):
         registry(record(), record(value=25.))
+    with pytest.raises(PlannerError, match="PARAMETER_CONFLICT"):
+        registry(record(), record(unit="kg", value=25.))
     assert left.merge(left).get("detector.power").value == 20.
     changed = registry(record(source_url_or_ref="another-source"))
     assert changed.content_hash != left.content_hash
@@ -233,6 +238,7 @@ def test_l3_rechecks_changed_values_before_resource_or_native_execution(consumer
 def test_changed_passport_hash_and_missing_binding_are_not_accepted():
     from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
     current = attach_passport(intent(), registry_product(device_registry()))
+    assert validate_attached_passport(current.scenario) == current.scenario.config["parameter_registry_binding"]["rows"]
     current.scenario.config["parameter_registry"]["revision"] += 1
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):
         validate_attached_passport(current.scenario)
