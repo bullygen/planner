@@ -43,7 +43,7 @@ class WorkspaceClient {
     if (download && response.ok) return response.body;
     const result = await response.json();
     if (!response.ok) {
-      const error = new Error(result.message || result.code || 'APS request failed');
+      const error = new Error(result.message || result.code || `Сервер APS отклонил запрос без пояснения (HTTP ${response.status}).`);
       error.status = response.status; error.receipt = result; throw error;
     }
     if (filename && decodeURIComponent(response.headers.get('X-APS-Input-Name')) !== filename)

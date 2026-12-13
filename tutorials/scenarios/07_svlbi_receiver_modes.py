@@ -1,10 +1,10 @@
-"""Write explicit synthetic receiver-mode inputs for the common scenario CLI.
+"""Write the input data for the receiver modes. Then start the search.
 
 python tutorials/scenarios/07_svlbi_receiver_modes.py --output data/scenarios/svlbi/receiver-modes
 mission-planner scenario svlbi --intent data/scenarios/svlbi/receiver-modes/intent.json     --operation optimize --attributes data/scenarios/svlbi/receiver-modes/search.json
 
-The search requires SOAP through SoapAdapter. Science is off. These numbers
-illustrate the API and do not constitute an approved receiver configuration.
+Use SOAP with SoapAdapter for the search. The science model is off.
+Use these values only for this API example. The receiver configuration is not approved.
 """
 
 # Начальное состояние и механика радиотелескопа взяты из общей учебной модели SOAP.

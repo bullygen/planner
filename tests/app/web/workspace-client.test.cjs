@@ -20,7 +20,7 @@ test('only explicitly configured origins receive the credential and redirects ar
   assert.ok(!requests[0].url.includes(fixed.token));
 });
 
-test('job retry transmits the pinned version and original key', async () => {
+test('job retry pins version and key, and HTTP errors retain the server status and reason', async () => {
   let observed;
   const client = new WorkspaceClient(fixed, async (url, options) => {
     observed = { url, options }; return { ok: false, status: 409, json: async () => ({ code: '1645_WORKSPACE_CONFLICT' }) };
@@ -28,6 +28,8 @@ test('job retry transmits the pinned version and original key', async () => {
   await assert.rejects(client.run({ version: 7 }, { input: 'source' }, null, null, 'job-key'), error => error.status === 409 && error.receipt.code === '1645_WORKSPACE_CONFLICT');
   assert.equal(JSON.parse(observed.options.body).version, 7);
   assert.equal(observed.options.headers['Idempotency-Key'], 'job-key');
+  const unavailable = new WorkspaceClient(fixed, async () => Response.json({}, { status: 503 }));
+  await assert.rejects(unavailable.read(), { status: 503, message: 'Сервер APS отклонил запрос без пояснения (HTTP 503).' });
 });
 
 test('whole-program commands use their own accepted receipt and pinned environment', async () => {

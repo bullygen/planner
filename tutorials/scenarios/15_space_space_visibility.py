@@ -73,7 +73,7 @@ def earth_orientation(epoch, eop_path, file_refs):
 
 def add_ground_observer(project, world, ground, mode, participants):
     """HART15M регистрирует скан у коррелятора. В режиме shared это также антенна приёма обоих КА."""
-    # XYZ и паспорт CFX из ITRF2014/IVS, как в примере наземной РСДБ S03.
+    # XYZ и параметры CFX из ITRF2014/IVS, как в примере наземной РСДБ S03.
     from planner.physics.antenna.antenna import az_el
     craft = project.get_item("transmitting-spacecraft")
     sky = deepcopy(craft.scenario.config["sources"])
@@ -130,7 +130,7 @@ def make_project(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=3
     # У обоих бортов одна возможность связи после записи и один срок доставки.
     # Только GDS назначает порядок и моменты контактов с общей станцией.
     # Каждый новый контакт доставляет запись именно своего цикла.
-    # Ground drive slews from its declared park position before the first contact.
+    # Перед первым сеансом привод наземной антенны выходит из заданного стояночного положения.
     # В этом опыте для доставки нужна одна станция. Состав и нативная модель
     # описывают один и тот же комплект установленных приборов.
     # Отдельные наземные сканы в этой постановке не наблюдают VLBI-цель.

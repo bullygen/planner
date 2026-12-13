@@ -34,20 +34,21 @@ def test_wheel_rates_require_explicit_positive_finite_json_numbers(field, value)
     assert any(issue.code == '1461_reaction_wheels.parameters' and field in issue.message for issue in issues)
 
 
-@pytest.mark.parametrize('operation', ['validate', 'propagate'])
 @pytest.mark.parametrize('field', ['dump_speed', 'acc_speed'])
-def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_path, field, operation):
+def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_path, field):
     source = payload()
     del source['control_systems']['reaction_wheels']['parameters'][0][field]
     original = deepcopy(source)
     def forbidden(*args, **kwargs):
         pytest.fail('Invalid input must not install or launch SOAP')
     simulator = SoapSimulator(root=tmp_path/'soap', lifecycle=NS(status=lambda: {}, ensure_ready=forbidden), data_root=(tmp_path/'soap') / 'data')
-    result = SoapAdapter(simulator).run(SimulatorRequest(simulator='soap', operation=operation, payload=source))
-    assert result.status == SimulationStatus.INPUT_INVALID and not result.ok
-    assert any(issue.code == '1744_SOAP_NATIVE_1461_REACTION_WHEELS_PARAMETERS'
-               and issue.source_code == '1461_reaction_wheels.parameters' and field in issue.message for issue in result.issues)
-    assert source == original
+    for operation in ('validate', 'propagate'):
+        result = SoapAdapter(simulator).run(SimulatorRequest(simulator='soap', operation=operation, payload=source))
+        assert result.status == SimulationStatus.INPUT_INVALID and not result.ok, operation
+        assert any(issue.code == '1744_SOAP_NATIVE_1461_REACTION_WHEELS_PARAMETERS'
+                   and issue.source_code == '1461_reaction_wheels.parameters' and field in issue.message
+                   for issue in result.issues), operation
+        assert source == original, operation
     prepared, _ = prepare_payload(source, source_dir=tmp_path, run_dir=tmp_path/'run', files_dir=tmp_path/'files')
     assert prepared['control_systems'] == source['control_systems']
 

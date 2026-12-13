@@ -106,7 +106,7 @@ def make_project(*, rounds=5):
     # У обоих бортов одна возможность связи после записи и один срок доставки.
     # Только GDS назначает порядок и моменты контактов с общей станцией.
     # Каждый новый контакт доставляет запись именно своего цикла.
-    # Ground drive slews from its declared park position before the first contact.
+    # Перед первым сеансом привод наземной антенны выходит из заданного стояночного положения.
     from astropy.coordinates import get_body_barycentric
     from scipy.spatial.transform import Rotation
     from planner.physics.spacecraft.orientation import attitude_for_target

@@ -45,7 +45,7 @@ def training_examples(archive, dataset):
 
 def heldout_cases(archive, reference):
     """Закрепить те же задачи и сохранённые предложения встроенного Transformer."""
-    # GDS repair serializes an empty list of locks even for an unlocked source.
+    # При ремонте GDS записывает пустой список фиксаций, если исходный план свободен.
     cases = archive.comparison_cases(reference, splits=('test', 'ood_test'))
     return DataProduct(name='transfer-holdouts', format_id=CASES, data=cases)
 

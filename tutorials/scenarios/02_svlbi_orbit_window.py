@@ -234,8 +234,8 @@ def main(args):
         payload["forces"] = {key: False for key in payload["forces"]}
         payload["spacecraft"]["angular_velocity"] = [0.0, 0.0, 0.0]
         payload = with_orbit_file(payload, prepared)
-        # SOAP reads the installation's scientific tables. Keep this run's
-        # input and output history beside the receipt selected by the user.
+        # SOAP читает научные таблицы из установленного пакета.
+        # Входы и историю вывода сохраняем рядом с отчётом запуска.
         inputs = (catalogue_root(default_root()) / "Files").resolve(strict=True)
         native_root = Path(mkdtemp(prefix="orbit-soap-", dir=args.output.parent))
         (native_root / "Files").symlink_to(inputs, target_is_directory=True)

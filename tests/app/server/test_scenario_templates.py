@@ -1,6 +1,7 @@
 """Saved scenarios are editable private revisions with the actual tutorial graph and inputs."""
 import pytest
 
+from aps_app.projects.inputs.scenarios import SCENARIOS
 from tests.app.server.test_project_http import clients
 
 
@@ -10,9 +11,11 @@ def test_template_catalogue_and_private_editable_project(clients):
     catalogue = owner.get('/api/v1/scenarios')
     catalogue.raise_for_status()
     assert [row['id'] for row in catalogue.json()] == [f'S{i:02}' for i in range(1, 10)]
+    assert len({filename for _, filename in SCENARIOS.values()}) == 9
     first = owner.post('/api/v1/projects', json={'scenario': 'S02'})
     first.raise_for_status()
     created = first.json()
+    assert created['branch_id'] == 'work'
     project = '/api/v1/projects/' + created['project_id']
     work = project + '/branches/' + created['branch_id']
     branch = owner.get(work).json()
@@ -28,6 +31,7 @@ def test_template_catalogue_and_private_editable_project(clients):
     assert sessions['stranger'].get(work).status_code == 404
     assert owner.post('/api/v1/projects', json={'scenario':'S10'}).status_code == 400
     assert len(owner.get('/api/v1/projects').json()) == 1
+    assert_prepared_job(owner, created, work, source)
 
 
 def test_all_nine_inputs_match_the_accepted_python_graph():
@@ -100,13 +104,16 @@ def test_training_and_transfer_templates_use_the_full_session_horizon():
         assert episode['slot_counts'] == training_domains[episode['family_id']]
 
 
-@pytest.mark.parametrize('scenario', ['S02', 'S08'])
-def test_submit_prepared_inputs_from_an_installed_scenario(clients, scenario):
+def test_submit_prepared_inputs_from_sunshade_scenario(clients):
     _, sessions = clients
     owner = sessions['owner']
-    created = owner.post('/api/v1/projects', json={'scenario': scenario}).json()
+    created = owner.post('/api/v1/projects', json={'scenario': 'S08'}).json()
     branch = f"/api/v1/projects/{created['project_id']}/branches/work"
     source = owner.get(branch + '/workflow', params={'object_name': created['graph']}).json()
+    assert_prepared_job(owner, created, branch, source)
+
+
+def assert_prepared_job(owner, created, branch, source):
     request = {'revision': created['revision'], 'operation': 'run_pipeline', 'object_name': created['graph'],
                'attributes': {'bindings': source['bindings']}}
     submitted = owner.post(branch + '/jobs', json=request, headers={'Idempotency-Key': 'first-scenario-run'})

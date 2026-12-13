@@ -43,13 +43,13 @@ world.observe(target, with_instrument=receiver, exposure=4 * u.s, name="exposure
 program = world.build()
 ```
 
-В графе вызовите `planner.prepare(program)`, затем передайте результат в `schedule`. Подготовка связывает мир с физическими моделями. По готовому исполнению `synthesize` строит измерения, а `infer` оценивает параметры. [Программа радиометра](../../../tutorials/scenarios/13_single_dish_program.py)
+Передайте результат `planner.prepare(program)` в `schedule`. Подготовка связывает мир с моделями. По исполнению `synthesize` строит измерения, а `infer` оценивает параметры. [Программа радиометра](../../../tutorials/scenarios/13_single_dish_program.py)
 
 ## Изменить мир из конструктора в Python
 
-Откройте `world.py` проекта. Функция `make_world()` начинает описание вызовом `World.draft`. В этом файле задаются модели, расположение приборов, цели, экспозиции и калибровки. При правке сохраняйте единицу исходного поля или передайте совместимую величину Astropy. Например, для чувствительности `sefd` можно заменить `1000.0 * u.Jy` на `1.8 * u.kJy`.
+В `world.py` функция `make_world()` вызывает `World.draft`. Здесь задайте модели, размещение приборов, цели, экспозиции и калибровки. Сохраняйте единицу поля или используйте совместимую величину Astropy. Например, замените `sefd` с `1000.0 * u.Jy` на `1.8 * u.kJy`.
 
-В модели задержек каждая роль выбирает файл проекта. Например, `world.input_file('eop')` возвращает выбранную таблицу ориентации Земли. Откройте **Входные файлы** проекта, загрузите другую таблицу и укажите её имя в той же строке, например `world.input_file('evening/C04.cat')`. Если имена файлов совпадают, укажите полный относительный путь проекта. Сохраните `world.py` в IDE и примените граф. Для отдельного запуска Python оставьте рядом `world_inputs.json`. Для расчёта задержек нужны также байты выбранных файлов в хранилище проекта.
+Для каждой роли модели задержек укажите файл проекта. Например, `world.input_file('eop')` возвращает таблицу ориентации Земли. В разделе **Входные файлы** загрузите другую таблицу. Укажите полный относительный путь в `world.input_file('evening/C04.cat')`. Сохраните `world.py` и выполните **APS: Применить вычисления**. Для запуска Python оставьте рядом `world_inputs.json` и сохраните файлы таблиц в хранилище проекта.
 
 В S08 `world.use` подключает общий файл `telescope.py`. Каждый мир передаёт координаты, нормаль секции и экспозицию.
 
@@ -68,7 +68,7 @@ world.bind(
 )
 ```
 
-В `main.py` функция `make_project()` читает миры, а `MissionPlanner` выполняет записанную последовательность операций. В каталоге принятого проекта выполните `python main.py` с установленными моделями опыта. Для расчёта на сервере выполните в IDE **APS: Применить вычисления**, затем **APS: Запустить принятые вычисления**. Обе команды используют файлы того же проекта. [Правка в IDE](../../app/guide/code.md)
+В каталоге принятого проекта с установленными моделями выполните `python main.py`. Функция `make_project()` читает миры, `MissionPlanner` выполняет операции. Для расчёта на сервере примените те же файлы в [IDE](../../app/guide/code.md) и выполните **APS: Запустить принятые вычисления**.
 
 ## Обновить файл проекта из Python
 
@@ -96,9 +96,7 @@ updated = remote.upload_file("second.vtk", filename=name, replace=original)
 | Оценить измерения | `science = planner.infer(data)` | Единицы, ковариация, область применимости |
 | Вызвать предметное действие | `planner.run_task(result, task='evaluation_measurements')` | Контракт задачи в каталоге |
 
-Для физического варианта клонируйте вход, измените параметры и сохраните через
-`planner.configure(project, entity=changed.to_dict())`. Опубликованные результаты
-не изменяйте на месте: новая постановка должна иметь собственный результат.
+Клонируйте вход, измените параметры и вызовите `planner.configure(project, entity=changed.to_dict())`. Сохраните новый результат отдельно от опубликованного.
 
 `planner.get_catalogue()['public_operations']` содержит параметры, типы входов
 и выходов доступных операций. `planner.validate_request('schedule', intent, {})`
@@ -107,15 +105,9 @@ updated = remote.upload_file("second.vtk", filename=name, replace=original)
 
 ## Связать операции и подключить другую модель
 
-`planner.pipeline` исполняет граф MSB: результат одного шага становится
-входом другого. Для сохранения и очереди используйте `PipelineDefinition`
-и `run_pipeline`; пример — [повторные научные расчёты](../../../tutorials/scenarios/12_science_workflow.py).
-Пользователь выбирает шаги, зависимости, входы и бюджет каждого опыта.
+В `planner.pipeline` MSB передаёт результат шага следующему шагу. Задайте операции, зависимости, входы и бюджет. Для сохранения и очереди используйте `PipelineDefinition` и `run_pipeline`. [Повторные научные расчёты](../../../tutorials/scenarios/12_science_workflow.py)
 
-Импортируйте `validate_pipeline`, `pipeline_operation` и `request_operations` из `planner.workflow`.
-Вызов `validate_pipeline(planner, definition, bindings=inputs)` проверяет сохранённый граф.
-Функция `pipeline_operation(planner.operation_catalogue, definition.steps)` выбирает очередь
-по объявленным операциям. `request_operations` возвращает контракт заявки и её шагов для проверки разрешений.
+В `planner.workflow` функция `validate_pipeline(planner, definition, bindings=inputs)` проверяет схему. Функция `pipeline_operation(planner.operation_catalogue, definition.steps)` выбирает очередь по операциям. Для проверки прав получите контракт заявки и шагов через `request_operations`.
 
 Модуль `planner.catalogue` предоставляет `configurable_types()` для создания входов и
 `catalogue_manifest(planner)` для получения типов, операций, портов и схем полей.
@@ -131,10 +123,7 @@ updated = remote.upload_file("second.vtk", filename=name, replace=original)
 `spacecraft_parameter_fields(product)` из `planner.authoring` перечисляет редактируемые поля модели аппарата.
 Каждая запись содержит путь, единицу модели, источник и значение. Для неизвестной величины возвращается `None`.
 
-Для правки календаря импортируйте `revise_observations` из `planner.authoring`.
-Передайте расписание, исходную программу, новое имя и список правок. Функция вернёт новую
-программу и сохранит допустимое окно. Функция `position_series(twin, scenario)` из
-`planner.physics.telemetry` читает эпоху, систему и единицы трёх координат из опубликованного результата.
+Для правки расписания передайте в `planner.authoring.revise_observations` расписание, исходную программу, новое имя и список правок. Новая программа сохранит допустимое окно. Функция `position_series(twin, scenario)` из `planner.physics.telemetry` читает эпоху, систему и единицы трёх координат из результата.
 
 Полные самостоятельные примеры:
 [внешний L1](../../../tutorials/optimization/07_external_optimizer.py),

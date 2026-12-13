@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from aps_app.projects.code.project_source import parse, patch
+from aps_app.projects.inputs.scenarios import SCENARIOS
 
 from planner.errors import PlannerError
 
@@ -130,15 +131,13 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
         patch(parsed.manifest, parsed.files, desired)
 
 
-@pytest.mark.parametrize('filename', [
-    '11_svlbi_image_example.py', '13_single_dish_program.py', '14_ground_eop_session.py', '09_system_downlink.py', '15_space_space_visibility.py', '16_solar_monitor.py', '17_sunshade_geometry.py', '18_graph_schedule.py', '19_decision_transformer.py',
-])
+@pytest.mark.parametrize('filename', [filename for _, filename in SCENARIOS.values()], ids=list(SCENARIOS))
 def test_tutorial_source_board_source_roundtrip(filename):
     from aps_app.projects.code.embedded import check, declaration
 
     source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios' / filename).read_text()
     description = declaration(source)[3]
-    # Code -> board. Only edit a public argument inside the declared program.
+    # Меняем открытый аргумент программы и читаем его на доске.
     original = parse(description, {'main.py': source.replace('planner.simulate(checked, seed=42)', 'planner.simulate(checked, seed=17)')})
     assert original.entity['steps']['execute']['attributes']['seed'] == 17
     reverse = deepcopy(original.entity)

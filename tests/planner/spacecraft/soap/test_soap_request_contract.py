@@ -73,6 +73,7 @@ def test_generic_request_retains_opaque_physics_and_is_independent():
 
 
 @pytest.mark.parametrize('change,code', [
+    ({'extra': True}, '1206_SIMULATOR_REQUEST_INVALID'),
     ({'contract_version': '2.0'}, '1200_SIMULATOR_CONTRACT_UNSUPPORTED'),
     ({'request_id': ''}, '1206_SIMULATOR_REQUEST_INVALID'), ({'simulator': 'other'}, '1201_SIMULATOR_ID_MISMATCH'),
     ({'operation': 'create_session'}, '1203_SIMULATOR_OPERATION_UNSUPPORTED'),
@@ -95,10 +96,7 @@ def test_invalid_envelope_never_calls_backend(adapter_fixture, change, code):
 @pytest.mark.parametrize('field', ['contract_version', 'request_id', 'simulator', 'operation', 'payload', 'options'])
 def test_json_envelope_requires_every_field_before_backend(adapter_fixture, field):
     value = request(); del value[field]
-    with pytest.raises(PlannerError, match='SIMULATOR_REQUEST_INVALID'):
-        adapter_fixture.adapter.run(value)
-    value = request(); value['extra'] = True
-    with pytest.raises(PlannerError, match='SIMULATOR_REQUEST_INVALID'):
+    with pytest.raises(PlannerError, match='1206_SIMULATOR_REQUEST_INVALID'):
         adapter_fixture.adapter.run(value)
     assert adapter_fixture.calls == []
 

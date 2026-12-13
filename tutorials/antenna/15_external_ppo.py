@@ -154,7 +154,7 @@ def run_example(directory, *, steps=4):
     project = store.create('ppo-example')
     intent = example_intent(steps=steps)
     project.add_item(intent)
-    # Select one copy of this provider even if the example package is already installed.
+    # Регистрируем модуль один раз, даже если пакет примера уже установлен.
     planner = MissionPlanner(project, plugins=(builtins(), application_plugin()),
                              artifact_store=store, run_directory=root / 'run')
     model = planner.train(intent)

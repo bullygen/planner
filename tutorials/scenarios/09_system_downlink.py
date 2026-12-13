@@ -65,7 +65,7 @@ INPUT_VERSIONS = {}
 def make_pair_experiment(*, rounds=1, first_delivery_deadline_s=77., acquisition_s=None):
     """Два разных состояния аппаратов, совместная запись и последовательный приём."""
     # Каждый новый контакт доставляет запись именно своего цикла.
-    # Ground drive slews from its declared park position before the first contact.
+    # Перед первым сеансом привод наземной антенны выходит из заданного стояночного положения.
     if type(rounds) is not int or rounds < 1:
         raise ValueError("Нужно положительное число циклов записи и передачи")
     # Сохранённые вызовы передавали добавочное время до первого срока доставки.

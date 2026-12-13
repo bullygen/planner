@@ -47,7 +47,7 @@ try {
     await page.getByRole('button', { name: 'Документация', exact: true }).click();
     await page.getByRole('button', { name: 'Руководство planner', exact: true }).click();
     await expect(page.locator('.reference-reader h1')).toHaveText('Библиотека planner');
-    await page.getByRole('link', { name: 'полного примера API', exact: true }).click();
+    await page.getByRole('link', { name: 'примера Python API', exact: true }).click();
     await expect(page.locator('.reference-reader > .subtle')).toContainText('docs/planner/architecture/API.md');
     await expect(page.locator('.reference-reader pre').first()).toBeVisible();
     await page.screenshot({ path: path.join(output, 'api-manual.png'), fullPage: true });
@@ -63,6 +63,18 @@ try {
     const original = await readFile('tutorials/antenna/01_hierarchy.py');
     if (!actual.equals(original)) throw new Error('Tutorial source changed during delivery');
     await page.screenshot({ path: path.join(output, 'tutorial.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Туториалы planner', exact: true }).click();
+    await page.getByRole('link', { name: /Серия опытов на трёх антеннах и поиск L1/ }).click();
+    const study = page.getByTestId('reference-code');
+    await expect(study).toContainText('def optimize(intent, context)');
+    assert.equal(await study.textContent(), await readFile('tutorials/optimization/09_antenna_study.py', 'utf8'));
+    await page.getByLabel('Путь копии в рабочей области').fill('study.py');
+    const copy = page.getByRole('button', { name: 'Копировать в IDE', exact: true });
+    await copy.click();
+    await expect(page.getByText('В IDE сохранён файл study.py.', { exact: true })).toBeVisible();
+    await copy.click();
+    await expect(page.getByText('Файл уже сохранён в IDE под именем study.py.', { exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(output, 'r08.png') });
     await page.getByLabel('Поиск по справке').fill('MissionPlanner');
     await expect(page.getByText(/В руководствах и исходниках:/)).toBeVisible();
     const projects = await (await context.request.get(url + '/api/v1/projects')).json();

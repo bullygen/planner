@@ -94,7 +94,7 @@ def serialized_condition_group(path, tree, node):
 def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
     root = Path(__file__).parents[3] / 'src/planner'
     names = {'antennaarray', 'spacecraft', 'svlbi', 'station_id', 'antenna_execution', 'spectral_survey'}
-    models = ('physics.antenna', 'physics.icrf', 'plugins.twin.soap_adapter')
+    models = ('physics.antenna', 'physics.icrf', 'plugins.twin.spacecraft.soap_adapter')
     for folder in ('domain', 'operations', 'storage', 'ports'):
         forbidden = names | {'antenna', 'eop', 'fisher', 'ICRF'} if folder == 'domain' else names
         paths = list((root / folder).rglob('*.py'))
@@ -102,11 +102,13 @@ def test_common_domain_does_not_name_builtin_scenarios_or_import_their_models():
         for path in paths:
             tree = ast.parse(path.read_text())
             for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    module = node.module or ''
-                    assert not any(name in module for name in models), path
-                    if folder == 'domain':
-                        assert not module.startswith(('planner.plugins.', 'planner.scenarios.')), path
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    prefix = node.module + '.' if isinstance(node, ast.ImportFrom) and node.module else ''
+                    for alias in node.names:
+                        module = (prefix + alias.name).removeprefix('planner.')
+                        assert not any(name in module for name in models), (path, module)
+                        if folder == 'domain':
+                            assert not module.startswith(('plugins.', 'scenarios.')), (path, module)
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in forbidden:
                     assert serialized_condition_group(path, tree, node), path
 
