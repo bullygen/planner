@@ -211,6 +211,13 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
 
 
 def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
+    import json
+    from runpy import run_path
+    from aps_app.projects.code.physical_sources import updates, verify_worlds
+    from aps_app.projects.code.project_source import parse
+    from planner.errors import PlannerError
+    from planner.plugins.experiment.forms.workflow import processing_input_form
+
     projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
     scenario = projects.create('owner', scenario='S02')
     inputs = projects.read(scenario['project_id'], 'work', 'owner')['project']['items']
@@ -219,7 +226,11 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     project, revision = created['project_id'], created['revision']
     projects.fork(project, revision, 'work', 'owner')
     models = list(dict.fromkeys(row['input_ref'] for row in world['data']['model_bindings']))
-    for name in [*models, world['name']]:
+    settings = processing_input_form().draft
+    settings['provenance']['input_form'] = 'analysis_workflow'
+    settings['name'] = world['data']['workflow_ref'] = 'radio-processing'
+    inputs[settings['name']] = settings
+    for name in [*models, settings['name'], world['name']]:
         configured = projects.configure(project, 'work', 'owner', base_revision=revision, entity=inputs[name])
         assert configured['status'] == 'accepted', configured
         revision = configured['revision']
@@ -233,6 +244,37 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     assert '1000.0 * u.Jy' in source['files']['world.py']
     assert 'load_world_project' in source['files']['main.py']
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
+    for path, text in source['files'].items():
+        (tmp_path / path).write_text(text)
+    restored = run_path(str(tmp_path / 'main.py'))['make_project']()
+    reference = restored.get_item(world['name']).data['workflow_ref']
+    assert restored.get_item(reference).steps == settings['steps']
+    assert source['bindings'] == {'world': world['name']}
+    files, manifest = source['files'], source['manifest']
+    verify_worlds(manifest, files, source['bindings'], restored)
+    assert updates(parse(manifest, files), restored)[1] == {}
+    altered = json.loads(files['world_inputs.json'])
+    altered['project_inputs'][reference]['steps']['analysis']['channels'][0]['channel_id'] = 'another'
+    tampered = {**files, 'world_inputs.json': json.dumps(altered)}
+    with pytest.raises(PlannerError) as error:
+        verify_worlds(manifest, tampered, source['bindings'], restored)
+    assert error.value.code.endswith('_SOURCE_PREPARATION_STALE')
+    with pytest.raises(PlannerError) as error:
+        updates(parse(manifest, tampered), restored)
+    assert error.value.code.endswith('_SOURCE_BINDINGS_MISMATCH')
+
+    # Older IDE projects kept the reference but omitted the matching definition.
+    del altered['project_inputs']
+    legacy = {**files, 'world_inputs.json': json.dumps(altered)}
+    repaired, additions = updates(parse(manifest, legacy), restored)
+    assert not additions and repaired.files['world.py'] == files['world.py']
+    verify_worlds(manifest, repaired.files, source['bindings'], restored)
+
+    without = files['world.py'].replace("    world.settings(workflow_ref='radio-processing')\n", '')
+    changed, additions = updates(parse(manifest, {**files, 'world.py': without}), restored)
+    assert 'workflow_ref' not in additions[changed.bindings['world']]['data']
+    assert 'project_inputs' not in json.loads(changed.files['world_inputs.json'])
+    assert restored.get_item(world['name']).data['workflow_ref'] == reference
     original = projects.read_source(scenario['project_id'], 'work', 'owner', object_name=scenario['graph'], revision=scenario['revision'])
     assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
     assert 'две разгрузки' in original['files']['main.py']

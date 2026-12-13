@@ -411,7 +411,8 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
                 continue  # An unbound draft or a model without a calibrated radiometer.
             body.append(f'    world.receiver({_expression(name, stored)}).sefd = {float(sefd.value)!r} * u.Jy')
     args = [] if _OPAQUE.search(entity['name']) else [repr(entity['name'])]
-    needed = bool(models or stored or not args)
+    # A project module also loads shared inputs, even before its first model is bound.
+    needed = bool(explicit_models or models or stored or not args)
     if needed:
         args.append(f'inputs=Path(__file__).with_name({json.dumps(input_file)})')
     lines = (['from pathlib import Path'] if needed else []) + ['from astropy import units as u',

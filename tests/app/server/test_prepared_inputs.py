@@ -127,6 +127,17 @@ def test_generated_world_and_goals_publish_together_with_pinned_origin(preparati
     assert origin['job_id'] == job and origin['status'] == 'prepared_snapshot'
     assert origin['scientific_validation'] == 'not_performed'
     assert 'world' not in service.projects.read(project, 'work', 'owner', revision=old['revision'])['project']['items']
+
+    updated = service.read(project, 'owner', ws['id'])
+    again = preview(service, project, updated, job, 'again')
+    assert [(row['name'], row['state']) for row in again['entities']] == [('world', 'unchanged'), ('program', 'unchanged')]
+    reused = adopt(service, project, updated, again, 'again-apply')
+    assert reused['status'] == 'accepted' and reused['request_id'] != result['request_id'], reused
+    original = service.projects.read(project, 'work', 'owner', revision=result['revision'])
+    latest = service.projects.read(project, 'work', 'owner')
+    for name in ('world', 'program'):
+        assert original['project']['items'][name] == current['project']['items'][name] == latest['project']['items'][name]
+
     service.projects.fork(project, result['revision'], 'copy', 'owner')
     assert service.projects.read_preparation(project, 'copy', 'owner', object_name='world')['job_id'] == job
 
@@ -178,18 +189,6 @@ def test_changed_code_and_foreign_workspace_are_rejected(preparation):
     current = service.read(project, 'owner', ws['id'])
     with pytest.raises(PlannerError, match='PREPARATION_STALE'):
         preview(service, project, current, job, 'stale')
-
-
-def test_identical_snapshot_can_be_reused_without_overwriting_objects(preparation):
-    service, project, _, produce = preparation
-    ws, job = produce(); first = adopt(service, project, ws, preview(service, project, ws, job))
-    current = service.read(project, 'owner', ws['id'])
-    value = preview(service, project, current, job, 'again')
-    assert all(item['state'] == 'unchanged' for item in value['entities'])
-    accepted = adopt(service, project, current, value, 'again-apply')
-    assert accepted['status'] == 'accepted', accepted
-    assert service.projects.read(project, 'work', 'owner', revision=first['revision'])['project']['items']['world'] == \
-        service.projects.read(project, 'work', 'owner')['project']['items']['world']
 
 
 def test_unpublished_artifact_is_not_authorized_by_python_output(preparation):

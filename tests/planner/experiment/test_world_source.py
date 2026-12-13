@@ -50,6 +50,17 @@ def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     assert draft.definition == world['data']
     assert read_world_source(result['source_text'], world, {})['world'] == world
 
+    # A board can select processing before any instrument has a model.
+    from planner.plugins.experiment.forms.workflow import processing_input_form
+    settings = processing_input_form().draft
+    settings['name'] = world['data']['workflow_ref'] = 'radio'
+    rendered = render_world(world, {}, explicit_models=True, partial=True)
+    path.write_text(rendered['source_text'])
+    inputs = dict(rendered['physical_inputs'], project_inputs={'radio': settings})
+    (tmp_path / 'physical_inputs.json').write_text(json.dumps(inputs))
+    draft = run_path(str(path))['make_world']()
+    assert draft.additional[draft.definition['workflow_ref']] == settings
+
 
 def test_world_changes_preserve_notes_and_independent_functions():
     from planner.world_source import render_world, refresh_world_source

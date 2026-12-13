@@ -535,7 +535,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
                 entry = symbol(parsed.manifest['entrypoint'])[0]
                 canonical = replace(parsed.files[entry], parsed.manifest)
-                if canonical != original[entry] or inputs or parsed.manifest != original_manifest:
+                if canonical != original[entry] or parsed.files != original or parsed.manifest != original_manifest:
                     edits = {path:text for path,text in parsed.files.items() if original.get(path)!=text}
                     edits.update({entry: canonical, MANIFEST: wire(parsed.manifest)})
                     commit = repository.prepare_files(edits, base=row['head_commit'], actor=actor,

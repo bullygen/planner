@@ -2,6 +2,8 @@
 
 import ast
 from copy import deepcopy
+import dataclasses
+from functools import cache
 import json
 
 from aps_app.projects.code.embedded import replace
@@ -11,6 +13,7 @@ from planner.world_source import (edited_models, read_world_source, refresh_worl
                                   selected_files, shared_telescope)
 
 IMPORT = "from planner.world_source import project_worlds\n"
+WORLD_INPUT_ERRORS = (ValueError, TypeError, SyntaxError, KeyError, IndexError, AttributeError, RecursionError)
 
 
 def preserve_json_numbers(original, edited, *, physical_models=False):
@@ -94,6 +97,15 @@ def rename_references(data, renamed):
             rename_references(row, renamed)
 
 
+def project_inputs(bindings, worlds, get):
+    """Include the processing selected by each world without adding a program argument."""
+    names = dict.fromkeys(name for alias, name in bindings.items() if alias not in worlds)
+    for alias in worlds:
+        if ref := get(bindings[alias])["data"].get("workflow_ref"):
+            names[ref] = None
+    return {name: item for name in names if (item := get(name)) is not None}
+
+
 def bind_additional(files, worlds, other):
     for index, stem in enumerate(sorted(worlds.values())):
         path = stem + "_inputs.json"
@@ -103,6 +115,15 @@ def bind_additional(files, worlds, other):
         else:
             inputs.pop("project_inputs", None)
         files[path] = json.dumps(inputs, ensure_ascii=False, indent=2) + "\n"
+
+
+def world_inputs(files, stem, additional):
+    inputs = json.loads(files[stem + "_inputs.json"])
+    shared = inputs.get("project_inputs", {})
+    if not isinstance(shared, dict) or additional.keys() & shared.keys():
+        raise ValueError("Invalid or duplicate project input")
+    additional.update(shared)
+    return inputs
 
 
 def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, partial=False, input_files=None):
@@ -119,12 +140,10 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
     if not role:
         return source
     worlds, files = {}, dict(source["files"])
-    other = {}
+    get = cache(get)
     for alias, name in source["bindings"].items():
         entity = get(name)
         if not entity or entity.get("format_id") != "experiment-system-1.0":
-            if entity:
-                other[name] = entity
             continue
         stem = "world" if alias == "world" else alias + "_world"
         while any(
@@ -143,7 +162,7 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
         )
     if not worlds:
         return source
-    bind_additional(files, worlds, other)
+    bind_additional(files, worlds, project_inputs(source["bindings"], worlds, get))
     desc["physical_worlds"] = worlds
     if not preserve_builder:
         return {**source, "manifest": desc, "files": files}
@@ -197,6 +216,7 @@ def updates(parsed, project):
         raise PlannerError("WORLD_SOURCE_INVALID", "Подключите объявленные файлы мира к функции проекта")
     additional = {}
 
+    @cache
     def get(name):
         item = project.get_item(name)
         if item is None:
@@ -218,8 +238,7 @@ def updates(parsed, project):
         models = model_rows(current, get)
         path, datafile = stem + ".py", stem + "_inputs.json"
         try:
-            physical = json.loads(files[datafile])
-            additional.update(physical.get("project_inputs", {}))
+            physical = world_inputs(files, stem, additional)
             result = read_world_source(files[path], current, models, physical_inputs=physical, templates=files)
             changed, world = result["models"], result["world"]
             if not changed and world == current:
@@ -247,30 +266,23 @@ def updates(parsed, project):
                 physical["model_headers"] = {renamed.get(n, n): header for n, header in physical["model_headers"].items()}
             files[datafile] = json.dumps(physical, ensure_ascii=False, indent=2) + "\n"
             desc["sections"]["program"]["inputs"][alias].pop("prepared", None)
-        except (
-            ValueError,
-            TypeError,
-            SyntaxError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            RecursionError,
-        ) as error:
+        except WORLD_INPUT_ERRORS as error:
             raise PlannerError(
                 "WORLD_SOURCE_INVALID", "Проверьте декларации мира, модели и цели в файле " + path
             ) from error
-    non_worlds = {
-        name: get(name) for alias, name in parsed.bindings.items() if alias not in desc["physical_worlds"]
-    }
-    if non_worlds != additional:
+    worlds = desc["physical_worlds"]
+    expected = project_inputs(parsed.bindings, worlds, get)
+    # Older projects saved only direct arguments. Restore omissions from the pinned revision.
+    if additional != expected and additional != {k: v for k, v in expected.items() if k in parsed.bindings.values()}:
         raise PlannerError(
-            "SOURCE_BINDINGS_MISMATCH", "Выберите согласованные учебные и физические входы графа"
+            "SOURCE_BINDINGS_MISMATCH", "Сверьте входные данные и обработку с сохранённым проектом"
         )
-    if not entities:
+    if not entities and additional == expected:
         return parsed, {}
-    entry = symbol(desc["entrypoint"])[0]
-    files[entry] = replace(files[entry], desc)
-    return rebind(parse(desc, files), bindings), entities
+    selected = project_inputs(bindings, worlds, lambda name: entities[name] if name in entities else get(name))
+    if selected != additional:
+        bind_additional(files, worlds, selected)
+    return rebind(dataclasses.replace(parsed, manifest=desc, files=files), bindings), entities
 
 
 def _selected_files(text):
@@ -393,11 +405,7 @@ def refresh(parsed, before, bindings, get, *, registered_files=None, partial=Fal
         new=rendered[stem]
         files[path]=refresh_world_source(files[path],compact.get(path,new['source_text']))
         files[datafile]=json.dumps(new['physical_inputs'],ensure_ascii=False,indent=2)+'\n'
-    bind_additional(
-        files,
-        desc["physical_worlds"],
-        {name: get(name) for alias, name in bindings.items() if alias not in desc["physical_worlds"]},
-    )
+    bind_additional(files, worlds, project_inputs(bindings, worlds, get))
     entry = symbol(desc["entrypoint"])[0]
     files[entry] = replace(files[entry], desc)
     return parse(desc, files)
@@ -407,41 +415,33 @@ def verify_worlds(description, files, bindings, snapshot):
     """The queue consumes the same numerical objects that the executable world modules describe."""
     additional = {}
     worlds = description.get("physical_worlds", {})
+
+    @cache
+    def get(name):
+        return snapshot.get_item(name).to_dict()
+
     try:
         for alias, stem in worlds.items():
-            current = snapshot.get_item(bindings[alias]).to_dict()
-            inputs = json.loads(files[stem + "_inputs.json"])
+            current = get(bindings[alias])
+            inputs = world_inputs(files, stem, additional)
             metadata = inputs.get("world_metadata")
             if metadata is not None and any(current.get(key)!=value for key,value in metadata.items()):
                 raise ValueError("metadata")
-            additional.update(inputs.get("project_inputs", {}))
-            native = model_rows(current, lambda name: snapshot.get_item(name).to_dict())
+            native = model_rows(current, get)
             decoded = read_world_source(files[stem + ".py"], current, native, physical_inputs=inputs, templates=files)
             if decoded["models"]:
                 raise PlannerError("SOURCE_PREPARATION_STALE", "Физический файл отличается от модели проекта",
                                    object_name=next(iter(decoded["models"])))
             if decoded["world"] != current:
                 raise ValueError("world")
-        if additional != {
-            name: snapshot.get_item(name).to_dict()
-            for alias, name in bindings.items()
-            if alias not in worlds
-        }:
+        if additional != project_inputs(bindings, worlds, get):
             raise ValueError("project inputs")
     except PlannerError:
         raise
-    except (
-        ValueError,
-        TypeError,
-        SyntaxError,
-        KeyError,
-        IndexError,
-        AttributeError,
-        RecursionError,
-    ) as error:
+    except WORLD_INPUT_ERRORS as error:
         raise PlannerError(
             "SOURCE_PREPARATION_STALE",
-            "Физический файл отличается от входа графа. Примените изменения к проекту.",
+            "Физический файл отличается от входа программы. Примените изменения к проекту.",
         ) from error
 
 
@@ -538,20 +538,13 @@ def author_notes(text, program):
 
 def board_program(entity, bindings, *, read_input=None, input_files=None):
     """Build the complete input set for a new program drawn on the board."""
-    inputs = {}
-    if read_input:
-        pending = list(bindings.values())
-        while pending:
-            name = pending.pop()
-            if name in inputs:
-                continue
-            item = read_input(name)
-            inputs[name] = item
-            if item.get('format_id') == 'experiment-system-1.0':
-                pending.extend(binding['input_ref'] for binding in item['data'].get('model_bindings', []))
+    if read_input is None:
+        return generate_program(entity, bindings, {})
+    read_input = cache(read_input)
+    inputs = {name: read_input(name) for name in dict.fromkeys(bindings.values())}
     parsed = generate_program(entity, bindings, inputs)
     if any(item.get('format_id') == 'experiment-system-1.0' for item in inputs.values()):
-        return with_worlds(parsed, inputs.__getitem__, board_snapshot='physical_inputs.json', input_files=input_files)
+        return with_worlds(parsed, read_input, board_snapshot='physical_inputs.json', input_files=input_files)
     return parsed
 
 
