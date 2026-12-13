@@ -8,7 +8,9 @@ from datetime import datetime
 
 from planner.runtime.system.inputs import (
     adapter_identity,
+    adapters,
     describe_system_input,
+    describe_with_adapter,
     validated_description,
 )
 from planner.domain import DataProduct
@@ -157,7 +159,6 @@ def restore_bound_input(planner, product, input_ref):
 
 def restore_model(planner, value, input_ref):
     """Restore one model from the private snapshot returned by read_bound_system."""
-    from planner.runtime.system.inputs import adapters
     if input_ref not in value['inputs']:
         raise PlannerError('SYSTEM_BINDING_INPUT_MISSING', 'Вход не входит в сохранённую привязку')
     record, plugins = value['inputs'][input_ref], planner.registry.application_plugins()
@@ -166,7 +167,6 @@ def restore_model(planner, value, input_ref):
     if adapter is None or adapter_identity(adapter) != description['implementation']:
         raise PlannerError('SYSTEM_BINDING_VERSION_MISMATCH', 'Описатель входа изменился; подготовьте новую привязку')
     source = adapter.input_type.from_dict(deepcopy(record['snapshot']))
-    actual = describe_system_input(plugins, source, adapter_id=adapter.name)
-    if actual != description:
+    if describe_with_adapter(adapter, source) != description:
         raise PlannerError('SYSTEM_BINDING_DESCRIPTION_CHANGED', 'Объекты закреплённого входа описываются иначе')
     return source, adapter

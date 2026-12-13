@@ -8,7 +8,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from planner.runtime.provenance import evaluation_input_manifest
+from planner.runtime.extensions import collect_evaluation_inputs
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import (
     EngineProfile,
@@ -59,7 +59,7 @@ class SystemDesignEvaluator:
         self.variables = normalize_variables(self.system, self.snapshots, variables)
         baseline = compile_system_program(planner, self.bound)
         self.joint_input = baseline if self.system.get('joint_science') else None
-        self.fixed_inputs = self._input_manifest(self.sources)
+        self.fixed_inputs = self._input_manifest(self.sources, planner.registry.application_plugins())
         values = {}
         for spec in self.variables:
             if spec["kind"] == "participant":
@@ -129,23 +129,22 @@ class SystemDesignEvaluator:
     def evaluation_inputs(self, intent):
         """Проверить внешние файлы физических входов и при повторном чтении cache."""
         _, snapshots, _ = self._proposal(intent)
-        if self._input_manifest(self.sources) != self.fixed_inputs:
+        plugins = self.planner.registry.application_plugins()
+        if self._input_manifest(self.sources, plugins) != self.fixed_inputs:
             raise PlannerError(
                 "EVALUATION_INPUT_CHANGED", "Внешние входы исходного опыта изменились во время поиска"
             )
-        return self._input_manifest(
-            {name: type(self.sources[name]).from_dict(value) for name, value in snapshots.items()}
-        )
+        sources = {name: type(self.sources[name]).from_dict(value) for name, value in snapshots.items()}
+        return self._input_manifest(sources, plugins)
 
-    def _input_manifest(self, sources):
-        plugins = self.planner.registry.application_plugins()
+    def _input_manifest(self, sources, plugins):
         inputs = {
-            name: evaluation_input_manifest(source, plugins=plugins)
+            name: collect_evaluation_inputs(source, plugins)
             for name, source in sources.items()
             if isinstance(source, ExperimentIntent)
         }
         if self.joint_input is not None:
-            return {'native_inputs':inputs, 'joint_science':evaluation_input_manifest(self.joint_input,plugins=plugins)}
+            return {'native_inputs':inputs, 'joint_science':collect_evaluation_inputs(self.joint_input, plugins)}
         return inputs
 
     def __call__(self, intent):

@@ -117,7 +117,13 @@ def validated_description(value):
 
 def describe_system_input(plugins, source, *, adapter_id=None):
     """Получить каталог объектов, сохраняя исходный объект и физические неизвестные."""
-    adapter = selected_adapter(plugins, source, adapter_id)
+    return describe_with_adapter(selected_adapter(plugins, source, adapter_id), source)
+
+
+def describe_with_adapter(adapter, source):
+    """Verify compatibility for both a selected adapter and a restored binding."""
+    if not _matches(adapter, source):
+        raise PlannerError('SYSTEM_INPUT_ADAPTER_UNAVAILABLE', 'Описатель не поддерживает выбранный вход')
     supplied = adapter.input_type.from_dict(source.to_dict())
     before = digest(supplied.to_dict())
     description = validated_description(adapter.describe(supplied))

@@ -96,7 +96,12 @@ def installed_plugins():
 def evaluation_input_manifest(intent, *, plugins=None):
     """Content identities supplied by installed domains for this evaluation."""
     selected = installed_plugins() if plugins is None else validate_plugins(plugins)
-    return {plugin.name: plugin.evaluation_inputs(intent) for plugin in selected
+    return collect_evaluation_inputs(intent, selected)
+
+
+def collect_evaluation_inputs(intent, plugins):
+    """Read fresh input identities from one validated registry snapshot."""
+    return {plugin.name: plugin.evaluation_inputs(intent) for plugin in plugins
             if plugin.evaluation_inputs is not None}
 
 
