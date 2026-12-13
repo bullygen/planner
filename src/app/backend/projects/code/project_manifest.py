@@ -93,24 +93,22 @@ def manifest(value):
         identifier(stem)
         if stem.startswith('_') or stem == 'main':
             fail('Укажите отдельный модуль мира')
-    dependencies = value.get('dependencies', [])
-    if not isinstance(dependencies, list) or len(dependencies) > 64:
-        fail('dependencies — список не более 64 Python-файлов')
-    for path in dependencies:
-        file_path(path)
-        if not path.endswith('.py'):
-            fail('Исходные dependencies должны быть Python-файлами; данные закрепляются как ArtifactRef')
-    if len(set(dependencies)) != len(dependencies):
-        fail('В dependencies повторяется файл')
-    data_files = value.get('data_files', [])
-    if not isinstance(data_files, list) or len(data_files) > 64:
-        fail('Укажите список файлов входных данных')
-    for path in data_files:
-        file_path(path)
-        if not path.endswith('.json') or path == 'aps-project.json':
-            fail('Входные данные проекта хранятся в отдельном JSON-файле')
-    if len(set(data_files)) != len(data_files):
-        fail('В списке входов повторяется файл')
+    for key, suffix in (('dependencies', '.py'), ('data_files', '.json')):
+        paths = value.get(key, [])
+        if not isinstance(paths, list) or len(paths) > 64:
+            if key == 'dependencies':
+                fail('dependencies — список не более 64 Python-файлов')
+            fail('Укажите список файлов входных данных')
+        for path in paths:
+            file_path(path)
+            if path == MANIFEST or not path.endswith(suffix):
+                if key == 'dependencies':
+                    fail('Исходные dependencies должны быть Python-файлами; данные закрепляются как ArtifactRef')
+                fail('Входные данные проекта хранятся в отдельном JSON-файле')
+        if len(set(paths)) != len(paths):
+            if key == 'dependencies':
+                fail('В dependencies повторяется файл')
+            fail('В списке входов повторяется файл')
     return deepcopy(value)
 
 

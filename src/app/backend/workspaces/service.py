@@ -451,9 +451,9 @@ class Workspaces(SourceMerges, PreparedInputs):
         def content(path):
             return edits[path] if path in edits else repository.content(head, path)
         if 'aps-project.json' in repository.files(head):
-            from aps_app.projects.code.project_source import manifest, parse as parse_project, source_paths
+            from aps_app.projects.code.project_source import declared_paths, manifest, parse as parse_project
             description = manifest(content('aps-project.json'))
-            files = {path: content(path) for path in source_paths(description)}
+            files = {path: content(path) for path in declared_paths(description)}
             from aps_app.projects.code.embedded import check
             check(description, files)
             return parse_project(description, files, graph_name=graph_name)

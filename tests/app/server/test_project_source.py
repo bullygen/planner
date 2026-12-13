@@ -68,6 +68,16 @@ def test_unsupported_or_ambiguous_code_stays_out_of_the_graph(replace):
 
 
 def test_manifest_paths_and_required_symbols_cannot_be_inferred_or_escape():
+    from aps_app.projects.code.project_manifest import source_paths
+    for key, extension in [('dependencies', '.py'), ('data_files', '.json')]:
+        paths = [f'f{i}{extension}' for i in range(64)]
+        assert set(source_paths({**manifest(), key: paths})) == {'main.py', *paths}
+        for invalid in (paths + ['more'+extension], paths[:1]*2, ['aps-project.json']):
+            with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
+                source_paths({**manifest(), key: invalid})
+        with pytest.raises(PlannerError, match='файл') as error:
+            source_paths({**manifest(), key: paths[:1]*2 + ['mismatch.txt']})
+        assert 'повторяется' not in error.value.message
     for symbol in ('../private.py:main', '.aps/key.py:main', '/etc/passwd:main', 'main.py:absent'):
         value = deepcopy(manifest()); value['entrypoint'] = symbol
         with pytest.raises(PlannerError): parse(value, {'main.py': tutorial()})

@@ -7,6 +7,7 @@ import time
 from sqlalchemy import update
 
 from aps_app.projects.code import board_workflow
+from aps_app.projects.code.project_manifest import check_bundle_sources, declared_paths, manifest
 from aps_app.projects.code.managed import generate, source_hash
 from aps_app.projects.code.preparation.outputs import MAX_BYTES, document as prepared_document
 from aps_app.db.schema import branches, workspaces
@@ -24,7 +25,6 @@ from planner.domain.content import digest, json_bytes
 
 class PreparedInputs(GeneratorControls):
     def _parameter_source(self, project, actor, row, base_revision, object_name):
-        from aps_app.projects.code.project_source import manifest, source_paths
         origin = self.projects.read_preparation(project, row['branch_id'], actor, object_name=object_name, revision=base_revision)
         if origin['status'] != 'prepared_snapshot' or not origin.get('parameters'):
             raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'У этого снимка нет объявленных параметров кода')
@@ -36,7 +36,7 @@ class PreparedInputs(GeneratorControls):
         ids = parameter_ids(declaration, origin.get('generator_id'))
         if {key: declaration.get('parameters', {})[key] for key in ids} != declared:
             raise PlannerError('SOURCE_PARAMETER_CONTRACT_CHANGED', 'Изменён контракт параметров; сначала подготовьте новый снимок')
-        files = {path: repository.content(row['head_commit'], path) for path in source_paths(declaration)}
+        files = {path: repository.content(row['head_commit'], path) for path in declared_paths(declaration)}
         return origin, declaration, files
 
     def parameter_state(self, project, actor, workspace, *, base_revision, object_name, collection_id=None, row_id=None):
@@ -148,19 +148,17 @@ class PreparedInputs(GeneratorControls):
         entities, bindings = prepared['entities'], prepared.get('bindings', {})
         parameters, generator_id, collections = {}, None, {}
         if 'aps-project.json' in bundle['files']:
-            from aps_app.projects.code.project_source import manifest, source_paths
             from aps_app.projects.code.preparation.parameters import parse, public, verify_snapshot
             def code(path):
                 if path not in bundle['files']:
                     raise PlannerError('SOURCE_PARAMETER_INVALID', 'Файл manifest не включён в code bundle', path=path)
                 return self.projects.store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
             declaration = manifest(code('aps-project.json'))
-            from aps_app.projects.code.project_manifest import check_bundle_sources
             check_bundle_sources(declaration, bundle)
             from aps_app.projects.code.preparation.generators import selected, parameter_ids
             generator_id = selected(declaration, definition.data['entrypoint'])
             if declaration.get('parameters'):
-                files = {path: code(path) for path in source_paths(declaration)}
+                files = {path: code(path) for path in declared_paths(declaration)}
                 _, entries = parse(declaration, files)
                 entries = {key: entries[key] for key in parameter_ids(declaration, generator_id)}
                 verify_snapshot(entries, entities, bindings, collections=prepared.get('collections', {}))

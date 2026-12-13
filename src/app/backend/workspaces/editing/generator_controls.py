@@ -7,7 +7,7 @@ from copy import deepcopy
 from sqlalchemy import update
 
 from aps_app.projects.code.preparation.generator_inputs import FIELDS, actual, validate
-from aps_app.projects.code.project_source import MANIFEST, manifest, source_paths
+from aps_app.projects.code.project_manifest import MANIFEST, declared_paths, manifest
 from aps_app.db.schema import workspaces
 from aps_app.projects.access import require
 from aps_app.scripts.spec import load_bundle
@@ -45,7 +45,7 @@ class GeneratorControls:
         if description is None:
             paths = set(bundle['files'])
         else:
-            paths = {MANIFEST, *source_paths(description)}
+            paths = {MANIFEST, *declared_paths(description)}
             explicit_data = any('data_files' in value or 'execution' in value for value in description.get('generators', {}).values())
             if not explicit_data:
                 paths.update(path for path in bundle['files'] if not path.endswith('.py'))

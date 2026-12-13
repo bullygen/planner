@@ -47,8 +47,12 @@ def test_whole_file_apply_and_graph_edit_share_the_existing_publication_boundary
     service, project, ws = workspace
     files = sources()
     service.save(project, 'owner', ws['id'], version=1, changes=files, request_key='files')
-    checked = service.validate(project, 'owner', ws['id'], version=2, base_revision=ws['base_revision'],
-        bindings={}, source_guard=check_server_input_paths)
+    from unittest.mock import patch
+    from aps_app.projects.code import project_manifest
+    with patch.object(project_manifest, 'validate_generators', wraps=project_manifest.validate_generators) as checks:
+        checked = service.validate(project, 'owner', ws['id'], version=2, base_revision=ws['base_revision'],
+            bindings={}, source_guard=check_server_input_paths)
+        assert checks.call_count <= 2  # Workspace and independent parser boundary.
     assert checked['source_path'] == 'main.py' and checked['scope'] == 'selected_function_region'
     assert checked['bindings'] == {'item': 'input'}
     accepted = apply(service, project, ws)
