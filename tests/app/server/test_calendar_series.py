@@ -33,10 +33,10 @@ def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseli
     dataset = SimpleNamespace(name='visibilities', scenario=SimpleNamespace(config={'science':science}),
         provenance={'format_id':ARRAY_VISIBILITY_FORMAT,'model_results':{key:{'name':key} for key in science['participants']},
                     'rejected':[global_loss,other,late]})
-    monkeypatch.setattr(baselines,'channels',lambda *args:[('', '', dataset, dataset, 'records')])
     monkeypatch.setattr(baselines,'saved_rows',lambda *args:[])
     def page(offset, a='a', b='b'):
-        return baselines.baseline_page(SimpleNamespace(name='study'),{}, {},None,None,'check',None,
+        streams = iter([('', '', dataset, dataset, 'records')])
+        return baselines.baseline_page('study', streams, None,
                                        dataset=dataset.name,a=a,b=b,offset=offset,limit=1)
     first, second = page(0), page(1)
     assert first['records']==[] and first['next_offset'] is None

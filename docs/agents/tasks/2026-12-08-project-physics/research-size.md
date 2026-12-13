@@ -229,3 +229,87 @@
 3. **Исполнитель L5.** В `test_training_instance_contract.py` и `test_training_episode_contract.py` сравнить корневой `required` с независимым эталоном из 20 и 31 поля. При совместном удалении сверить все ошибки `validator.iter_errors` по именам и числу. Для одиночных пропусков сверить коды `validate_instance` и `validate_episode`. Отчёт должен перечислить каждое расхождение с именем поля.
 4. **Допуск.** В `test_benchmark_admission.py` сохранить проверку всех 17 пар роли и пропущенного критерия через `validate_gate_evidence`. Сверить наборы L1 и L2 независимо. Вывести все несовпадения по паре и коду. Если новый тест пропускает отдельную ошибку, сохранить параметризацию.
 5. **Ведущий.** До и после правок повторить `python3 scripts/local_check.py -- "$PY" -I scripts/planner/check_tests.py -- -q tests/planner/training/graph_transformer/data/test_training_{instance,episode}_contract.py tests/planner/training/graph_transformer/evaluation/test_benchmark_admission.py`. Для app использовать его среду и `scripts/app/check_tests.py` с установленным planner. Сравнить объём до и после Ruff, число собранных случаев и число проверенных отказов отдельно.
+
+### Разбор поиска L1 и записи IDE на bd4d134
+
+При старте изменён только план владельца. Просмотр AST planner и backend с учётом вызовов из тестов, скриптов и уроков не показал крупного неиспользуемого обработчика. Методы MSB выбираются по типу, маршруты HTTP и MCP регистрируют декораторы. Среди функций от трёх строк с одинаковой структурой после замены имён и констант наибольшая пара занимает по восемь строк. У 32 классов в 249 строках `IMPLEMENTATION_FILES` записано 320 прямых ссылок на 181 файл. Общий список всех файлов изменил бы идентичность движка при изменении чужой модели. [Правило наследования зависимостей](../../../../src/planner/runtime/engines/implementation.py). Безопасного удаления сотен строк одним изменением здесь не выявлено.
+
+**1. Повторная подготовка одной точки L1.** В [EvaluationCache.evaluate](../../../../src/planner/runtime/runs/cache.py) до и после вычисления вызывается проверка внешних входов. [SystemDesignEvaluator.__call__](../../../../src/planner/plugins/experiment/design/search.py) проверяет их ещё дважды и между проверками снова строит тот же вариант. Каждый `_input_manifest` получает проверенные плагины через [EngineRegistry.application_plugins](../../../../src/planner/runtime/registry.py), затем [evaluation_input_manifest](../../../../src/planner/runtime/extensions.py) снова проверяет все формы и адаптеры для каждого входа. На этапе подготовки `__init__` читает привязку и восстанавливает модели, затем [compile_system_program](../../../../src/planner/runtime/system/programs.py) повторяет чтение и восстановление активных моделей. [restore_model](../../../../src/planner/plugins/experiment/design/bindings.py) дважды собирает каталог адаптеров, второй раз через [describe_system_input](../../../../src/planner/runtime/system/inputs.py).
+
+На установленной паре bd4d134 с помощью cProfile измерен поиск по [наблюдениям сети](../../../../tests/planner/antenna/system_program_cases.py) с одной переменной длительности, границами 10 и 25 с и шагом 5 с. В обоих вызовах допустимая первая экспозиция составила 25 с. Счётчики относятся к одному вызову каждой строки таблицы.
+
+| Вызов | variant_definition | validate_plugins | forms | adapters | read_bound_system | restore_model |
+|---|---:|---:|---:|---:|---:|---:|
+| Создание SystemDesignEvaluator | 0 | 4 | 4 | 8 | 2 | 2 |
+| Первая оценка через кэш | 5 | 24 | 24 | 27 | 2 | 1 |
+| Повтор той же точки | 1 | 4 | 4 | 4 | 0 | 0 |
+
+Начать с одной проверки списка расширений на весь вызов `evaluation_inputs`. Из публичного входа с произвольными плагинами сохранить проверку. Для уже проверенного кортежа вызвать тот же сбор сведений без повторной валидации. Не хранить его между вызовами. Для `restore_model` передать уже найденный адаптер общей функции описания с проверкой применимости и неизменности входа. Далее передавать единожды прочитанный состав во внутреннюю компиляцию. Не отменять проверку сохранённого состава при публичном вызове. Сохранить контроль внешних файлов до и после расчёта, при попадании в кэш и при прямом вызове без кэша. У плагина с побочным эффектом повторное использование переданного ему объекта может изменить саму оценку.
+
+Через `python3 scripts/local_check.py` и `scripts/planner/check_tests.py --mode installed` прошли оба исходных случая [test_system_design.py](../../../../tests/planner/optimization/test_system_design.py) — `test_proposal_rebuilds_goals_and_preserves_original_project` и `test_cache_rechecks_physical_external_inputs`. Повторить весь файл, [привязки](../../../../tests/planner/experiment/test_system_bindings.py), [обработку](../../../../tests/planner/experiment/test_system_workflow.py) и счётчики выше. В файле кандидата совпали с вложенными данными проекта ещё 16 055 байт при компактной записи JSON для system, inputs и bindings. Эти поля читает [design_candidate](../../../../src/planner/plugins/experiment/system_search_tasks.py). Изменять сохранённый формат ради числа строк нельзя.
+
+Для повтора укажите в `PY` путь к Python с установленными wheel planner и поставщиков моделей. Запустите из корня проекта. Вызов берёт только подготовку входов из тестов. Каталог кэша удалится после выхода.
+
+```bash
+python3 scripts/local_check.py -- "$PY" -I -c '
+import cProfile, pstats, sys, tempfile
+from pathlib import Path
+sys.path.append(str(Path.cwd()))
+from tests.planner.antenna.system_program_cases import observing_system
+from planner.plugins.experiment.design.bindings import bind_system
+from planner.plugins.experiment.design.search import SystemDesignEvaluator
+from planner.plugins.outer.optimization.nsga import DecisionCodec, EvaluationCache
+
+def measure(call, *args):
+    profile = cProfile.Profile()
+    result = profile.runcall(call, *args)
+    names = {"variant_definition", "validate_plugins", "forms", "adapters", "read_bound_system", "restore_model"}
+    print(call.__name__, {name: counts[0] for (path, _, name), counts in pstats.Stats(profile).stats.items()
+                          if "/planner/" in path and name in names})
+    return result
+
+with tempfile.TemporaryDirectory(dir="build") as tmp:
+    planner, source, product = observing_system()
+    planner.run_directory = Path(tmp)
+    variables = [{"name": "integration_s", "bounds": [10., 25.], "step": 5.,
+                  "targets": [{"path": ["observations", 0, "duration_s"]}]}]
+    search = measure(SystemDesignEvaluator, planner, bind_system(planner, product), variables, Path(tmp))
+    proposal = DecisionCodec(search.intent, search.decisions).decode([25.])
+    cache = EvaluationCache(Path(tmp) / "cache", versions={"test": 1})
+    for _ in range(2):
+        result, key = measure(cache.evaluate, proposal, search)
+        print(result.feasible, result.schedule.goals.get("common-first").duration_s)
+    planner.close()
+'
+```
+
+**2. Запись черновика IDE.** Пять функций внутри [service.py](../../../../src/app/backend/workspaces/service.py), [merges.py](../../../../src/app/backend/workspaces/source/merges.py), [preparation.py](../../../../src/app/backend/workspaces/editing/preparation.py) и [generator_controls.py](../../../../src/app/backend/workspaces/editing/generator_controls.py) занимают 150 физических строк. У всех пяти `_edit_request` уже владеет блокировкой, правом редактирования и повтором ответа. Затем каждый обработчик проверяет версию, обрабатывает исключение и отдельно завершает запись. На эти действия и обновление таблицы приходится 37 строк. В первую очередь объединить `save_parameters` и `save_generator` с существующей записью Git. Обоим требуются та же версия, ветвь, квитанция и новый расчёт подготовки. Оставить собственную проверку разрешённых путей и контроль состава файлов. При отсутствии правок параметров прежний commit сохраняется. Вставлять общую синхронизацию файлов без проверки различий нельзя. Для выделения текста и разрешения конфликтов различаются состав сообщения об ошибке и изменение версии. Не добавлять универсальный диспетчер пяти операций. Проверить повтор ключа, конфликт версий, прежнюю квитанцию и отзыв прав в [генераторе](../../../../tests/app/server/test_generator_controls.py), [рабочей области](../../../../tests/app/server/test_generator_workspaces.py) и [слиянии файлов](../../../../tests/app/server/test_workspace_merge.py). Фактическая экономия строк в обоих предложениях ещё не измерена.
+
+### План проверки L1 и записи черновика на dec5642
+
+1. **Исполнитель planner.** Повторить замер выше на текущем wheel. В `evaluation_inputs` получить проверенный состав расширений один раз для исходных моделей, варианта и совместной науки. Вынести общий сбор сведений из `evaluation_input_manifest`, сохранив проверку произвольного состава на публичном входе. На повторной точке ожидать одну проверку состава вместо четырёх. Не хранить результат между обращениями.
+2. **Привязки.** В `restore_model` описывать вход уже выбранным адаптером. Сохранить проверку применимости, реализации, описания и неизменности копии. Для исходной компиляции использовать единожды прочитанный состав, если можно оставить прежнюю проверку привязки на публичном входе. Сверить число чтений и сборок каталога. Не передавать в расчёт объекты, которые мог изменить обработчик расширения.
+3. **Защита оценки.** Сохранить вызовы `evaluation_inputs` перед расчётом и после него для прямого запуска и кэша, а также перед возвратом сохранённой точки. Подмена метода на экземпляре должна работать. Проверить смену файла между вызовами и во время оценки, отказ `EVALUATION_INPUT_CHANGED` до публикации и отсутствие новой записи при отказе. Сверить 25 с, отказ на 10 с, прежний проект, цели и чтение сохранённого кандидата. Уменьшать число вызовов `_proposal` только при сохранении этих проверок.
+4. **Исполнитель app.** Объединить запись изменений Git и выдачу квитанции у двух правок подготовки внутри существующего `_edit_request`. Сохранить порядок проверки версии, параметров запуска, ревизии и прав. Проверить повтор ключа, неизменный commit при пустой правке параметров, прирост версии один раз, `requires_preparation`, отзыв доступа и разницу в обработке `0926_PREPARATION_STALE`. Не менять слияние и сохранение произвольных файлов.
+5. **Проверки до и после.** Из корня выполнить `python3 scripts/local_check.py -- "$PY" -I scripts/planner/check_tests.py --mode installed -- -q tests/planner/optimization/test_system_design.py tests/planner/experiment/test_system_{bindings,workflow}.py` и `python3 scripts/local_check.py -- "$APP_PY" -I scripts/app/check_tests.py --mode installed -- -q tests/app/server/test_{generator_controls,generator_workspaces,parameter_preparation,workspace_merge}.py`. При изменении поведения сначала воспроизвести отказ и повторить его на исправленной паре. Ведущий сравнивает счётчики первой и повторной оценок, строки кода до и после Ruff, затем удаляет временные результаты.
+
+### Чтение расписания на dbc3861
+
+В [HTTP](../../../../src/app/backend/projects/http.py) запрос окна вызывает `calendar_window`, который только пересылает аргументы в [ProjectService.read_job](../../../../src/app/backend/projects/service.py). У него 21 именованный параметр после звёздочки. Статический разбор AST показал два вызова [channels](../../../../src/app/backend/projects/calendar/series.py) в одной ветви. Для программы с единственным общим исполнением выбор шага через [recorded_output](../../../../src/planner/domain/jobs/run_outputs.py) происходит трижды. Сначала его вызывает `selected_plan`, затем каждый из двух обходов каналов. Второй обход повторно проверяет отпечатки наборов измерений, продуктов и исполнений ради дочерних моделей. При отсутствии общей модели он не нужен и сейчас не выполняется.
+
+Достаточно получить пару `owner, value` один раз и передать её в `resolve_plan`, как в [анализе результатов](../../../../src/app/backend/scripts/results.py). Внутри приложения передавать [графикам](../../../../src/app/backend/projects/calendar/series.py), [карте](../../../../src/app/backend/projects/calendar/spatial.py) и [базам](../../../../src/app/backend/projects/calendar/baselines.py) ленивый итератор каналов выбранного результата. Отдельно использовать один итератор пар «модель, дочернее исполнение» для окна и каналов. Сохранить `selected_plan` для записи правок в planner, контроль прав и готовности задания, закреплённый мир, порядок каналов, проверку публикации, отпечатка и расписания каждого участника. Для нескольких общих исполнений не приписывать окно одному из них. Не разворачивать телеметрию в список. Карта станций может вернуть ответ до первого чтения канала.
+
+Проверять через `python3 scripts/local_check.py -- "$PYTHON" -I scripts/app/check_tests.py --mode installed -- tests/app/server/test_calendar_{activities,series,spatial,solver_evidence}.py` на установленной паре. В [проверке страницы баз](../../../../tests/app/server/test_calendar_series.py) сейчас подменён импорт `channels`. При передаче итератора достаточно подать тот же набор как вход. Отдельно замерить вызовы `recorded_output` на одном чтении окна для общей программы из [calendar_slots.py](../../../../tests/app/web/calendar_slots.py), сравнить сериализованные ответы, проверить отказ `SYSTEM_SCIENCE_EXECUTION_MISSING` при подмене дочерней модели. Это прогноз по коду. Время и число повторов на живом проекте ещё не измерены.
+
+### План проверки чтения расписания на dbc3861
+
+1. **Исполнитель app, исходная проверка.** На установленной паре выполнить команду выше. Подготовить общую программу через `python3 scripts/local_check.py -- "$PYTHON" -I tests/app/web/calendar_slots.py "$DIR" program seed` в отдельном каталоге. В том же процессе, где работает `read_job`, посчитать через профиль вызовы `recorded_output` для одного запроса окна. На исходной версии при единственном общем исполнении ожидаются три вызова вместо одного. Сохранить ответы до правки для сравнения на том же задании.
+2. **Исполнитель app, выбор результата.** В `read_job` после ветвей outputs и benchmark получить `owner, selected` и передать их в `resolve_plan`. Передать в `channels` исходный `selected`, включая `PlanEvaluation`, и разрешённый план. Сохранить проверку прав, версии мира и выбор варианта L1. Публичные методы planner, HTTP и `read_job` не менять.
+3. **Исполнитель app, потребители.** У `project_series`, `spatial_view` и `baseline_page` один рабочий вызывающий метод, `read_job`. Передать каждой функции имя проекта и ленивый итератор каналов. План нужен первым двум. Участники нужны графикам и пространственному виду. В проверке баз давать каждой странице свежий итератор. Для окна взять дочерние исполнения только у единственного общего двойника через тот же проверяемый генератор пар, что в `channels`. При нуле или нескольких исполнениях пропустить этот шаг.
+4. **Ведущий, контроль.** Повторить замер и серверные тесты на новых wheel. Требуются один вызов на окно, прежние ответы и порядок рядов, отказ при изменённой квитанции, отсутствие чтения телеметрии для карты станций. В браузере открыть S05, выбрать аппарат и станцию, вернуться в расписание и сверить отсчёты обоих аппаратов. В S09 проверить страницы баз. После сравнения удалить временные данные.
+
+### План восстановления общих данных L5 после 931f586
+
+1. **Исполнитель тестов.** Сохранить перечень 27 потребителей по исходному дереву. Задать `D=tests/planner/training/graph_transformer`. До и после правки выполнить `python3 scripts/local_check.py -- .venv/bin/python -I scripts/planner/check_tests.py --mode source -- -q "$D/data/test_training_version_policy.py" "$D/inference/test_training_outer_fallback.py" "$D/metrics/test_training_label_sources.py"`. Ожидаемые отказы при сборе касаются прямого и косвенного импорта `input_factory` и импорта `ready_episode`. После исправления должны пройти сами проверки.
+2. **Исполнитель тестов.** Перенести `LaboratoryDomain`, `make_input` и `episode_fixture` в общий модуль `tests/fixtures`. Подключить фикстуры через существующий `graph_transformer/conftest.py`. В двух файлах SOAP импортировать `input_factory` явно рядом с `manifest_factory`. Не загружать модели обучения в корневом conftest. Фикстура входа возвращает пару из текущего planner и `partial(make_input, planner)`. Эпизод строится заново на каждый тест с его `monkeypatch`. Привести четыре внешних потребителя к одному результату `make` без десяти распаковок неиспользуемого второго элемента и одного обращения по индексу. Убрать импорты этих фикстур из тестовых модулей, включая косвенные через среду.
+3. **Ведущий.** С той же командой и `--collect-only` проверить весь `"$D"` и `tests/planner/spacecraft/{test_training_soap_inputs.py,soap/test_soap_physical_labels.py}`. Выполнить все 27 потребителей группами по каталогам и повторить 160 случаев на установленном planner из файлов `"$D"/data/test_training_{instance,episode}_contract.py` и `"$D"/evaluation/test_benchmark_admission.py`. Проверить неизменное число случаев, четыре общие подготовки для 95 проверок, отдельные копии повреждаемых записей и отсутствие влияния на следующий тест. Сверить время и отсутствие новых тяжёлых импортов при сборе соседних модулей.

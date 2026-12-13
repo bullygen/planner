@@ -884,8 +884,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 self._page(limit,offset)
                 return benchmark_page(self.store,project,publications,output,job['operation'],step,offset,limit)
             if calendar:
-                from planner.domain.jobs.run_outputs import selected_plan
-                plan, source = selected_plan(project, publications, output, job['operation'], step, variant)
+                from planner.domain.jobs.run_outputs import recorded_output, resolve_plan
+                from aps_app.projects.calendar.series import channels, model_executions, saved_rows
+                owner, selected = recorded_output(project, publications, output, operation=job['operation'], step=step)
+                plan, source, _ = resolve_plan(project, publications, owner, selected, variant)
+                source.update(job=job_id, step=step, revision=submission['revision'])
+                streams = channels(project, publications, job_id, selected, plan, participants=calendar in ('map', 'orbit', 'series'))
                 world = None
                 if calendar in ('window', 'map', 'orbit') or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
                     stamp = plan.scenario.provenance.get('system_program', {})
@@ -898,43 +902,38 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                             world = item.data
                 if calendar in ('map','orbit'):
                     from aps_app.projects.calendar.spatial import spatial_view
-                    return spatial_view(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
-                        layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,project=project,
-                        publications=publications,job=job,output=output,step=step,store=self.store,world=world)
+                    return spatial_view(plan, source,
+                        layer=calendar,t=cursor_s,start=start_s,end=end_s,resource=resource_id,
+                        project_id=project.name,streams=streams,store=self.store,world=world)
                 if calendar == 'window':
                     from aps_app.projects.calendar import window
-                    from aps_app.projects.calendar.series import channels, saved_rows
-                    twins = [owner for _,_,_,owner,field_name in channels(project,publications,job,output,plan,step)
-                             if field_name=='telemetry']
+                    twins = [owner for _, _, _, owner, field in streams if field == 'telemetry']
                     executed = saved_rows(self.store, project_id, twins[0], 'executed_actions') if len(twins)==1 else ()
                     trace = saved_rows(self.store, project_id, plan, 'state_trace') if plan.scenario.scenario=='antennaarray' or plan.scenario.config.get('ground_drive') else None
                     participants = []
                     if len(twins) == 1 and plan.scenario.config.get('system_programs'):
-                        receipts = twins[0].provenance.get('model_results') or {}
-                        models = {ref['name']: model for model, ref in receipts.items()}
-                        for _, _, _, owner, field_name in channels(project, publications, job, output, plan, step, participants=True):
-                            if field_name == 'telemetry' and owner.name in models:
-                                participants.append((models[owner.name], saved_rows(self.store, project_id, owner, 'telemetry')))
+                        for model, child in model_executions(project, publications, job_id, twins[0]):
+                            participants.append((model, saved_rows(self.store, project_id, child, 'telemetry')))
                     elif len(twins) == 1 and plan.scenario.scenario in ('spacecraft','svlbi') and any(
                         'axis_drive' in link.get('mount', {}) for action in plan.actions
                         if action.kind.startswith('downlink') for link in action.parameters.get('ground_links', [])
                     ):
                         participants.append((None, saved_rows(self.store, project_id, twins[0], 'telemetry')))
-                    return window(plan,{**source,'job':job_id,'step':step,'revision':submission['revision']},
+                    return window(plan, source,
                         start_s=start_s,end_s=end_s,offset=offset,limit=limit,world=world,executed=executed,trace=trace,participants=participants)
                 if calendar == 'baselines':
                     from aps_app.projects.calendar.baselines import baseline_page
                     self._page(limit,offset)
-                    return baseline_page(project,publications,job,output,plan,step,self.store,
+                    return baseline_page(project.name, streams, self.store,
                                          dataset=dataset,a=station_a,b=station_b,offset=offset,limit=limit)
                 if calendar == 'solver':
                     from aps_app.projects.calendar.solver import inspector
                     return inspector(plan,section=solver_section,goal=constraint_goal)
                 if calendar == 'series':
                     from aps_app.projects.calendar.series import project_series
-                    return project_series(project, publications, job, output, plan, step, plot_field, start_s, end_s,
+                    return project_series(project.name, streams, plan, plot_field, start_s, end_s,
                                           store=self.store, world=world, group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
-                return plan, {**source, 'job': job_id, 'step': step, 'revision': submission['revision']}
+                return plan, source
             if field is not None:
                 from aps_app.projects.results.run_value import recorded_value
                 return {'revision': submission['revision'], 'job_id': job_id,

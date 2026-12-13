@@ -5,7 +5,6 @@ from collections import Counter
 from dataclasses import dataclass
 
 from planner.domain import ArtifactRef, DataProduct, DynamicConstraintFeedback, PlanEvaluation, SyntheticDataset, TwinRunResult
-from planner.domain.jobs.run_outputs import recorded_output
 from planner.errors import PlannerError
 from planner.runtime.telemetry import telemetry_fields, telemetry_points
 
@@ -110,71 +109,77 @@ def window_groups(points, start, end, bins=320, *, offset=0, limit=8, line_conte
     return {'groups':rows, 'axis':axis_ticks(minimum,maximum,pad=True,count=4), 'next_offset':offset + limit if len(indices)>offset + limit else None}
 
 
+def _state_rows(items, clock=None):
+    for resource, values in items:
+        if clock is not None:
+            if resource not in ('time_s', 'ready_s'):
+                yield {'time_s': clock, resource: values}
+        elif isinstance(values, dict):
+            yield {'resource_id': resource, **values}
+        elif isinstance(values, list):
+            yield {resource: values}
+
+
+def _stream_rows(store, project_id, ref, key):
+    import ijson
+    path = store.artifact_path(project_id, ref)
+    if key != 'final_state':
+        prefix = 'records.item' if key == 'product_records' else 'item'
+        with path.open('rb') as handle:
+            yield from ijson.items(handle, prefix, use_float=True)
+        return
+    # The clock may follow the measurements. Read it without loading the checkpoint.
+    clock = None
+    with path.open('rb') as handle:
+        for prefix, event, value in ijson.parse(handle, use_float=True):
+            if prefix in ('ready_s', 'time_s') and event == 'number':
+                clock = value
+                if prefix == 'time_s':
+                    break
+    with path.open('rb') as handle:
+        yield from _state_rows(ijson.kvitems(handle, '', use_float=True), clock)
+
+
 def saved_rows(store, project_id, owner, key):
     refs = owner.get('payload_refs', {}) if isinstance(owner, dict) else owner.payload_refs
-    if key=='product_records':
-        raw_ref=refs.get('data')
-        if raw_ref is None:
-            return owner.data.get('records',[])
-        def product_stream():
-            import ijson
-            ref=raw_ref if isinstance(raw_ref,ArtifactRef) else ArtifactRef.from_dict(raw_ref)
-            with store.artifact_path(project_id,ref).open('rb') as handle:
-                yield from ijson.items(handle,'records.item',use_float=True)
-        return product_stream()
-    raw_ref = refs.get(key)
-    if key=='final_state':
-        def states():
-            if raw_ref is None:
-                state=owner.final_state
-                if any(k in state for k in ('time_s','ready_s')):
-                    yield state
-                else:
-                    for resource,values in state.items():
-                        if isinstance(values,dict):
-                            yield {'resource_id':resource,**values}
-                        elif isinstance(values,list):
-                            yield {resource:values}
-            else:
-                import ijson
-                ref=raw_ref if isinstance(raw_ref,ArtifactRef) else ArtifactRef.from_dict(raw_ref)
-                path=store.artifact_path(project_id,ref)
-                # A top-level clock may occur after the measurements in a JSON object.
-                # Inspect stream events without materializing the whole checkpoint.
-                clock=None
-                with path.open('rb') as handle:
-                    for prefix,event,value in ijson.parse(handle,use_float=True):
-                        if prefix in ('ready_s','time_s') and event=='number':
-                            clock=value
-                            if prefix=='time_s':
-                                break
-                with path.open('rb') as handle:
-                    for resource,values in ijson.kvitems(handle,'',use_float=True):
-                        if clock is not None and resource not in ('time_s','ready_s'):
-                            yield {'time_s':clock,resource:values}
-                        elif clock is None and isinstance(values,dict):
-                            yield {'resource_id':resource,**values}
-                        elif clock is None and isinstance(values,list):
-                            yield {resource:values}
-        return states()
-    if raw_ref is None:
-        return owner.get(key, []) if isinstance(owner, dict) else getattr(owner, key)
-    ref = raw_ref if isinstance(raw_ref, ArtifactRef) else ArtifactRef.from_dict(raw_ref)
-    def stream():
-        import ijson
-        with store.artifact_path(project_id, ref).open('rb') as handle:
-            yield from ijson.items(handle, 'item', use_float=True)
-    return stream()
+    ref = refs.get('data' if key == 'product_records' else key)
+    if ref is not None:
+        if not isinstance(ref, ArtifactRef):
+            ref = ArtifactRef.from_dict(ref)
+        return _stream_rows(store, project_id, ref, key)
+    if key == 'product_records':
+        return owner.data.get('records', [])
+    if key == 'final_state':
+        state = owner.final_state
+        if 'time_s' in state or 'ready_s' in state:
+            return iter((state,))
+        return _state_rows(state.items())
+    return owner.get(key, []) if isinstance(owner, dict) else getattr(owner, key)
 
 
-def channels(project, publications, job, output, plan, step, *, participants=False):
+def model_executions(project, publications, job_id, twin):
+    receipts = twin.provenance.get('model_results')
+    if not receipts:
+        return
+    # Resolve only immutable children published with this job. The common twin
+    # carries no copies of their raw telemetry. saved_rows streams lazy payloads.
+    outputs = {row['name']: row for row in project.get_item(job_id).provenance.get('outputs', [])}
+    for model, receipt in receipts.items():
+        name = receipt['name']
+        child = project.get_item(name) if name in publications and name in outputs else None
+        if not (isinstance(child, TwinRunResult) and child.fingerprint() == outputs[name].get('fingerprint')
+                and child.schedule.checked_hash == receipt['schedule_hash']):
+            raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Нет опубликованного исполнения модели', input_ref=model)
+        yield model, child
+
+
+def channels(project, publications, job_id, selected, plan, *, participants=False):
     yield 'plan', 'План', plan, plan, 'state_trace'
-    _, selected = recorded_output(project, publications, output, operation=job['operation'], step=step)
     twins = []
     instrument_data = []
     if isinstance(selected, PlanEvaluation) and selected.twin is not None:
         twins.append(selected.twin)
-    for item in project.get_item(job['id']).provenance.get('outputs', []):
+    for item in project.get_item(job_id).provenance.get('outputs', []):
         name=item.get('name')
         if name not in publications:
             continue
@@ -212,16 +217,9 @@ def channels(project, publications, job, output, plan, step, *, participants=Fal
             yield 'final/'+twin.name,'Состояние в конце исполнения'+suffix,twin,twin,'final_state'
         if twin.feedback and (twin.feedback.resource_profiles or 'resource_profiles' in twin.feedback.payload_refs):
             yield 'resources/'+twin.name, 'Ресурсы исполнения'+suffix, twin, twin.feedback, 'resource_profiles'
-        if participants and twin.provenance.get('model_results'):
-            # Resolve only immutable children published with this job. The common twin
-            # carries no copies of their raw telemetry. saved_rows streams lazy payloads.
-            outputs = {row['name']: row for row in project.get_item(job['id']).provenance.get('outputs', [])}
-            for model, receipt in twin.provenance['model_results'].items():
-                name = receipt['name']
-                child = project.get_item(name) if name in publications and name in outputs else None
-                if not (isinstance(child, TwinRunResult) and child.fingerprint() == outputs[name].get('fingerprint')
-                        and child.schedule.checked_hash == receipt['schedule_hash']):
-                    raise PlannerError('SYSTEM_SCIENCE_EXECUTION_MISSING', 'Нет опубликованного исполнения модели', input_ref=model)
+        if participants:
+            for model, child in model_executions(project, publications, job_id, twin):
+                name = child.name
                 yield 'execution/'+name, 'Исполнение, '+model, child, child, 'telemetry'
                 if child.feedback and (child.feedback.resource_profiles or 'resource_profiles' in child.feedback.payload_refs):
                     yield 'resources/'+name, 'Ресурсы, '+model, child, child.feedback, 'resource_profiles'
@@ -263,7 +261,7 @@ def instrument_title(world, measurement, carrier):
     return f'{title}, {carrier}' if carrier and carrier not in title.split(', ') else title
 
 
-def project_series(project, publications, job, output, plan, step, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
+def project_series(project_id, streams, plan, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
     start = 0. if start is None else start
     end = plan.scenario.horizon_s if end is None else end
     if not math.isfinite(start) or not math.isfinite(end) or start >= end:
@@ -278,7 +276,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
     spatial=['map'] if field is None and (next(station_rows(plan),None) is not None or geographic_zones(plan)['features']) else []
     fields, baseline_datasets = [], []
     titles = carrier_titles(world)
-    for source, title, entity, owner, trace_field in channels(project, publications, job, output, plan, step, participants=True):
+    for source, title, entity, owner, trace_field in streams:
         from aps_app.projects.calendar import channels as raw
         if field is None and trace_field == 'records' and entity.provenance.get('format_id') == 'array-point-visibility-1.0':
             baseline_datasets.append(entity.name)
@@ -290,7 +288,7 @@ def project_series(project, publications, job, output, plan, step, field, start,
                 spatial.append('orbit')
             if 'map' not in spatial and world and next(station_rows(entity.schedule),None) is not None:
                 spatial.append('map')
-        rows = saved_rows(store, project.name, owner, trace_field)
+        rows = saved_rows(store, project_id, owner, trace_field)
         units=raw.published_units(entity)
         if trace_field=='records':
             rows=raw.measurement_rows(rows,units)

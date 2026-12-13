@@ -1,13 +1,13 @@
 """Pages of already published correlations for one schedule and immutable dataset."""
 from collections import Counter
 
-from aps_app.projects.calendar.series import channels, saved_rows
+from aps_app.projects.calendar.series import saved_rows
 from planner.errors import PlannerError
 from planner.physics.astrometry import ARRAY_VISIBILITY_FORMAT
 
 
-def baseline_page(project, publications, job, output, plan, step, store, *, dataset, a, b, offset, limit):
-    candidates = (entity for _, _, entity, _, field in channels(project,publications,job,output,plan,step)
+def baseline_page(project_id, streams, store, *, dataset, a, b, offset, limit):
+    candidates = (entity for _, _, entity, _, field in streams
                   if field=='records' and entity.name==dataset and entity.provenance.get('format_id')==ARRAY_VISIBILITY_FORMAT)
     data = next(candidates,None)
     if data is None:
@@ -17,7 +17,7 @@ def baseline_page(project, publications, job, output, plan, step, store, *, data
         raise PlannerError('PAGE_INVALID','Выберите записанный порядок участников базы')
     counts = Counter()
     rows = []
-    for row in saved_rows(store,project.name,data,'records'):
+    for row in saved_rows(store,project_id,data,'records'):
         pair = (row['station_a'],row['station_b'])
         counts[pair] += 1
         if pair==(a,b) and offset < counts[pair] <= offset+limit:

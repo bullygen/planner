@@ -8,8 +8,8 @@ from planner.physics.telemetry.spatial import geography, orbit_track, station_ro
 from planner.runtime.telemetry.schedule_activities import ActivityProjection
 
 
-def spatial_view(plan, source, *, layer, t, start, end, resource, project, publications, job, output, step, store, world=None):
-    from aps_app.projects.calendar.series import channels,saved_rows
+def spatial_view(plan, source, *, layer, t, start, end, resource, project_id, streams, store, world=None):
+    from aps_app.projects.calendar.series import saved_rows
     start=0. if start is None else start
     end=plan.scenario.horizon_s if end is None else end
     t=start if t is None else t
@@ -19,7 +19,7 @@ def spatial_view(plan, source, *, layer, t, start, end, resource, project, publi
     if layer=='map' and (stations or not world):
         return {**geography(plan,t,resource),'source':source}
     tracks=[]
-    for _,_,entity,owner,field in channels(project,publications,job,output,plan,step,participants=True):
+    for _,_,entity,owner,field in streams:
         if field!='telemetry':
             continue
         native=entity.schedule
@@ -30,7 +30,7 @@ def spatial_view(plan, source, *, layer, t, start, end, resource, project, publi
                 stations.append({**station,'station_id':key,'name':roles.labels[key]})
         elif spec:=position_series(entity,plan.scenario):
             # The participant owns Earth orientation, telescope axes and ground links.
-            track=orbit_track(saved_rows(store,project.name,owner,field),spec,native,start,end,t)
+            track=orbit_track(saved_rows(store,project_id,owner,field),spec,native,start,end,t)
             roles=ActivityProjection(native,world)
             key=roles.plan_resource_id(track['object'])
             tracks.append({**track,'output':entity.name,'title':roles.labels.get(key)})
