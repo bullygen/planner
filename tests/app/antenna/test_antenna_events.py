@@ -1,17 +1,12 @@
 """События на линейной искусственной геометрии, без реальных станций и ПВЗ."""
 
-from tests.app.antenna.test_antenna_state import checked_plan
 from planner.plugins.scheduler.checker import check_schedule
 
 from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
 from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
-
-
-def outage(at=11, end=13, **extra):
-    return {'type': 'station_outage', 'station_ids': ['A'],
-            'at_utc': f'2026-10-09T00:00:{at:02d}Z', 'end_utc': f'2026-10-09T00:00:{end:02d}Z', **extra}
+from tests.fixtures.antenna import checked_plan, outage
 
 
 def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):

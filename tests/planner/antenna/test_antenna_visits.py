@@ -178,8 +178,7 @@ def test_native_callback_is_rechecked_and_validates_its_contract():
 
 
 def test_event_history_participates_in_future_visit_rules(monkeypatch):
-    from tests.planner.antenna.test_antenna_state import checked_plan
-    from tests.planner.antenna.test_antenna_events import outage
+    from tests.fixtures.antenna import checked_plan, outage
     from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
     from planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
     parent = checked_plan(monkeypatch)
@@ -197,7 +196,7 @@ def test_event_history_participates_in_future_visit_rules(monkeypatch):
 
 
 def test_l3_accepts_only_schedule_passing_visit_policy(monkeypatch):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     parent = checked_plan(monkeypatch)
     parent.scenario.config['constraints'] = [rule(source_ids=['fixed'], max_revisit_s=10., include_horizon_edges=True)]

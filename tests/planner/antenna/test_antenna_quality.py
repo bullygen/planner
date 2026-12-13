@@ -6,35 +6,12 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
-from astropy import units as u
-from astropy_healpix import HEALPix
 
 from planner.domain import Action
 from planner.errors import PlannerError
 from planner.plugins.science.antenna.antenna_quality import antenna_quality
 from planner.plugins.science.antenna.antenna_quality import coverage_configuration
-
-
-def fixture(monkeypatch, *, nside=1):
-    """Две равновеликие ячейки, три скана, одна не участвующая станция."""
-    hp = HEALPix(nside=1, order='nested')
-    lon, lat = hp.healpix_to_lonlat(np.array([0, 4]))
-    sources = [dict(source_id=str(i), ra_rad=float(lon[i].to_value(u.rad)), dec_rad=float(lat[i].to_value(u.rad)),
-                    frame='ICRF', quality={'custom_weight': float(2 + 2*i)}) for i in range(2)]
-    stations = [dict(station_id=key) for key in ['A', 'B', 'C', 'unused']]
-    scenario = NS(scenario='antennaarray', horizon_s=120., epoch_utc='2026-10-10T00:00:00Z', config={
-        'sources': sources, 'stations': stations, 'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.},
-        'science': {'sky_coverage': {'nside': nside, 'window_s': 30.}}})
-    actions = [Action(name=f'scan-{i}', goal_id=f'g-{i}', kind='science_scan', target_id=str(i // 2),
-                      start_s=40.*i, duration_s=20., resources=['A', 'B', 'C']) for i in range(3)]
-    execution = NS(schedule=NS(scenario=scenario), executed_actions=actions)
-    records = [{'scan_id': action.name} for action in actions for _ in range(3)]
-    calls = []
-    def geometry(source, station, epoch, t, eop):
-        calls.append((station['station_id'], t))
-        return math.degrees(source['ra_rad']), math.degrees(source['dec_rad'])
-    monkeypatch.setattr('planner.plugins.science.antenna.antenna_quality.az_el', geometry)
-    return execution, records, calls
+from tests.fixtures.antenna import quality_fixture as fixture
 
 
 def test_network_scans_not_baselines_define_occupancy_and_all_stations_define_balance(monkeypatch):

@@ -12,15 +12,7 @@ from planner.plugins.science.antenna.antenna_statistics import summarize_eop_err
 from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.twin.antenna.antenna_recovery_metrics import science_summary
-
-
-def error_row(weight, error, *, identifiable=True):
-    """Заданные ошибки в физических единицах, не результат симуляции сети."""
-    scales = np.array([1e-9, 1e-9, 1e-5])
-    return {'weight': weight, 'science': {'metrics': {'identifiable': identifiable},
-        'inference': {'parameter_names': ['xp_rad', 'yp_rad', 'ut1_s'],
-                      'truth': [0., 0., 0.], 'estimate': (np.asarray(error)*scales).tolist(),
-                      'covariance': np.diag(scales**2).tolist()}}}
+from tests.fixtures.antenna import error_row
 
 
 def test_weighted_population_spread_bias_rmse_and_conditional_mass():

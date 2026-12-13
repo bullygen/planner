@@ -101,7 +101,7 @@ def test_dataset_revision_requires_same_holdout_instances(tmp_path, change):
 
 
 def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch, tmp_path):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     from planner.domain import ExperimentIntent
     from planner.plugins.training.graph_transformer.evaluation import outer_benchmark
@@ -132,7 +132,7 @@ def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch
 
 
 def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypatch, tmp_path):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     from planner import MissionPlanner
     from planner.domain import ExperimentIntent

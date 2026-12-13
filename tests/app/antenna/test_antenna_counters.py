@@ -1,7 +1,7 @@
 """L2/L3 antennaarray: малые аналитические траектории, без миссии/нагрузки."""
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
-from tests.app.antenna.test_antenna_state import checked_plan
+from tests.fixtures.antenna import checked_plan
 
 
 def test_gui_telemetry_exposes_count_and_help_defines_it(monkeypatch):

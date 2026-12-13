@@ -13,7 +13,7 @@ from planner.plugins.scheduler.checker import check_schedule
 
 
 def test_standalone_check_catches_the_same_recorder_overflow_as_execution(monkeypatch):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     plan = checked_plan(monkeypatch)
     action = plan.actions[0]

@@ -21,8 +21,7 @@ from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
-from tests.planner.antenna.test_antenna_state import checked_plan
-from tests.planner.antenna.test_antenna_events import outage
+from tests.fixtures.antenna import checked_plan, outage
 
 
 class LinearObservation:

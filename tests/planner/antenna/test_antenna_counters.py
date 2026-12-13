@@ -17,8 +17,7 @@ from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 
-from tests.planner.antenna.test_antenna_state import checked_plan
-from tests.planner.antenna.test_antenna_events import outage
+from tests.fixtures.antenna import checked_plan, outage
 from tests.planner.runtime.test_routine_conditions import rule
 
 

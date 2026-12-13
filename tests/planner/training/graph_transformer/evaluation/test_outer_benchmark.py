@@ -78,8 +78,7 @@ def test_configuration_rejects_invalid_predeclared_gates(mutate):
 
 
 def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tmp_path):
-    from planner.domain import BenchmarkRun, ModelRegistryEntry
-    from planner.plugins.training.core.storage import publish_json
+    from planner.domain import ModelRegistryEntry
     from planner.plugins.training.graph_transformer.evaluation import approval
     from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
@@ -105,8 +104,7 @@ def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tm
 
 def test_public_promotion_keeps_independent_roles(monkeypatch, tmp_path):
     from planner import MissionPlanner
-    from planner.domain import BenchmarkRun, ModelRegistryEntry
-    from planner.plugins.training.core.storage import publish_json
+    from planner.domain import ModelRegistryEntry
     from planner.plugins.training.graph_transformer.evaluation import approval
     from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
@@ -128,7 +126,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
     """Одна цель, два поколения по 4; геометрия аналитическая, L4/модель — doubles."""
     import sys
 
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     from planner import MissionPlanner
@@ -208,7 +206,7 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
     from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics, production_comparison
     import sys
 
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     from planner import MissionPlanner
     from planner.domain import DatasetManifest, ExperimentIntent, ModelRegistryEntry

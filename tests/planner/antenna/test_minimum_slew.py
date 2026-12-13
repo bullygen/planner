@@ -76,7 +76,7 @@ def test_empty_plan_has_zero_motion_cost_without_claiming_science():
 
 
 def test_antenna_twin_exports_metrics_from_short_analytic_motion(monkeypatch):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     twin = AntennaTwin().simulate_nominal(checked_plan(monkeypatch))
     assert twin.success

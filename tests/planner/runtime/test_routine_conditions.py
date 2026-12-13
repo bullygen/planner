@@ -111,7 +111,7 @@ def test_earliest_event_is_selected_across_overlapping_actions():
 
 
 def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(monkeypatch):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
     from planner.plugins.scheduler.checker import check_schedule
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from planner.domain.plans import schedule_hash
@@ -132,7 +132,7 @@ def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(mon
 
 def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monkeypatch):
     import gds
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
     import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     plan = checked_plan(monkeypatch)
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
@@ -157,7 +157,7 @@ def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monke
 
 @pytest.mark.parametrize("threshold,feasible", [(4.9, True), (100., False)])
 def test_native_gds_checks_conditions_after_transition_not_during_domain_compilation(monkeypatch, threshold, feasible):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
     from planner.domain import ExperimentIntent
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks

@@ -1,36 +1,12 @@
 """A23: сохранённые 3–6 уравнений и три скана; без реальных кампаний/MC/GDS."""
 
-from types import SimpleNamespace as NS
 import pytest
 
-from planner.domain import Action, EnsembleResult, ScheduleCandidate
+from planner.domain import EnsembleResult, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from planner.plugins.science.antenna.antenna_progress import observation_progress
-from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
 from planner.runtime.plots import render_plot
-from tests.app.antenna.test_antenna_metrics import correlated_data
-from tests.app.antenna.test_antenna_statistics import error_row
-
-
-def linear_data(*, thresholds=False):
-    data=correlated_data()
-    if not thresholds:data.scenario.config['science'].pop('eop_sigma_thresholds')
-    data.arrays.update(residual=[0.]*6,truth_scaled=[0.]*3,parameter_names=['xp_rad','yp_rad','ut1_s'])
-    return data
-
-
-def progress_fixture():
-    scenario=correlated_data().scenario
-    actions=[Action(name=str(i),goal_id=str(i),target_id='source-'+str(i),kind='science_scan',
-        resources=['A','B','C'],start_s=10.*i,duration_s=5.) for i in range(3)]
-    execution=NS(schedule=NS(scenario=scenario,actions=actions),executed_actions=actions[:2])
-    return observation_progress(execution,[{'scan_id':'0'}]*3)
-
-
-def error_summary():
-    return summarize_eop_errors([error_row(.2,[1.,2.,3.]),error_row(.6,[3.,2.,1.]),
-                                error_row(.2,[100.,100.,100.],identifiable=False)],.95)
+from tests.fixtures.antenna import linear_data, progress_fixture, error_summary
 
 
 @pytest.mark.parametrize('kind',['eop_information','eop_fisher','antenna_progress','antenna_scan_counts','antenna_sources','antenna_time','eop_errors','antenna_retention'])

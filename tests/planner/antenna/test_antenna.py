@@ -14,10 +14,8 @@ from planner.physics.astrometry.atmosphere import niell_wet
 from planner.physics.astrometry.atmosphere import wet_covariance
 from planner.physics.astrometry.geometry import earth_matrix
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+from tests.fixtures.antenna import evaluated as evaluated
 
 
 def test_motion_and_mapping_limits():
@@ -40,18 +38,6 @@ def test_noise_covariances():
                          height_m=1000., wind_enu_m_s=[5., 0., 0.])
     assert wet[0, 0] == pytest.approx(0., abs=1e-17)
     assert np.min(np.linalg.eigvalsh(wet)) >= -1e-20
-
-
-@pytest.fixture(scope="module")
-def evaluated():
-    """Единый настоящий короткий прогон GDS, twin, synthetic delays, inference."""
-    from tests.fixtures.ariadna_cases import scientific_intent
-    intent = scientific_intent(scan_count=8)
-    plan = GdsScheduler().plan(intent)
-    assert plan.status == "FEASIBLE", [v.to_dict() for v in plan.violations]
-    twin = AntennaTwin().simulate_nominal(plan)
-    data = EopObservationEngine().generate(twin, seed=42)
-    return intent, plan, twin, data, FisherScienceEngine().infer(data)
 
 
 def test_geometry_and_end_to_end(evaluated):

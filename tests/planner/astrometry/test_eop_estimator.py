@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
-from tests.planner.antenna.test_antenna_science_plots import linear_data
+from tests.fixtures.antenna import linear_data
 
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 

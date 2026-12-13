@@ -94,7 +94,7 @@ def test_size_strata_report_observed_quality_and_do_not_zero_missing_metrics():
 
 
 def test_l2_failed_execution_retains_measurements_and_externalizes_plan(monkeypatch, tmp_path):
-    from tests.planner.antenna.test_antenna_state import checked_plan
+    from tests.fixtures.antenna import checked_plan
 
     from planner import MissionPlanner
     from planner.domain import DynamicConstraintFeedback, TwinRunResult
