@@ -76,6 +76,37 @@ def check_spice_paths(directory, filenames):
                                    field=field,bytes=length,maximum_bytes=255)
 
 
+def _table_name(name):
+    if not isinstance(name, str) or name in ('', '.', '..') or Path(name).name != name or '\\' in name or '\x00' in name:
+        raise PlannerError('SOAP_INPUT_INVALID', 'Нужно имя файла в каталоге Files')
+    return name
+
+
+def native_tables(payload, directory):
+    """Resolve APS table names in the job's Files directory before native preparation."""
+    from soap_adapter.payload import DEFAULT_INPUT_FILES
+
+    names = payload.get('filenames')
+    if not isinstance(names, dict) or directory is None:
+        return payload
+    inputs = names.get('input', {})
+    if not isinstance(inputs, dict):
+        raise PlannerError('SOAP_INPUT_INVALID', 'Укажите таблицы SOAP по назначению')
+    # Existing native overrides take precedence. SOAP already reads defaults from Files.
+    selected = {k: _table_name(names[k]) for k, default in DEFAULT_INPUT_FILES.items()
+                if k in names and k not in inputs and names[k] != default}
+    check_spice_paths(directory, {**names, **inputs})
+    if not selected:
+        return payload
+    paths = dict(inputs)
+    for key, name in selected.items():
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            raise PlannerError('SOAP_INPUT_INVALID', 'Выберите таблицу из файлов этой редакции', filename=name)
+        paths[key] = str(path.absolute())
+    return {**payload, 'filenames': {**names, 'input': paths}}
+
+
 def prepare_files(store, project_id, destination, refs):
     destination.mkdir(parents=True, exist_ok=False)
     if store is None or not project_id:
@@ -86,8 +117,7 @@ def prepare_files(store, project_id, destination, refs):
                     _private_copy(file, destination/file.name)
         return
     for name, raw in refs.items():
-        if not isinstance(name, str) or name in ('', '.', '..') or Path(name).name != name or '\\' in name:
-            raise PlannerError('SOAP_INPUT_INVALID', 'Нужно имя файла в каталоге Files')
+        _table_name(name)
         ref = ArtifactRef.from_dict(raw)
         if ref.relative_path != f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}':
             raise PlannerError('SOAP_INPUT_INVALID', 'Нужна ссылка на объект CAS')

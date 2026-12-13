@@ -341,7 +341,7 @@ def test_invalid_final_attitude_cannot_be_normalized_into_success(adapter_fixtur
     assert not report['feasible'] and not report['search_complete'] and report['status'] == 'OUTPUT_INVALID'
 
 
-def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
+def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path, monkeypatch):
     """Подставной executable пишет две строки; физический SOAP не запускается."""
     import json
     from pathlib import Path
@@ -349,7 +349,7 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
     from tests.planner.spacecraft.soap.test_soap_execution_contract import payload
     from soap_adapter import SoapSimulator
     from soap_adapter.payload import prepare_payload
-    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle
+    from planner.plugins.twin.spacecraft.soap_twin import SoapTransitionOracle, SoapTwin
     (tmp_path / 'data/Files').mkdir(parents=True)
     backend = SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), auto_update=False, data_root=(tmp_path) / 'data')
     base = payload(); base['simulation']['interval'] = 259200.
@@ -361,6 +361,11 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
         path.write_text('synthetic fixture asset')
     orbit = tmp_path / 'fixture.oem'; orbit.write_text('synthetic orbit')
     base['simulation']['orbit_file'] = str(orbit)
+    monkeypatch.chdir(tmp_path)
+    table = tmp_path / 'data/Files/EGM96.dat'
+    table.write_text('project table')
+    (tmp_path / table.name).write_text('unrelated table')
+    base['filenames']['egm_path'] = table.name
     cache = CachedSoapSimulator(backend, tmp_path / 'cache')
     oracle = SoapTransitionOracle(cache)
     args = dict(start_s=1., duration_grid_s=[1.], tolerance_rad=1e-6, timeout_s=3.)
@@ -370,12 +375,20 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
     assert first['feasible'], first
     native_input = json.loads(Path(first['result']['artifacts']['input']).read_text())
     assert native_input['simulation']['interval'] == 2.
+    assert native_input['filenames']['input']['egm_path'] == str(table)
+    assert base['filenames'] == {'egm_path': table.name}
+    files = SoapTwin(cache).scenario_provenance_inputs(NS(config={'soap_payload': base}))
+    assert files['filenames.input.egm_path']['path'] == 'Files/EGM96.dat'
     assert base['simulation']['interval'] == 259200.
+    (tmp_path / table.name).write_text('new unrelated table')
     second = probe()
     assert cache.last_hit and second['result']['run_id'] == first['result']['run_id']
+    table.write_text('updated project table')
+    updated = probe()
+    assert not cache.last_hit and updated['result']['run_id'] != second['result']['run_id']
     orbit.write_text('changed synthetic orbit')
     third = probe()
-    assert not cache.last_hit and third['result']['run_id'] != first['result']['run_id']
+    assert not cache.last_hit and third['result']['run_id'] != updated['result']['run_id']
     Path(third['result']['artifacts']['telemetry']).write_text('corrupted output')
     fourth = probe()
     assert not cache.last_hit and fourth['result']['run_id'] != third['result']['run_id']
@@ -388,6 +401,9 @@ def test_transition_cache_uses_real_file_validation_and_bounded_input(tmp_path):
     library.write_text('changed library bytes')
     sixth = probe()
     assert not cache.last_hit and sixth['result']['run_id'] != fifth['result']['run_id']
+    table.unlink()
+    with pytest.raises(PlannerError, match='SOAP_INPUT_INVALID'):
+        probe()
 
 
 def test_request_entry_through_existing_runner_preserves_artifacts(tmp_path):
@@ -400,12 +416,21 @@ def test_request_entry_through_existing_runner_preserves_artifacts(tmp_path):
     backend = SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), auto_update=False, data_root=(tmp_path) / 'data')
     adapter = SoapAdapter(backend)
     value = payload()
+    table = tmp_path / 'data/Files/EGM96.dat'
+    table.write_text('project table')
+    value['filenames'] = {'egm_path': table.name}
     validated = adapter.run(request(operation='validate', payload=value))
+    legacy = tmp_path / 'original.dat'
+    legacy.write_text('explicit native override')
+    value['filenames']['input'] = {'egm_path': str(legacy)}
     result = adapter.run(request(request_id='propagate-literal', payload=value,
                                  options={'actions': [], 'timeout_seconds': 3.}))
     assert validated.ok and result.ok and validated.run_id != result.run_id
     assert result.request_id == 'propagate-literal'
     from pathlib import Path
+    for run, expected in ((validated, table), (result, legacy)):
+        native = json.loads(Path(run.artifacts['input']).read_text())
+        assert native['filenames']['input']['egm_path'] == str(expected)
     assert all(Path(result.artifacts[key]).is_file() for key in ('input', 'result', 'ephemeris', 'telemetry', 'output_info'))
     stored = json.loads(Path(result.artifacts['result']).read_text())
     assert stored['run_id'] == result.run_id and stored['execution_mode'] == 'run'

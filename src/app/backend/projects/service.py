@@ -825,10 +825,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'], connection=connection)
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}
-            pinned_inputs = self._revision_inputs(project_id, row)
             job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],
                 project_snapshot=snapshot, revision_context=context, connection=connection,
-                selected_environment=selected_environment, model_inputs=pinned_inputs if pinned_inputs and pinned_inputs.get('soap') else None)
+                selected_environment=selected_environment, model_inputs=self._revision_inputs(project_id, row))
             connection.execute(insert(submissions).values(project_id=project_id, user_id=actor,
                 request_key=request_key, request_hash=request_hash, job_id=job['id'], branch_id=branch_id, revision=revision))
             published = publication.submitted(connection, job['id'], revision) if publication is not None else {}

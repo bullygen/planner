@@ -145,14 +145,29 @@ def test_fork_reuses_tables_from_selected_revision_after_installation_replacemen
 
 
 def test_fork_of_unbound_revision_keeps_later_inputs_in_the_source(service):
+    from aps_app.jobs.job_manager import JobManager
+    from aps_app.jobs.queue.store import SQLQueueStore
+
+    service.jobs = JobManager(service.store, plugins=(), queue_store=SQLQueueStore(service.database))
     source, base = workspace(service)
+    base = service.configure(source, 'work', 'owner', base_revision=base, entity=graph())['revision']
     rev = service.configure(source, 'work', 'owner', base_revision=base,
         entity=entity('world') | {'data': {'soap_payload': {}}})['revision']
     service.set_visibility(source, 'owner', revision=rev, version=0)
     private = service.store.project_path(source)/'models/soap/Files'
     private.mkdir(parents=True)
     (private/'eop.txt').write_bytes(b'added after publication')
-    service.configure(source, 'work', 'owner', base_revision=rev, entity=entity('next'))
+    newer = service.configure(source, 'work', 'owner', base_revision=rev, entity=entity('next'))['revision']
+
+    def submitted_inputs(revision):
+        receipt = service.submit(source, 'work', 'owner', revision=revision, operation='run_pipeline',
+            object_name='graph', attributes={'bindings': {}}, request_key=revision)
+        request = service.jobs.read_request(service.jobs.get(receipt['job_id']))
+        assert request['provenance']['experiment_revision']['revision'] == revision
+        return request['provenance']['model_inputs']
+
+    assert submitted_inputs(rev) == {'soap': {}}
+    assert submitted_inputs(newer)['soap'].keys() == {'eop.txt'}
     fork = service.copy_project(source, 'other', revision=rev, title='Empty inputs', request_key='unbound')
     assert service.public_snapshot(source, 'other', revision=rev)['soap_tables'] == []
     assert service.read(fork['project_id'], 'main', 'other')['soap_tables'] == []

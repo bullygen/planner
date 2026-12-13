@@ -7,6 +7,7 @@ from pathlib import Path
 
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator, SoapUnavailableError
 from soap_adapter import SimulatorRequest as NativeRequest
+from soap_adapter.cache import CachedSoapSimulator
 from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
 from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
@@ -15,6 +16,7 @@ from planner.errors import PlannerError, error_code, error_name
 from planner.domain.simulation import simulator_request
 from planner.ports.runtime_budget import consume_simulator_call
 from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
+from planner.plugins.twin.spacecraft.soap_storage import native_tables
 from planner.storage.local_project_store import digest
 
 
@@ -43,15 +45,26 @@ def _native_result(value):
     return value
 
 
+def uncached(backend):
+    """Resolve the installation and its input files even through nested caches."""
+    while isinstance(backend, CachedSoapSimulator):
+        backend = backend.simulator
+    return backend
+
+
 class _BackendBoundary:
-    """Allow injected planner test backends to use the neutral result contract."""
+    """Bind the project tables before caching and adapt neutral backend results."""
 
     def __init__(self, backend):
         self.backend = backend
 
     def __getattr__(self, name):
         method = getattr(self.backend, name)
-        if name in {'validate', 'run', 'run_sequence', 'rerun'}:
+        if name in {'validate', 'run', 'run_sequence'}:
+            root = getattr(uncached(self.backend), 'data_root', None)
+            files = root / 'Files' if root is not None else None
+            return lambda payload, *a, **kw: _native_result(method(native_tables(payload, files), *a, **kw))
+        if name == 'rerun':
             return lambda *args, **kwargs: _native_result(method(*args, **kwargs))
         return method
 
@@ -82,11 +95,8 @@ class SoapAdapter:
                 data = Path(self._scratch.name)
                 prepare_files(None, None, data/'Files', {})
             self._simulator = SoapSimulator(root=self._root, data_root=data, before_native_call=consume_simulator_call)
-        backend = self._simulator
         # Cache delegates calls to its original backend; count actual launches only.
-        from soap_adapter.cache import CachedSoapSimulator
-        while isinstance(backend, CachedSoapSimulator):
-            backend = backend.simulator
+        backend = uncached(self._simulator)
         if isinstance(backend, SoapSimulator):
             backend.before_native_call = consume_simulator_call
         return self._simulator
@@ -98,12 +108,7 @@ class SoapAdapter:
 
     def _call(self, method, *args, **kwargs):
         try:
-            backend = self.simulator
-            from soap_adapter.cache import CachedSoapSimulator
-            if type(backend) is not SoapSimulator and not (
-                    type(backend) is CachedSoapSimulator and type(backend.simulator) is SoapSimulator):
-                backend = _BackendBoundary(backend)
-            result = getattr(NativeSoapAdapter(backend), method)(*args, **kwargs)
+            result = getattr(NativeSoapAdapter(_BackendBoundary(self.simulator)), method)(*args, **kwargs)
         except SoapUnavailableError as error:
             raise PlannerError('SOAP_RUNTIME_UNAVAILABLE',
                                'Проверьте установку SOAP, исполняемый файл и его библиотеки.',

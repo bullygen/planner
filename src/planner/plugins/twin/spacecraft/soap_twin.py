@@ -21,6 +21,7 @@ from scipy.spatial.transform import Rotation
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
+from planner.plugins.twin.spacecraft.soap_adapter.adapter import uncached
 from soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
 from planner.runtime.engines.implementation import content_hash, engine_spec, implementation_manifest
@@ -278,12 +279,9 @@ class SoapTwin:
         if simulator is not None:
             if hasattr(simulator, "provenance_inputs"):
                 result["inputs"] = simulator.provenance_inputs()
-            root = getattr(simulator, "root", None)
-            if root is None:
-                root = getattr(getattr(simulator, "simulator", None), "root", None)
-            data_root = getattr(simulator, 'data_root', None)
-            if data_root is None:
-                data_root = getattr(getattr(simulator, 'simulator', None), 'data_root', None)
+            backend = uncached(simulator)
+            root = getattr(backend, "root", None)
+            data_root = getattr(backend, 'data_root', None)
         else:
             root = soap_installation_root(getattr(self.artifact_store, "root", None))
             data_root = catalogue_root(getattr(self.artifact_store, "root", None))
@@ -304,10 +302,7 @@ class SoapTwin:
     def transition_cache_identity(self, scenario):
         """Полная идентичность физического oracle, включая actual binary/Files/libs."""
         from soap_adapter.provenance import installation_assets
-        backend = self.simulator
-        from soap_adapter.cache import CachedSoapSimulator
-        if isinstance(backend, CachedSoapSimulator):
-            backend = backend.simulator
+        backend = uncached(self.simulator)
         executable = getattr(getattr(backend, "lifecycle", None), "executable", None)
         if executable is None or not Path(executable).is_file() or getattr(backend, "root", None) is None:
             # Пользовательский backend без проверяемой установки не получает
@@ -339,20 +334,19 @@ class SoapTwin:
         """Внешние overrides и орбита данного instance входят в ключ учебного кэша."""
         from soap_adapter.payload import prepare_payload
         from soap_adapter.provenance import external_data_manifest
+        from planner.plugins.twin.spacecraft.soap_storage import native_tables
         payload = deepcopy(scenario.config['soap_payload'])
         if scenario.config.get('prepared_orbit') is not None:
             from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_orbit_payload
             payload = artifact_orbit_payload(payload, scenario.config['prepared_orbit'], self.artifact_store, self.project_id)
-        simulator = self.simulator
-        root = getattr(simulator, 'root', None)
-        if root is None:
-            root = simulator.simulator.root
-        data_root = getattr(simulator, 'data_root', None) or getattr(getattr(simulator, 'simulator', None), 'data_root', root / 'data')
-        prepared, _ = prepare_payload(payload, source_dir=Path.cwd(), run_dir=data_root / 'history', files_dir=data_root / 'Files')
+        simulator = uncached(self.simulator)
+        data_root = getattr(simulator, 'data_root', None) or simulator.root / 'data'
+        files = (data_root/'Files').absolute()
+        prepared, _ = prepare_payload(native_tables(payload, files), source_dir=Path.cwd(),
+                                      run_dir=data_root / 'history', files_dir=files)
         manifest = external_data_manifest(prepared)
         # File hashes, sizes and names identify the input table. A fresh native
         # working directory for identical CAS bytes must not change an L2 certificate.
-        files = (data_root/'Files').absolute()
         objects = (self.artifact_store.project_path(self.project_id)/'objects'
                    if self.artifact_store is not None and self.project_id else None)
         for entry in manifest.values():
@@ -394,8 +388,6 @@ class SoapTwin:
             payload = artifact_orbit_payload(payload, config["prepared_orbit"], self.artifact_store, self.project_id)
         sequence = action_sequence(schedule)
         adapter = self.adapter
-        from planner.plugins.twin.spacecraft.soap_storage import check_spice_paths
-        check_spice_paths(self._files_view,payload.get('filenames',{}))
         result = adapter.propagate(payload, actions=sequence, timeout_seconds=config["soap_timeout_s"],
                                    cancelled=self.cancelled)
         self.last_native_result = result
