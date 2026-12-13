@@ -236,7 +236,7 @@
 
 **1. Повторная подготовка одной точки L1.** В [EvaluationCache.evaluate](../../../../src/planner/runtime/runs/cache.py) до и после вычисления вызывается проверка внешних входов. [SystemDesignEvaluator.__call__](../../../../src/planner/plugins/experiment/design/search.py) проверяет их ещё дважды и между проверками снова строит тот же вариант. Каждый `_input_manifest` получает проверенные плагины через [EngineRegistry.application_plugins](../../../../src/planner/runtime/registry.py), затем [evaluation_input_manifest](../../../../src/planner/runtime/extensions.py) снова проверяет все формы и адаптеры для каждого входа. На этапе подготовки `__init__` читает привязку и восстанавливает модели, затем [compile_system_program](../../../../src/planner/runtime/system/programs.py) повторяет чтение и восстановление активных моделей. [restore_model](../../../../src/planner/plugins/experiment/design/bindings.py) дважды собирает каталог адаптеров, второй раз через [describe_system_input](../../../../src/planner/runtime/system/inputs.py).
 
-На установленной паре bd4d134 с помощью cProfile измерен поиск по [наблюдениям сети](../../../../tests/planner/antenna/system_program_cases.py) с одной переменной длительности, границами 10 и 25 с и шагом 5 с. В обоих вызовах допустимая первая экспозиция составила 25 с. Счётчики относятся к одному вызову каждой строки таблицы.
+На установленной паре bd4d134 с помощью cProfile измерен поиск по [наблюдениям сети](../../../../tests/fixtures/observing_system.py) с одной переменной длительности, границами 10 и 25 с и шагом 5 с. В обоих вызовах допустимая первая экспозиция составила 25 с. Счётчики относятся к одному вызову каждой строки таблицы.
 
 | Вызов | variant_definition | validate_plugins | forms | adapters | read_bound_system | restore_model |
 |---|---:|---:|---:|---:|---:|---:|
@@ -255,7 +255,7 @@ python3 scripts/local_check.py -- "$PY" -I -c '
 import cProfile, pstats, sys, tempfile
 from pathlib import Path
 sys.path.append(str(Path.cwd()))
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 from planner.plugins.experiment.design.bindings import bind_system
 from planner.plugins.experiment.design.search import SystemDesignEvaluator
 from planner.plugins.outer.optimization.nsga import DecisionCodec, EvaluationCache
@@ -422,3 +422,23 @@ with tempfile.TemporaryDirectory(dir="build") as tmp:
 2. **Исполнитель тестов.** Вынести из обеих версий `test_runtime_boundaries.py` пару `LaboratoryTwin` и `LaboratoryScheduler`, `register`, `ReadSensor` и объявление `laboratory-fixture`. Из `test_task_queues.py` перенести только `LabCopy`. Оставить в app `LabTrainerCopy`, `LabView`, `laboratory-pools` и подмену `extensions.installed_plugins`. Сохранить сценарий `laboratory`, названия задач и четыре отказа для `Broken`. Общим модулям не нужен импорт приложения.
 3. **Ведущий.** [Описание движка](../../../../src/planner/runtime/engines/implementation.py#L54) учитывает содержимое файла, а для предка из другого модуля также его полное имя. Это меняет [запись поставщика](../../../../src/planner/runtime/source_version.py#L107) для тестового `LabTrainerCopy`. Задание должен принять и исполнить один и тот же набор классов. [Поиск установленных модулей](../../../../src/planner/runtime/extensions.py#L78) использует точки входа, имена переносимых тестовых файлов там не объявлены. Проверить сохранённую очередь после смены класса, работу без SOAP и результат `read_sensor_fixture`.
 4. **Ведущий.** До и после переноса выполнить последовательно `python3 scripts/local_check.py -- "$P" -I scripts/planner/check_tests.py --mode installed -- -q tests/planner/runtime/test_{evaluation_measurements,runtime_boundaries,task_queues,plugin_boundaries}.py` и `python3 scripts/local_check.py -- "$P" -I scripts/app/check_tests.py --mode installed -- -q tests/app/application/test_{evaluation_measurements,runtime_boundaries,task_queues}.py`. Сверить имена случаев через `--collect-only` и посчитать строки с новыми файлами.
+
+### Повторная проекция эскиза на 1e4f44f
+
+[Workspaces.save_sketch](../../../../src/app/backend/workspaces/service.py#L259) вызывает [files_for_sketch](../../../../src/app/backend/workspaces/editing/sketch.py#L13). В ветке с программой [with_worlds и attach](../../../../src/app/backend/projects/code/physical_sources.py#L129) уже создают Python и JSON для каждого мира. Затем files_for_sketch повторяет работу для главного мира, переносит project_inputs и заменяет оба файла.
+
+В установленной паре пакетов через `python3 scripts/local_check.py -- "$P" -I -B -` посчитали вызовы render_world с помощью sys.setprofile. Для [эскиза со станцией, приёмником и двумя операциями](../../../../tests/app/server/test_world_source.py#L526) получили два вызова. С привязкой станции к ещё не опубликованной модели также два. Первый вызов получает отфильтрованную копию без связи. Второй сохраняет связь, и read_files её возвращает. Простое удаление второго вызова потеряет незавершённую привязку.
+
+При частичной генерации передавать полный мир и ограничивать только набор доступных моделей. Использовать уже созданные файлы программы. Отдельно строить мир, если он ещё не подключён к вычислениям. Проверить один вызов на основной мир в обоих опытах, сохранность связи, дополнительных входов, комментариев и второго мира. Для публикации оставить строгую проверку.
+
+#### План одной записи эскиза
+
+1. **Исполнитель backend.** В `tests/app/server/test_world_source.py` проверить эскиз с незаполненной привязкой и случай, когда вход `world` уже занят другим принятым миром, а эскиз ещё не подключён. Выполнить `python3 scripts/local_check.py -- "$P" -I scripts/app/check_tests.py --mode installed -- -q tests/app/server/test_world_source.py -k private_outline` на исходной установке. Ожидаемый сбой во втором случае — эскиз заменяет файлы принятого мира, поскольку запасное имя совпадает с `world.py`. Проверять данные каждого мира, а также связь после чтения.
+2. **Исполнитель backend.** В `projects/code/physical_sources.py` для частичного ввода пропускать недоступные модели без удаления связей из определения мира. В `workspaces/editing/sketch.py` выбрать созданную пару файлов по имени мира в привязках программы. Только для неподключённого эскиза создать отдельную пару. Сохранить `sketch/world.py` для такого эскиза, зарезервировав путь через существующий аргумент occupied у attach. Оставить строгую публикацию и project_inputs. Повторить команду с новым wheel приложения после исправления и после упрощения. Ожидаются два независимых мира и один вызов render_world на каждый.
+3. **Ведущий.** На опубликованной сборке передать станцию и приёмник в IDE до заполнения полей. Дописать длительность и комментарий, вернуть эскиз на доску и передать его снова. Проверить длительность, обе связи, сохранность комментария и исходного проекта. Повторить замер вызовов для привязанного мира и неполного эскиза.
+
+#### Результат проверки записи эскиза
+
+На исходной ревизии 1e4f44f выполнили `python3 scripts/local_check.py -- "$P" -I scripts/app/check_tests.py --mode source -- -q tests/app/server/test_world_source.py -k private_outline --tb=short` с установленным planner. При отдельном эскизе вместо системы array в файле принятого мира оказалась станция эскиза. После резервирования world.py тест прошёл. После устранения повторной генерации та же команда прошла снова. Черновик хранит незавершённые связи, даже когда поставщик ещё не сохранил модель.
+
+Профилирование через sys.setprofile подтвердило один вызов render_world на каждый мир в пяти случаях. Проверили пустой набор связей, неопубликованную модель, связь без input_ref, свободный эскиз рядом с принятым миром и отсутствие шагов вычислений. Сохранились крепление прибора, имя мира, привязки и отдельный вход обработки workflow_ref. В двух файлах backend осталось 687 строк кода из 706. Ruff F прошёл.
