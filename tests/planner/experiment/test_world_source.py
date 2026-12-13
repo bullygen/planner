@@ -87,6 +87,16 @@ def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     inputs = dict(rendered['physical_inputs'], project_inputs={'radio': settings})
     draft = execute_world(tmp_path, rendered['source_text'], inputs)
     assert draft.additional[draft.definition['workflow_ref']] == settings
+    assert "id='dish'" in rendered['source_text']  # Keep the draft editable field by field.
+    assert draft.definition['components'] == world['data']['components']
+    draft.component(ground_antenna='station', title='Станция')
+    assert draft.definition['components'][-1] == dict(
+        id='station', title='Станция', kind='ground_antenna', roles=['carrier'])
+    explicit = dict(id='ground-a', kind='antenna', title='Станция')
+    for extra in ({}, {'roles': []}, {'roles': ['carrier', 'receiver']}, {'roles': ['carrier'], 'notes': 'A'}):
+        row = {**explicit, **extra}
+        draft.component(**row)
+        assert draft.definition['components'][-1] == row
 
 
 def test_world_changes_preserve_notes_and_independent_functions():

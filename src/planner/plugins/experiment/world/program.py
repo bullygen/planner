@@ -72,6 +72,21 @@ class MountedReceiver(WorldComponent):
         entry['measurement_model'] = validate_measurement_model({**model, 'parameters': values})
 
 
+COMPONENT_ROLES = {
+    'spacecraft': 'carrier', 'antenna': 'carrier', 'ground_antenna': 'carrier',
+    'sky_source': 'target', 'receiver': 'instrument', 'radio': 'transmitter',
+}
+
+
+def components(rows):
+    for row in rows:
+        kind = row.get('kind')
+        if (row.keys() == {'id', 'kind', 'roles', 'title'} and isinstance(kind, str)
+                and kind in COMPONENT_ROLES and row['roles'] == [COMPONENT_ROLES[kind]]):
+            row = {kind: row['id'], 'title': row['title']}
+        yield 'component', row
+
+
 def model_bindings(rows):
     """Keep the original binding order and name each shared input model once."""
     for model, records in groupby(rows, key=lambda row: row.get('input_ref')):

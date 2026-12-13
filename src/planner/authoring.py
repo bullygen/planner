@@ -10,6 +10,7 @@ from planner.domain.plans import (
 )
 from planner.plugins.experiment.world.files import input_file
 from planner.plugins.experiment.world.measurements import mounted_receiver
+from planner.plugins.experiment.world import program
 from planner.plugins.experiment.world.program import Exposure, MountedReceiver as MountedReceiver, WorldComponent
 
 from planner.errors import PlannerError
@@ -42,9 +43,10 @@ class World:
         self._layout = {'components': [], 'mounts': [], 'model_bindings': []}
         self._observations = []
 
-    def _component(self, model, name, native, title, kind, role, binding):
+    def _component(self, model, name, native, title, kind, binding):
         if name in self._placed:
             raise PlannerError('WORLD_OBJECT_DUPLICATE', f'В мире уже есть объект «{name}»')
+        role = program.COMPONENT_ROLES[kind]
         component_type = mounted_receiver if role == 'instrument' else WorldComponent
         component = component_type(name, native, model, self, role)
         self._placed[name] = component
@@ -60,12 +62,12 @@ class World:
         if station is None:
             raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет станции «{station_id}»')
         return self._component(model, name or station_id, station_id, title or station.get('name', station_id),
-                               'ground_antenna', 'carrier', 'station:' + station_id)
+                               'ground_antenna', 'station:' + station_id)
 
     def spacecraft(self, *, name='spacecraft', title='Космический телескоп', model=None):
         """Use the spacecraft body of a physical input as a carrier."""
         model = self.model if model is None else model
-        return self._component(model, name, 'spacecraft', title, 'spacecraft', 'carrier', 'spacecraft')
+        return self._component(model, name, 'spacecraft', title, 'spacecraft', 'spacecraft')
 
     def source(self, source_id, *, name=None, title=None, model=None):
         """Select a direction in the catalogue of a physical input."""
@@ -74,7 +76,7 @@ class World:
         if source is None:
             raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет источника «{source_id}»')
         return self._component(model, name or source_id, source_id, title or source.get('name', source_id),
-                               'sky_source', 'target', 'source:' + source_id)
+                               'sky_source', 'source:' + source_id)
 
     def mount(self, instrument, *, on, name=None, title=None):
         """Use the installed receiver and its measured or declared mounting in this model."""
@@ -91,7 +93,7 @@ class World:
         else:
             raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'На носителе «{on.name}» нет прибора «{instrument}»')
         receiver = self._component(model, name or instrument, instrument, title or label, 'receiver',
-                                   'instrument', 'instrument:' + instrument)
+                                   'instrument:' + instrument)
         self._layout['mounts'].append(dict(instrument_id=receiver.name, carrier_id=on.name, **deepcopy(mount)))
         return receiver
 
@@ -246,7 +248,6 @@ class WorldSketch:
         return {**row,'expression':expression}
 
     def sequence(self, **fields):
-        from planner.plugins.experiment.world import program
         sequence = program.sequence(**fields)
         for index,row in enumerate(sequence):
             edge = row['expression']
@@ -294,6 +295,11 @@ class WorldSketch:
         self.definition.update(fields)
 
     def component(self, **fields):
+        """Declare a standard component by type and title, or specify all roles explicitly."""
+        if len(fields) == 2 and 'title' in fields:
+            kind, = fields.keys() - {'title'}
+            if kind in program.COMPONENT_ROLES:
+                fields = dict(id=fields[kind], kind=kind, roles=[program.COMPONENT_ROLES[kind]], title=fields['title'])
         self.definition['components'].append(fields)
 
     def _carrier_id(self, model_name, instrument):

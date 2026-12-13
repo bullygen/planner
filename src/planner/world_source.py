@@ -390,6 +390,8 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
                 records = program.observations(value, models)
             elif explicit_models and key=='transfers':
                 records = program.request_series(value, method='transfer')
+            elif explicit_models and not partial and key=='components':
+                records = program.components(value)
             elif explicit_models and key=='model_bindings':
                 records = program.model_bindings(value)
             else:

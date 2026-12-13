@@ -75,6 +75,9 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
             rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
         assert validations.call_count == 1, scenario
+        if scenario in ('S04', 'S05', 'S09'):
+            code = rendered.files['world.py']
+            assert "spacecraft='body'" in code and "roles=['carrier', 'receiver']" in code
         assert parse(rendered.manifest, rendered.files).entity == source.entity, scenario
         # The generated files must also run as ordinary Python in a copied directory.
         directory = tmp_path / scenario

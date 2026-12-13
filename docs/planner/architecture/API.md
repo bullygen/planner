@@ -53,6 +53,17 @@ program = world.build()
 
 В S03 сначала разместите станцию вызовом `world.place(station='BADARY')`. Затем вызовите `world.place(instrument='feed-BADARY')`. Приёмник использует `carrier_id` из своей записи в `system_instruments`. Если станция на доске имеет другое имя, укажите его в `on`. Станция должна соответствовать носителю в модели.
 
+В S05 укажите имя КА и подпись на доске.
+
+```python
+world.component(
+    spacecraft='body',
+    title='КА-1',
+)
+```
+
+У `spacecraft`, `antenna` и `ground_antenna` роль носителя. У `sky_source` роль цели, у `receiver` роль прибора, у `radio` роль передатчика. Для других ролей задайте `id`, `kind`, `roles` и `title`. Например, у станции `ground-a` сохраните `roles=['carrier', 'receiver']`.
+
 Три приёмника S03 используют общие условия наблюдения. Чтобы отключить один приёмник, замените в его записи `'observation_contract': observation_contract` на `'observation_contract': {**observation_contract, 'available': False}`. Другие приёмники сохранят настройки. Для исходного скана нужны все три станции.
 
 Для каждой роли модели задержек укажите файл проекта. Например, `world.input_file('eop')` возвращает таблицу ориентации Земли. В разделе **Входные файлы** загрузите другую таблицу. Укажите полный относительный путь в `world.input_file('evening/C04.cat')`. Сохраните `world.py` и выполните **APS: Применить вычисления**. Для запуска Python оставьте рядом `world_inputs.json` и сохраните файлы таблиц в хранилище проекта.
