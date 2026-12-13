@@ -2,9 +2,10 @@ import {distinctTitles, readableName} from '../presentation.ts';
 
 // Intervals are half-open. Adjacent actions may share a lane, intersecting drafts need separate lanes.
 type Interval = {start_s:number;duration_s:number};
-type Action = Interval & {id:string;resources:string[];mode?:string;motion?:boolean};
+type Action = Interval & {id:string;resources:string[];mode?:string;role?:string;motion?:boolean};
 type Entry = {id:string;interval:Interval;motion:boolean;mode?:string};
 const driveModes = new Set(['mount_acquire','mount_track','track','slew','settle','hold','scan_motion','stabilize','stop','dump']);
+const laneNames = {attitude:'Ориентация',drive:'Привод',transmit:'Передача (TX)',receive:'Приём (RX)',action:'Действия'};
 
 export function dragInterval(before:Interval,left:number,right:number,step:number):Interval {
   const snap=(time:number)=>Number((Math.round(time/step)*step).toPrecision(14));
@@ -23,17 +24,24 @@ function simultaneousMotion(entries:Entry[]) {
   return false;
 }
 
-export function calendarLanes(actions:Action[], edits:Record<string,Interval>, overview:boolean) {
+export function calendarLanes(actions:Action[], edits:Record<string,Interval>, overview:boolean,
+  hidden:ReadonlySet<string>=new Set(), labels:Record<string,string>={}) {
   const ids = (resources:string[]) => resources.length ? [...new Set(resources)] : ['Без ресурса'];
   const rows:string[] = overview ? ['Обзор'] : [];
   const motionRows = new Set<number>();
   const contactLabels = new Map<number,string>();
   const assigned = new Map<string,Map<string,number>>();
   const byResource = new Map<string,Entry[]>();
+  const tracks = new Map<string,string>();
   for (const action of actions) for (const resource of ids(action.resources)) {
+    // A contact can share its action id and actor with the antenna drive.
+    const motion=action.motion===true || driveModes.has(action.mode ?? '');
+    const kind=motion ? (action.role==='spacecraft' ? 'attitude' : 'drive') : action.mode==='transmit' || action.mode==='receive' ? action.mode : 'action';
+    const key=kind+':'+resource;
+    if (!tracks.has(key)) tracks.set(key,laneNames[kind]+', '+readableName(labels[resource] ?? resource,'Участник'));
+    if (hidden.has(key)) continue;
     const entries = byResource.get(resource) ?? [];
-    entries.push({id:action.id, interval:edits[action.id] ?? action, mode:action.mode,
-      motion:action.motion === true || driveModes.has(action.mode ?? '')});
+    entries.push({id:action.id, interval:edits[action.id] ?? action, mode:action.mode,motion});
     byResource.set(resource, entries);
   }
   for (const [resource,entries] of byResource) {
@@ -50,7 +58,7 @@ export function calendarLanes(actions:Action[], edits:Record<string,Interval>, o
         if (lane < 0) lane = ends.length;
         indices.set(id,base+lane);
         ends[lane] = interval.start_s+interval.duration_s;
-        if (split && band===0) {
+        if (band===0) {
           const used = modes.get(lane) ?? new Set<string>();
           used.add(mode ?? '');
           modes.set(lane,used);
@@ -59,13 +67,14 @@ export function calendarLanes(actions:Action[], edits:Record<string,Interval>, o
       for (let i=0;i<Math.max(1,ends.length);i++) {
         if (split && band===1) motionRows.add(rows.length);
         const used = modes.get(i);
-        if (used?.size===1 && used.has('transmit')) contactLabels.set(rows.length,'Передача (TX)');
-        if (used?.size===1 && used.has('receive')) contactLabels.set(rows.length,'Приём (RX)');
+        if (used?.size===1 && used.has('transmit')) contactLabels.set(rows.length,laneNames.transmit);
+        if (used?.size===1 && used.has('receive')) contactLabels.set(rows.length,laneNames.receive);
         rows.push(resource);
       }
     }
   }
-  return {rows,assigned,motionRows,contactLabels};
+  const choices=distinctTitles([...tracks].sort(([a],[b])=>a.localeCompare(b)).map(([id,title])=>({id,title})), 'Дорожка');
+  return {rows,assigned,motionRows,contactLabels,choices};
 }
 
 export type Activity = {actor:string;mode:string;role:string;basis:string};

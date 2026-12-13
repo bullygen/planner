@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { Annotations, Data, Layout, LayoutAxis, PlotlyHTMLElement, PlotRelayoutEvent, Shape } from 'plotly.js';
 import { request } from '../api.ts';
-import {ChartPicker, cleanField, plotSource, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
+import {ChartPicker, LanePicker, cleanField, plotSource, baselinePanel, rulePanel, tablePanel, networkPanel, mapPanel, orbitPanel, type ScanScope, type PlotField as Field} from './calendar-picker.tsx';
 import BaselineInspector from './calendar-baselines.tsx';
 import {SolverInspector} from './calendar-solver.tsx';
 import { plotEngine } from './plot-engine.ts';
@@ -55,7 +55,7 @@ function wrapAxisHeading(text:string, width:number, context:CanvasRenderingConte
   return lines;
 }
 
-function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number) {
+function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number, hidden:Set<string>) {
   const traceResources=new Map<number,string>();
   const scheduled = p.actions.map(action=>{
     const parts = action.activities ?? (action.resources.length ? action.resources : ['Без ресурса'])
@@ -75,8 +75,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   }));
   // Synthetic layout keys are private to the figure. Action IDs in clicks stay those from MSB.
   const layoutRows = [...scheduled.flatMap(({parts,interval})=>
-    parts.map(part=>({id:part.key, resources:[part.actor], mode:part.mode, start_s:interval.start_s,duration_s:interval.duration_s}))), ...drives];
-  const {rows,assigned,motionRows,contactLabels}=calendarLanes(layoutRows,{},!!p.density.length);
+    parts.map(part=>({id:part.key, resources:[part.actor], mode:part.mode, role:part.role, start_s:interval.start_s,duration_s:interval.duration_s}))), ...drives];
+  const {rows,assigned,motionRows,contactLabels,choices}=calendarLanes(layoutRows,{},!!p.density.length,hidden,p.resourceLabels);
   const resourceLabel=(id:string)=>readableName(p.resourceLabels[id] ?? id,'Ресурс');
   const data:Data[] = [], shapes:EditableShape[] = [], annotations:Partial<Annotations>[] = [];
   const editable = new Map<number,{id:string; interval:Interval; row:number; activity:PickedActivity}>();
@@ -158,7 +158,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   for(const {action,interval,parts} of scheduled){
     const target=readableName(action.target_label ?? action.target ?? action.goal,'Цель');
     for(const part of parts){
-      const resource=part.actor,y=assigned.get(resource)!.get(part.key)!;
+      const resource=part.actor,y=assigned.get(resource)?.get(part.key);
+      if (y===undefined) continue;
       const title=escape([resourceLabel(resource),activityStyle(part.mode).label,target,
         basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
         action.start_utc && interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
@@ -175,7 +176,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     }
   }
   for(const move of drives){
-    const y=assigned.get(move.actor)!.get(move.id)!;
+    const y=assigned.get(move.actor)?.get(move.id);
+    if (y===undefined) continue;
     activityInfo.push({parent:move.action_id,actor:move.actor,mode:move.mode,basis:move.basis,target:move.target,
       start_s:move.start_s,duration_s:move.duration_s,derived:true});
     const title=escape([resourceLabel(move.actor),activityStyle(move.mode).label,move.target,
@@ -219,6 +221,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     hovertemplate:'%{hovertext}<extra></extra>',marker:{color:bars.map(r=>activityStyle(r.kind).color),
       line:{width:bars.map(r=>r.draft || p.station===rows[r.y]?2:1),color:bars.map(r=>r.draft?'#b66b0f':'#334e60')}}};
   data.push(activityTrace);
+  if (!bars.length && choices.length && !p.density.length)
+    annotations.push({xref:'paper',x:.5,yref:'y',y:0,text:'Все дорожки скрыты',showarrow:false});
   if(p.density.length){
     const max=Math.max(...p.density.map(r=>r.actions));
     data.push({type:'bar',orientation:'h',name:'Обзор',showlegend:false,width:.68,y:p.density.map(()=>0),x:p.density.map(r=>r.end_s-r.start_s),
@@ -260,20 +264,26 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         line:{width:1,color:'#ab641b',dash:'dot'}});
     }
   }
-  return {data,layout,editable,traceResources,bars};
+  return {data,layout,editable,traceResources,bars,choices};
 }
 
 type Engine = Awaited<ReturnType<typeof plotEngine>>;
 type Graph = HTMLDivElement & PlotlyHTMLElement & {
   _fullLayout?:Record<string, {range?:number[];_offset?:number;_length?:number}>;
 };
-function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:ReactNode}){
+function Figure({props,curves,toolbar,children}:{props:Props;curves:Curve[];toolbar:ReactNode;children:ReactNode}){
   const host=useRef<Graph|null>(null),api=useRef<Engine|null>(null);
   const [error,setError]=useState('');
   const [width,setWidth]=useState(1050);
   const toolsRef=useRef<HTMLDivElement>(null);
   const [toolsHeight,setToolsHeight]=useState(44);
-  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight),[width,toolsHeight,props.address,props.step,props.variant,props.actions,props.driveIntervals,props.resourceLabels,props.edits,props.density,props.selected,props.editable,
+  const [pickingLanes,setPickingLanes]=useState(false);
+  const storage='aps-lanes:'+props.preferences;
+  const [hidden,setHidden]=useState<Set<string>>(()=>{
+    try { return new Set(JSON.parse(sessionStorage.getItem(storage) ?? '[]')); }
+    catch { return new Set(); }
+  });
+  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight,hidden),[width,toolsHeight,hidden,props.address,props.step,props.variant,props.actions,props.driveIntervals,props.resourceLabels,props.edits,props.density,props.selected,props.editable,
     props.range[0],props.range[1],props.ticks,props.clockTicks,props.clockUtc,props.station,props.zone,props.cursor,props.horizon,curves]);
   const latest=useRef({props,scene});latest.current={props,scene};
   const applied=useRef<typeof scene|null>(null), rendering=useRef(false);
@@ -295,7 +305,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
       const record=shape && drawn.editable.get(Number(shape.dataset.index));
       const start={pointer:event.pointerId,x:event.clientX,y:event.clientY};
       if(record)press={...start,activity:record.activity};
-      else if(latest.current.props.onInsert && el._fullLayout && event.target.closest('.nsewdrag')){
+      else if(latest.current.props.onInsert && (drawn.bars.length || !drawn.choices.length) && el._fullLayout && event.target.closest('.nsewdrag')){
         const box=el.getBoundingClientRect(), p=latest.current.props;
         const time=slotTime(el._fullLayout,start.x-box.left,start.y-box.top,p.quantum,drawn.bars,!!p.density.length);
         if(time!==null)press={...start,time};
@@ -427,7 +437,17 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
       else if(event.key==='ArrowLeft')props.onWindow([a-w/4,b-w/4]);
       else return;
       event.preventDefault();
-    }}/><div ref={toolsRef} className={'below-schedule'+(curves.length?' between-tracks':'')}>{toolbar}</div>
+    }}/><div ref={toolsRef} className={'below-schedule'+(curves.length?' between-tracks':'')}>
+      <div className="calendar-data-controls">
+        <button aria-expanded={pickingLanes} onClick={()=>setPickingLanes(!pickingLanes)}>Дорожки</button>
+        {toolbar}
+      </div>
+      {pickingLanes && <LanePicker choices={scene.choices} hidden={hidden} change={next=>{
+        setHidden(next);
+        try { sessionStorage.setItem(storage,JSON.stringify([...next])); } catch { /* use the current view */ }
+      }}/>}
+      {children}
+    </div>
     {error && <p role="alert">{error}</p>}</div>;
 }
 
@@ -495,15 +515,17 @@ export default function CalendarFigure(props:Props){
     ...(spatial.includes('map')?[{id:mapPanel,name:'Карта станций'}]:[]),...(spatial.includes('orbit')?[{id:orbitPanel,name:'Орбита аппарата'}]:[])]
     .filter(x=>selected.includes(x.id) && (x.id!==networkPanel||props.networkAvailable));
   const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);
-  const toolbar=<><div className="calendar-data-controls">
+  const toolbar=<>
     <button aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}>Выбрать данные</button>
     {plotCount>0 && <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>Графики ({plotCount})</button>}
     {panels.map(x=><button key={x.id} aria-expanded={opened.includes(x.id)} onClick={()=>toggle(x.id)}>{x.name}</button>)}
-  </div>{choosing && <ChartPicker fields={fields.data?.fields ?? []} selected={selected} scope={scope} scans={props.actions} loading={fields.isPending}
-    network={props.networkAvailable} spatial={spatial} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
-      setOpened(old=>old.filter(id=>ids.includes(id)));if(!ids.some(id=>!id.startsWith('panel:')))setExpanded(false);}}/>}</>;
+  </>;
   return <section aria-label="Интерактивное расписание">
-    <Figure props={props} curves={curves} toolbar={toolbar}/>
+    <Figure props={props} curves={curves} toolbar={toolbar}>
+      {choosing && <ChartPicker fields={fields.data?.fields ?? []} selected={selected} scope={scope} scans={props.actions} loading={fields.isPending}
+        network={props.networkAvailable} spatial={spatial} baselines={datasets.length>0} error={fields.error?.message} onApply={(ids,scan)=>{choose(ids,scan);setChoosing(false);
+          setOpened(old=>old.filter(id=>ids.includes(id)));if(!ids.some(id=>!id.startsWith('panel:')))setExpanded(false);}}/>}
+    </Figure>
     {opened.includes(baselinePanel) && !!datasets.length && <BaselineInspector key={url}
       url={url.replace('/series?','/baselines?')} datasets={datasets}/>}
     {[rulePanel,tablePanel,networkPanel].some(id=>opened.includes(id)) && <SolverInspector address={props.address} step={props.step} variant={props.variant}

@@ -5,6 +5,20 @@ export type PlotField={id:string;label:string;unit:string|null;source:string;inp
 export const baselinePanel='panel:baselines';
 export const rulePanel='panel:constraints', tablePanel='panel:conditions', networkPanel='panel:network',mapPanel='panel:map',orbitPanel='panel:orbit';
 
+export function LanePicker({choices,hidden,change}:{choices:{id:string;title:string}[];hidden:Set<string>;change:(next:Set<string>)=>void}) {
+  return <section className="chart-picker" aria-label="Дорожки расписания">
+    <button disabled={!hidden.size} onClick={()=>change(new Set())}>Показать все</button>
+    <div className="chart-checklist">
+      {choices.map(({id,title})=><label key={id}><input type="checkbox" checked={!hidden.has(id)} onChange={event=>{
+        const next=new Set(hidden);
+        if(event.target.checked)next.delete(id);else next.add(id);
+        change(next);
+      }}/>{title}</label>)}
+      {!choices.length && <p>В этом интервале нет действий.</p>}
+    </div>
+  </section>;
+}
+
 export const cleanField=(s:string)=>readableName(s).replaceAll(' / ', ', ').replace(/([a-z])_(?=[a-z])/g,'$1 ');
 export function plotSource(field:PlotField, fields:PlotField[]) {
   const ambiguous=fields.some(other=>other.id!==field.id && other.label===field.label && other.source!==field.source

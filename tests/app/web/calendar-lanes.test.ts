@@ -57,6 +57,38 @@ test('concurrent transmitter contacts and drive intervals have stable, separatel
   assert.equal(adjacent.motionRows.size,0);
 });
 
+test('hiding a drive keeps both transmissions, the receiver and the other drive selectable',()=>{
+  const slots=[
+    {id:'tx:contact',resources:['a'],mode:'transmit'},
+    {id:'rx:contact',resources:['ground'],mode:'receive'},
+    {id:'drive:contact',resources:['a'],mode:'mount_track',motion:true},
+    {id:'tx:other',resources:['b'],mode:'transmit'},
+    {id:'drive:other',resources:['b'],mode:'mount_track'},
+  ].map(item=>({...item,start_s:10,duration_s:8}));
+  const body={id:'keep',resources:['body'],role:'spacecraft',mode:'hold',start_s:10,duration_s:8};
+  assert.equal(calendarLanes([body],{},false,new Set(),{body:'КА-1'}).choices[0].title,'Ориентация, КА-1');
+  const labels={a:'Антенна',b:'Антенна',ground:'Станция'};
+  const hidden=new Set(['drive:a']);
+  const filtered=calendarLanes(slots,{},false,hidden,labels);
+  assert.equal(filtered.assigned.get('a')?.has('drive:contact'),false);
+  assert.deepEqual(filtered.rows,['a','ground','b','b']);
+  assert.equal(filtered.assigned.get('a')?.get('tx:contact'),0);
+  assert.equal(filtered.contactLabels.get(0),'Передача (TX)');
+  assert.equal(filtered.assigned.get('ground')?.get('rx:contact'),1);
+  assert.equal(filtered.assigned.get('b')?.get('drive:other'),3);
+  assert.deepEqual([...filtered.motionRows],[3]);
+  assert.deepEqual(filtered.choices.filter(x=>x.title.startsWith('Привод')).map(x=>x.title),
+    ['Привод, Антенна','Привод, Антенна (2)']);
+  const afterMove=calendarLanes(slots.toReversed(),{'tx:contact':{start_s:20,duration_s:8}},true,hidden,labels);
+  assert.deepEqual(afterMove.choices,filtered.choices);
+  assert.equal(afterMove.assigned.get('a')?.has('drive:contact'),false);
+  assert.deepEqual(calendarLanes([slots[2]],{},false,hidden,labels).rows,[]);
+  const allHidden=calendarLanes(slots,{},false,new Set(filtered.choices.map(x=>x.id)),labels);
+  assert.deepEqual(allHidden.rows,[]);
+  assert.deepEqual(allHidden.choices,filtered.choices);
+  assert.equal(calendarLanes(slots,{},false).assigned.get('a')?.get('drive:contact'),1);
+});
+
 test('drag snaps the start to the L2 grid and keeps the optimized exposure unless resized',()=>{
   const slot={start_s:60,duration_s:25.123};
   assert.deepEqual(dragInterval(slot,64.12,89.243,5),{start_s:65,duration_s:25.123});

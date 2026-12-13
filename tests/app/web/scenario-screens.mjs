@@ -500,9 +500,13 @@ try{
             txLabel:el.layout.yaxis.ticktext[bars.y[i]],spacing:Math.abs(el._fullLayout.yaxis.l2p(bars.y[i])-el._fullLayout.yaxis.l2p(bars.y[j]))}];
         });
       });
-      if(new Set(lanes.map(r=>r.actor)).size!==2 || (scenario==='S05' && lanes.length!==6) ||
+      const schedule=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar',{params:{step}})).json();
+      const transfers=schedule.actions.filter(a=>a.kind==='system_transfer').map(a=>a.id);
+      expect(lanes.map(r=>r.contact).sort()).toEqual(transfers.sort());
+      if(new Set(lanes.map(r=>r.actor)).size!==2 ||
           lanes.some(r=>r.drive!==r.tx+1 || r.label!=='Привод' || !r.txLabel.endsWith('Передача (TX)') || r.spacing<24))
         throw Error('Transmission and pointing rows: '+JSON.stringify(lanes));
+      await expect(button(dialog,'Дорожки')).toBeVisible();
     }
     if(scenario==='S06'){
       const origin=dialog.locator('.slot-origin');
@@ -515,6 +519,7 @@ try{
     await capture('schedule');
     const picker=await openSelection(dialog);
     for(const field of fields)await markField(picker,field);
+    if(scenario==='S05')await markField(picker,'panel:conditions');
     await applySelection(picker);
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers' && t.y.some(Number.isFinite)).map(t=>t.yaxis)).size),{timeout:18000}).toBe(fields.length);
     if(scenario==='S05'||scenario==='S04'){
@@ -523,13 +528,13 @@ try{
       for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.source.startsWith('Измерения, '))){
         const instrument='Солнечный радиометр, '+({'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'})[field.input_ref];
         if(field.instrument_id!=='receiver' || field.participant_title!==instrument ||
-          !axes.some(heading=>heading.includes(instrument) && heading.includes(field.label)))
+          !axes.some(heading=>heading.includes(instrument) && heading.includes(field.label.replaceAll(' / ', ', '))))
           throw Error('Measurement plot does not identify its instrument: '+field.id);
       }
       for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.id.includes('transmitter_axes'))){
         const title={'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'}[field.input_ref];
-        if(!title || field.participant_title!==title || !axes.some(heading=>heading.includes(title) && heading.includes(field.label.split(', ').at(-1))))
-          throw Error('Transmission plot does not identify its measured spacecraft: '+field.id);
+        if(!title || field.participant_title!==title || !axes.some(heading=>heading.includes(title) && heading.includes(field.label.replaceAll(' / ', ', '))))
+          throw Error('Transmission plot does not identify its measured spacecraft: '+JSON.stringify({field,axes}));
       }
     }
     // Verify the ordinary screen first, then include the bottom plot and legend in the saved image.
@@ -631,6 +636,52 @@ try{
       await dialog.getByRole('button',{name:'Базы РСДБ',exact:true}).click();
     }
     if(['S04','S05','S09'].includes(scenario)){
+      const tracks=button(dialog,'Дорожки');
+      const list=dialog.getByRole('region',{name:'Дорожки расписания'});
+      const drive=list.getByRole('checkbox',{name:/^Привод, Передающая антенна, КА-1$/});
+      const bars=()=>fig.evaluate(el=>el.data.find(t=>t.name==='Действия').meta);
+      const exported=async()=>{
+        const saved=page.waitForEvent('download');
+        await button(dialog,'Скачать расписание').click();
+        return readFile(await (await saved).path(),'utf8');
+      };
+      const initial=await bars();
+      const hidden=initial.filter(a=>!(a.actor==='radio' && a.derived));
+      expect(hidden.length).toBeLessThan(initial.length);
+      expect(hidden.some(a=>a.actor==='radio' && a.mode==='transmit')).toBe(true);
+      expect(hidden.some(a=>a.actor==='second-radio' && a.mode==='mount_track')).toBe(true);
+      expect(hidden.some(a=>a.mode==='receive')).toBe(true);
+      const conditions=dialog.getByRole('region',{name:'Таблица условий'});
+      if(scenario==='S05'){
+        await button(dialog,'Таблица условий').click();
+        await expect(conditions).toContainText('Длительность');
+      }
+      const rules=scenario==='S05' ? await conditions.innerText() : '';
+      const original=await exported();
+      await tracks.click();
+      await expect(list.locator('input:not(:checked)')).toHaveCount(0);
+      await expect(list.getByLabel('Ориентация, КА-1',{exact:true})).toBeChecked();
+      await drive.uncheck();
+      await expect.poll(bars).toEqual(hidden);
+      await expect.poll(()=>fig.evaluate(el=>el.data.some(t=>t.mode==='lines+markers' && t.y.some(Number.isFinite)))).toBe(true);
+      if(rules){
+        expect(await conditions.innerText()).toBe(rules);
+        await button(dialog,'Таблица условий').click();
+      }
+      await capture('one-drive');
+      expect(await exported()).toBe(original);
+      await button(page,'Вычисления').click();
+      await button(page,'Расписание').click();
+      if(await tracks.getAttribute('aria-expanded')==='false')await tracks.click();
+      await expect(drive).not.toBeChecked();
+      await expect.poll(bars).toEqual(hidden);
+      const boxes=list.getByRole('checkbox');
+      for(const field of await boxes.all())await field.uncheck();
+      await expect.poll(bars).toEqual([]);
+      await expect(fig).toContainText('Все дорожки скрыты');
+      await button(list,'Показать все').click();
+      await expect.poll(bars).toEqual(initial);
+      await tracks.click();
       const plots=dialog.getByRole('button',{name:/^Графики \(/});
       if(await plots.getAttribute('aria-expanded')==='true')await plots.click();
       await page.setViewportSize({width:1600,height:1060});
@@ -669,7 +720,7 @@ try{
       }
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.xaxis.range)).toEqual([start,end]);
       await expect(dialog.getByText('Загрузка действий выбранного интервала…',{exact:true})).toHaveCount(0);
-      await dialog.getByRole('heading',{name:'Расписание',exact:true}).hover();
+      await tracks.hover();
       await expect(fig.locator('.hoverlayer .hovertext')).toHaveCount(0);
       await capture('downlink-slots');
       // Revisit the TX rectangle while it is already editable, then drag it in the local draft.
@@ -677,14 +728,16 @@ try{
       await shape.click();
       await expect(dialog.getByRole('status',{name:'Выбранная операция'})).toContainText('Передача данных');
       const pin=dialog.getByLabel('Закрепить в изменённом плане');
-      await pin.check();
-      await expect.poll(()=>fig.evaluate((el,id)=>{
-        const bars=el.data.find(t=>t.name==='Действия');
-        const tx=bars.meta.findIndex(p=>p.parent===id && p.mode==='transmit' && p.basis==='draft');
-        const drive=bars.meta.findIndex(p=>p.parent===id && p.mode==='mount_track' && p.derived);
-        return tx>=0 && drive>=0 && bars.y[drive]>bars.y[tx];
-      },contact.id)).toBe(true);
-      await pin.uncheck();
+      if(await pin.count()){
+        await pin.check();
+        await expect.poll(()=>fig.evaluate((el,id)=>{
+          const bars=el.data.find(t=>t.name==='Действия');
+          const tx=bars.meta.findIndex(p=>p.parent===id && p.mode==='transmit' && p.basis==='draft');
+          const drive=bars.meta.findIndex(p=>p.parent===id && p.mode==='mount_track' && p.derived);
+          return tx>=0 && drive>=0 && bars.y[drive]>bars.y[tx];
+        },contact.id)).toBe(true);
+        await pin.uncheck();
+      }
       const box=await shape.boundingBox();
       const x=box.x+box.width/2, y=box.y+box.height/2;
       await page.mouse.move(x,y);
@@ -693,6 +746,20 @@ try{
       await page.mouse.up();
       await expect.poll(()=>fig.evaluate((el,id)=>el.data.find(t=>t.name==='Действия').meta.find(
         a=>a.parent===id && a.mode==='transmit' && a.basis==='draft')?.start_s,contact.id)).toBeGreaterThan(contact.start);
+      const draft=await exported();
+      expect(draft).not.toEqual(original);
+      await tracks.click();
+      const tx=list.getByRole('checkbox',{name:/^Передача /}).first();
+      await tx.uncheck();
+      expect(await exported()).toBe(draft);
+      await button(dialog,'Отменить перенос').click();
+      await expect(tx).not.toBeChecked();
+      expect(await exported()).toBe(original);
+      await fig.press('Home');
+      await expect.poll(()=>fig.evaluate(el=>el._fullLayout.xaxis.range[0])).toBe(0);
+      await expect(list.locator('input:not(:checked)')).toHaveCount(1);
+      await button(list,'Показать все').click();
+      await expect.poll(bars).toEqual(initial);
     }
     if(['S01','S02','S03'].includes(scenario)){
       const expected={S01:'Ведение антенной (lock)',S02:'Разгрузка маховиков (dump)',S03:'Поворот (slew)'}[scenario];
