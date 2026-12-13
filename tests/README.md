@@ -26,6 +26,15 @@ python3 scripts/local_check.py -- build/checks/app/venv/bin/python -I scripts/ap
 
 По умолчанию тесты импортируют установленные пакеты. `--mode source` подключает исходники проверяемого компонента. Для приложения всегда нужен установленный wheel planner. Общие численные входы, сохранённые результаты и данные для проверки L5 находятся в `tests/fixtures`. В `tests/planner/fixtures` хранятся входы, которые нужны только библиотеке, в том числе проект MSB 3.1.2. Каждая группа создаёт свой временный проект. Тестовые данные не входят в поставку. Явный путь ограничивает поиск тестов при специальных символах в имени каталога проекта.
 
+При смене GDS проверьте установленный wheel тестами закреплённой версии GDS. Затем проверьте подключение к planner в той же среде. Из корня APS выполните
+
+```bash
+P=build/checks/planner/venv/bin/python
+GDS=external/optimization/gds
+python3 scripts/local_check.py -- "$P" -I -B -m pytest -c "$GDS/pyproject.toml" --import-mode=importlib -q "$GDS/tests/test_network_weights.py" "$GDS/tests/test_duration_context.py"
+python3 scripts/local_check.py -- "$P" -I scripts/planner/check_tests.py --mode installed -- -q tests/planner/optimization/test_network_preferences.py tests/planner/spacecraft/test_spacecraft_preferences.py
+```
+
 Для полного прогона используйте `check_batches.py` своего компонента. Выполните `collection`, `prepare`, затем `run` для каждого индекса и `report`. Прежние измерения времени помогают распределить тесты по группам. Итог текущего прогона подтверждают новые отчёты JUnit. Общие команды находятся в `scripts/checks`. `scripts/local_check.py` задаёт пределы ресурсов.
 
 Проверьте конструктор и расширение IDE установленной в проекте версией Node.

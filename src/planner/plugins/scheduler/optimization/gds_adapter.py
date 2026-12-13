@@ -220,8 +220,9 @@ class GdsScheduler:
         from planner.domain.formula_constraints import block_formulas, snapshot_formulas
         formulas = snapshot_formulas(scenario, source_goals) + block_formulas(scenario, intent.blocks)
         from planner.domain.precedence import block_precedences, snapshot_precedences, validate_precedence
-        snapshot_precedences(scenario, source_goals)
-        nested_precedences = block_precedences(scenario, intent.blocks)
+        precedences = snapshot_precedences(scenario, source_goals)
+        checked_count = len(precedences)
+        precedences.extend(block_precedences(scenario, intent.blocks))
         # Проверить физический каталог до создания native сетки/состояния GDS.
         astronomical = scenario.scenario in {'antennaarray', 'spacecraft', 'svlbi'}
         source_rows = config['sources'] if astronomical else []
@@ -269,7 +270,6 @@ class GdsScheduler:
             sources = resolved_sources(scenario)
         else:
             sources = {s["source_id"]: s for s in source_rows}
-        constraints = list(config.get("constraints", [])) + nested_precedences
         if _execution_order and window is None:
             declared = intent.provenance.get('system_program', {}).get('goal_declaration_order', ())
             positions = {key: i for i, key in enumerate(declared)}
@@ -281,7 +281,7 @@ class GdsScheduler:
                 calibration_constraints,
                 calibration_sources,
             )
-            constraints.extend(calibration_constraints(intent.goals))
+            precedences.extend(calibration_constraints(intent.goals))
             for source in calibration_sources(scenario):
                 previous = sources.get(source["source_id"])
                 if previous is not None and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
@@ -289,9 +289,8 @@ class GdsScheduler:
                 sources.setdefault(source["source_id"], source)
         stations = config.get("stations", [])
         preserved_ids = {action.goal_id for action in window.preserved} if window else set()
-        required_before = {rule['expression']['before'] for rule in constraints
-                           if rule.get('kind') != 'soft' and rule.get('expression', {}).get('kind') == 'precedence'
-                           and rule['expression']['after'] in preserved_ids}
+        required_before = {rule['expression']['before'] for rule in precedences
+                           if rule['expression']['after'] in preserved_ids}
         prefix = window.prefix() if window else None
         dynamics_context = None
         if self.physical_checks and self.dynamics_adapter is not None:
@@ -362,8 +361,8 @@ class GdsScheduler:
                             left, right = orbit_sampling_offsets(goal.duration_s, delay.get('block_s', 60.), delay.get('sample_s', 6.))
                             earliest[goal.name] = max(earliest.get(goal.name, 0.), -left)
                             deadlines[goal.name] = scenario.horizon_s - right + goal.duration_s
-        bounds = (precedence_bounds(goals, constraints, scenario.horizon_s, earliest=earliest, deadlines=deadlines)
-                  if not window and (constraints or earliest or deadlines) else {})
+        bounds = (precedence_bounds(goals, precedences, scenario.horizon_s, earliest=earliest, deadlines=deadlines)
+                  if not window and (config.get('constraints') or precedences or earliest or deadlines) else {})
         limits = window.boundary_limits_for(g.name for g in goals if g.name not in fixed) if window else {}
         for goal_index, goal in enumerate(goals):
             action = gds.Action()
@@ -431,15 +430,15 @@ class GdsScheduler:
         from planner.plugins.scheduler.constraints.preferences import install_preferences
         install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
         ids = {goal.name: i for i, goal in enumerate(goals)}
-        for constraint in constraints:
-            if constraint.get("kind") == "soft":
-                continue
-            expression = constraint["expression"]
-            if expression.get("kind") == "precedence":
+        for index, constraint in enumerate(precedences):
+            # Mapped block IDs and calibration links need the complete set of goals.
+            # An external adapter can also change the supplied scenario during preparation.
+            if index >= checked_count or dynamics_context is not None:
                 validate_precedence(constraint, all_ids, sandbox=scenario.sandbox)
-                if window and (expression["before"] not in ids or expression["after"] not in ids):
-                    continue  # boundary_limits учитывает внешние immutable времена.
-                install_precedence(problem, expression, goals, ids, origin_s=origin, quantum_s=quantum)
+            expression = constraint["expression"]
+            if window and (expression["before"] not in ids or expression["after"] not in ids):
+                continue  # boundary_limits учитывает внешние immutable времена.
+            install_precedence(problem, expression, goals, ids, origin_s=origin, quantum_s=quantum)
         from planner.plugins.scheduler.antenna.tracking.visits import install_visit_validator
         install_visit_validator(problem, scenario, goals, origin_s=origin, quantum_s=quantum, window=window)
         wrapper = None

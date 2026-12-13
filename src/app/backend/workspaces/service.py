@@ -342,11 +342,12 @@ class Workspaces(SourceMerges, PreparedInputs):
         if not isinstance(key, str) or not re.fullmatch('[A-Za-z0-9_.:-]{1,80}', key):
             raise PlannerError('INPUT_INVALID', 'Нужен Idempotency-Key рабочей области')
         try:
-            content = wire(payload)
+            content = json_bytes(payload)
         except (TypeError, ValueError, UnicodeError) as error:
             raise PlannerError('INPUT_INVALID', 'Нужен конечный JSON с корректным UTF-8 текстом') from error
-        if len(content.encode()) > 2 * 1024**2:
+        if len(content) > 2 * 1024**2:
             raise PlannerError('WORKSPACE_REQUEST_LIMIT', 'Правка превышает 2 MiB')
+        request_hash = digest(content)
         with self.database.transaction() as connection:
             self._access(connection, project, actor, workspace, capability=capability)
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
@@ -354,12 +355,14 @@ class Workspaces(SourceMerges, PreparedInputs):
             previous = connection.execute(select(workspace_requests).where(workspace_requests.c.workspace_id == workspace,
                 workspace_requests.c.user_id == actor, workspace_requests.c.request_key == key)).mappings().first()
             if previous:
-                if previous['request_hash'] != digest(payload):
+                if previous['request_hash'] != request_hash:
                     raise PlannerError('IDEMPOTENCY_CONFLICT', 'Ключ уже относится к другой правке рабочей области')
                 return dict(previous), row
             prepared = prepare(row) if prepare else None
+            # Reuse the canonical client JSON. The size limit excludes server preparation.
+            document = '{"client":' + content.decode() + ',"prepared":' + wire(prepared) + '}'
             record = {'id': uuid.uuid4().hex, 'workspace_id': workspace, 'user_id': actor, 'request_key': key,
-                'request_hash': digest(payload), 'payload': wire({'client': payload, 'prepared': prepared}),
+                'request_hash': request_hash, 'payload': document,
                 'status': 'DRAFT', 'response': None, 'created_at': time.time()}
             connection.execute(insert(workspace_requests).values(**record))
             return record, row
@@ -457,21 +460,16 @@ class Workspaces(SourceMerges, PreparedInputs):
             return parse_project(description, files, graph_name=graph_name)
         return parse(content('workflow.py'))
 
-    def code_context(self, project, row, *, parsed=None):
-        if parsed is None and 'aps-project.json' not in self.repository(row['project_id'], row['id']).files(row['head_commit']):
-            text = self.repository(row['project_id'], row['id']).content(row['head_commit'], 'workflow.py')
-            reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
-            return {'workspace_id': row['id'], 'code_commit': row['head_commit'], 'path': 'workflow.py',
-                    'source_hash': source_hash(text), 'source_ref': reference.to_dict()}
-        parsed = parsed or self.projection(row)
-        if hasattr(parsed, 'bundle_hash'):
-            reference = self.projects.store.put_artifact(project, json_bytes(parsed.document()), role='workspace-project-source')
-            return {'workspace_id': row['id'], 'code_commit': row['head_commit'], 'path': parsed.path,
-                    'source_hash': parsed.bundle_hash, 'text_hash': source_hash(parsed.text), 'source_ref': reference.to_dict(),
-                    'format_id': 'aps-project-source-2.0', 'source_files': ['aps-project.json', *parsed.files]}
-        reference = self.projects.store.put_artifact(project, parsed.text.encode(), role='workspace-source', media_type='text/x-python')
-        return {'workspace_id': row['id'], 'code_commit': row['head_commit'], 'path': 'workflow.py',
-                'source_hash': source_hash(parsed.text), 'source_ref': reference.to_dict()}
+    def code_context(self, project, row, source):
+        context = {'workspace_id': row['id'], 'code_commit': row['head_commit']}
+        if hasattr(source, 'bundle_hash'):
+            reference = self.projects.store.put_artifact(project, json_bytes(source.document()), role='workspace-project-source')
+            return {**context, 'path': source.path, 'source_hash': source.bundle_hash,
+                    'text_hash': source_hash(source.text), 'source_ref': reference.to_dict(),
+                    'format_id': 'aps-project-source-2.0', 'source_files': ['aps-project.json', *source.files]}
+        text = source if isinstance(source, str) else source.text
+        reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
+        return {**context, 'path': 'workflow.py', 'source_hash': source_hash(text), 'source_ref': reference.to_dict()}
 
     def validate(self, project, actor, workspace, *, version, base_revision, bindings, source_guard):
         with self.database.transaction() as connection:
@@ -513,9 +511,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             repository = self.repository(project, workspace)
             if 'aps-project.json' not in repository.files(row['head_commit']):
                 text = repository.content(row['head_commit'], 'workflow.py')
-                reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
-                return {'text': text, 'context': {'workspace_id': workspace, 'code_commit': row['head_commit'], 'path': 'workflow.py',
-                    'source_hash': source_hash(text), 'source_ref': reference.to_dict()}}
+                return {'text': text, 'context': self.code_context(project, row, text)}
             try:
                 from aps_app.projects.code.embedded import replace
                 from aps_app.projects.code.project_source import MANIFEST, parse as parse_project, symbol
@@ -544,7 +540,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     row = {**row, 'head_commit': commit}
             except PlannerError as error:
                 return {'invalid': error.code, 'code_commit': row['head_commit']}
-            return {'text': parsed.text, 'context': self.code_context(project, row, parsed=parsed),
+            return {'text': parsed.text, 'context': self.code_context(project, row, parsed),
                     'source_project': {'manifest': parsed.manifest, 'files': parsed.files}, 'bindings': parsed.bindings, 'physical_inputs':inputs, 'graph_name':parsed.entity['name']}
         record, row = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
         if record['response']:
@@ -571,7 +567,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 parsed = self.projection(row, graph_name=row['graph_name'])
             except PlannerError as error:
                 raise PlannerError('WORKSPACE_UNAPPLIED', 'Изменённый проект сначала нужно проверить и применить', validation_code=error.code) from error
-            context = self.code_context(project, row, parsed=parsed)
+            context = self.code_context(project, row, parsed)
             if hasattr(parsed, 'bindings') and bindings and bindings != parsed.bindings:
                 raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
             if context['source_hash'] != row['applied_source_hash']:
@@ -581,16 +577,24 @@ class Workspaces(SourceMerges, PreparedInputs):
             return {'context': context, 'revision': row['applied_revision'], 'graph_name': row['graph_name'], 'branch': row['branch_id'],
                     'operation':pipeline_operation(self.projects.jobs.catalogue,parsed.entity['steps']),
                     'bindings': parsed.bindings if hasattr(parsed, 'bindings') else bindings}
+        return self._submit(project, actor, workspace, request_key, payload, prepare, attribution)
+
+    def _submit(self, project, actor, workspace, request_key, payload, prepare, attribution):
         record, _ = self._request(project, actor, workspace, request_key, payload, capability='run', prepare=prepare)
         if record['response']:
             return json.loads(record['response'])
         fixed = json.loads(record['payload'])['prepared']
-        hook = WorkspacePublication(self, project, actor, workspace, version, record, fixed['context'], fixed['graph_name'])
+        # Existing drafts use different subject fields for scripts and pipelines.
+        script = payload['kind'] == 'run_script'
+        name = fixed['name'] if script else fixed['graph_name']
+        operation = 'run_script' if script else fixed.get('operation', 'run_pipeline')
+        attributes = {} if script else {'bindings': fixed['bindings']}
+        if payload['budget'] is not None:
+            attributes['compute_budget'] = payload['budget']
+        hook = WorkspacePublication(self, project, actor, workspace, payload['version'], record, fixed['context'], name)
         return self.projects.submit(project, fixed['branch'], actor, revision=fixed['revision'],
-            operation=fixed.get('operation','run_pipeline'), object_name=fixed['graph_name'],
-            attributes={'bindings': fixed['bindings'], **({'compute_budget': budget} if budget is not None else {})},
-            environment=environment, request_key='ws:' + workspace + ':' + request_key,
-            attribution=attribution, publication=hook)
+            operation=operation, object_name=name, attributes=attributes, environment=payload['environment'],
+            request_key='ws:' + workspace + ':' + request_key, attribution=attribution, publication=hook)
 
     def job(self, project, actor, workspace, job_id, *, result=False):
         with self.database.transaction() as connection:
@@ -660,7 +664,8 @@ class Workspaces(SourceMerges, PreparedInputs):
         except PlannerError as error:
             return self._finish_once(project, actor, workspace, record,
                 {'status': 'invalid', 'code': error.code, 'request_id': record['id']})
-        hook = ScriptPublication(self, project, actor, workspace, version, record, prepared['context'], name)
+        hook = WorkspacePublication(self, project, actor, workspace, version, record, prepared['context'], name,
+                                    script_files=prepared['entity']['artifacts'])
         response = self.projects.configure(project, row['branch_id'], actor, base_revision=base_revision,
             entity=prepared['entity'], publication=hook)
         if response['status'] != 'accepted':
@@ -686,15 +691,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             response = json.loads(applied['response'])
             return {'context': saved['prepared']['context'], 'revision': response['revision'],
                 'name': saved['prepared']['entity']['name'], 'branch': row['branch_id']}
-        record, _ = self._request(project, actor, workspace, request_key, payload, capability='run', prepare=prepare)
-        if record['response']:
-            return json.loads(record['response'])
-        fixed = json.loads(record['payload'])['prepared']
-        hook = WorkspacePublication(self, project, actor, workspace, version, record, fixed['context'], fixed['name'])
-        return self.projects.submit(project, fixed['branch'], actor, revision=fixed['revision'], operation='run_script',
-            object_name=fixed['name'], attributes={'compute_budget': budget} if budget is not None else {},
-            environment=environment, request_key='ws:' + workspace + ':' + request_key,
-            attribution=attribution, publication=hook)
+        return self._submit(project, actor, workspace, request_key, payload, prepare, attribution)
 
     def runs(self, project, actor, workspace):
         with self.database.transaction() as connection:
@@ -720,7 +717,8 @@ class Workspaces(SourceMerges, PreparedInputs):
 
 class WorkspacePublication:
     """Trusted transaction hook; HTTP payloads cannot supply this object."""
-    def __init__(self, service, project, actor, workspace, version, record, context, graph_name):
+    def __init__(self, service, project, actor, workspace, version, record, context, graph_name, *, script_files=None):
+        self.script_files = script_files
         self.service, self.project, self.actor = service, project, actor
         self.workspace, self.version, self.record, self.context, self.graph_name = workspace, version, record, context, graph_name
 
@@ -733,15 +731,19 @@ class WorkspacePublication:
         return self.service._saved_response(connection, self.record)
 
     def accepted(self, connection, revision, draft_id):
-        branch = connection.execute(select(workspaces.c.branch_id).where(workspaces.c.id == self.workspace)).scalar_one()
-        response = {'status': 'accepted', 'project_id': self.project, 'revision': revision,
-                    'branch_id': branch, 'draft_id': draft_id, 'workspace_version': self.version + 1}
-        connection.execute(update(workspaces).where(workspaces.c.id == self.workspace).values(
-            base_revision=revision, applied_revision=revision, applied_source_hash=self.context['source_hash'],
-            head_commit=self.context['code_commit'],
-            graph_name=self.graph_name, version=self.version + 1, updated_at=time.time()))
-        self.service._finish(connection, self.record, response)
-        return {'workspace_version': self.version + 1}
+        extra = {'workspace_version': self.version + 1}
+        changes = {'base_revision': revision, 'version': self.version + 1, 'updated_at': time.time()}
+        if self.script_files is None:
+            changes.update(applied_revision=revision, applied_source_hash=self.context['source_hash'],
+                           head_commit=self.context['code_commit'], graph_name=self.graph_name)
+        else:
+            extra.update(script_request=self.record['id'], definition_name=self.graph_name,
+                         code_files={path.removeprefix('code/'): ref['sha256'] for path, ref in self.script_files.items()})
+        branch = connection.execute(update(workspaces).where(workspaces.c.id == self.workspace)
+            .values(**changes).returning(workspaces.c.branch_id)).scalar_one()
+        self.service._finish(connection, self.record, {'status': 'accepted', 'project_id': self.project,
+            'revision': revision, 'branch_id': branch, 'draft_id': draft_id, **extra})
+        return extra
 
     def submitted(self, connection, job_id, revision):
         response = {'status': 'submitted', 'job_id': job_id, 'revision': revision, 'reused': False}
@@ -757,17 +759,3 @@ class WorkspacePublication:
             raise PlannerError('IDEMPOTENCY_CONFLICT', 'Ключ уже относится к другому контексту кода')
         response = {'status': 'submitted', 'job_id': submission['job_id'], 'revision': submission['revision'], 'reused': True}
         return self.service._finish(connection, self.record, response)
-
-
-class ScriptPublication(WorkspacePublication):
-    def accepted(self, connection, revision, draft_id):
-        branch = connection.execute(select(workspaces.c.branch_id).where(workspaces.c.id == self.workspace)).scalar_one()
-        prepared = json.loads(self.record['payload'])['prepared']
-        extra = {'workspace_version': self.version + 1, 'script_request': self.record['id'], 'definition_name': self.graph_name,
-            'code_files': {path.removeprefix('code/'): ref['sha256'] for path, ref in prepared['entity']['artifacts'].items()}}
-        response = {'status': 'accepted', 'project_id': self.project, 'revision': revision,
-                    'branch_id': branch, 'draft_id': draft_id, **extra}
-        connection.execute(update(workspaces).where(workspaces.c.id == self.workspace).values(
-            base_revision=revision, version=self.version + 1, updated_at=time.time()))
-        self.service._finish(connection, self.record, response)
-        return extra

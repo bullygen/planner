@@ -13,7 +13,7 @@ from planner.plugins.scheduler.spacecraft.scoring.contract import validate
 from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
 from planner.plugins.scheduler.spacecraft.scoring.metrics import momentum_growth
 from planner.plugins.scheduler.spacecraft.scoring.preferences import SpacecraftPreferenceProvider
-from tests.planner.optimization.test_gds_network_weights import problem
+from tests.planner.fixtures.network import problem
 
 
 def goal(name='a', kind='point', priority=1., mode='A'):

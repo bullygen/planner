@@ -10,8 +10,8 @@ from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit
 from planner.plugins.scheduler.optimization.statistics import measure_gds
-from tests.planner.optimization.test_gds_network_weights import problem
-from tests.planner.optimization.test_gds_network_weights import weights
+from tests.planner.fixtures.network import problem
+from tests.planner.fixtures.network import weights
 from tests.planner.optimization.test_soft_preferences import intent
 
 
