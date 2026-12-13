@@ -1,5 +1,6 @@
 """Training §20: готовые наблюдения/результаты, без научных прогонов и обучения."""
 
+from contextlib import contextmanager
 from copy import deepcopy
 
 import pytest
@@ -86,10 +87,11 @@ def test_missing_configured_l4_engine_is_not_treated_as_absent(ready_evaluation,
     simulated = data.planner.simulate_training(data.selected)
     original = evaluation._registry
 
+    @contextmanager
     def registry(planner):
-        result = original(planner)
-        del result.engines['science', 'fixture-science']
-        return result
+        with original(planner) as result:
+            del result.engines['science', 'fixture-science']
+            yield result
 
     monkeypatch.setattr(evaluation, '_registry', registry)
     response = data.planner.run_science_generator(simulated, raise_on_error=False)
