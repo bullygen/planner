@@ -214,3 +214,41 @@ def test_first_saved_board_joins_the_sketch_without_replacing_personal_code(clie
     assert {'main.py','world.py','compare.py','sketch/world.py'} <= joined['files'].keys()
     assert owner.get(url+'/file',params={'path':'sketch/world.py'}).json()['text']=='# sketch\n'
     assert owner.post(root,json=args).json()['version']==joined['version']
+
+
+def test_component_catalogue_offers_extended_physics_without_creating_more_projects(clients):
+    from aps_app.projects.inputs.authoring_library import profile_inputs
+
+    _, sessions = clients
+    owner = sessions['owner']
+    options = owner.get('/api/v1/scenarios', params={'components': True}).raise_for_status().json()
+    variants = {'S05-three': 122, 'S09-separate': 255, 'S09-shared': 900}
+    assert variants.keys() <= {option['id'] for option in options}
+    assert len(owner.get('/api/v1/scenarios').json()) == 9
+    for collection, horizon in variants.items():
+        rows = owner.get('/api/v1/authoring-library/' + collection).raise_for_status().json()
+        assert all(row['kind'] not in ('world', 'graph', 'PipelineDefinition') for row in rows)
+        def values(kind):
+            return {row['name']: row['value'] for row in rows if row['kind'] == kind}
+        models, settings = values('input'), values('settings')
+        assert settings['horizon_s'] == horizon
+        assert {item['scenario']['horizon_s'] for item in models.values()} == {horizon}
+        for name, item in models.items():
+            original, _ = profile_inputs({'collection': collection, 'name': name}, item)
+            assert original == item
+        transfers = list(values('transfers').values())
+        assert len(transfers) == 6 and all(not {'window_s', 'start_s'} & row.keys() for row in transfers)
+        if collection == 'S05-three':
+            assert len(values('observations')) == len(values('constraints')) == 6
+            assert sorted(t['deadline_s'] for t in transfers) == [77, 77, 97, 97, 117, 117]
+        else:
+            assert len(values('observations')) == 3
+            configuration = settings['joint_science']['config']
+            station = configuration['participants']['HART15M']
+            assert station['input_ref'] == ('hart-observatory' if collection == 'S09-separate' else 'ground-network')
+            assert station['input_ref'] in models
+            assert len(settings['optimization']['variables'][0]['targets']) == 3
+            _, files = profile_inputs({'world_collections': [collection]},
+                                      {'format_id': 'experiment-system-1.0', 'data': settings})
+            assert {'ephemeris', 'eop'} <= files.keys()
+    assert owner.get('/api/v1/authoring-library/S09-missing').status_code == 400

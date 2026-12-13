@@ -7,7 +7,6 @@ No mission, solver or training is submitted by this script.
 import argparse
 import gzip
 import hashlib
-import json
 import runpy
 import sys
 from pathlib import Path
@@ -20,17 +19,20 @@ from planner.storage.local_project_store import ProjectStore, json_bytes
 
 
 def main():
-    from aps_app.projects.inputs.scenarios import SCENARIOS
+    from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-root', required=True, type=Path)
     parser.add_argument('--transfer-packet', type=Path,
                         help='Use the selected S07 training and validation corpus from a saved project JSON')
     parser.add_argument('--output', type=Path, default=ROOT / 'src/app/backend/projects/scenario_inputs')
+    parser.add_argument('--only', nargs='+', choices=SCENARIOS, help='Refresh only the specified collections')
     args = parser.parse_args()
     saved = ProjectStore(args.data_root).open('s06-graph-transformer')
     refs = saved.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']
     args.output.mkdir(parents=True, exist_ok=True)
     for key, (_, filename) in SCENARIOS.items():
+        if args.only and key not in args.only:
+            continue
         path = ROOT / 'tutorials/scenarios' / filename
         prepare = runpy.run_path(str(path))['make_project']
         if key == 'S07':
@@ -48,6 +50,13 @@ def main():
         if required != {ref['sha256'] for ref in selected.values()}:
             raise ValueError(f'{key}: вход ссылается на объект вне поставки')
         bundle = {'project': data, 'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'files': selected}
+        for variant, (_, parameters) in VARIANTS.items():
+            if variant.partition('-')[0] != key:
+                continue
+            inputs = prepare(**parameters, **({'file_refs': refs} if selected else {})).to_dict()
+            if {ref.sha256 for ref in artifact_references(inputs)} != required:
+                raise ValueError(f'{variant}: набор научных файлов не совпадает с основным опытом')
+            bundle.setdefault('variants', {})[variant] = inputs
         target = args.output / (key + '.json.gz')
         target.write_bytes(gzip.compress(json_bytes(bundle), mtime=0))
         print(key, len(data['items']), target.stat().st_size, flush=True)

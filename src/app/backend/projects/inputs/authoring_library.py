@@ -7,7 +7,7 @@ from sqlalchemy import insert, select
 
 from aps_app.db.schema import project_inputs
 from aps_app.projects.access import require
-from aps_app.projects.inputs.scenarios import SCENARIOS, input_files, load
+from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS, input_files, load
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
 from planner.workflow import arguments
@@ -24,7 +24,19 @@ COLLECTIONS = {
 }
 
 
-@lru_cache(maxsize=len(SCENARIOS) + 1)
+PROFILE_IDS = SCENARIOS.keys() | VARIANTS.keys()
+
+
+def _collection(key):
+    if not isinstance(key, str) or key not in PROFILE_IDS:
+        raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
+    base = key.partition('-')[0]
+    _, snapshot, program = load(base)
+    project = snapshot['project'] if key == base else snapshot['variants'][key]
+    return project['items'], snapshot['files'], program
+
+
+@lru_cache(maxsize=len(PROFILE_IDS) + 1)
 def profiles(collection):
     if collection == "analysis":
         from aps_app.adapters.reference.book import ReferenceBook
@@ -40,13 +52,10 @@ def profiles(collection):
                 scripts.append({"kind": "analysis", "name": name + ".py", "label": title,
                                 "value": analysis_script(mod, name)})
         return scripts
-    if collection not in SCENARIOS:
-        raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
-    _, snapshot, program = load(collection)
+    items, _, program = _collection(collection)
     from planner.world_source import goal_model
 
     result = []
-    items = snapshot["project"]["items"]
     for name, item in items.items():
         if item.get("format_id") != "experiment-system-1.0":
             result.append({"kind": "input", "name": name, "label": item.get("title") or name, "value": item})
@@ -113,26 +122,23 @@ def profile_inputs(spec, entity):
         if (
             entity.get("format_id") != "experiment-system-1.0"
             or not isinstance(collections, list)
-            or len(collections) > len(SCENARIOS)
-            or not all(isinstance(v, str) and v in SCENARIOS for v in collections)
+            or len(collections) > len(PROFILE_IDS)
         ):
             raise PlannerError("INPUT_INVALID", "Выберите коллекцию исходных данных установки")
         used = {ref.sha256 for ref in artifact_references(entity)}
         entries = {}
         for collection in collections:
-            _, snapshot, _ = load(collection)
-            entries.update({key: v for key, v in snapshot["files"].items() if v["sha256"] in used})
+            _, files, _ = _collection(collection)
+            entries.update({key: v for key, v in files.items() if v["sha256"] in used})
         return entity, entries
     if (
         not isinstance(spec, dict)
         or set(spec) != {"collection", "name"}
         or not isinstance(spec["name"], str)
-        or not isinstance(spec["collection"], str)
-        or spec["collection"] not in SCENARIOS
     ):
         raise PlannerError("INPUT_INVALID", "Выберите физический вход из библиотеки")
-    _, snapshot, _ = load(spec["collection"])
-    original = snapshot["project"]["items"].get(spec["name"])
+    items, files, _ = _collection(spec["collection"])
+    original = items.get(spec["name"])
     if (
         not original
         or original["type"] != entity["type"]
@@ -143,7 +149,7 @@ def profile_inputs(spec, entity):
     allowed = {ref.sha256 for ref in artifact_references(original)}
     if not used.issubset(allowed):
         raise PlannerError("INPUT_INVALID", "Новый файл загрузите во входы проекта")
-    entries = {k: v for k, v in snapshot["files"].items() if v["sha256"] in used}
+    entries = {k: v for k, v in files.items() if v["sha256"] in used}
     return original, entries
 
 

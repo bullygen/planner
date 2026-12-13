@@ -39,7 +39,11 @@ export function FieldValue({field,value,onChange,disabled=false,path='',readOnly
         disabled={disabled || readOnlyFields?.includes(key)} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
   }
   if(value===null || typeof value==='string' && technicalField(value))return null;
-  if(typeof value==='string' && readableName(value,'Сохранено')!==value.trim()) return <span>{field}, {readableName(value,'Сохранено')}</span>;
+  if(typeof value==='string'){
+    // A trailing separator can be an unfinished name. Keep the editor mounted while typing.
+    const stem=value.replace(/[\s:·_-]+$/, '');
+    if(stem && readableName(stem,'Сохранено')!==stem.trim()) return <span>{field}, {readableName(value,'Сохранено')}</span>;
+  }
   if(typeof value==='boolean')return <label>{field}<input type="checkbox" data-field={path} checked={value} disabled={disabled}
     onChange={e=>onChange(e.target.checked)}/></label>;
   return <label>{field}<input data-field={path} type={typeof value==='number'?'number':'text'} step={typeof value==='number'?'any':undefined}
@@ -49,7 +53,8 @@ export function FieldValue({field,value,onChange,disabled=false,path='',readOnly
 const links:Record<string,string[]>={mounts:['instrument_id','carrier_id'],connections:['transmitter_id','receiver_id'],
   model_bindings:['component_id','input_ref','object_id'],observations:['target_id','instrument_ids'],transfers:['connection_id','observation_ids','instrument_ids']};
 
-function LinkInputs({actions,kind,draft,edit}:{actions:WorldActions;kind:string;draft:any;edit:(v:any)=>void}){
+function LinkInputs({actions,row,draft,edit}:{actions:WorldActions;row:Entry;draft:any;edit:(v:any)=>void}){
+  const {kind}=row;
   const scene=actions.world,context=actions.context;
   const model=kind==='model_bindings'?draft.input_ref:'';
   const descriptor=useQuery({queryKey:['authoring-model',context?.projectId,context?.revision,model],enabled:!!context&&!!model,
@@ -58,15 +63,20 @@ function LinkInputs({actions,kind,draft,edit}:{actions:WorldActions;kind:string;
   const roles:Record<string,string[]>={instrument_id:['instrument','transmitter','receiver'],carrier_id:['carrier'],transmitter_id:['transmitter'],
     receiver_id:['receiver'],target_id:['target'],instrument_ids:['instrument']};
   return <>{(links[kind]??[]).filter(key=>Object.hasOwn(draft,key)).map(key=>{
-    const options=key==='input_ref'?inputContract.projectInputs(context.project,context.catalogue):key==='object_id'?
+    const options:{value:string;label:string}[]=key==='input_ref'?inputContract.projectInputs(context.project,context.catalogue):key==='object_id'?
       (descriptor.data?.objects??[]).map(item=>({value:item.id,label:item.title||item.id})):['connection_id','observation_ids'].includes(key)?
       (scene.data[key==='connection_id'?'connections':'observations']??[]).map((item:any)=>({value:item.id,label:item.title??item.id})):
       scene.data.components.filter(item=>!roles[key]||item.roles.some(role=>roles[key].includes(role))).map(item=>({value:item.id,label:item.title??item.id}));
     const multi=Array.isArray(draft[key]);
+    if(multi){
+      // A multiple select reports values in option order. Retain the observing program's order.
+      const order=new Map<string,number>(row.value[key].map((id:string,index:number)=>[id,index]));
+      options.sort((a,b)=>(order.get(a.value)??order.size)-(order.get(b.value)??order.size));
+    }
     return <label key={key}>{label(key)}<select data-port={key} multiple={multi} value={draft[key]} onChange={event=>{
       const value=multi?Array.from(event.currentTarget.selectedOptions,opt=>opt.value):event.target.value;
       edit({...draft,[key]:value,...(key==='input_ref'?{object_id:''}:{})});}}>
-      {!multi&&<option value="">Выберите на доске</option>}{options.map((o:{value:string;label:string})=><option key={o.value} value={o.value}>{readableName(o.label,'Объект')}</option>)}
+      {!multi&&<option value="">Выберите на доске</option>}{options.map(o=><option key={o.value} value={o.value}>{readableName(o.label,'Объект')}</option>)}
     </select></label>;
   })}</>;
 }
@@ -74,7 +84,7 @@ function LinkInputs({actions,kind,draft,edit}:{actions:WorldActions;kind:string;
 export default function AuthoringLibrary({world,save,operation}:Props){
   const [open,setOpen]=useState(false),[collection,setCollection]=useState(''),[group,setGroup]=useState('input');
   const [selected,select]=useState(''),[draft,edit]=useState<any>(),[busy,setBusy]=useState(false),[message,notify]=useState('');
-  const catalogue=useQuery({queryKey:['authoring-catalogue'],enabled:open,staleTime:Infinity,queryFn:()=>request<{id:string;title:string}[]>('/api/v1/scenarios')});
+  const catalogue=useQuery({queryKey:['authoring-catalogue'],enabled:open,staleTime:Infinity,queryFn:()=>request<{id:string;title:string}[]>('/api/v1/scenarios?components=true')});
   const entries=useQuery({queryKey:['authoring-library',collection],enabled:open&&!!collection,staleTime:Infinity,
     queryFn:()=>request<Entry[]>('/api/v1/authoring-library/'+collection)});
   const rows=(entries.data??[]).filter(row=> operation ? row.kind==='operation' && row.operation===operation.name && (row.task??null)===(operation.task??null) : row.kind!=='operation');
@@ -139,7 +149,7 @@ export default function AuthoringLibrary({world,save,operation}:Props){
       edit(values);notify('');}}>
       <option value="">Выберите запись</option>{choices.map(v=><option key={keyOf(v)} value={keyOf(v)}>{v.world?readableName(v.world)+', ':''}{v.kind==='settings'?label(v.name):readableName(v.label)}</option>)}</select></label>}
     {row && <>{row.kind==='input' && draft.type==='ExperimentIntent' && <ExperimentFields data={draft} disabled={disabled} onChange={edit}/>}
-      {world && links[row.kind] && <LinkInputs actions={world} kind={row.kind} draft={draft} edit={edit}/>}
+      {world && links[row.kind] && <LinkInputs actions={world} row={row} draft={draft} edit={edit}/>}
       <FieldValue field={row.kind==='settings'?label(row.name):'Значения записи'}
         value={links[row.kind]?Object.fromEntries(Object.entries(draft).filter(([field])=>!links[row.kind].includes(field))):draft}
         disabled={disabled} onChange={next=>edit(links[row.kind]?{...draft,...next}:next)}/>

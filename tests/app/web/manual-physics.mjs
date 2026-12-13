@@ -7,16 +7,19 @@ import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
 const continueInEditor=process.env.APS_EDIT_SKETCH==='1';
-const [scenario,root='http://127.0.0.1:8080']=process.argv.slice(2);
+const [profile,root='http://127.0.0.1:8080',width='1366']=process.argv.slice(2);
+const scenario=profile.split('-')[0];
+const variant=profile!==scenario;
+assert.ok(['1366','1920'].includes(width));
 assert.match(scenario,/^S0[1-9]$/);
-const recipe=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py',scenario],{encoding:'utf8'}));
+const recipe=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py',profile],{encoding:'utf8'}));
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:{width:1600,height:1000}});
+const page=await browser.newPage({viewport:width==='1366'?{width:1366,height:768}:{width:1920,height:1080}});
 page.setDefaultTimeout(7500);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const palette=page.locator('#edge-palette'), inspect=page.locator('#edge-inspector');
 const lib=palette.locator('.authoring-library');
-const metrics={scenario,models:0,components:0,worldRows:0,steps:0,links:0,settings:0};
+const metrics={scenario,profile,width,models:0,components:0,worldRows:0,steps:0,links:0,settings:0};
 const blocked=[];let action='';
 page.on('request',req=>{
   if(req.method()==='POST' && new URL(req.url()).pathname==='/api/v1/projects' && req.postDataJSON()?.scenario)blocked.push('готовый проект');
@@ -38,7 +41,7 @@ async function choose(kind,name,world=''){
   action=[kind,name,world].join(' ');
   await openPalette();await expand(lib);
   const collection=lib.getByLabel('Коллекция');
-  if(await collection.inputValue()!==scenario)await collection.selectOption(scenario);
+  if(await collection.inputValue()!==profile)await collection.selectOption(profile);
   await lib.getByLabel('Что внести').selectOption(kind);
   await lib.getByLabel('Запись библиотеки').selectOption(key(world,kind,name));
 }
@@ -54,7 +57,7 @@ try {
   await page.getByLabel('Имя пользователя').fill(account.username);
   await page.getByLabel('Пароль',{exact:true}).fill(account.password);
   await btn('Зарегистрироваться').click();
-  const title='Постановка '+scenario;
+  const title='Постановка '+scenario+(variant?' — '+({'S05-three':'три цикла','S09-separate':'раздельные станции','S09-shared':'общая станция'})[profile]:'');
   await page.getByLabel('Название проекта').fill(title);
   const create=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await btn('Создать проект').click();const project=(await (await create).json()).project_id;
@@ -138,7 +141,7 @@ try {
   const resumed=performance.now();
   for(const name of recipe.inputs){
     await choose('input',name);
-    if(!changed.length && (scenario!=='S08' || name==='telescope-trial')){
+    if(!variant && !changed.length && (scenario!=='S08' || name==='telescope-trial')){
       const params=lib.getByLabel('Параметры модели');
       if(await params.count()){
         const choices=await params.locator('option').allTextContents();
@@ -175,6 +178,14 @@ try {
         if(kind==='components'){metrics.worldRows++;metrics.components++;continue;}
         const id=value.id??String(index);
         await choose(kind,id,world);
+        if(profile==='S05-three' && kind==='observations' && id==='record-signal-2'){
+          await expand(lib.locator('details.physical-values').first());
+          const field=lib.locator('[data-field="/id"]');
+          await field.fill('record-signal');
+          await field.pressSequentially('-2');
+          await expect(field).toHaveValue(id);
+          await expect(field).toBeFocused();
+        }
         if(scenario==='S02' && kind==='observations' && id==='point-0'){
           const values=lib.locator('details.physical-values').first();
           await expand(values);
@@ -225,7 +236,7 @@ try {
   const accepted=await get(base), graph=accepted.active_workflow, current=accepted.project.items;
   assert.equal(graph,restoredSketch.graph.name);
   assert.deepEqual(Object.values(current).filter(item=>item.type==='PipelineDefinition').map(item=>item.name),[graph]);
-  assert.ok(changed.length,'Физическое значение введено самостоятельно');
+  if(!variant)assert.ok(changed.length,'Физическое значение введено самостоятельно');
   for(const field of changed)assert.equal(field.path.reduce((row,key)=>row[key],current[field.name]),field.after,field.field);
   if(scenario==='S08'){
     const areas=name=>current[name].scenario.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
@@ -234,6 +245,10 @@ try {
   }
   for(const [old,name] of Object.entries(createdWorlds)){
     assert.equal(current[name].data.horizon_s,recipe.worlds[old].horizon_s);
+    if(variant){
+      for(const field of ['planning','joint_science','optimization','objectives'])
+        assert.deepEqual(current[name].data[field],recipe.worlds[old][field],old+' '+field);
+    }
     for(const group of ['components','observations','mounts','connections','transfers','model_bindings','constraints','state_conditions'])
       if(scenario==='S02' && group==='model_bindings'){
         const receiver=current[name].data.model_bindings.find(row=>row.object_id==='instrument:radiometer');

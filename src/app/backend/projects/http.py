@@ -80,10 +80,10 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return profiles(collection)
 
     @app.get('/api/v1/scenarios')
-    def scenarios(request: Request):
+    def scenarios(request: Request, components: bool = False):
         from aps_app.projects.inputs.scenarios import catalogue
         signed_in(request, capability='read')
-        return catalogue()
+        return catalogue(components=components)
 
     @app.post('/api/v1/projects')
     async def create_project(request: Request):

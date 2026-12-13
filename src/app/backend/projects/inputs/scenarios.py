@@ -24,8 +24,17 @@ SCENARIOS = {
 }
 
 
-def catalogue():
-    return [{'id': key, 'title': title} for key, (title, _) in SCENARIOS.items()]
+# Component collections share the tutorial and its approved files. Only the builder runs make_project.
+VARIANTS = {
+    'S05-three': ('Группировка аппаратов, три цикла записи и доставки', {'rounds': 3}),
+    'S09-separate': ('РСДБ, раздельные станции наблюдения и приёма', {'ground_mode': 'separate'}),
+    'S09-shared': ('РСДБ, одна станция для наблюдения и приёма', {'ground_mode': 'shared'}),
+}
+
+
+def catalogue(*, components=False):
+    entries = SCENARIOS | VARIANTS if components else SCENARIOS
+    return [{'id': key, 'title': title} for key, (title, _) in sorted(entries.items())]
 
 
 @lru_cache(maxsize=len(SCENARIOS))
