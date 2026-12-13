@@ -2,14 +2,7 @@
 
 import pytest
 from planner.plugins.twin.spacecraft.radio.link_views import project_rows
-
-
-def geometry(action='send-a', index=0, **changes):
-    return {'action_id': action, 'link_index': index, 'ground_elevation_deg': 0.,
-            'mount_solutions_deg': [[0., 15.], [180., 165.]], 'direction_mount': [1., 0., 0.],
-            'mechanically_visible': True, 'radio_visible': False,
-            'max_direction_rate_deg_s': .25, 'minimum_mean_direction_rate_deg_s': .3,
-            'direction_rate_status': 'exceeded', 'dynamic_status': 'unknown_dynamic_margin', **changes}
+from tests.fixtures.spacecraft import link_geometry as geometry
 
 
 def test_projection_is_one_record_at_a_time_without_deepcopy():

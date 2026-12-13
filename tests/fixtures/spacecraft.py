@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from planner.domain import Goals, ObservationGoal, TimeWindow
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, TimeWindow
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 from tests.fixtures.power_inputs import reference_solar_array
@@ -109,3 +109,22 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
                                               "scientific_value": 1., "urgency": 0.,
                                               "partial_science_allowed": False}))
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
+
+
+def link_geometry(action='send-a', index=0, **changes):
+    return {'action_id': action, 'link_index': index, 'ground_elevation_deg': 0.,
+            'mount_solutions_deg': [[0., 15.], [180., 165.]], 'direction_mount': [1., 0., 0.],
+            'mechanically_visible': True, 'radio_visible': False,
+            'max_direction_rate_deg_s': .25, 'minimum_mean_direction_rate_deg_s': .3,
+            'direction_rate_status': 'exceeded', 'dynamic_status': 'unknown_dynamic_margin', **changes}
+
+
+def observation_intent(count=1):
+    scene = ScenarioSnapshot(name='tiny', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+        horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='unused'),
+        config={'sources':[{'source_id':'source','frame':'ICRF','ra_rad':1.,'dec_rad':.2}]})
+    goals = Goals(name='goals')
+    for index in range(count):
+        goals.add(ObservationGoal(name=f'g{index}', kind='point', target_id='source', duration_s=2., resources=['instrument'],
+            windows=[TimeWindow(name='window',start_s=0.,end_s=10.)], parameters={'scientific_value':3.,'urgency':.2}))
+    return ExperimentIntent(name='intent',scenario=scene,goals=goals)

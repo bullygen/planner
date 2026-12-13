@@ -14,21 +14,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import EvaluationCache
 from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
-
-
-@pytest.fixture(autouse=True)
-def isolated_soap(tmp_path, monkeypatch):
-    """Реальная установленная эфемерида не читается ни в одном из этих тестов."""
-    root = tmp_path / "soap"
-    (root / "build").mkdir(parents=True)
-    (root / "data/Files").mkdir(parents=True)
-    (root / "build/soap").write_bytes(b"fake-native-v1")
-    (root / "data/Files/ephemeris.txt").write_text("fixture-v1")
-    atomic_json(root / "status.json", {"active": {"commit": "fixture", "installed_at": "old"}})
-    monkeypatch.setenv("MISSION_PLANNER_SOAP_ROOT", str(root))
-    monkeypatch.setenv("MISSION_PLANNER_DATA", str(tmp_path / "app-data"))
-    monkeypatch.setattr("planner.plugins.twin.spacecraft.soap_storage.catalogue_root", lambda *_: root / "data")
-    return root
+from tests.fixtures.native_models import isolated_soap as isolated_soap
 
 
 @pytest.fixture

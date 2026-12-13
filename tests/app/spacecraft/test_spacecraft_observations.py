@@ -2,19 +2,8 @@
 
 from planner.runtime.extensions import ApplicationPlugin
 
-from planner.domain import ScenarioSnapshot, TimeWindow, EngineProfile, ExperimentIntent, Goals, ObservationGoal
 from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
-
-
-def intent(count=1):
-    scene = ScenarioSnapshot(name='tiny', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
-        horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='unused'),
-        config={'sources':[{'source_id':'source','frame':'ICRF','ra_rad':1.,'dec_rad':.2}]})
-    goals = Goals(name='goals')
-    for index in range(count):
-        goals.add(ObservationGoal(name=f'g{index}', kind='point', target_id='source', duration_s=2., resources=['instrument'],
-            windows=[TimeWindow(name='window',start_s=0.,end_s=10.)], parameters={'scientific_value':3.,'urgency':.2}))
-    return ExperimentIntent(name='intent',scenario=scene,goals=goals)
+from tests.fixtures.spacecraft import observation_intent as intent
 
 
 def test_authenticated_api_runs_read_only_view_for_saved_intent(tmp_path):

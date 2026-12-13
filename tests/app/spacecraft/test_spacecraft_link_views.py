@@ -13,14 +13,7 @@ from planner.runtime.extensions import ApplicationPlugin, TelemetryView
 from planner.runtime.registry import EngineRegistry
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft.radio.link_views import window_records
-
-
-def geometry(action='send-a', index=0, **changes):
-    return {'action_id': action, 'link_index': index, 'ground_elevation_deg': 0.,
-            'mount_solutions_deg': [[0., 15.], [180., 165.]], 'direction_mount': [1., 0., 0.],
-            'mechanically_visible': True, 'radio_visible': False,
-            'max_direction_rate_deg_s': .25, 'minimum_mean_direction_rate_deg_s': .3,
-            'direction_rate_status': 'exceeded', 'dynamic_status': 'unknown_dynamic_margin', **changes}
+from tests.fixtures.spacecraft import link_geometry as geometry
 
 
 def fixture(scenario='spacecraft'):

@@ -1,36 +1,13 @@
 """Настоящий внешний MuJoCo: данные, причинность и связь с общей операцией L2."""
-import importlib.util
-import sys
-from pathlib import Path
 
 import pytest
 
 mujoco = pytest.importorskip('mujoco', reason='Требуется отдельный mujoco-core для проверки внешнего L3')
 
-from planner import MissionPlanner
-from planner.domain import Goals, MissionProject, ScheduleCandidate
+from planner.domain import Goals, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.builtin import application_plugin
-
-
-@pytest.fixture
-def module():
-    name = 'mujoco_adapter_contract_test'
-    spec = importlib.util.spec_from_file_location(name, Path('tutorials/mechanics/01_mujoco_example.py'))
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-        yield module
-    finally:
-        del sys.modules[name]
-
-
-def planner_for(module, intent):
-    project = MissionProject(name='native-mechanism-check')
-    project.add_item(intent)
-    return MissionPlanner(project, plugins=(application_plugin(), module.application_plugin()))
+from tests.fixtures.native_models import module as module, planner_for
 
 
 def test_zero_worker_budget_stops_before_native_model_creation(module, monkeypatch, tmp_path):

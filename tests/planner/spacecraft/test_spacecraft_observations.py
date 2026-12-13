@@ -6,7 +6,7 @@ import pytest
 from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
 
-from planner.domain import Action, BlockPlacement, PlanNode, ScenarioSnapshot, ScheduleCandidate, SyntheticDataset, TimeWindow, TwinRunResult, ConstraintSpec, DynamicConstraintFeedback, EngineProfile, ExperimentIntent, Goals, MissionProject, ObservationGoal, PlanEvaluation
+from planner.domain import Action, BlockPlacement, PlanNode, ScheduleCandidate, SyntheticDataset, TimeWindow, TwinRunResult, ConstraintSpec, DynamicConstraintFeedback, Goals, MissionProject, PlanEvaluation
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
@@ -15,17 +15,7 @@ from planner.plugins.science.spacecraft.spacecraft_observations import Spacecraf
 from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
 from planner.plugins.scheduler.spacecraft.program.predicates import GROUPS
 from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
-
-
-def intent(count=1):
-    scene = ScenarioSnapshot(name='tiny', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
-        horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='unused'),
-        config={'sources':[{'source_id':'source','frame':'ICRF','ra_rad':1.,'dec_rad':.2}]})
-    goals = Goals(name='goals')
-    for index in range(count):
-        goals.add(ObservationGoal(name=f'g{index}', kind='point', target_id='source', duration_s=2., resources=['instrument'],
-            windows=[TimeWindow(name='window',start_s=0.,end_s=10.)], parameters={'scientific_value':3.,'urgency':.2}))
-    return ExperimentIntent(name='intent',scenario=scene,goals=goals)
+from tests.fixtures.spacecraft import observation_intent as intent
 
 
 def schedule(value=None, starts=(0.,)):
