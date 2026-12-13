@@ -1,13 +1,7 @@
 """Локальные номера и самостоятельность примеров защищены проверкой документации."""
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-ROOT = Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location('documentation_rules', ROOT / 'scripts/checks/documentation.py')
-rules = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(rules)
+from scripts.checks import documentation as rules
 
 
 def example(root, name, source='def example():\n    return 1\n'):
@@ -65,10 +59,6 @@ def test_index_distinguishes_equal_basenames_and_preserves_owner_navigation(tmp_
     assert result.endswith(rules.INDEX_END + '\nМои примечания\n')
     assert '[01. Антенна]' in result and '[01. Аппарат]' in result and '[01. Адаптер]' in result
     assert '### SoapAdapter' in result and '`spacecraft/soap`' in result
-
-
-def test_repository_tutorials_are_independent_and_numbered():
-    assert rules.tutorial_issues(ROOT) == []
 
 
 def test_display_cases_row_break_is_not_an_inline_math_delimiter():

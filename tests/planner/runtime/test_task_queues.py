@@ -19,20 +19,6 @@ class LabCopy(ScenarioTask):
         return self.keep(result)
 
 
-class LabTrainerCopy(LabCopy):
-    TASK = 'laboratory_second_pool'
-    EXECUTION_KIND = 'trainer'
-
-
-class LabView(ScenarioTask):
-    TASK = 'laboratory_view'
-    READ_ONLY = True
-    RESULT_TYPES = (dict,)
-
-    def run_dataproduct(self, obj, attributes):
-        return obj.data
-
-
 @pytest.mark.parametrize('attributes', [{'EXECUTION_KIND': 'gpu'}, {'EXECUTION_KIND': None},
                                      {'READ_ONLY': 'false'}, {'TASK': ''}])
 def test_invalid_task_execution_metadata_rejected(attributes):

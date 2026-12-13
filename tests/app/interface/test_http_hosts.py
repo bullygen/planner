@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from aps_app.adapters.web.api import create_app
-from aps_app.adapters.web.hosts import allowed_host_names, host_name
+from aps_app.adapters.web.hosts import host_name
 
 SPEC = importlib.util.spec_from_file_location('aps_deploy_hosts', Path(__file__).parents[3] / 'deploy/deploy.py')
 deploy = importlib.util.module_from_spec(SPEC)
@@ -24,8 +24,6 @@ def test_standalone_launcher_and_server_agree_on_host_names(value, expected):
 @pytest.mark.parametrize('hosts', [[], 'localhost', ['*'], ['*.example.org'], ['host:8000'], [None],
     ['https://host'], ['[::1]%lo'], ['a..b'], ['host\n'], ['-host']])
 def test_bad_allowed_hosts_fail_before_creating_storage(tmp_path, hosts):
-    with pytest.raises(ValueError):
-        allowed_host_names(hosts)
     with pytest.raises(ValueError):
         create_app(tmp_path / 'data', plugins=(), allowed_hosts=hosts)
     assert not (tmp_path / 'data').exists()

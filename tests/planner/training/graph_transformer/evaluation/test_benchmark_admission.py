@@ -164,22 +164,24 @@ def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(tmp
     assert approval.production_approval(planner, entry, role, config) == '0085_ARTIFACT_CORRUPTED'
 
 
-@pytest.mark.parametrize('summary', [True, False])
-def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path, monkeypatch, summary):
+def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path, monkeypatch):
     planner = planner_fixture(tmp_path)
     evidence = admission_evidence()
     evidence['metrics']['gates'] = {'test_only': True}
     reference = publish_json(planner, 'fixture-benchmark-results', evidence)
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
         publish_summary(planner, evidence, reference)
+    benchmark = BenchmarkRun(name='invalid', **{key: evidence[key] for key in ('metrics', 'configuration', 'model_hash', 'dataset_hash')},
+        provenance={'results_ref': reference.to_dict()})
+    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
+    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
+    with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_REQUIRED'):
+        approval.checked_evidence(planner, entry, benchmark)
     # Import path may contain a pre-existing malformed summary: do not trust producer validation alone.
     compact = publish_json(planner, 'benchmark-summary', {
         'schema_version': 'planner-benchmark-summary-1.0', **evidence, 'results_ref': reference.to_dict()})
-    benchmark = BenchmarkRun(name='invalid', **{key: evidence[key] for key in ('metrics', 'configuration', 'model_hash', 'dataset_hash')},
-        artifacts=[compact] if summary else [], provenance={'results_ref': reference.to_dict()})
-    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
-    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
-    with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH' if summary else 'BENCHMARK_EVIDENCE_REQUIRED'):
+    benchmark.artifacts = [compact]
+    with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
         approval.checked_evidence(planner, entry, benchmark)
     entry.set({'state': 'PRODUCTION', 'benchmark': {'roles': {'l2': {
         **evidence, 'results_ref': reference.to_dict(), 'summary_ref': compact.to_dict()}}}})

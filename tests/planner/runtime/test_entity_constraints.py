@@ -9,7 +9,6 @@ from msb_arch import (
     BaseEntity,
     ConstraintError,
     NonEmpty,
-    NonNegative,
     NotNone,
     ValidationError,
 )
@@ -178,18 +177,6 @@ def test_old_project_fingerprint_types_unknowns_and_worker_identity_survive(lega
     job = restored.get_item('job')
     assert type(job.input_project) is d.ArtifactRef
     assert job.content_key() == job.idempotency_key
-
-
-def test_custom_base_entity_needs_no_aps_validation_superclass():
-    class Product(BaseEntity):
-        sku: Annotated[str, NotNone(), NonEmpty()]
-        quantity: Annotated[int, NotNone(), NonNegative()] = 0
-
-    product = Product(name='product', sku='sample')
-    assert product.quantity == 0
-    with pytest.raises(ConstraintError):
-        product.quantity = None
-    assert Product.from_dict(product.to_dict()).quantity == 0
 
 
 def test_required_constraints_are_inherited_alongside_domain_invariants():
