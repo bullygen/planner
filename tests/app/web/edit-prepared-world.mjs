@@ -49,7 +49,7 @@ export async function editPreparedWorld(page, edit, {world,branch,project_id}) {
   await button(table,'Закрыть таблицу целей').click();
   await model.click();
   const controls=page.locator('.generator-controls');
-  await button(controls,'Подготовить новую версию из кода').click();
+  await button(controls,'Подготовить из кода').click();
   await controls.getByText('Окружение и бюджет подготовки',{exact:true}).click();
   const env=controls.getByLabel('Вычислительное окружение',{exact:true});
   if(await env.inputValue()!==edit.environment) await env.selectOption(edit.environment);
@@ -72,7 +72,7 @@ export async function inspectFailedPreparation(page, check, {world}) {
   page.on('request', r=>{ if(r.url().includes('/jobs/'+check.job+'/logs?')) reads.push(r.url()); });
   await openModel(page,world,check.model);
   const controls=page.locator('.generator-controls');
-  await button(controls,'Подготовить новую версию из кода').click();
+  await button(controls,'Подготовить из кода').click();
   await controls.getByLabel('Сохранённое задание подготовки',{exact:true}).selectOption(check.job);
   const log=controls.locator('details').filter({has:page.getByText('Конец журнала задания (до 8 КиБ)',{exact:true})});
   await expect(log).toBeVisible();

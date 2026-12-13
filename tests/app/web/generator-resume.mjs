@@ -53,7 +53,7 @@ try {
   await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
   await page.locator('.react-flow__node[data-id="model:' + sourceModel + '"]').click();
   const controls = page.locator('#edge-inspector .generator-controls');
-  await controls.getByRole('button', { name: 'Подготовить новую версию из кода', exact: true }).click();
+  await controls.getByRole('button', { name: 'Подготовить из кода', exact: true }).click();
   await controls.getByLabel('Сохранённое задание подготовки', { exact: true }).selectOption(queued.job_id);
   await controls.getByRole('button', { name: 'Проверить подготовленный снимок', exact: true }).click();
   await expect(controls).toContainText(nextModel);

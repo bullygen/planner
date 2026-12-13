@@ -147,7 +147,11 @@ try {
     await expect(page.locator('.react-flow__node[data-id="component:target"]')).toHaveCount(0);
     await expect(page.locator('.world-node-model')).toHaveCount(1);
     await expect(page.locator('.world-node-instrument_model')).toHaveCount(2);
-    await expect(page.locator('.world-edge-measurement')).toHaveCount(2);
+    const measurements = page.locator('.world-edge-measurement');
+    await expect(measurements).toHaveCount(4);
+    expect(await measurements.evaluateAll(edges => edges.map(edge => edge.dataset.id).sort())).toEqual([
+      'measurement:receiver_a', 'measurement:receiver_b', 'profile-step:measure_a', 'profile-step:measure_b'
+    ]);
     await expect(page.locator('.window-panel:visible')).toHaveCount(0);
     const zoomIcons = await page.locator('.react-flow__controls-button svg').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
     if (!zoomIcons.length || zoomIcons.some(width => width < 12)) throw new Error('Zoom icons collapsed under button padding');
@@ -214,7 +218,7 @@ try {
         }
         if (controlsStudy) {
           const controls = page.locator('#edge-inspector .generator-controls');
-          await controls.getByRole('button', { name: 'Подготовить новую версию из кода', exact: true }).click();
+          await controls.getByRole('button', { name: 'Подготовить из кода', exact: true }).click();
           await controls.getByText('Параметры и файлы подготовки', { exact: true }).click();
           await controls.getByLabel('Seed подготовки', { exact: true }).fill('43');
           // Another client saves an ordinary manifest in the same private Git workspace.
