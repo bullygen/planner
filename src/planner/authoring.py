@@ -455,12 +455,13 @@ def schedule_slots(plan, *, program=None, blocks=None):
 
 
 def _add_observations(plan, raw, requests, changes):
+    insertions = [c for c in changes if 'insert' in c]
+    if not insertions:
+        return
     templates = _observation_templates(plan, raw, requests)
     used = {a.name for a in plan.actions} | set(plan.goals.get_all())
     used.update(row['id'] for key in ('observations','transfers') for row in raw['data'][key])
-    for change in changes:
-        if 'insert' not in change:
-            continue
+    for change in insertions:
         key, patch = change['action_id'], change['patch']
         goal = change['insert'].get('goal_id')
         if goal not in templates or key in used:

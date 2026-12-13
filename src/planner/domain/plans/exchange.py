@@ -2,7 +2,7 @@
 
 import json
 
-from planner.domain.content import content_identity, digest, json_bytes
+from planner.domain.content import content_identity, digest, json_bytes, unique_object
 from planner.domain.plans import edit_schedule, protected_actions, validate_calendar_changes
 from planner.errors import PlannerError
 
@@ -38,13 +38,6 @@ def _context(plan, program):
 def _size(content):
     if not isinstance(content, bytes) or len(content) > MAX_SCHEDULE_BYTES:
         raise PlannerError('INPUT_INVALID', 'Нужен файл расписания JSON до 4 МиБ')
-
-
-def _unique(pairs):
-    row = dict(pairs)
-    if len(row) != len(pairs):
-        raise ValueError('duplicate key')
-    return row
 
 
 def _validate(plan, source, changes, movable, blocks):
@@ -99,7 +92,7 @@ def import_schedule(plan, content: bytes, *, program=None, blocks=None) -> dict:
     """Compare with the local plan. File provenance cannot authorize reads or confer checked status."""
     _size(content)
     try:
-        doc = json.loads(content.decode('utf-8'), object_pairs_hook=_unique)
+        doc = json.loads(content.decode('utf-8'), object_pairs_hook=unique_object)
         if not isinstance(doc, dict):
             raise ValueError
         source, rows = doc.pop('source'), doc.pop('actions')

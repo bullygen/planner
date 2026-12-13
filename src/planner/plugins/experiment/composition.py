@@ -75,11 +75,8 @@ def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
     return revise_program_times(product, name=name, timings={request_id: (start_s, duration_s)})
 
 
-def _repeat_observations(value, additions):
+def _repeat_observations(value, sources, additions):
     """Копировать только наблюдения. Данные прежней передачи остаются прежними."""
-    if not isinstance(additions, (list, tuple)):
-        raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Укажите список повторных наблюдений')
-    sources = {row['id']: row for row in value['observations']}
     from planner.domain.plans import repeat_constraints
     for item in additions:
         if (not isinstance(item, dict) or set(item) != {'id', 'request_id', 'start_s', 'duration_s'}
@@ -104,8 +101,12 @@ def revise_program_times(product, *, name, timings, additions=()):
     value = read_system(product)
     if not name or name == product.name:
         raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя')
-    rows = {row['id']: row for row in [*value['observations'], *value['transfers']]}
-    _repeat_observations(value, additions)
+    if not isinstance(additions, (list, tuple)):
+        raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Укажите список повторных наблюдений')
+    rows = {row['id']: row for row in value['observations']}
+    if additions:
+        _repeat_observations(value, rows, additions)
+    rows.update((row['id'], row) for row in value['transfers'])
     for request_id, (start_s, duration_s) in timings.items():
         if request_id not in rows:
             raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Задание отсутствует в общей программе', request_id=request_id)

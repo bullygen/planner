@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from planner.domain.models import Action, BlockContract, BlockPlacement, ExperimentIntent, Goals, ObservationGoal, PlanNode, ScheduleCandidate, TimeWindow
-from planner.domain.hierarchy import flatten_node, node_hash, protected_action_paths, validate_placement
+from planner.domain.hierarchy import _validated_node, _validated_placement, node_hash, protected_action_paths
 from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.domain.simulation.routines import (block_routine_definitions, merge_routine_definitions,
     require_same_routine, routine_definitions_for, validate_routine_bindings)
@@ -152,7 +152,7 @@ def available_goals(schedule):
 def calendar_block(plan, name, blocks):
     """Resolve the project's own template and its possible intervals on this grid."""
     from math import ceil, floor
-    from planner.domain.hierarchy import IMMUTABLE, configuration_hash, validate_node
+    from planner.domain.hierarchy import IMMUTABLE, configuration_hash
 
     node = (blocks or {}).get(name)
     if isinstance(node, dict) and node.get('type') == 'PlanNode':
@@ -164,8 +164,7 @@ def calendar_block(plan, name, blocks):
         raise PlannerError('BLOCK_NOT_FOUND', 'Выберите сохранённый блок этой редакции проекта')
     if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
         raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'В программу можно добавить только заявку')
-    duration = validate_node(node)
-    actions = flatten_node(node)
+    duration, actions = _validated_node(node)
     scene = plan.scenario
     quantum = scene.time_quantum_s
     past = scene.config.get('past_until_s', 0.)
@@ -325,7 +324,7 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
 Новые goal IDs нужны при повторном использовании шаблона; исходные цели не
 считаются автоматически выполненными. Существующие действия не удаляются.
 """
-    duration = validate_placement(block, start_s, state, schedule.scenario, recheck=recheck)
+    duration, source_actions = _validated_placement(block, start_s, state, schedule.scenario, recheck=recheck)
     result = schedule.clone()
     definitions = block_routine_definitions(block)
     if definitions:
@@ -334,12 +333,10 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
     placement_id = placement_id or block.name
     if any(p.name == placement_id for p in result.blocks):
         raise PlannerError("BLOCK_DUPLICATE", "Такой ID размещения уже существует")
-    additions = []
     existing = {a.name for a in result.actions}
     goals = {g.name for g in result.goals.get_items()}
     occupied_goals = {a.goal_id for a in result.actions}
     mapping, action_map = {}, {}
-    source_actions = flatten_node(block)
     source_goals = {}
 
     def collect_goals(node):
@@ -378,25 +375,20 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
         occupied_goals.add(goal_id)
         mapping[original.goal_id], action_map[original.name] = goal_id, action_id
 
-    for original in source_actions:
-        goal_id = mapping[original.goal_id]
-        action = original.clone()
-        action.name = action_map[original.name]
-        action.parameters = rebind_goal_parameters(original.parameters, mapping, schedule.scenario)
+    for action in source_actions:
+        goal_id = mapping[action.goal_id]
+        parameters = rebind_goal_parameters(action.parameters, mapping, schedule.scenario)
         if goal_id in new_goals:
-            source_goal = source_goals.get(original.goal_id)
+            source_goal = source_goals.get(action.goal_id)
             data = source_goal.to_dict() if source_goal is not None else ObservationGoal(
-                name=goal_id, target_id=original.target_id, kind=original.kind, duration_s=original.duration_s,
-                resources=original.resources, parameters=deepcopy(original.parameters)).to_dict()
+                name=goal_id, target_id=action.target_id, kind=action.kind, duration_s=action.duration_s,
+                resources=action.resources, parameters=deepcopy(action.parameters)).to_dict()
             data.update(name=goal_id, windows=[TimeWindow(name="block-window", start_s=start_s, end_s=start_s + duration).to_dict()])
             data["parameters"] = rebind_goal_parameters(data["parameters"], mapping, schedule.scenario)
             result.goals.add(ObservationGoal.from_dict(data))
-        action.goal_id = goal_id
-        action.start_s += start_s
-        action.locked = original.name in protected
-        action.block_id = placement_id
-        additions.append(action)
-    result.actions = [*result.actions, *additions]
+        action.set({"name": action_map[action.name], "goal_id": goal_id, "parameters": parameters,
+                    "start_s": start_s + action.start_s, "block_id": placement_id, "locked": action.name in protected})
+    result.actions = [*result.actions, *source_actions]
     result.blocks = [*result.blocks, BlockPlacement(name=placement_id, node=block.clone(), start_s=start_s,
                                                    action_map=action_map, goal_map=mapping, created_goal_ids=sorted(new_goals),
                                                    pre_state=deepcopy(state))]
@@ -419,24 +411,24 @@ def move_block(schedule, placement_id, start_s, state, *, name):
     if len(matches) != 1:
         raise PlannerError("BLOCK_NOT_FOUND", "Не найдено размещение блока")
     placement = matches[0]
-    if (len(set(placement.created_goal_ids)) != len(placement.created_goal_ids)
-            or not set(placement.created_goal_ids) <= set(placement.goal_map.values())):
+    created = set(placement.created_goal_ids)
+    if len(created) != len(placement.created_goal_ids) or not created.issubset(placement.goal_map.values()):
         raise PlannerError('BLOCK_CONTENT_CHANGED', 'Некорректный список целей, созданных блоком')
+    members = set(placement.action_map.values())
+    moving = [a for a in result.actions if a.name in members]
     past = result.scenario.config.get("past_until_s", 0)
-    if any(a.start_s < past for a in result.actions if a.name in placement.action_map.values()):
+    if any(a.start_s < past for a in moving):
         raise PlannerError("LOCKED_PLAN", "Начавшийся блок переносить нельзя")
-    validate_placement(placement.node, start_s, state, result.scenario, recheck=placement.node.contract is None)
+    _, sources = _validated_placement(placement.node, start_s, state, result.scenario, recheck=placement.node.contract is None)
     shift = start_s - placement.start_s
     protected = protected_action_paths(placement.node)
-    offsets = {placement.action_map[a.name]: a.start_s for a in flatten_node(placement.node) if a.name in protected}
-    for action in result.actions:
-        if action.name not in placement.action_map.values():
-            continue
+    offsets = {placement.action_map[a.name]: a.start_s for a in sources if a.name in protected}
+    for action in moving:
         # Для защищённого содержимого та же операция start+offset, что у
         # checker. Накопление old_start+delta даёт иной float на дробной сетке.
         action.start_s = start_s + offsets[action.name] if action.name in offsets else action.start_s + shift
         # Только автоматически созданные цели имеют окно, привязанное к блоку.
-        if action.goal_id in placement.created_goal_ids:
+        if action.goal_id in created:
             goal = result.goals.get(action.goal_id)
             goal.windows = [TimeWindow(name=w.name, start_s=w.start_s + shift, end_s=w.end_s + shift) for w in goal.windows]
     placement.set({"start_s": start_s, "pre_state": deepcopy(state), "configuration_revalidation": {}})

@@ -7,6 +7,7 @@ from copy import deepcopy
 
 from aps_app.scripts.spec import validate_inputs
 from aps_app.workspaces.source.git import file_path, text_file
+from planner.domain.content import unique_object
 from planner.errors import PlannerError
 from planner.program_source import valid_parameter_path_part
 
@@ -38,13 +39,7 @@ def symbol(value):
 def manifest(value):
     if isinstance(value, str):
         try:
-            def unique(pairs):
-                result = {}
-                for key, item in pairs:
-                    if key in result: fail('В manifest повторяется ключ')
-                    result[key] = item
-                return result
-            value = json.loads(text_file(value), object_pairs_hook=unique)
+            value = json.loads(text_file(value), object_pairs_hook=unique_object)
         except (ValueError, TypeError, RecursionError):
             fail('Некорректный JSON manifest')
     if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'data_files', 'physical_worlds'}

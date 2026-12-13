@@ -2,6 +2,7 @@
 
 import json
 
+from planner.domain.content import unique_object
 from planner.errors import PlannerError
 from aps_app.scripts.spec import validate_json_output
 
@@ -28,15 +29,8 @@ SCHEMA = {'type': 'object', 'required': ['format_id', 'entities'], 'additionalPr
 
 
 def read_json(raw):
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError('duplicate key')
-            result[key] = value
-        return result
     try:
-        return json.loads(raw, object_pairs_hook=unique)
+        return json.loads(raw, object_pairs_hook=unique_object)
     except (ValueError, UnicodeError, RecursionError) as error:
         raise PlannerError('PREPARATION_INVALID', 'Нужен однозначный UTF-8 JSON снимка') from error
 

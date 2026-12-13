@@ -55,9 +55,16 @@ def optimization_plans(value):
 
 
 def selected_plan(project, publications, result, operation, step, variant=None):
-    from planner.domain import PlanEvaluation, ScheduleCandidate
     owner, value = recorded_output(project, publications, result, operation=operation, step=step)
+    plan, source, _ = resolve_plan(project, publications, owner, value, variant)
+    return plan, source
+
+
+def resolve_plan(project, publications, owner, value, variant):
+    """Resolve the schedule and optional L1 point from a verified recorded_output pair."""
+    from planner.domain import PlanEvaluation, ScheduleCandidate
     source = {'object': owner.name, 'publication_sha256': publications[owner.name]}
+    point = None
     if variant is not None:
         point = next((row for key, row in optimization_plans(value) if key == variant), None)
         if point is None or point['schedule'] not in publications:
@@ -72,7 +79,7 @@ def selected_plan(project, publications, result, operation, step, variant=None):
         value = ScheduleCandidate.from_dict(value)
     if not isinstance(value, ScheduleCandidate):
         raise PlannerError('CALENDAR_PLAN_REQUIRED', 'Выберите конкретное расписание или вариант оптимизации')
-    return value, {**source, 'plan': value.name, 'plan_fingerprint': value.fingerprint()}
+    return value, {**source, 'plan': value.name, 'plan_fingerprint': value.fingerprint()}, point
 
 
 def candidate(plan, *, source, name, changes, blocks=None):

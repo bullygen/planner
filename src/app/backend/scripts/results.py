@@ -7,9 +7,10 @@ from sqlalchemy import select
 
 from aps_app.db.schema import jobs, submissions
 from aps_app.scripts.spec import RESULT, reference
+from planner.domain import ScheduleCandidate
 from planner.domain.content import json_bytes, schema_fields
 from planner.domain.jobs import artifact_references
-from planner.domain.jobs.run_outputs import optimization_plans, recorded_output, selected_plan
+from planner.domain.jobs.run_outputs import optimization_plans, recorded_output, resolve_plan
 from planner.errors import PlannerError
 from planner.workflow import FORMAT
 
@@ -71,8 +72,7 @@ def freeze_result(store, project, publications, result, operation, *, step, vari
     if variant is not None:
         if script:
             raise PlannerError('CALENDAR_VARIANT_UNAVAILABLE', 'Этот выход скрипта не содержит вариантов оптимизации')
-        plan, source = selected_plan(project, publications, result, operation, step, variant)
-        point = next(row for key, row in optimization_plans(value) if key == variant)
+        plan, source, point = resolve_plan(project, publications, owner, value, variant)
         value = {'point': point, 'schedule': plan.to_dict()}
         origin['schedule_sha256'] = source['schedule_sha256']
     elif script:
@@ -93,9 +93,9 @@ def _freeze(store, project, value, origin):
 
 def _manual_schedules(projects, project, connection, revision):
     snapshot = projects._snapshot(project, projects._revision(connection, project, revision))
-    return {key: item for key, item in snapshot.to_dict()['items'].items()
-            if (item['type'] == 'ScheduleCandidate' or item.get('format_id') == 'experiment-system-1.0')
-            and isinstance(item.get('provenance', {}).get('calendar_overlay'), dict)}
+    return {item.name: item for item in snapshot.get_items()
+            if (isinstance(item, ScheduleCandidate) or getattr(item, 'format_id', None) == 'experiment-system-1.0')
+            and isinstance(item.provenance.get('calendar_overlay'), dict)}
 
 
 def _runs(project):
@@ -172,7 +172,7 @@ def resolve(projects, project, selected, inputs, base_revision):
                 key = spec['manual_schedule']
                 if spec['revision'] != base_revision or not isinstance(key, str) or key not in manual:
                     raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Заново выберите правку расписания из текущей ветви')
-                refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key]}, spec.copy())
+                refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key].to_dict()}, spec.copy())
                 continue
             if (set(spec) - {'job_id', 'revision', 'step', 'variant'}
                     or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))

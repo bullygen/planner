@@ -82,7 +82,7 @@ def test_analysis_step_variant_and_external_samples(rig):
     ref = store.put_artifact(project, b'[{"time_s":7}]', role='ScheduleCandidate.state_trace')
     plan = ScheduleCandidate(name='picked', scenario=intent.scenario, goals=intent.goals, payload_refs={'state_trace':ref})
     point = dict(schedule=plan.name, objectives={'duration':20.}, objective_units={'duration':'s'})
-    front = OptimizationResult(name='search', mode='pareto', results={'front':[point]})
+    front = OptimizationResult(name='search', mode='pareto', results={'front':[dict(schedule='lost'), point]})
     output = DataProduct(name='series', format_id=FORMAT, data={'steps':{
         'fit':{'status':'COMPLETE', 'output':{'value':front.to_dict()}}, 'late':{'status':'RUNNING'}}})
     for item in (plan, output):
@@ -92,10 +92,13 @@ def test_analysis_step_variant_and_external_samples(rig):
     from aps_app.scripts.results import choices, freeze_result
     args = snapshot, index, output, 'run_pipeline'
     options = list(choices(*args))
-    assert [(row['step'],row['variant']) for row in options] == [('fit',None),('fit','/front/0')]
+    assert [(row['step'],row['variant']) for row in options] == [('fit',None),('fit','/front/1')]
     assert '20' in options[1]['description'] and 's' in options[1]['description']
-    saved, origin = freeze_result(store, *args, step='fit', variant='/front/0')
+    with pytest.raises(PlannerError, match='CALENDAR_VARIANT_UNAVAILABLE'):
+        freeze_result(store, *args, step='fit', variant='/front/0')
+    saved, origin = freeze_result(store, *args, step='fit', variant='/front/1')
     assert origin['payloads'] == [ref.to_dict()]
+    assert origin['schedule_sha256'] == index[plan.name]
     value = json.loads(store.read_artifact(project, saved))
     assert value['point'] == point and value['schedule']['name'] == plan.name
     with pytest.raises(PlannerError, match='RUN_STEP_UNAVAILABLE'):

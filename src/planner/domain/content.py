@@ -8,6 +8,14 @@ from typing import Any
 from planner.errors import PlannerError
 
 
+def unique_object(pairs):
+    """Reject repeated keys at any depth when used as json.loads object_pairs_hook."""
+    row = dict(pairs)
+    if len(row) != len(pairs):
+        raise ValueError('duplicate key')
+    return row
+
+
 def json_bytes(value: Any) -> bytes:
     """Канонический JSON без NaN для переносимого содержания и hash."""
     if hasattr(value, "to_dict"):

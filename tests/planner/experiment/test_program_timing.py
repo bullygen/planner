@@ -85,6 +85,9 @@ def test_insert_observation_only_accepts_new_ids_and_timing_in_the_source_window
     _, _, original = observing_system()
     before = original.to_dict()
     request = {'id':'repeat', 'request_id':'common-first', 'start_s':65., 'duration_s':20.}
+    for invalid in (None, {}, ''):
+        with pytest.raises(PlannerError, match='EXPERIMENT_SYSTEM_INVALID'):
+            revise_program_times(original, name='bad', timings={}, additions=invalid)
     for fields in ({'id':'common-second'}, {'request_id':'unknown'}, {'request_id':[]},
                    {'window_s':[0.,170.]}, {'instrument_ids':[]}, {'start_s':75.},
                    {'duration_s':True}, {'start_s':None}):

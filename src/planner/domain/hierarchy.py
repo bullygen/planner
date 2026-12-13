@@ -105,15 +105,12 @@ def template_actions_at_placement(placement, *, scenario):
             or len(set(placement.goal_map.values())) != len(sources)):
         raise PlannerError("BLOCK_CONTENT_CHANGED", "Неполное или неоднозначное соответствие целей блока")
     protected = protected_action_paths(placement.node)
-    result = []
-    for source in sources:
-        action = source.clone()
-        action.set({"name": placement.action_map[source.name], "goal_id": placement.goal_map[source.goal_id],
-                    "parameters": rebind_goal_parameters(source.parameters, placement.goal_map, scenario),
-                    "start_s": placement.start_s + source.start_s,
-                    "block_id": placement.name, "locked": source.name in protected})
-        result.append(action)
-    return result
+    for action in sources:
+        action.set({"name": placement.action_map[action.name], "goal_id": placement.goal_map[action.goal_id],
+                    "parameters": rebind_goal_parameters(action.parameters, placement.goal_map, scenario),
+                    "start_s": placement.start_s + action.start_s,
+                    "block_id": placement.name, "locked": action.name in protected})
+    return sources
 
 
 def contract_placements(placement, *, realized=None):
@@ -193,6 +190,10 @@ schedule.actions не выбирает произвольного предста
 
 def validate_node(node):
     """Проверить режимы/относительные времена/локальные ограничения на всех уровнях."""
+    return _validated_node(node)[0]
+
+
+def _validated_node(node):
     actions = flatten_node(node)
     duration = max(a.get_end_s() for a in actions)
     if node.mode == "FROZEN" and node.provenance.get("content_hash") != node_hash(node):
@@ -237,12 +238,16 @@ def validate_node(node):
             raise PlannerError("CONSTRAINT_UNSUPPORTED", "Неизвестное локальное ограничение блока")
         if not valid:
             raise PlannerError("BLOCK_CONSTRAINT", "Нарушено ограничение узла", constraint=constraint.name)
-    return duration
+    return duration, actions
 
 
 def validate_placement(node, start_s, state, scenario, *, recheck=False):
     """Envelope — необходимое условие вставки; downstream всегда требует check/L3."""
-    duration = validate_node(node)
+    return _validated_placement(node, start_s, state, scenario, recheck=recheck)[0]
+
+
+def _validated_placement(node, start_s, state, scenario, *, recheck=False):
+    duration, actions = _validated_node(node)
     if not math.isfinite(start_s) or start_s < scenario.config.get("past_until_s", 0):
         raise PlannerError("LOCKED_PLAN", "Нельзя вставлять или сдвигать действия в прошлое")
     if start_s < 0 or start_s + duration > scenario.horizon_s:
@@ -251,7 +256,7 @@ def validate_placement(node, start_s, state, scenario, *, recheck=False):
         raise PlannerError("BLOCK_BOUNDS", "Блок не помещается в bounds")
     contract = node.contract
     if recheck and contract is None and node.mode not in IMMUTABLE:
-        return duration  # новая ветвь обязательно проходит полный check; envelope не переиспользуется
+        return duration, actions  # новая ветвь обязательно проходит полный check; envelope не переиспользуется
     if contract is None:
         raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Отсутствует контракт блока")
     if configuration_hash(scenario) not in contract.validated_config_hashes:
@@ -262,7 +267,7 @@ def validate_placement(node, start_s, state, scenario, *, recheck=False):
             raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Начальное состояние вне envelope", resource=key)
     if contract.start_windows and not any(w.start_s <= start_s < w.end_s for w in contract.start_windows):
         raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Старт блока вне разрешённого окна")
-    return duration
+    return duration, actions
 
 
 def reference_node(node, *, name):
@@ -371,12 +376,11 @@ def block_violations(schedule, *, revalidate_configuration=False):
     actual = {a.name: a for a in schedule.actions}
     for placement in schedule.blocks:
         try:
-            validate_node(placement.node)
+            _, sources = _validated_node(placement.node)
             protected = protected_action_paths(placement.node)
             if placement.name in seen:
                 raise PlannerError("BLOCK_DUPLICATE", "Повторный ID размещения блока")
             seen.add(placement.name)
-            sources = flatten_node(placement.node)
             if (set(placement.action_map) != {a.name for a in sources}
                     or set(placement.goal_map) != {a.goal_id for a in sources}
                     or len(set(placement.goal_map.values())) != len(sources)
