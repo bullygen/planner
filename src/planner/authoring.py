@@ -409,12 +409,28 @@ def _program_requests(plan, program):
     if (not isinstance(stamp, dict) or not isinstance(raw, dict) or raw.get('type') != 'DataProduct'
             or raw.get('name') != stamp.get('system_name') or digest(raw.get('data')) != stamp.get('system_hash')):
         raise PlannerError('CALENDAR_PROGRAM_SOURCE_MISSING', 'В исходной ревизии нет закреплённой программы этого варианта')
+    return raw, _requests_by_goal(stamp)
+
+
+def _requests_by_goal(stamp):
     requests = {}
     for key in ('observation_goals', 'transfer_goals'):
         for request, goals in stamp.get(key, {}).items():
             for goal in goals:
                 requests.setdefault(goal, []).append(request)
-    return raw, requests
+    return requests
+
+
+def calendar_locked_actions(plan):
+    """Return the names of actions that the operator cannot move individually."""
+    from planner.domain.plans import protected_actions
+
+    stamp = plan.scenario.provenance.get('system_program')
+    requests = _requests_by_goal(stamp) if stamp is not None else None
+    locked = protected_actions(plan)
+    locked.update(a.name for a in plan.actions if a.block_id is not None
+                  or requests is not None and len(requests.get(a.goal_id, ())) != 1)
+    return locked
 
 
 def _observation_templates(plan, raw, requests):

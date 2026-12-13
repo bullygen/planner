@@ -12,6 +12,11 @@ test('moving an action preserves its key and distinguishes simultaneous manoeuvr
   ]);
   const member={id:'slot-1:second',block_id:'slot-1',kind:'science_scan',start_s:85,duration_s:20};
   assert.equal(actionTitles([member],{})[0].title,'85 с, действие блока');
+  const point={id:'point-2',kind:'point',start_s:48,duration_s:4,activities:[
+    {actor:'spacecraft',role:'spacecraft',mode:'hold',basis:'plan'},
+    {actor:'radiometer',role:'instrument',mode:'reference',basis:'plan'},
+  ]};
+  assert.equal(actionTitles([point],{})[0].title,'48 с, Опорная экспозиция (OFF)');
   assert.equal(activityStyle('Ведение_'+ 'a'.repeat(64)).short,'Ведение');
 });
 

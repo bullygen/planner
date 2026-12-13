@@ -11,6 +11,7 @@ def finite(value):
 
 
 def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None, participants=()):
+    from planner.authoring import calendar_locked_actions
     from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar.axes import axis_ticks, clock_ticks, utc_labels
     from aps_app.projects.calendar.solver import origins
@@ -20,6 +21,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     if not finite(start) or not finite(end) or start >= end or not 1 <= limit <= 100 or offset < 0:
         raise PlannerError('PAGE_INVALID', 'Нужен конечный интервал и страница до 100 действий')
     roles = ActivityProjection(plan, world, executed)
+    locked = calendar_locked_actions(plan)
     rows = []
     matched = 0
     bin_count = 96
@@ -40,7 +42,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
                          start_s=action.start_s, duration_s=action.duration_s, resources=action.resources,
                          activities=roles.project(action), target_label=roles.targets.get(action.target_id,action.target_id),
                          block_id=action.block_id,
-                         locked=action.block_id is not None or action.locked or action.start_s < plan.scenario.config.get('past_until_s', 0),
+                         locked=action.name in locked,
                          windows=[[w.start_s, w.end_s] for w in goal.windows if w.start_s < end and w.end_s > start] if goal else []))
     density = []
     if matched > limit:

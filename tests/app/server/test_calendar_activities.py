@@ -91,6 +91,35 @@ def test_unbound_downlink_uses_one_lane_per_native_channel():
         ('brtk_a','transmit','plan'),('brtk_b','transmit','plan')]
 
 
+def test_calendar_moves_only_actions_with_one_original_request():
+    from aps_app.projects.calendar import window
+    from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+
+    scene = ScenarioSnapshot(name='scene', scenario='spacecraft', profile=EngineProfile(name='profile'),
+                             epoch_utc='2026-01-01T00:00:00Z', horizon_s=60., time_quantum_s=1.)
+    kinds = [('hold','attitude_hold'), ('scan','point'), ('send','downlink'), ('shared','point')]
+    actions = [Action(name=name, goal_id='g-'+name, target_id='source', start_s=5.*i, duration_s=5.,
+                      resources=['spacecraft'], kind=kind) for i, (name, kind) in enumerate(kinds)]
+    plan = ScheduleCandidate(name='plan', scenario=scene, goals=Goals(name='goals'), actions=actions)
+
+    def locks():
+        return {row['id']:row['locked'] for row in window(plan, {})['actions']}
+
+    assert not any(locks().values())
+    plan.scenario.provenance['system_program'] = {
+        'system_name':'world', 'observation_goals':{'first':['g-scan'], 'second':['g-shared']},
+        'transfer_goals':{'link':['g-send'], 'other':['g-shared']}}
+    before = plan.to_dict()
+    assert locks() == {'hold':True, 'scan':False, 'send':False, 'shared':True}
+    assert plan.to_dict() == before
+    plan.scenario.config.update(past_until_s=10., locked_actions=[actions[2].to_dict()])
+    assert all(locks().values())
+    plan.scenario.config.clear()
+    plan.actions[1].locked = True
+    plan.actions[2].block_id = 'session'
+    assert all(locks().values())
+
+
 def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(clients):
     import json
     from aps_app.jobs.worker import run_worker

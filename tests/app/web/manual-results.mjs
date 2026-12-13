@@ -147,6 +147,23 @@ try{
     const expected=published.actions.flatMap(r=>[[r.start_s,r.duration_s],...(r.activities??[]).map(a=>[a.start_s??r.start_s,a.duration_s??r.duration_s])]);
     assert.ok(expected.some(([a,b])=>intervals.some(([x,y])=>Math.abs(a-x)<1e-5 && Math.abs(b-y)<1e-5)),'Интервал должен относиться к выбранному расчёту');
     if(phase!=='plots')await capture('schedule');
+    if(scenario==='S02' && phase==='calendar'){
+      const hold=published.actions.find(a=>a.kind==='attitude_hold');
+      const request=published.actions.find(a=>!a.locked);
+      assert.ok(hold?.locked && request,'Удержание доступно только для просмотра');
+      await panel.getByText('Правка и проверка',{exact:true}).click();
+      const action=panel.getByRole('combobox',{name:/^Действие/});
+      const start=panel.getByLabel('Начало, с',{exact:true});
+      await expect(action).toHaveValue(request.id);
+      await expect(panel.getByRole('region',{name:'Выбор времени'})).toContainText('До проверки L3');
+      await action.selectOption(hold.id);
+      await expect(action).toHaveValue(hold.id);
+      await expect(start).toBeDisabled();
+      await expect(panel.locator('.start-comparison')).toHaveCount(0);
+      await action.selectOption(request.id);
+      await expect(start).toBeEnabled();
+      await panel.getByText('Правка и проверка',{exact:true}).click();
+    }
     const chosen=[],sources=new Set(),fieldValues=[],groupCounts=[];
     const observables={
       S01:[/visibility|group_delay/,/coord_[uv]|baseline_length/],

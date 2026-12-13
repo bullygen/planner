@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changesOf, editsOf, insertions, nextSlotId, repairScopes, slotKey, slotTime } from '../../../src/app/web/src/calendar/calendar-draft.ts';
+import { changesOf, editsOf, insertions, nextSlotId, repairScopes, selectedAction, slotKey, slotTime } from '../../../src/app/web/src/calendar/calendar-draft.ts';
 
 test('a project block keeps its members and fixed length when moved or reloaded', () => {
   const insert = {block_name:'Сеанс',block_hash:'internal-value'};
@@ -26,6 +26,12 @@ test('a project block keeps its members and fixed length when moved or reloaded'
 });
 
 test('repair scopes follow the selected action and the scheduling capability', () => {
+  const hold = {id:'hold',title:'Измерение',locked:true};
+  const scan = {id:'scan',title:'Измерение',locked:false};
+  assert.equal(selectedAction([hold,scan],''),scan);
+  assert.equal(selectedAction([hold,scan],'hold'),hold);
+  assert.equal(selectedAction([hold],'another-page'),hold);
+  assert.equal(selectedAction([],''),undefined);
   assert.deepEqual(repairScopes({local_window:true}), ['local','window','suffix','global']);
   assert.deepEqual(repairScopes({local_window:true},'slot-1'), ['window','suffix','global']);
   assert.deepEqual(repairScopes({local_window:true,global_repair:false}), ['local','window','suffix']);

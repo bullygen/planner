@@ -117,7 +117,8 @@ const seconds=(v:number)=>v.toLocaleString('ru-RU',{maximumFractionDigits:9});
 const span=(t:Trial)=>seconds(t.start_s)+'–'+seconds(t.start_s+t.duration_s)+' с';
 const score=(t:Trial)=>t.suitability===null?'без предпочтений':'пригодность '+fmt(t.suitability);
 
-export function StartComparison({address,body,start,choose,movable,allow}:{
+export function StartComparison({address,body,start,choose,movable,allow,actionTitle}:{
+  actionTitle:(id:string)=>string;
   address:string;body:unknown;start:number;choose:(time:number)=>void;movable:string[];allow:(ids:string[])=>void;
 }) {
   const key=JSON.stringify(body);
@@ -153,14 +154,14 @@ export function StartComparison({address,body,start,choose,movable,allow}:{
       {conflicts.length?<><b>Нарушений в плане — {trial.conflict_count}</b>
         <ul>{conflicts.map((c,i)=><li key={i}>{readableName(c.message,'Нарушено условие')}
           {c.interval_s.length===2 && ', '+c.interval_s.map(seconds).join('–')+' с'}
-          {c.actions.map(id=>', '+readableName(id,'действие'))}</li>)}</ul></>:<b>Конфликтов по условиям L2 нет. </b>}
+          {c.actions.map(id=>', '+actionTitle(id))}</li>)}</ul></>:<b>Конфликтов по условиям L2 нет. </b>}
       {trial.rules.map((r,i)=><span key={i}> {readableName(r.name,'Предпочтение')} {fmt(r.value)}. </span>)}
       До проверки L3 движение и состояние приборов не подтверждены.
     </div>
     {alternatives.length>0 && <details><summary>Разрешить перенос соседних заявок ({movable.length})</summary>
       <p>Сейчас показаны конфликты при сохранении времени соседей. При пересборке планировщик сможет перенести отмеченные заявки в пределах их окон.</p>
       {alternatives.map(id=><label key={id}><input type="checkbox" checked={movable.includes(id)}
-        onChange={e=>allow(e.target.checked?[...movable,id]:movable.filter(k=>k!==id))}/>{readableName(id,'Заявка')}</label>)}
+        onChange={e=>allow(e.target.checked?[...movable,id]:movable.filter(k=>k!==id))}/>{actionTitle(id)}</label>)}
     </details>}
   </section>;
 }

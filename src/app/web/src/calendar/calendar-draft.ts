@@ -9,6 +9,10 @@ export type Slot = {duration_s:number; resources:string[]; windows:number[][]} &
 type Change = { action_id:string; patch:Interval & { locked?:true }; insert?:Insert };
 export type Patch = Change['patch'] & Pick<Change,'insert'>;
 
+export function selectedAction<T extends Pick<CalendarAction,'id'|'locked'>>(actions:T[], selected:string):T|undefined {
+  return actions.find(a=>a.id===selected) ?? actions.find(a=>!a.locked) ?? actions[0];
+}
+
 export function repairScopes(plan:{local_window:boolean; global_repair?:boolean; program_source?:string}, block?:string|null) {
   const modes = plan.local_window ? (block ? ['window','suffix'] : ['local','window','suffix']) : [];
   if (plan.global_repair !== false && (plan.local_window || !plan.program_source)) modes.push('global');

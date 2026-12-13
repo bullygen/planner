@@ -109,7 +109,8 @@ export function activityStyle(mode:string){
 }
 export function actionTitles(actions: (Interval & {id:string;activities?:Activity[];kind?:string;target?:string|null;block_id?:string|null})[], edits:Record<string,Interval>) {
   return distinctTitles(actions.map(({id,activities,start_s,kind,target,block_id}) => {
-    const mode = activities?.length === 1 && driveModes.has(activities[0].mode) ? activities[0].mode : null;
+    const mode = kind === 'point' ? activities?.find(part=>part.role==='instrument')?.mode
+      : activities?.length === 1 && driveModes.has(activities[0].mode) ? activities[0].mode : null;
     const time = (edits[id]?.start_s ?? start_s).toLocaleString('ru-RU',{maximumFractionDigits:6});
     if (kind==='block') return {id,title:time+' с, блок «'+readableName(target,'Сеанс')+'»'};
     if (block_id) return {id,title:time+' с, действие блока'};

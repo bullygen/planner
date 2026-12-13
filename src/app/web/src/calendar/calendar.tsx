@@ -10,7 +10,7 @@ import { downloadText, inputFilename, readableName, when, shownJson, solverTitle
 import CalendarFigure from './calendar-figure.tsx';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
-import { changesOf, editsOf, insertions, nextSlotId, repairScopes, type Patch, type Slot } from './calendar-draft.ts';
+import { changesOf, editsOf, insertions, nextSlotId, repairScopes, selectedAction, type Patch, type Slot } from './calendar-draft.ts';
 import SlotForm, { BlockMembers } from './calendar-slots.tsx';
 import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin,StartComparison} from './calendar-solver.tsx';
@@ -93,7 +93,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const plan = query.data;
   const actions = useMemo(() => [...(plan?.actions ?? []), ...insertions(draft.edits, slots.data?.slots ?? [])],
     [plan,draft.edits,slots.data]);
-  const action = actions.find(a => a.id === selected) ?? actions[0];
+  const action = selectedAction(actions,selected);
   const scheduler = props.schedulers?.[plan?.scheduler_id ?? ''];
   const scopes = plan ? repairScopes({program_source:plan.program_source,
     global_repair:scheduler?.global_repair ?? plan.global_repair,
@@ -206,6 +206,8 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const typed={start_s:number(start),duration_s:action?.members ? action.duration_s : number(duration)};
   const unapplied=editable && !!interval && (typed.start_s!==interval.start_s || typed.duration_s!==interval.duration_s);
   const missingSlots=slots.isPlaceholderData || actions.length < plan.actions.length+inserted.length;
+  const actionLabels=new Map(actionTitles(actions,draft.edits).map(a=>[a.id,a.title]));
+  const actionTitle=(key:string)=>actionLabels.get(key) ?? readableName(key,'Действие');
   const canSave=canEdit && !missingSlots && !unapplied && !!draft.name.trim();
   const programEdit=!!plan.program_source && Object.keys(draft.edits).length>0;
   const undoInsert=draft.previous && !draft.previous.patch && draft.edits[draft.previous.id]?.insert;
@@ -308,7 +310,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {action?.activities && <details><summary>Операции участников</summary><ul aria-label="Операции участников">{action.activities.map(part=>
       <li key={part.actor}><strong>{readableName(plan.resource_labels?.[part.actor] ?? part.actor,'Участник')}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul></details>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
-      {actionTitles(actions,draft.edits).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
+      {actions.map(a => <option key={a.id} value={a.id}>{actionTitle(a.id)}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
       <label>Начало, с<input type="number" step={plan.quantum_s} disabled={!canEdit || action.locked} value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" disabled={!canEdit || action.locked || !!action.block_id} value={duration} onChange={e => setDuration(e.target.value)} /></label>
       <button disabled={!canEdit || action.locked} onClick={() => edit(id,typed)}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>
@@ -323,14 +325,14 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {!inserting && action?.members && <BlockMembers members={action.members} start={typed.start_s} labels={plan.resource_labels ?? {}}/>}
     {action?.locked && action.block_id && <p>Действие закреплено в составе блока.</p>}
     {detailsOpen && canEdit && !missingSlots && action && !action.locked && Number.isFinite(typed.start_s) && Number.isFinite(typed.duration_s) && typed.duration_s>0 &&
-      <StartComparison address={address} start={typed.start_s} body={{branch:branch.branch_id,step,variant,action_id:id,
+      <StartComparison address={address} actionTitle={actionTitle} start={typed.start_s} body={{branch:branch.branch_id,step,variant,action_id:id,
         changes:changesOf({...draft.edits,[id]:{...draft.edits[id],...typed}})}}
         choose={time=>{setStart(String(time));setCursor(time);}} movable={draft.movable ?? []} allow={movable=>retain({...draft,movable})}/>}
     {unapplied && <p>Примените время к черновику или верните прежнее значение.</p>}
     {Object.keys(draft.edits).length>0 && <p>Изменено действий: {Object.keys(draft.edits).length}. Графики, диагностика и оценки L1–L4 относятся к исходному расчёту.
       <button disabled={!canEdit} onClick={() => retain({...draft, edits:{}, previous:undefined, movable:[]})}>Сбросить правки</button></p>}
     {Object.keys(draft.edits).length>0 && <details><summary>Изменения в черновике</summary>
-      {Object.entries(draft.edits).map(([key,v])=><p key={key}>{v.insert && 'block_name' in v.insert ? 'Блок «'+readableName(v.insert.block_name,'Сеанс')+'»' : readableName(key,'Действие')}
+      {Object.entries(draft.edits).map(([key,v])=><p key={key}>{v.insert && 'block_name' in v.insert ? 'Блок «'+readableName(v.insert.block_name,'Сеанс')+'»' : actionTitle(key)}
         {v.insert && !actions.some(a=>a.id===key) && slots.isSuccess && ' (недоступен)'}, начало {v.start_s} с, длительность {v.duration_s} с{v.locked && ', закреплено'}{' '}
         <button disabled={!canEdit} onClick={()=>{
           const edits={...draft.edits};delete edits[key];
