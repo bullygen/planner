@@ -11,8 +11,9 @@ from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
 
 from .test_workspace_scripts import rig
+from .test_prepared_inputs import preparation
 
-__all__ = ['rig']
+__all__ = ['rig', 'preparation']
 
 
 def test_script_receipt_survives_private_edits_and_lost_submit_response(rig, monkeypatch):
@@ -61,3 +62,84 @@ def test_explicitly_restricted_project_catalogue_is_not_expanded_by_queue(rig):
         projects.submit(project, 'work', 'owner', revision=applied['revision'], operation='run_script',
             object_name='program', attributes={}, request_key='restricted')
     assert projects.jobs.list() == []
+
+
+def test_analysis_pins_two_project_runs_across_edits_and_replays(preparation):
+    import json
+    from planner.domain import ArtifactRef
+    service, project, _, produce = preparation
+    first, a = produce(extra="entities[0]['data'].update(width_m=1.25, payload_refs={'notes':'author'})")
+    ws, b = produce(extra="entities[0]['data']['width_m'] = 1.75")
+    assert first['base_revision'] != ws['base_revision']
+    selected = {name: dict(job_id=job, revision=state['base_revision'], step='project', variant=None)
+                for name, state, job in [('small', first, a), ('wide', ws, b)]}
+    code = '''import json
+from pathlib import Path
+from planner.client.script import read_result
+def width(name):
+    data = read_result(name)['entities'][0]['data']
+    if name == 'small':
+        assert data['payload_refs']['notes'] == 'author'
+    return data['width_m']
+Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('small')}))
+'''
+    updated = service.save(project, 'owner', ws['id'], version=ws['version'], changes={'compare.py':code},
+                           request_key='save-analysis')
+    config = dict(files=['compare.py'], entrypoint='compare.py', inputs={}, results=selected, outputs={
+        'report':dict(path='report.json', media_type='application/json', max_bytes=1024, json_schema=True)},
+        network='none', disk_bytes=8 * 1024**2, log_bytes=8192, seed=7, argv=[], environment={})
+    args = dict(version=updated['version'], base_revision=ws['base_revision'], name='sizes', configuration=config, request_key='sizes')
+    accepted = service.apply_script(project, 'owner', ws['id'], **args)
+    assert accepted['status'] == 'accepted', accepted
+    assert service.apply_script(project, 'owner', ws['id'], **args) == accepted
+    page = service.script_inputs(project, 'owner', ws['id'], limit=1)
+    assert page['runs'][0]['job_id'] == b and page['next_offset'] == 1
+    assert service.script_inputs(project, 'owner', ws['id'], offset=1)['runs'][0]['job_id'] == a
+    assert [o['step'] for o in service.script_inputs(project, 'owner', ws['id'], job_id=a)['outputs']] == ['project']
+    declared = service.projects.read(project, 'work', 'owner')['project']['items']['sizes']
+    refs = declared['data']['inputs']
+    saved = service.save(project, 'owner', ws['id'], version=accepted['workspace_version'],
+                         changes={'later.py': '# personal changes'}, request_key='next')
+    for key, width in [('small', 1.25), ('wide', 1.75)]:
+        assert declared['provenance']['results'][key]['revision'] == selected[key]['revision']
+        data = json.loads(service.projects.store.read_artifact(project, ArtifactRef.from_dict(refs[key])))
+        assert data['entities'][0]['data']['width_m'] == width
+    submit = dict(version=saved['version'], script_request=accepted['script_request'], request_key='submit-analysis',
+                  environment={'id':'scripts','revision':1}, budget=dict(cpu_count=1, rss_bytes=256*1024**2,
+                  wall_time_s=20., cpu_time_s=20.))
+    receipt = service.submit_script(project, 'owner', ws['id'], **submit)
+    assert receipt == service.submit_script(project, 'owner', ws['id'], **submit)
+    jobs = service.projects.jobs
+    queued = jobs.read_request(jobs.get(receipt['job_id']))
+    assert {r['sha256'] for r in refs.values()} <= {r['sha256'] for r in queued['input_artifacts']}
+    for bad, code in [({'step':'missing'}, 'RUN_STEP_UNAVAILABLE'), ({'variant':'/front/4'}, 'CALENDAR_VARIANT_UNAVAILABLE'),
+                      ({'revision':ws['base_revision']}, 'SCRIPT_INPUT_FORBIDDEN')]:
+        with pytest.raises(PlannerError, match=code):
+            service.apply_script(project, 'owner', ws['id'], **{**args, 'version':saved['version'],
+                'request_key':'bad-' + code, 'base_revision':accepted['revision'],
+                'configuration':config | {'results':{'bad':selected['small'] | bad}}})
+    other = service.projects.create('owner')
+    service.projects.fork(other['project_id'], other['revision'], 'trial', 'owner')
+    foreign = service.create(other['project_id'], 'trial', 'owner', revision=other['revision'], graph_name='')
+    with pytest.raises(PlannerError, match='JOB_NOT_FOUND'):
+        service.apply_script(other['project_id'], 'owner', foreign['id'],
+                             **{**args, 'version':1, 'base_revision':other['revision'],
+                                'configuration':config | {'files':['main.py'], 'entrypoint':'main.py'}})
+    # A collaborator may lose access to part of the project after applying the script.
+    permit = dict(role='editor', capabilities=['read','edit','run','fork'])
+    service.projects.set_member(project, 'owner', 'analyst', **permit)
+    service.projects.fork(project, accepted['revision'], 'analysis', 'analyst')
+    personal = service.create(project, 'analysis', 'analyst', revision=accepted['revision'], graph_name='')
+    copy = service.apply_script(project, 'analyst', personal['id'], version=1, base_revision=accepted['revision'],
+        name='copy', configuration=config | {'files':['main.py'], 'entrypoint':'main.py'}, request_key='copy')
+    assert copy['status'] == 'accepted', copy
+    service.projects.set_member(project, 'owner', 'analyst', read_paths=['/items/copy'], write_paths=['/items/copy'], **permit)
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        service.script_inputs(project, 'analyst', personal['id'])
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        service.submit_script(project, 'analyst', personal['id'], **{**submit, 'version':copy['workspace_version'],
+                              'script_request':copy['script_request']})
+    assert len(jobs.list()) == 3
+    produce.execute(receipt['job_id'])
+    answer = service.job(project, 'owner', ws['id'], receipt['job_id'], result=True)
+    assert answer['analysis_report'] == {'difference_m': .5}

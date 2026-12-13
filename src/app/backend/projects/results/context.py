@@ -50,7 +50,7 @@ def install_routes(app, projects, authorize):
                                       .offset(offset).limit(limit + 1)).mappings().all()
             results = []
             if rows:
-                project, publications = projects._published_calendar_view(project_id)
+                project, publications = projects.published_view(project_id)
                 for row in rows[:limit]:
                     result = project.get_item(row['result_name'])
                     if not result or getattr(result, 'data', {}).get('status') != 'COMPLETE':

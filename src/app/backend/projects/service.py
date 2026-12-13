@@ -830,7 +830,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                          payload={'status': 'QUEUED', 'requested': None, 'version': job['version']})
             return {'job_id': job['id'], 'revision': revision, 'reused': False, **published}
 
-    def _published_calendar_view(self, project_id):
+    def published_view(self, project_id):
         """Share a verified read-only MSB snapshot across concurrent chart/window requests."""
         from planner.domain.jobs.publications import validate_publications
         from planner.storage.local_project_store import safe_path
@@ -864,7 +864,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if job['status'] != 'COMPLETE':
                 raise PlannerError('JOB_NOT_COMPLETE', 'Результат ещё не опубликован')
             if calendar:
-                project, publications = self._published_calendar_view(project_id)
+                project, publications = self.published_view(project_id)
             else:
                 from planner.domain.jobs.publications import validate_publications
                 project = self.store.open(project_id)

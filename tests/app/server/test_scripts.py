@@ -91,8 +91,13 @@ def rig(tmp_path, database, monkeypatch):
             'helper.py': 'def transform(value, seed):\n    return value * 2 + seed\n'}, entrypoint='main.py',
             inputs={'input': incoming}, outputs={'answer': {'path': 'answer.json', 'media_type': 'application/json',
                 'max_bytes': 8192, 'json_schema': schema}}, seed=3, disk_bytes=32 * 1024**2, log_bytes=log_bytes)
-    def enqueue(program=PROGRAM, schema=SCHEMA, *, pool=True, log_bytes=8192):
+    def enqueue(program=PROGRAM, schema=SCHEMA, *, pool=True, log_bytes=8192, results=None):
         subject = definition(program, schema, log_bytes=log_bytes)
+        if results:
+            subject.provenance['results'] = {}
+            for name, (value, payloads) in results.items():
+                subject.data['inputs'][name] = store.put_artifact(project.name, json.dumps(value).encode()).to_dict()
+                subject.provenance['results'][name] = {'job_id': name, 'revision': name, 'payloads': payloads}
         project.add_item(subject)
         store.save(project.name, project)
         if pool:
@@ -139,6 +144,51 @@ def test_arbitrary_program_uses_installed_planner_and_declared_inputs_outputs(ri
     assert b'program finished' in store.read_artifact(project.name, result.artifacts['log/stdout'])
     assert result.data['seed'] == 3 and runtime.starts == 1
     assert jobs.get(job['id'])['executor_stopped_at'] is not None
+
+
+def test_script_reads_pinned_results_with_verified_external_telemetry(rig):
+    store, project, jobs, executor, runtime, _, enqueue, _ = rig
+    data = store.put_artifact(project.name, b'[{"time_s":3}]', role='TwinRunResult.telemetry').to_dict()
+    value = {'type': 'TwinRunResult', 'telemetry': [], 'payload_refs': {'telemetry': data}}
+    program = '''import json, os, tempfile
+from pathlib import Path
+from planner.client.script import read_result
+from planner.errors import PlannerError
+context = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_text())
+answer = read_result('second')['telemetry'][0]['time_s'] - read_result('first')['time_s']
+for name in ('input', 'unlisted'):
+    try:
+        read_result(name)
+    except PlannerError as exc:
+        assert exc.symbol == 'SCRIPT_INPUT_FORBIDDEN'
+    else:
+        raise AssertionError(name)
+# Simulate corruption on a private copy. The staged input remains read-only.
+with tempfile.TemporaryDirectory(dir='.') as tmp:
+    damaged = Path(tmp) / 'payload'
+    damaged.write_text('[{"time_s":7}]')
+    paths = context['results']['second']['payloads']
+    paths[next(iter(paths))] = str(damaged)
+    altered = Path(tmp) / 'context.json'
+    altered.write_text(json.dumps(context))
+    os.environ['APS_SCRIPT_CONTEXT'] = str(altered)
+    try:
+        read_result('second')
+    except PlannerError as exc:
+        assert exc.symbol == 'JOB_INPUT_CHANGED'
+    else:
+        raise AssertionError('changed payload was accepted')
+Path(context['outputs']['answer']).write_text(json.dumps(answer))
+'''
+    job = enqueue(program, {'type': 'integer'}, results={
+        'first': ({'time_s': 1}, []), 'second': (value, [data]), 'unlisted': (value, [])})
+    assert data in jobs.read_request(job)['input_artifacts']
+    claim = jobs.claim(job_id=job['id'], pool_id='scripts', executor='podman')
+    supervise_job(store, jobs, claim, executor='podman', container_executor=executor)
+    final = jobs.get(job['id'])
+    assert final['status'] == 'COMPLETE', (store.project_path(project.name) / 'runs' / job['id'] / 'worker.log').read_text()
+    result = store.open(project.name).get_item(final['result_name'])
+    assert json.loads(store.read_artifact(project.name, result.artifacts['answer'])) == 2
 
 
 @pytest.mark.parametrize('program,code', [

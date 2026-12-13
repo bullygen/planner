@@ -84,12 +84,16 @@ entities = [build_world().to_dict(), DataProduct(name='program', format_id='fixt
         queued = service.submit_script(project, 'owner', ws['id'], version=accepted['workspace_version'], script_request=accepted['script_request'],
             budget={'cpu_count': 1, 'rss_bytes': 256 * 1024**2, 'wall_time_s': 20., 'cpu_time_s': 20.},
             environment={'id': 'scripts', 'revision': 1}, request_key=f'run-{serial}')
-        job = jobs.claim(job_id=queued['job_id'], pool_id='scripts', executor='podman')
-        executor = ContainerExecutor(Launcher(policy, LaunchStore(tmp_path / ('launcher-' + str(serial))),
+        execute(queued['job_id'])
+        return service.read(project, 'owner', ws['id']), queued['job_id']
+
+    def execute(job_id):
+        job = jobs.claim(job_id=job_id, pool_id='scripts', executor='podman')
+        executor = ContainerExecutor(Launcher(policy, LaunchStore(tmp_path / ('launcher-' + job_id)),
             ScriptRuntime(), b'fixture-key' * 4), profile_id='cpu')
         supervise_job(store, jobs, job, executor='podman', container_executor=executor)
         assert jobs.get(job['id'])['status'] == 'COMPLETE', jobs.get(job['id'])
-        return service.read(project, 'owner', ws['id']), job['id']
+    produce.execute = execute
     # A real process worker discovers the installed provider set, not this
     # fixture's in-process RunScript-only registry.
     produce.installed_plugins = installed_plugins

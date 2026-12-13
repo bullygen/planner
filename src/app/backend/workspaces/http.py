@@ -184,6 +184,13 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     def job(project_id: str, workspace_id: str, job_id: str, request: Request, result: bool = False):
         return service.job(project_id, authorize(request, capability='read')['user_id'], workspace_id, job_id, result=result)
 
+    @app.get(prefix + '/{workspace_id}/script-inputs')
+    def script_inputs(project_id: str, workspace_id: str, request: Request,
+                      job_id: str | None = None, offset: int = 0, limit: int = 20):
+        actor = preview_actor(request, workspace_id=workspace_id)
+        return private_answer(service.script_inputs(project_id, actor, workspace_id,
+                                                   job_id=job_id, offset=offset, limit=limit))
+
     @app.post(prefix + '/{workspace_id}/scripts')
     async def apply_script(project_id: str, workspace_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']

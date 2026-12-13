@@ -67,3 +67,36 @@ def test_private_workspace_and_unpublished_artifact_cannot_be_borrowed(rig):
         name='forbidden-input', configuration=config | {'inputs': {'private': private.to_dict()}}, request_key='bad-input')
     assert failed['code'] == '1176_SCRIPT_INPUT_FORBIDDEN'
     assert projects.read(project, 'work', 'owner')['revision'] == workspace['base_revision']
+
+
+def test_analysis_step_variant_and_external_samples(rig):
+    import json
+    from planner.domain import DataProduct, OptimizationResult, ScheduleCandidate
+    from planner.domain.jobs.publications import record_publication, validate_publications
+    from planner.presets.antenna import build_antenna_input
+    from planner.workflow import FORMAT
+    projects, _, project, _, _ = rig
+    store = projects.store
+    snapshot = store.open(project)
+    intent = build_antenna_input(scan_count=1)
+    ref = store.put_artifact(project, b'[{"time_s":7}]', role='ScheduleCandidate.state_trace')
+    plan = ScheduleCandidate(name='picked', scenario=intent.scenario, goals=intent.goals, payload_refs={'state_trace':ref})
+    point = dict(schedule=plan.name, objectives={'duration':20.}, objective_units={'duration':'s'})
+    front = OptimizationResult(name='search', mode='pareto', results={'front':[point]})
+    output = DataProduct(name='series', format_id=FORMAT, data={'steps':{
+        'fit':{'status':'COMPLETE', 'output':{'value':front.to_dict()}}, 'late':{'status':'RUNNING'}}})
+    for item in (plan, output):
+        snapshot.add_item(item)
+        record_publication(snapshot, item)
+    index = validate_publications(snapshot)
+    from aps_app.scripts.results import choices, freeze_result
+    args = snapshot, index, output, 'run_pipeline'
+    options = list(choices(*args))
+    assert [(row['step'],row['variant']) for row in options] == [('fit',None),('fit','/front/0')]
+    assert '20' in options[1]['description'] and 's' in options[1]['description']
+    saved, origin = freeze_result(store, *args, step='fit', variant='/front/0')
+    assert origin['payloads'] == [ref.to_dict()]
+    value = json.loads(store.read_artifact(project, saved))
+    assert value['point'] == point and value['schedule']['name'] == plan.name
+    with pytest.raises(PlannerError, match='RUN_STEP_UNAVAILABLE'):
+        freeze_result(store, *args, step='late', variant=None)

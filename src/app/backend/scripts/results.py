@@ -1,0 +1,134 @@
+"""Resolve named analysis inputs from immutable, published project jobs."""
+
+import re
+from itertools import islice
+
+from sqlalchemy import select
+
+from aps_app.db.schema import jobs, submissions
+from aps_app.scripts.spec import RESULT, reference
+from planner.domain.content import json_bytes, schema_fields
+from planner.domain.jobs import artifact_references
+from planner.domain.jobs.run_outputs import optimization_plans, recorded_output, selected_plan
+from planner.errors import PlannerError
+from planner.workflow import FORMAT
+
+_TITLES = {'run_pipeline': 'Расчёт', 'run_training_pipeline': 'Обучение', 'run_script': 'Скрипт',
+           'schedule': 'Расписание', 'simulate': 'Моделирование', 'optimize': 'Оптимизация',
+           'synthesize': 'Измерения', 'infer': 'Обработка данных', 'assess': 'Оценка'}
+
+
+def label(text, default):
+    if not isinstance(text, str) or re.search(r'[a-f0-9]{8}|sha256|верси|паспорт|passport|version|[\u2190-\u21ff]', text, re.I):
+        return default
+    return text.strip()[:100] or default
+
+
+def choices(project, publications, result, operation):
+    """Offer completed steps, including scalar outputs and individual L1 decisions."""
+    if result is None or result.name not in publications:
+        return
+    if operation == 'run_script' and getattr(result, 'format_id', None) == RESULT:
+        for i, key in enumerate(result.data['outputs'], 1):
+            if result.artifacts[key].media_type == 'application/json':
+                yield dict(step=key, variant=None, title=label(key, f'Выход {i}'), description='JSON')
+        return
+    steps = result.data.get('steps', {}) if getattr(result, 'format_id', None) == FORMAT else {None: None}
+    for i, (step, row) in enumerate(steps.items(), 1):
+        if row is not None and (row.get('status') != 'COMPLETE' or 'output' not in row):
+            continue
+        _, value = recorded_output(project, publications, result, operation=operation, step=step)
+        title = label(step, f'Шаг {i}') if step else _TITLES.get(operation, 'Результат')
+        yield dict(step=step, variant=None, title=title, description='Весь результат')
+        for n, (key, point) in enumerate(optimization_plans(value), 1):
+            if point['schedule'] not in publications:
+                continue
+            units = point.get('objective_units', {})
+            metrics = ', '.join(f"{label(k, 'Критерий')} {v} {label(units.get(k), '')}".strip()
+                                for k, v in point.get('objectives', {}).items() if type(v) in (float, int))
+            yield dict(step=step, variant=key, title=f'{title}, вариант {n}', description=metrics)
+
+
+def _payloads(value):
+    if isinstance(value, dict):
+        yield from value.get('payload_refs', {}).values()
+        opaque = schema_fields(value)
+        for key, child in value.items():
+            if key not in opaque and key != 'payload_refs':
+                yield from _payloads(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _payloads(child)
+
+
+def freeze_result(store, project, publications, result, operation, *, step, variant):
+    """Publish only the selected value and the external fields needed to read it."""
+    script = operation == 'run_script' and getattr(result, 'format_id', None) == RESULT
+    owner, value = recorded_output(project, publications, result, operation=operation, step=None if script else step)
+    origin = {'publication_sha256': publications[owner.name], 'payloads': []}
+    if variant is not None:
+        if script:
+            raise PlannerError('CALENDAR_VARIANT_UNAVAILABLE', 'Этот выход скрипта не содержит вариантов оптимизации')
+        plan, source = selected_plan(project, publications, result, operation, step, variant)
+        point = next(row for key, row in optimization_plans(value) if key == variant)
+        value = {'point': point, 'schedule': plan.to_dict()}
+        origin['schedule_sha256'] = source['schedule_sha256']
+    elif script:
+        if step not in result.data['outputs'] or result.artifacts[step].media_type != 'application/json':
+            raise PlannerError('RUN_STEP_UNAVAILABLE', 'Выберите опубликованный выход JSON')
+        return result.artifacts[step], origin
+    elif hasattr(value, 'to_dict'):
+        value = value.to_dict()
+    origin['payloads'] = [ref.to_dict() for ref in artifact_references(list(_payloads(value)))]
+    for ref in origin['payloads']:
+        store.artifact_path(project.name, reference(ref))
+    return store.put_artifact(project.name, json_bytes(value), role='analysis-input'), origin
+
+
+def _runs(project):
+    return select(jobs.c.id, jobs.c.operation, jobs.c.object_name, jobs.c.created_at,
+                  jobs.c.result_name, submissions.c.revision).join_from(
+        jobs, submissions, jobs.c.id == submissions.c.job_id).where(
+            submissions.c.project_id == project, jobs.c.project_id == project, jobs.c.status == 'COMPLETE',
+            jobs.c.result_name.is_not(None))
+
+
+def _output(projects, project, connection, job_id, revision=None):
+    row = connection.execute(_runs(project).where(jobs.c.id == job_id)).mappings().first()
+    if row is None:
+        raise PlannerError('JOB_NOT_FOUND', 'Нет опубликованного расчёта в этом проекте')
+    if revision is not None and row['revision'] != revision:
+        raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Выбран другой расчёт проекта')
+    snapshot, index = projects.published_view(project)
+    return snapshot, index, snapshot.get_item(row['result_name']), row['operation']
+
+
+def page(projects, project, connection, job_id, offset, limit):
+    projects._page(limit, offset)
+    if job_id is None:
+        query = _runs(project).order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit+1)
+        rows = [dict(job_id=r.id, revision=r.revision, created_at=r.created_at,
+                     title=label(r.object_name, _TITLES.get(r.operation, 'Расчёт'))) for r in connection.execute(query)]
+        key = 'runs'
+    else:
+        rows = list(islice(choices(*_output(projects, project, connection, job_id)), offset, offset+limit+1))
+        key = 'outputs'
+    return {key: rows[:limit], 'next_offset': offset+limit if len(rows)>limit else None}
+
+
+def resolve(projects, project, selected, inputs):
+    if (not isinstance(inputs, dict) or not isinstance(selected, dict) or len(inputs)+len(selected)>64
+            or inputs.keys() & selected.keys()):
+        raise PlannerError('SCRIPT_INPUT_INVALID', 'Задайте до 64 разных имён файлов и результатов')
+    refs, origins = {}, {}
+    with projects.database.transaction() as connection:
+        for name, spec in selected.items():
+            if (not isinstance(name, str) or not name.strip() or '/' in name or not isinstance(spec, dict)
+                    or set(spec) - {'job_id', 'revision', 'step', 'variant'}
+                    or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))
+                    or any(spec.get(key) is not None and not isinstance(spec[key], str) for key in ('step', 'variant'))):
+                raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')
+            args = _output(projects, project, connection, spec['job_id'], spec['revision'])
+            refs[name], origin = freeze_result(projects.store, *args, step=spec.get('step'), variant=spec.get('variant'))
+            origins[name] = {**spec, **origin}
+    return {**inputs, **refs}, origins

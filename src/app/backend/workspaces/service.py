@@ -578,13 +578,27 @@ class Workspaces(SourceMerges, PreparedInputs):
                 workspace_runs.c.job_id == job_id)).first()
             if row is None:
                 raise PlannerError('JOB_NOT_FOUND', 'Задание не относится к рабочей области')
-        return self.projects.read_job(project, job_id, actor, result=result)
+        response = self.projects.read_job(project, job_id, actor, result=result)
+        output = response.get('result')
+        if output:
+            from aps_app.scripts.spec import RESULT, reference
+            if output.get('format_id') == RESULT and 'report' in output['data']['outputs']:
+                report = reference(output['artifacts']['report'])
+                if report.media_type == 'application/json' and report.size_bytes <= 1024**2:
+                    response['analysis_report'] = json.loads(self.projects.store.read_artifact(project, report))
+        return response
+
+    def script_inputs(self, project, actor, workspace, *, job_id=None, offset=0, limit=20):
+        from aps_app.scripts.results import page
+        with self.database.transaction() as connection:
+            self._access(connection, project, actor, workspace)
+            return page(self.projects, project, connection, job_id, offset, limit)
 
     def apply_script(self, project, actor, workspace, *, version, base_revision, name, configuration, request_key):
         from aps_app.scripts.bundle import declaration
         from planner.domain.jobs import artifact_references
         if (not isinstance(name, str) or not name or not isinstance(base_revision, str)
-                or not isinstance(configuration, dict) or set(configuration) != {'files', 'entrypoint', 'argv', 'environment', 'inputs',
+                or not isinstance(configuration, dict) or set(configuration) - {'results'} != {'files', 'entrypoint', 'argv', 'environment', 'inputs',
                 'outputs', 'seed', 'network', 'disk_bytes', 'log_bytes'} or configuration['network'] != 'none'):
             raise PlannerError('SCRIPT_INPUT_INVALID', 'Нужен полный явный script manifest с network=none')
         payload = {'kind': 'apply_script', 'version': version, 'base_revision': base_revision, 'name': name, 'configuration': configuration}
@@ -596,11 +610,17 @@ class Workspaces(SourceMerges, PreparedInputs):
                     or any(not isinstance(path, str) for path in selected) or len(set(selected)) != len(selected)):
                 raise PlannerError('SCRIPT_BUNDLE_INVALID', 'Укажите явный список файлов программы')
             files = {path: repository.content(row['head_commit'], path) for path in selected}
-            entity = declaration(self.projects.store, project, name=name, files=files,
-                **{key: value for key, value in configuration.items() if key not in {'network', 'files'}})
+            inputs, results = configuration['inputs'], {}
+            if 'results' in configuration:
+                from aps_app.scripts.results import resolve
+                inputs, results = resolve(self.projects, project, configuration['results'], inputs)
+            entity = declaration(self.projects.store, project, name=name, files=files, inputs=inputs,
+                **{key: value for key, value in configuration.items() if key not in {'network', 'files', 'inputs', 'results'}})
             context = {'workspace_id': workspace, 'code_commit': row['head_commit'], 'kind': 'script-bundle',
                 'source_ref': entity.data['code_ref'], 'source_hash': entity.data['code_ref']['sha256'], 'path': configuration['entrypoint']}
             entity.provenance = {'workspace': context}
+            if results:
+                entity.provenance['results'] = results
             return {'entity': entity.to_dict(), 'context': context}
         record, row = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
         if record['response']:
@@ -612,7 +632,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 revision = self.projects._revision(connection, project, base_revision)
                 snapshot = self.projects._snapshot(project, revision)
                 allowed = {digest(ref.to_dict()) for ref in artifact_references(snapshot.to_dict())}
-            if any(digest(ref) not in allowed for ref in prepared['entity']['data']['inputs'].values()):
+            if any(digest(ref) not in allowed for ref in configuration['inputs'].values()):
                 raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой исходной ревизии')
             from planner.domain import DataProduct
             entity = DataProduct.from_dict(prepared['entity'])

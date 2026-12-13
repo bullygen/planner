@@ -28,6 +28,10 @@
   "contributes": {
     "commands": [
       {
+        "command": "aps.runAnalysis",
+        "title": "APS: Запустить анализ"
+      },
+      {
         "command": "aps.applyGenerator",
         "title": "APS: Закрепить генератор объекта"
       },

@@ -76,13 +76,20 @@ class RunScript(PlannerOperation):
         outputs.mkdir()
         for row in value['outputs'].values():
             (outputs / row['path']).parent.mkdir(parents=True, exist_ok=True)
+        def verified(ref):
+            return str(verify_reference(inputs_root / 'artifacts', reference(ref)))
+
+        results = {}
+        for name, result in obj.provenance.get('results', {}).items():
+            paths = {ref['sha256']: verified(ref) for ref in result['payloads']}
+            results[name] = {**result, 'payloads': paths}
         context = {'format_id': 'aps-script-context-1.0', 'job_id': runtime['request']['job_id'],
             'project_id': self.planner.project.name, 'data_root': str(runtime['work_root'] / 'data'),
             'code_directory': str(inputs_root / 'code'), 'entrypoint': value['entrypoint'], 'argv': value['argv'],
             'seed': value['seed'], 'run_directory': str(self.planner.run_directory),
             'compute_budget': runtime['request']['attributes']['compute_budget'],
             'input_refs': value['inputs'],
-            'inputs': {name: str(verify_reference(inputs_root / 'artifacts', reference(ref))) for name, ref in value['inputs'].items()},
+            'inputs': {name: verified(ref) for name, ref in value['inputs'].items()}, 'results': results,
             'outputs': {name: str(outputs / row['path']) for name, row in value['outputs'].items()}}
         atomic_json(root / 'context.json', context)
         environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR',

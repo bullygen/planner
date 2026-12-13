@@ -220,12 +220,16 @@ function activate(context) {
           if (id === 'aps.shareSelection') await retain('aps.pendingSelection', undefined);
           if (id === 'aps.compareGraph') await retain('aps.pendingMergePreview', undefined);
           if (id === 'aps.previewPreparation') await retain('aps.pendingPreparationPreview', undefined);
-          if (id === 'aps.applyScript' || id === 'aps.applyGenerator') await retain('aps.pendingScriptApply', undefined);
-          if (id === 'aps.runScript') await retain('aps.pendingScriptRun', undefined);
+          if (['aps.applyScript', 'aps.applyGenerator', 'aps.runAnalysis'].includes(id)) await retain('aps.pendingScriptApply', undefined);
+          if (id === 'aps.runScript' || id === 'aps.runAnalysis') await retain('aps.pendingScriptRun', undefined);
         }
         // Tokens, request headers and source text never go into the output log.
-        output.appendLine(readableName(error.receipt?.code || error.message, 'Ошибка APS')); output.show(true);
-        void vscode.window.showErrorMessage(error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».' : readableName(error.message,'Ошибка APS'));
+        const message = errorName === 'LAUNCH_ENVIRONMENT_REQUIRED' && (id === 'aps.runAnalysis' || id === 'aps.runScript')
+          ? 'Укажите окружение с образом в run.json и выполните «APS: Запустить принятую программу».'
+          : error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».'
+          : readableName(error.message, 'Ошибка APS');
+        output.appendLine(readableName(error.receipt?.code || message, 'Ошибка APS')); output.show(true);
+        void vscode.window.showErrorMessage(message);
       } finally { busy = false; setStatus(); }
     }));
   }
@@ -364,63 +368,78 @@ function activate(context) {
     await retain('aps.pendingRun', undefined);
     output.appendLine('Задание принято в очередь'); output.show(true);
   });
-  async function applyProgram(fromObject) {
+  async function applyProgram(mode) {
     await connected();
+    const analysis = mode === 'analysis';
     let pending = retained('aps.pendingScriptApply');
     if (!pending) {
-      let configurationValue;
-      if (fromObject) {
-        const generatorObject = await vscode.window.showInputBox({ prompt: 'Имя подготовленного объекта проекта', ignoreFocusOut: true });
+      let config, generatorObject, expected, name;
+      if (mode === 'generator') {
+        generatorObject = await vscode.window.showInputBox({ prompt: 'Имя подготовленного объекта проекта', ignoreFocusOut: true });
         if (!generatorObject) return;
         const workspace = await client.read();
-        const recipe = await client.generator(generatorObject, workspace.current_project_revision);
-        configurationValue = recipe.configuration;
-        const current = await filesMatch(configurationValue.files);
-        if (recipe.version !== current.version || recipe.base_revision !== current.current_project_revision)
-          throw new Error('Файлы или ветвь изменились при чтении генератора. Перечитайте настройки.');
-        pending = { state: { version: current.version, base_revision: recipe.base_revision }, generatorObject };
+        expected = await client.generator(generatorObject, workspace.current_project_revision);
+        config = expected.configuration;
+      } else if (analysis) {
+        expected = await client.read();
+        const script = await require('./project.cjs').analysisScript(vscode.window, client, expected);
+        if (!script) return;
+        config = script.configuration;
+        name = 'Анализ ' + script.title + ' ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
       } else {
         await saveDocument();
-        configurationValue = await configuration('script.json');
-        const current = await filesMatch(configurationValue.files);
-        pending = { state: { version: current.version, base_revision: state.base_revision } };
+        config = await configuration('script.json');
+        expected = state;
       }
-      const name = await vscode.window.showInputBox({ prompt: 'Название программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
+      const current = await filesMatch(config.files);
+      if (current.version !== expected.version || (generatorObject && expected.base_revision !== current.current_project_revision))
+        throw new Error('Файлы или ветвь изменились во время выбора. Повторите команду.');
+      if (!name) name = await vscode.window.showInputBox({ prompt: 'Название программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
       if (!name) return;
-      pending = { ...pending, name, configuration: configurationValue, key: randomUUID() };
+      pending = { state: { version: current.version, base_revision: expected.base_revision },
+        generatorObject, analysis, name, configuration: config, key: randomUUID() };
       await retain('aps.pendingScriptApply', pending);
-    } else if (Boolean(pending.generatorObject) !== fromObject) {
+    } else if (Boolean(pending.generatorObject) !== (mode === 'generator') || Boolean(pending.analysis) !== analysis) {
       throw new Error('Сначала повторите прежнюю команду закрепления программы.');
     }
     const result = await client.applyScript(pending.state, pending.name, pending.configuration, pending.key);
-    await retain('aps.acceptedScript', { ...result, configuration: pending.configuration, generatorObject: pending.generatorObject });
+    await retain('aps.acceptedScript', { ...result, configuration: pending.configuration, generatorObject: pending.generatorObject, analysis });
     state = { ...state, version: result.workspace_version, base_revision: result.revision };
     await retain('aps.pendingScriptApply', undefined);
-    setStatus(); output.appendLine('Принята программа ' + result.definition_name); output.show(true);
+    setStatus(); output.appendLine('Принята программа ' + readableName(result.definition_name, 'анализа')); output.show(true);
+    return true;
   }
-  register('aps.applyScript', () => applyProgram(false));
-  register('aps.applyGenerator', () => applyProgram(true));
-  register('aps.runScript', async () => {
+  register('aps.applyScript', () => applyProgram('script'));
+  register('aps.applyGenerator', () => applyProgram('generator'));
+  register('aps.runAnalysis', async () => {
+    await connected();
+    const pending = retained('aps.pendingScriptRun');
+    if (pending && !pending.analysis) throw new Error('Повторите команду «APS: Запустить принятую программу».');
+    if (pending || await applyProgram('analysis')) await runProgram();
+  });
+  register('aps.runScript', runProgram);
+  async function runProgram() {
     await connected();
     let pending = retained('aps.pendingScriptRun');
     if (!pending) {
       const accepted = retained('aps.acceptedScript');
       if (!accepted) throw new Error('Сначала примените программу.');
-      if (!accepted.generatorObject) {
+      if (!accepted.generatorObject && !accepted.analysis) {
         const manifest = await configuration('script.json');
         if (JSON.stringify(manifest) !== JSON.stringify(accepted.configuration)) throw new Error('Примените изменения script.json перед новым запуском.');
       }
-      const current = await filesMatch(Object.keys(accepted.code_files)), options = await configuration('run.json');
-      if (!options.environment?.id || !Number.isInteger(options.environment.revision)) throw new Error('В run.json выберите утверждённое окружение с образом.');
+      const current = await filesMatch(Object.keys(accepted.code_files)), options = await configuration('run.json', accepted.analysis);
+      if ((!accepted.analysis || options.environment != null) && (!options.environment?.id || !Number.isInteger(options.environment.revision)))
+        throw new Error('В run.json выберите утверждённое окружение с образом.');
       pending = { version: current.version, script: accepted.script_request, budget: options.budget ?? null,
-        environment: options.environment, key: randomUUID() };
+        environment: options.environment ?? null, analysis: accepted.analysis, key: randomUUID() };
       await retain('aps.pendingScriptRun', pending);
     }
     const result = await client.runScript(pending.version, pending.script, pending.budget, pending.environment, pending.key);
     await retain('aps.lastJob', result.job_id);
     await retain('aps.pendingScriptRun', undefined);
     output.appendLine('Скрипт принят в очередь'); output.show(true);
-  });
+  }
   register('aps.result', async () => {
     await connected();
     let id = retained('aps.lastJob');
@@ -432,7 +451,8 @@ function activate(context) {
     if (!id) return;
     const job = await client.job(id);
     const value = job.status === 'COMPLETE' ? await client.job(id, true) : job;
-    const document = await vscode.workspace.openTextDocument({ language: 'json', content: shownJson(value) });
+    const report = Object.hasOwn(value, 'analysis_report') ? value.analysis_report : value;
+    const document = await vscode.workspace.openTextDocument({ language: 'json', content: shownJson(report) });
     await vscode.window.showTextDocument(document);
   });
   register('aps.previewPreparation', async () => {

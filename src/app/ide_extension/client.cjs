@@ -82,6 +82,10 @@ class WorkspaceClient {
   }
   job(id, result = false) { return this.request('/jobs/' + encodeURIComponent(id) + (result ? '?result=true' : '')); }
   jobs() { return this.request('/jobs'); }
+  scriptInputs(offset, job) {
+    const query = new URLSearchParams({ ...(job ? { job_id: job } : {}), offset, limit: 20 });
+    return this.request('/script-inputs?' + query);
+  }
   applyScript(state, name, configuration, key = randomUUID()) {
     return this.request('/scripts', { version: state.version, base_revision: state.base_revision, name, configuration }, key);
   }

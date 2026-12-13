@@ -51,4 +51,66 @@ function projectFiles(text) {
   return { primary, files };
 }
 
-module.exports = { projectFiles };
+async function analysisScript(window, client, workspace) {
+  const { distinctTitles, readableName, technicalField } = require('./presentation.cjs');
+  const scripts = distinctTitles(Object.keys(workspace.files).filter(file => file.endsWith('.py'))
+    .map(file => {
+      const stem = file.slice(0, -3);
+      return { title: technicalField(stem) ? 'Скрипт' : readableName(stem, 'Скрипт') + '.py', file };
+    }), 'Скрипт');
+  if (!scripts.length) throw new Error('Сохраните файл Python командой «APS: Сохранить файл на сервере».');
+  const selected = await window.showQuickPick(scripts.map(({ title, file }) => ({ label: title, file })),
+    { placeHolder: 'Файл анализа из проекта', ignoreFocusOut: true });
+  if (!selected) return;
+  const results = Object.create(null);
+  async function pick(job) {
+    let offset = 0;
+    for (;;) {
+      const page = await client.scriptInputs(offset, job);
+      const rows = job ? page.outputs : page.runs;
+      const items = distinctTitles(rows, job ? 'Результат' : 'Расчёт').map(row => ({
+        label: row.title, row, description: job ? readableName(row.description, '') :
+          (row.created_at ? new Date(row.created_at).toLocaleString() : ''),
+      }));
+      if (page.next_offset != null) items.push({ label: job ? 'Другие результаты' : 'Другие расчёты', next: page.next_offset });
+      if (offset > 0) items.push({ label: 'К началу списка', next: 0 });
+      if (!job) {
+        const names = Object.keys(results).map((name, i) => readableName(name, 'Вход ' + (i + 1)));
+        if (names.length === 64) items.length = 0;
+        const start = { label: 'Запустить анализ', finish: true, description: names.join(', ') || 'Без входных результатов' };
+        if (names.length) items.unshift(start);
+        else items.push(start);
+      }
+      if (!items.length) throw new Error('В этом расчёте нет доступных результатов.');
+      const choice = await window.showQuickPick(items, { title: selected.label, ignoreFocusOut: true,
+        placeHolder: job ? 'Шаг расчёта или вариант L1' : 'Добавьте результат или запустите анализ', matchOnDescription: true });
+      if (choice?.next == null) return choice;
+      offset = choice.next;
+    }
+  }
+  function validateInput(value) {
+    if (!value.trim() || value !== value.trim() || /[\\/\x00-\x1f\x7f]|^-/.test(value) ||
+        ['.', '..', '.aps', '.git'].includes(value.toLowerCase()) || Buffer.byteLength(value) > 240)
+      return 'Укажите короткое имя без пути.';
+    if (Object.hasOwn(results, value)) return 'Этот вход уже выбран. Укажите другое имя.';
+  }
+  for (;;) {
+    const run = await pick();
+    if (!run) return;
+    if (run.finish) break;
+    const { job_id, revision } = run.row;
+    const output = await pick(job_id);
+    if (!output) return;
+    const alias = await window.showInputBox({ title: run.label + ', ' + output.label, ignoreFocusOut: true,
+      prompt: 'Имя входа для read_result в Python', value: 'опыт' + (Object.keys(results).length + 1), validateInput });
+    if (!alias) return;
+    const { step, variant } = output.row;
+    results[alias] = { job_id, revision, step, variant };
+  }
+  const configuration = { files: [selected.file], entrypoint: selected.file, inputs: {}, results,
+    outputs: { report: { path: 'report.json', media_type: 'application/json', max_bytes: 1024 ** 2, json_schema: true } },
+    argv: [], environment: {}, seed: 42, network: 'none', disk_bytes: 32 * 1024 ** 2, log_bytes: 1024 ** 2 };
+  return { configuration, title: selected.label };
+}
+
+module.exports = { projectFiles, analysisScript };
