@@ -57,6 +57,16 @@ try {
     await page.getByRole('button', { name: 'Войти', exact: true }).click();
     await page.getByLabel('Название проекта').fill('Browser route');
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
+    if (mode === '--forms') {
+      const branch = page.getByLabel('Рабочая ветвь', {exact:true});
+      const create = page.getByRole('button', {name:'Создать мой вариант', exact:true});
+      await branch.fill('test/one');
+      assert.equal(await branch.evaluate(input => input.validity.patternMismatch), true);
+      await expect(create).toBeDisabled();
+      await branch.fill('test-one_2');
+      await expect(create).toBeEnabled();
+      await branch.fill('work');
+    }
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
     await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     const objects = page.getByRole('tab', { name: 'Объекты', exact: true });

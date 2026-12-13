@@ -2,7 +2,7 @@ import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { request, setCsrf, projectUrl } from './api.ts';
-import ProjectHistory from './projects/project-history.tsx';
+import ProjectHistory, { branchPattern } from './projects/project-history.tsx';
 import ProjectMembers from './projects/project-members.tsx';
 import ProjectInputs from './projects/project-inputs.tsx';
 import ScenarioPicker, { type CreatedScenario } from './projects/scenario-picker.tsx';
@@ -58,6 +58,7 @@ function Application() {
   const [title, setTitle] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [branchName, setBranchName] = useState('work');
+  const validBranch = branchPattern.test(branchName);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   if (session.isPending) return <p role="status">Проверка сеанса…</p>;
@@ -118,7 +119,8 @@ function Application() {
       <label>Название проекта<input value={title} required onChange={event => setTitle(event.target.value)} /></label>
       <button disabled={busy}>Создать проект</button>
     </form>
-    <label>Рабочая ветвь<input value={branchName} pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,79}" onChange={event => setBranchName(event.target.value)} /></label>
+    <label>Рабочая ветвь<input value={branchName} required maxLength={80} pattern={branchPattern.source} onChange={event => setBranchName(event.target.value)} /></label>
+    {!validBranch && <p role="alert">Начните имя ветви с латинской буквы или цифры. Далее можно добавить дефис или подчёркивание.</p>}
     {error && <p role="alert">{error}</p>}{projects.error && <p role="alert">{String(projects.error)}</p>}
     <ul className="project-list">{listed.map(project => <li key={project.id} data-project-id={project.id} data-source-revision={project.source_revision}>
       <div><strong>{project.title}</strong>
@@ -127,8 +129,8 @@ function Application() {
       <button onClick={() => setHistory(project)}>История проекта</button>
       {project.is_owner && <button onClick={() => setMembers(project)}>Участники и доступ</button>}
       {project.can_read_inputs && <button onClick={() => setInputProject(project.id)}>Входные файлы</button>}
-      <button disabled={busy} onClick={() => void fork(project.id)}>Создать мой вариант</button>
-      <button onClick={() => setOpened({ id: project.id, branch: branchName })}>Открыть рабочую ветвь</button>
+      <button disabled={busy || !validBranch} onClick={() => void fork(project.id)}>Создать мой вариант</button>
+      <button disabled={!validBranch} onClick={() => setOpened({ id: project.id, branch: branchName })}>Открыть рабочую ветвь</button>
       {project.is_owner && (deleting === project.id ? <div role="group" aria-label="Удаление проекта">
         <p>Удалить «{project.title}»? Участники потеряют доступ. Независимые копии сохранятся.</p>
         <button disabled={busy} onClick={() => setDeleting(null)}>Отмена</button>

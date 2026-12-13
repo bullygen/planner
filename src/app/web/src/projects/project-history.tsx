@@ -8,6 +8,7 @@ import { SoapTables, ForkForm, PublicationSettings, SnapshotSource } from './pro
 import ProjectReviews from './project-reviews.tsx';
 import SavedResult from '../workflow/saved-result.tsx';
 
+export const branchPattern = /^[A-Za-z0-9][A-Za-z0-9_\-]{0,79}$/;
 type BranchInfo = { id: string; head_revision: string; owner_name: string | null; owner: string; protected: boolean };
 type Revision = { id: string; parent_id: string | null; author: string; author_name: string | null; created_at: string };
 type Preview = { text: string; truncated: boolean };
@@ -112,7 +113,7 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
       <summary>Вычисления</summary>{showRuns && <RevisionRuns key={revision} project={project} branch={branch.id} revision={revision} />}
     </details>}
     {snapshot.data.access.capabilities.includes('fork') && <form onSubmit={e => { e.preventDefault(); void fork(); }}>
-      <label>Имя новой ветви<input value={name} required maxLength={80} pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" onChange={e => setName(e.target.value)} /></label>
+      <label>Имя новой ветви<input value={name} required maxLength={80} pattern={branchPattern.source} onChange={e => setName(e.target.value)} /></label>
       <button disabled={busy}>Создать ветвь из этого состояния</button></form>}
     {error && <p role="alert">{error}</p>}
     {snapshot.data.access.read_paths.includes('') && snapshot.data.access.capabilities.includes('fork.project') &&
