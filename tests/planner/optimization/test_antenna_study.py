@@ -1,5 +1,8 @@
 """Серия по сети R08. Выполняем тот же файл, который пользователь открывает в IDE."""
+import json
+from pathlib import Path
 import runpy
+import sys
 
 import pytest
 
@@ -26,6 +29,15 @@ def test_network_study(study, tmp_path):
     assert study['transition']([second, noisy]) == (0, 1)
     study['plot'](result, tmp_path / 'case.png', case=2)
     assert (tmp_path / 'case.png').read_bytes().startswith(b'\x89PNG')
+
+    # L1 must propose a second bandwidth only when L4 measures excess noise.
+    cases = [requested[0], requested[2]]
+    search = study['run'](tmp_path, cases, limit=.2, algorithm='bandwidth')
+    assert len(cases) == 2 and 'bandwidth_hz' not in cases[1]
+    assert search['best'] == 2
+    assert [r['noise_jy'] for r in search['trials']] == pytest.approx([.2, .4, .2])
+    assert search['trials'][2]['requested'] == dict(cases[1], bandwidth_hz=4e6)
+    assert search['objectives'] == {'settle': 2}
 
 
 def test_fixed_boundary(study, tmp_path):
@@ -82,3 +94,18 @@ def test_resume_and_search(study, tmp_path, monkeypatch):
     assert full['best'] == 0 and full['objectives']['margin'] == series['trials'][0]['margin_s']
     assert run(tmp_path, cases, limit=.1, algorithm='all')['best'] is None
     assert calls == [.5, 2]
+
+    # A physicist changes only the script. Its metric favours settling near 0.6 s.
+    source = Path(study['__file__']).read_text()
+    custom = tmp_path / 'study.py'
+    custom.write_text(source.replace("row[metric + '_s']", "-abs(row['settle_s'] - .6)"))
+    experiment = runpy.run_path(str(custom))['run']
+    selected = experiment(tmp_path, cases, limit=.45, algorithm='all')
+    assert selected['objectives']['settle'] == pytest.approx(-.1)
+    assert selected['best'] == 0
+    assert selected['trials'][selected['best']]['requested'] == cases[0]
+    saved = tmp_path / 'selected.json'
+    saved.write_text(json.dumps(selected))
+    monkeypatch.setattr(sys, 'argv', [str(custom), '--plot-only', str(saved), '--output', str(tmp_path)])
+    runpy.run_path(str(custom), run_name='__main__')
+    assert json.loads((tmp_path / 'report.json').read_text()) == json.loads(saved.read_text())

@@ -17,7 +17,7 @@ CATALOG = [
 ]
 CASES = [dict(settle_s=t) for t in (0.5, 1, 2, 5)]
 NOISE_LIMIT_JY = 0.3
-ALGORITHM = 'series'  # series без L1, descending или all под управлением L1.
+ALGORITHM = 'series'  # Без L1. Для поиска укажите descending, all или bandwidth.
 METRIC = 'settle'     # Для all можно максимизировать запас времени, указав margin.
 PREVIOUS = None       # Имя выбранного отчёта в IDE для повторного анализа.
 CASE_FILE = None      # Имя входного файла проекта со списком проб вместо CASES.
@@ -47,7 +47,7 @@ OBSERVE = Module('scan-noise', 'L4.generate', generate, NETWORK,
 ANALYSE = Module('worst-noise', 'L4.infer', infer, NETWORK, data_schema=SCHEMA)
 
 
-def experiment(settle_s, duration_s=25, sefd_jy=1000, catalog=CATALOG):
+def experiment(settle_s, duration_s=25, sefd_jy=1000, catalog=CATALOG, bandwidth_hz=1e6):
     """Построить независимый вариант. GDS сам выбирает начало каждого скана."""
     intent = build_antenna_input(scan_count=len(catalog))
     config = intent.scenario.config
@@ -66,7 +66,7 @@ def experiment(settle_s, duration_s=25, sefd_jy=1000, catalog=CATALOG):
                 goal_ids=[goal.name], source=f'1 / (1 + abs(start - {preferred}))')))
     for station in config['stations']:
         station['settle_s'] = settle_s
-    config['receiver'] = dict(sefd_jy=sefd_jy, bandwidth_hz=1e6, polarizations=1, efficiency=1.)
+    config['receiver'] = dict(sefd_jy=sefd_jy, bandwidth_hz=bandwidth_hz, polarizations=1, efficiency=1.)
     OBSERVE.use(intent)
     ANALYSE.use(intent)
     return intent
@@ -105,12 +105,16 @@ def transition(rows):
             return i, i + 1
 
 
-def report(rows, limit, metric='settle'):
-    for row in rows:
-        row['reason'] = decision(row, limit)
-        row['accepted'] = row['reason'] is None
-    best = max((i for i, r in enumerate(rows) if r['accepted']),
-               key=lambda i: rows[i][metric + '_s'], default=None)
+def report(rows, limit, metric='settle', *, search=None):
+    """Ранжировать серию самостоятельно или показать выбор алгоритма L1."""
+    if search is not None:
+        best = search['best']
+    else:
+        for row in rows:
+            row['reason'] = decision(row, limit)
+            row['accepted'] = row['reason'] is None
+        best = max((i for i, r in enumerate(rows) if r['accepted']),
+                   key=lambda i: rows[i][metric + '_s'], default=None)
     return dict(best=best, metric=metric, limit_jy=limit, transition=transition(rows), trials=rows)
 
 
@@ -133,6 +137,7 @@ def optimize(intent, context):
     cases = context.inputs['variables']
     config = intent.scenario.config
     metric = config['objectives'][0]['name']
+    limit = config['limit_jy']
     descending = config['algorithm'] == 'descending'
     if descending:
         if metric != 'settle':
@@ -141,19 +146,27 @@ def optimize(intent, context):
 
     def score(physical):
         row = describe(physical, {})
-        if decision(row, config['limit_jy']) is None:
+        if decision(row, limit) is None:
             return {metric: (row[metric + '_s'], 's')}
 
     rows = []
-    best = None
-    for case in cases:
+    best = index = None
+    pending = list(cases)
+    for i, case in enumerate(pending):
         point = context.evaluate(experiment(**case), score=score)
-        rows.append(describe(point, case))
+        row = describe(point, case)
+        reason = None if point.feasible else decision(row, limit) or 'Критерий не выполнен'
+        rows.append(dict(row, accepted=point.feasible, reason=reason))
+        # Шум пропорционален 1/√B. Проверяем новую полосу один раз для каждой исходной пробы.
+        if (config['algorithm'] == 'bandwidth' and i < len(cases)
+                and 'noise_jy' in row and 0 < limit < row['noise_jy']):
+            width = point.schedule.scenario.config['receiver']['bandwidth_hz']
+            pending.append(dict(case, bandwidth_hz=width * (row['noise_jy'] / limit)**2))
         if point.feasible and (best is None or point.objectives[metric] > best.objectives[metric]):
-            best = point
+            best, index = point, i
             if descending:
                 break
-    return context.front([best] if best is not None else [], trials=rows)
+    return context.front([best] if best is not None else [], trials=rows, best=index)
 
 
 SEARCH = Module('r08-search', 'L1', optimize, NETWORK)
@@ -179,7 +192,7 @@ def run(directory, cases=CASES, limit=NOISE_LIMIT_JY, algorithm='series', metric
         objective = dict(name=metric, source='script', metric=metric, direction='max', unit='s')
         intent.scenario.config.update(objectives=[objective], algorithm=algorithm, limit_jy=limit)
         result = planner.optimize(intent, variables=cases).results
-        summary = report(result['trials'], limit, metric)
+        summary = report(result['trials'], limit, metric, search=result)
         winner = result['front'][0] if result['front'] else None
         if winner:
             plan = planner.project.get_item(winner['schedule'])
@@ -211,9 +224,9 @@ def plot(result, path, case=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path('r08'))
-    parser.add_argument('--algorithm', choices=['series', 'descending', 'all'], default=ALGORITHM)
-    parser.add_argument('--metric', choices=['settle', 'margin'], default=METRIC)
-    parser.add_argument('--limit', type=float, default=NOISE_LIMIT_JY)
+    parser.add_argument('--algorithm', choices=['series', 'descending', 'all', 'bandwidth'], default=ALGORITHM)
+    parser.add_argument('--metric', choices=['settle', 'margin'])
+    parser.add_argument('--limit', type=float)
     parser.add_argument('--case', type=int, help='Номер опыта с единицы')
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--plot-only', type=Path, help='Готовый отчёт JSON')
@@ -226,7 +239,13 @@ def main():
     if args.plot_only or args.from_result:
         from planner.client.script import read_result
         data = json.loads(args.plot_only.read_bytes()) if args.plot_only else read_result(args.from_result)
-        result = report(data['trials'], args.limit, args.metric)
+        defaults = data if args.plot_only else {}
+        limit = args.limit if args.limit is not None else defaults.get('limit_jy', NOISE_LIMIT_JY)
+        metric = args.metric or defaults.get('metric', METRIC)
+        if limit == data.get('limit_jy') and metric == data.get('metric') and 'best' in data:
+            result = data
+        else:
+            result = report(data['trials'], limit, metric)
     else:
         cases = CASES
         if args.cases:
@@ -234,7 +253,8 @@ def main():
             cases = json.loads(input_path(args.cases).read_bytes())
             if not isinstance(cases, list) or not cases or not all(isinstance(c, dict) and 'settle_s' in c for c in cases):
                 parser.error('Нужен непустой список вариантов с полем settle_s')
-        result = run(args.output, cases, limit=args.limit, algorithm=args.algorithm, metric=args.metric)
+        limit = NOISE_LIMIT_JY if args.limit is None else args.limit
+        result = run(args.output, cases, limit=limit, algorithm=args.algorithm, metric=args.metric or METRIC)
     case = args.case
     if case is not None and not 1 <= case <= len(result['trials']):
         parser.error('Нет опыта с таким номером')
