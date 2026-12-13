@@ -1,5 +1,7 @@
 """Общие обязательные предикаты L2 для GDS, отдельно от soft пригодности."""
 
+import math
+
 from planner.domain.formula_constraints import formula_satisfied
 from planner.domain.precedence import precedence_satisfied
 
@@ -18,6 +20,18 @@ def install_formula_constraints(problem, rules, goals, indices, *, origin_s, qua
                     trace.observe('hard_predicate', rule.reference, goal.name, placement.start, value)
                 return value
             problem.add_placement_suitability(indices[key], allowed)
+
+
+def last_start_slot(finish, duration, quantum, *, origin=0., latest=math.inf):
+    """Проверить конец действия так же, как check_schedule, без допуска за границей окна."""
+    start = finish - duration
+    if latest < start:
+        return math.floor((latest - origin) / quantum)
+    # Вычитание может занизить старт, когда экспозиция заканчивается точно на границе.
+    slot = math.ceil((start - origin) / quantum)
+    if origin + slot * quantum + duration > finish:
+        return slot - 1
+    return slot
 
 
 def precedence_bounds(goals, rules, horizon_s, *, earliest=None, deadlines=None):

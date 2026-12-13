@@ -23,7 +23,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action
-from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, precedence_bounds
+from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, last_start_slot, precedence_bounds
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, count_gds, measured_search
 from planner.plugins.scheduler.constraints.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
@@ -219,9 +219,11 @@ class SystemScheduler:
         for name, link in scene.config.get('system_transfers', {}).items():
             request = link['request']
             # The authored contract also checks a manually fixed contact starts strictly before this deadline.
-            contact_starts[name] = (math.ceil(request['deadline_s'] / quantum) - 1) * quantum
-            for name in request['observation_ids']:
-                deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
+            deadline = request['deadline_s']
+            slot = math.floor(deadline / quantum)
+            contact_starts[name] = slot if slot * quantum < deadline else slot - 1
+            for observation in request['observation_ids']:
+                deadlines[observation] = min(deadlines.get(observation, scene.horizon_s), deadline)
         preparation = getattr(self.twin, 'preparation_limits', None)
         if preparation:
             starts, station_groups = preparation(scene, precedences)
@@ -233,12 +235,14 @@ class SystemScheduler:
         for goal in goals:
             length = gds.duration_slots(goal.duration_s, quantum)
             windows = []
-            low, high = bounds.get(goal.name, (starts.get(goal.name, 0.), deadlines.get(goal.name, scene.horizon_s) - goal.duration_s))
-            if goal.name in contact_starts:
-                high = min(high, contact_starts[goal.name])
-            intervals = [(w.start_s, w.end_s - goal.duration_s) for w in goal.windows] or [(0., scene.horizon_s - goal.duration_s)]
+            low, high = bounds.get(goal.name, (starts.get(goal.name, 0.), math.inf))
+            deadline = deadlines.get(goal.name, scene.horizon_s)
+            intervals = [(w.start_s, w.end_s) for w in goal.windows] or [(0., scene.horizon_s)]
             for begin, end in intervals:
-                first, last = math.ceil(max(low, begin) / quantum), math.floor(min(high, end) / quantum)
+                first = math.ceil(max(low, begin) / quantum)
+                last = last_start_slot(min(deadline, end), goal.duration_s, quantum, latest=high)
+                if goal.name in contact_starts:
+                    last = min(last, contact_starts[goal.name])
                 if first <= last:
                     windows.append(gds.Window(first, min(horizon, last + length)))
             if not windows and not goal.optional:

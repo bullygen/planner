@@ -60,6 +60,10 @@ def test_shared_observations_use_one_gds_and_both_model_histories(monkeypatch, i
 
 def test_disjoint_observations_can_run_at_the_same_time():
     planner, system = coordinated_system(shared=False)
+    # При вычитании 20,2 из 140,2 получается значение чуть меньше 120.
+    value = deepcopy(system.data)
+    value['observations'][0].update(window_s=[120., 140.2], duration_s=20.2)
+    system = system_product('fractional', value)
     result = planner.run_task(system, task="evaluate_experiment_system", repair_limit=0)
     assert result.feasible and result.twin.success
     assert [action.start_s for action in result.schedule.actions] == [120.0, 120.0]

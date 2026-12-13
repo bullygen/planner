@@ -139,11 +139,16 @@ def test_prefix_future_relation_is_vacuous_but_bad_original_id_is_not_hidden():
 
 
 def test_physical_window_end_and_empty_discrete_window():
-    value = intent(); goal = value.goals.get('scan-0'); goal.duration_s = 2.5
-    goal.windows = [TimeWindow(name='fraction', start_s=1., end_s=3.5)]
-    compiled = GdsScheduler(physical_checks=False).compile(value)[0].compile()
-    assert [p.start for p in compiled.domains[0]] == [1]
-    assert check_schedule(plan(value, [1.])).status == 'FEASIBLE'
+    value = intent()
+    goal = value.goals.get('scan-0')
+    solver = GdsScheduler(physical_checks=False)
+    for duration in (2.5, 1.3):
+        goal.duration_s = duration
+        goal.windows = [TimeWindow(name='fraction', start_s=1., end_s=1. + duration)]
+        assert check_schedule(plan(value, [1.])).status == 'FEASIBLE'
+        compiled = solver.compile(value)[0].compile()
+        assert [p.start for p in compiled.domains[0]] == [1]
+    goal.duration_s = 2.5
     goal.windows = [TimeWindow(name='no-grid-point', start_s=1.1, end_s=3.6)]
     with pytest.raises(PlannerError, match='GOAL_WINDOW_EMPTY'):
         GdsScheduler(physical_checks=False).compile(value)

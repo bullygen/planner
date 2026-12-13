@@ -249,13 +249,13 @@ def validate_system(value):
         for instrument in observation['instrument_ids']:
             component(instrument, 'instrument')
         start, end = interval(observation)
-        if observation['duration_s'] > end - start:
+        if start + observation['duration_s'] > end:
             _error('Длительность наблюдения не помещается в окно', observation_id=observation['id'])
     for transfer in value['transfers']:
         if transfer['connection_id'] not in connections:
             _error('Задание передачи ссылается на отсутствующую линию', transfer_id=transfer['id'])
         start, end = interval(transfer)
-        if 'duration_s' in transfer and transfer['duration_s'] > end - start:
+        if 'duration_s' in transfer and start + transfer['duration_s'] > end:
             _error('Длительность контакта не помещается в окно', transfer_id=transfer['id'])
         if not transfer.get('start_s', start) < transfer['deadline_s'] <= value['horizon_s']:
             _error('Срок поступления должен быть позже начала окна и внутри горизонта', transfer_id=transfer['id'])

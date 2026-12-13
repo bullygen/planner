@@ -355,7 +355,7 @@ class GdsScheduler:
                 auxiliary_resource = add_capacity(problem, 'Бортовые действия', len(auxiliaries), initial_state=[0.])
             primary_names = {'spacecraft': 0}
         concurrency = GdsConcurrentResources(problem, config, goals, primary_names)
-        from planner.plugins.scheduler.constraints.formulas import precedence_bounds
+        from planner.plugins.scheduler.constraints.formulas import last_start_slot, precedence_bounds
         earliest, deadlines = {}, {}
         if self.physical_checks and scenario.scenario == 'svlbi' and dynamics_context is None:
             from inspect import unwrap
@@ -415,7 +415,7 @@ class GdsScheduler:
                     if begin + goal.duration_s > finish:
                         continue
                     first = math.ceil((begin - origin) / quantum)
-                    last = math.floor((finish - goal.duration_s - origin) / quantum)
+                    last = last_start_slot(finish, goal.duration_s, quantum, origin=origin)
                     if first <= last:
                         allowed_windows.append(gds.Window(first, last + length))
                 action.windows = allowed_windows
