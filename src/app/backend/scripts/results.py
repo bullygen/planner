@@ -91,8 +91,7 @@ def _freeze(store, project, value, origin):
     return store.put_artifact(project, json_bytes(value), role='analysis-input'), origin
 
 
-def _manual_schedules(projects, project, connection, revision):
-    snapshot = projects._snapshot(project, projects._revision(connection, project, revision))
+def _manual_schedules(snapshot):
     return {item.name: item for item in snapshot.get_items()
             if (isinstance(item, ScheduleCandidate) or getattr(item, 'format_id', None) == 'experiment-system-1.0')
             and isinstance(item.provenance.get('calendar_overlay'), dict)}
@@ -119,9 +118,13 @@ def _output(projects, project, connection, job_id, revision=None):
 def page(projects, project, connection, job_id, offset, limit, branch):
     projects._page(limit, offset)
     manual = []
+    project_bytes = 0
     if job_id is None:
         head = projects._branch(connection, project, branch)['head_revision']
-        schedules = _manual_schedules(projects, project, connection, head)
+        snapshot = projects._snapshot(project, projects._revision(connection, project, head))
+        # The worker stages the revision even when the script reads only a result.
+        project_bytes = sum(ref.size_bytes for ref in artifact_references(snapshot.to_dict()))
+        schedules = _manual_schedules(snapshot)
         manual = [dict(manual_schedule=name, revision=head, title=label(name, f'Правка {i}'))
                   for i, name in enumerate(islice(schedules, offset, offset+limit+1), offset+1)]
         query = _runs(project).order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit+1)
@@ -131,7 +134,7 @@ def page(projects, project, connection, job_id, offset, limit, branch):
     else:
         rows = list(islice(choices(*_output(projects, project, connection, job_id)), offset, offset+limit+1))
         key = 'outputs'
-    return {key: rows[:limit], 'manual_schedules': manual[:limit],
+    return {key: rows[:limit], 'manual_schedules': manual[:limit], 'project_input_bytes': project_bytes,
             'next_offset': offset+limit if max(len(rows), len(manual))>limit else None}
 
 
@@ -168,7 +171,8 @@ def resolve(projects, project, selected, inputs, base_revision):
                 raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')
             if set(spec) == {'manual_schedule', 'revision'}:
                 if manual is None:
-                    manual = _manual_schedules(projects, project, connection, base_revision)
+                    revision = projects._revision(connection, project, base_revision)
+                    manual = _manual_schedules(projects._snapshot(project, revision))
                 key = spec['manual_schedule']
                 if spec['revision'] != base_revision or not isinstance(key, str) or key not in manual:
                     raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Заново выберите правку расписания из текущей ветви')

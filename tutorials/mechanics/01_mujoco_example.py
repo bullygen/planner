@@ -5,6 +5,7 @@
 Это учебный механический объект, не модификация AntennaTwin или SoapTwin.
 """
 import argparse
+import sys
 import json
 import math
 from functools import partial
@@ -200,6 +201,7 @@ def main():
         'native_runs': planner.registry.get('twin', 'example-mujoco').native_runs,
         'final_state': result.twin.final_state if result.twin is not None else None}, ensure_ascii=False))
     if not result.feasible:
+        print(PlannerError('EXAMPLE_INFEASIBLE', 'Проверьте нарушения в расписании опыта'), file=sys.stderr)
         raise SystemExit(2)
 
 

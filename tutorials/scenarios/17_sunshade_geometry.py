@@ -41,6 +41,7 @@
 # thermal: температуры K, теплоёмкость J/K, площадь радиатора m^2, потоки W;
 # initial_propellant_kg/propellant_reserve_kg: начальная масса и резерв топлива.
 # cryogenic_receiver_groups. Явная зависимость этих каналов от охлаждения.
+from planner.errors import PlannerError
 from planner.presets.spacecraft import build_spacecraft_input, resource_inputs, soap_configuration
 import argparse
 import json
@@ -127,12 +128,12 @@ def screen_geometry(polygons, right_y_m):
     from copy import deepcopy
     width, height = 1.6, 2.
     if type(right_y_m) not in (int, float) or not math.isfinite(right_y_m):
-        raise ValueError("Координата правой секции должна быть конечной, в метрах")
+        raise PlannerError("SUNSHADE_POSITION_INVALID", "Координата правой секции должна быть конечной, в метрах")
     if right_y_m-width/2 < 1. or right_y_m+width/2 > 5.:
-        raise ValueError("Секция пересекает центральную полосу или выходит за раму")
+        raise PlannerError("SUNSHADE_POSITION_INVALID", "Секция пересекает центральную полосу или выходит за раму")
     original, *other = polygons['parameters']
     if original['normal'] != [-1.,0.,0.] or not math.isclose(original['area'],2*width*height):
-        raise ValueError("Для этой постановки нужна задняя грань площадью 6,4 м² с нормалью −X")
+        raise PlannerError("SUNSHADE_FACE_INVALID", "Для этой постановки нужна задняя грань площадью 6,4 м² с нормалью −X")
     sections = []
     for y in (-2., right_y_m):
         section = deepcopy(original)
@@ -164,7 +165,7 @@ def trial_names():
 def make_project(*, right_y_m=None, compact=False, wheel_dumps=False):
     """Создать независимые входы с одинаковыми начальными условиями и командами."""
     if compact and wheel_dumps:
-        raise ValueError("Для разгрузок требуется полная программа ON/OFF")
+        raise PlannerError("SUNSHADE_DUMPS_UNAVAILABLE", "Для разгрузок требуется полная программа ON/OFF")
     if right_y_m is None:
         right_y_m = screen_position()
     template = make_intent(on_off=not compact, spectrum=not compact, wheel_dumps=wheel_dumps)
@@ -259,6 +260,7 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
             reference_measurements, reference_estimate, search):
     """Сравнить два исполнения одной программы. Разность равна рабочему значению минус опорное."""
     import json
+    from planner.errors import PlannerError
 
     def commands(actions):
         fields = ('name', 'goal_id', 'kind', 'target_id', 'start_s', 'duration_s', 'resources', 'parameters')
@@ -266,18 +268,18 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
 
     def screen(checked, twin, data, science):
         if checked['status'] != 'FEASIBLE' or not twin['success']:
-            raise ValueError('Для сравнения нужны два подтверждённых исполнения SOAP')
+            raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'Для сравнения нужны два подтверждённых исполнения SOAP')
         identity = checked['checked_hash']
         if (not identity or twin['schedule']['checked_hash'] != identity or data['schedule_hash'] != identity
                 or science['provenance']['schedule_hash'] != identity
                 or science['provenance']['measurement_hash'] != data['provenance']['measurement_hash']):
-            raise ValueError('План, исполнение, измерения и оценка должны относиться к одному опыту')
+            raise PlannerError('SUNSHADE_RESULTS_MISMATCH', 'План, исполнение, измерения и оценка должны относиться к одному опыту')
         if commands(twin['executed_actions']) != commands(checked['actions']):
-            raise ValueError('SOAP не подтвердил все команды плана')
+            raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'SOAP не подтвердил все команды плана')
         section = checked['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
         peak = 'maximum_wheel_momentum_fraction'
         if twin['metric_units'].get(peak) != '1' or twin['metrics'].get(peak) is None:
-            raise ValueError('Нет безразмерной оценки нагрузки маховиков')
+            raise PlannerError('SUNSHADE_LOAD_MISSING', 'Нет безразмерной оценки нагрузки маховиков')
         row = next((sample for sample in twin['telemetry'] if 'torque_x' in sample), None)
 
         def vector(field, unit):
@@ -306,14 +308,14 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
 
     if (not plan['actions'] or commands(plan['actions']) != commands(reference_plan['actions'])
             or any(plan['scenario'][key] != reference_plan['scenario'][key] for key in ('epoch_utc', 'horizon_s'))):
-        raise ValueError('Для сравнения нужны одинаковые команды и интервалы')
+        raise PlannerError('SUNSHADE_COMMANDS_MISMATCH', 'Для сравнения нужны одинаковые команды и интервалы')
     load = 'Пиковая доля кинетического момента маховиков'
     trial = screen(plan, execution, measurements, estimate)
     reference = screen(reference_plan, reference_execution, reference_measurements, reference_estimate)
     binding = plan['scenario']['provenance']['system_program']['binding_hash']
     if (search['provenance']['system_design']['binding_hash'] != binding
             or search['results']['objective_units'].get('wheel_peak') != '1'):
-        raise ValueError('Нужен поиск L1 для рабочего мира по доле кинетического момента')
+        raise PlannerError('SUNSHADE_SEARCH_MISMATCH', 'Нужен поиск L1 для рабочего мира по доле кинетического момента')
     report = {
         'Команд': len(plan['actions']),
         'Опорный экран': reference,
@@ -362,13 +364,13 @@ def optical_controls():
             program = planner.prepare(project.get_item(trial_world))
             twin=planner.simulate(planner.check(planner.schedule(program)),seed=42)
             if not twin.success or any(twin.telemetry_units.get('torque_'+axis)!='N m' for axis in 'xyz'):
-                raise ValueError("Требуется исполнение с измеренными компонентами момента в N м")
+                raise PlannerError("SUNSHADE_TELEMETRY_INVALID", "Требуется исполнение с измеренными компонентами момента в N м")
             row=next(row for row in twin.telemetry if 'torque_x' in row)
             native=np.array([row['torque_'+axis] for axis in 'xyz'])
             endpoint=next(row for row in reversed(twin.telemetry) if row.get('table')=='ephemeris')
             if endpoint['time_s']!=twin.schedule.scenario.horizon_s or any(
                     twin.telemetry_units.get('vel_'+axis)!='km/s' for axis in 'xyz'):
-                raise ValueError("Нужна конечная скорость в km/s на конце контрольного интервала")
+                raise PlannerError("SUNSHADE_TELEMETRY_INVALID", "Нужна конечная скорость в km/s на конце контрольного интервала")
             # В этом контроле установлена одна пирамида одинаковых роторов. SOAP
             # прибавляет их массу к spacecraft.mass при чтении control_systems.
             wheels=payload['control_systems']['reaction_wheels']

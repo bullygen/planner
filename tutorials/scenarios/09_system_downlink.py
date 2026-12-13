@@ -4,6 +4,7 @@
 постоянный срок транспорта задан явно, RF-бюджет и научный L4 выключены.
 """
 
+from planner.errors import PlannerError, error_code
 from planner.presets.tracking import (
     delivery_order, make_experiment, make_observing_system, prepare_pointing,
     recording_cycles, shared_station_array,
@@ -67,14 +68,14 @@ def make_pair_experiment(*, rounds=1, first_delivery_deadline_s=77., acquisition
     # Каждый новый контакт доставляет запись именно своего цикла.
     # Перед первым сеансом привод наземной антенны выходит из заданного стояночного положения.
     if type(rounds) is not int or rounds < 1:
-        raise ValueError("Нужно положительное число циклов записи и передачи")
+        raise PlannerError("EXAMPLE_ROUNDS_INVALID", "Нужно положительное число циклов записи и передачи")
     # Сохранённые вызовы передавали добавочное время до первого срока доставки.
     if acquisition_s is not None:
         if acquisition_s < 0:
-            raise ValueError("Добавочное время сеанса должно быть неотрицательным")
+            raise PlannerError("EXAMPLE_DELIVERY_TIME", "Добавочное время сеанса должно быть неотрицательным")
         first_delivery_deadline_s = 15. + acquisition_s
     if not math.isfinite(first_delivery_deadline_s) or first_delivery_deadline_s <= 0.:
-        raise ValueError("Срок поступления первой записи должен быть положительным")
+        raise PlannerError("EXAMPLE_DELIVERY_TIME", "Срок поступления первой записи должен быть положительным")
     cycle_s = 20.
     horizon = first_delivery_deadline_s + (rounds-1)*cycle_s + 5.
     # Состояния двух спутников разнесены на 1 км вдоль оси X геоцентрической системы.
@@ -137,8 +138,11 @@ def main():
         project = make_project(rounds=args.rounds)
         with MissionPlanner(project) as planner:
             plan, execution, transfers = run_experiment(planner, project)
-            if plan.status != "FEASIBLE" or not execution.success:
-                raise RuntimeError([v.to_dict() for v in plan.violations] or execution.feedback)
+            if plan.status != "FEASIBLE":
+                violations = [v.to_dict() for v in plan.violations] or execution.feedback
+                raise RuntimeError(f"{error_code('EXAMPLE_INFEASIBLE')}: {violations}")
+            if not execution.success:
+                raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {execution.feedback}")
             print("Доставка:", transfers)
             if args.stages:
                 from planner.runtime.system_science import iter_system_executions
@@ -155,7 +159,8 @@ def main():
     if args.run:
         result = planner.evaluate(program, repair_limit=0)
         if not result.feasible:
-            raise RuntimeError([v.to_dict() for v in result.schedule.violations])
+            violations = [v.to_dict() for v in result.schedule.violations]
+            raise RuntimeError(f"{error_code('EXAMPLE_INFEASIBLE')}: {violations}")
         print(
             "Расписание:",
             [(action.goal_id, action.start_s, action.duration_s) for action in result.schedule.actions],

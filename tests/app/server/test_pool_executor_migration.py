@@ -41,6 +41,20 @@ def test_live_pool_cannot_be_retyped_and_process_worker_cannot_borrow_podman_poo
         queue.claim()
 
 
+@pytest.mark.parametrize('required,other', [('docker', 'podman'), ('podman', 'docker')])
+def test_docker_and_podman_claim_only_their_own_pinned_requests(queue, required, other):
+    queue, _ = queue
+    pool(queue)
+    pool(queue, name=other, executor=other)
+    with pytest.raises(PlannerError, match='RESOURCE_EXECUTOR_UNAVAILABLE'):
+        submit(queue, executor=required)
+    pool(queue, name=required, executor=required)
+    identifier, _ = submit(queue, executor=required)
+    assert queue.claim(job_id=identifier, pool_id='host') is None
+    assert queue.claim(job_id=identifier, pool_id=other, executor=other) is None
+    assert queue.claim(job_id=identifier, pool_id=required, executor=required)['id'] == identifier
+
+
 def test_process_capacity_cannot_make_an_impossible_container_request_admissible(queue):
     queue, _ = queue
     pool(queue, name='local', ram=400)

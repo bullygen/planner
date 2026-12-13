@@ -87,12 +87,12 @@ def ground_inputs(ephemeris_path=None, eop_path=None, *, seed=42, file_refs=None
     # Межосевое смещение, м (геодезическая съёмка).
     if file_refs is not None:
         if ephemeris_path is not None or eop_path is not None:
-            raise ValueError("Выберите пути файлов или закреплённые входы проекта")
+            raise PlannerError("EXAMPLE_FILE_SOURCE", "Выберите пути файлов или закреплённые входы проекта")
         files = {"file_refs": deepcopy(file_refs)}
     else:
         ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
         if not ephemeris.is_file():
-            raise ValueError("ephemeris_path должен указывать на файл JPL")
+            raise PlannerError("EXAMPLE_EPHEMERIS_REQUIRED", "ephemeris_path должен указывать на файл JPL")
         if eop_path is None:
             import ariadna_data
             eop_path = ariadna_data.catalogue_directory() / "EOPC04_14_IAU2000_62-now.cat"
@@ -170,7 +170,7 @@ def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, scan_count=4, ga
     из явно заданных станций, видящая учебную цель на всём интервале скана.
     """
     if type(gap_s) is not int or gap_s < 0 or type(station_count) is not int or station_count < 1:
-        raise ValueError("Задайте целый неотрицательный промежуток и положительное число станций")
+        raise PlannerError("EXAMPLE_STATION_GRID", "Задайте целый неотрицательный промежуток и положительное число станций")
     ground, delay = ground_inputs(ephemeris_path, eop_path, seed=seed, file_refs=file_refs)
     intent = build_interferometry_input(seed=seed, scan_count=scan_count)
     scene, config = intent.scenario, intent.scenario.config

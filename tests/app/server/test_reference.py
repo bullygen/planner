@@ -12,20 +12,20 @@ from .test_project_http import clients as clients  # noqa: PLC0414
 
 
 def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
+    from scripts.app.build_reference import ROOT, source_files
+
     book = ReferenceBook()
+    assert set(book.entries) == {path.relative_to(ROOT).as_posix() for path in source_files()}
     expected = {path.as_posix() for path in Path('tutorials').rglob('*.py')}
     actual = {row['id'] for row in book.index(book='tutorials', limit=200)['entries'] if row['kind'] == 'tutorial'}
     assert actual == expected and len(actual) >= 66
     assert 'tutorials/antenna/19_instruments.py' in actual
-    for identifier in actual:
+    for identifier in book.entries:
         value = book.read(identifier)
         original = Path(identifier).read_bytes()
         assert value['content'].encode() == original
         assert value['sha256'] == hashlib.sha256(original).hexdigest()
         assert value['execution_status'] == 'NOT_EXECUTED'
-    for chapter in ('API', 'ERRORS'):
-        manual = book.read(f'docs/planner/architecture/{chapter}.md')
-        assert manual['content'].encode() == Path(manual['id']).read_bytes()
     assert book.read('docs/planner/TUTORIALS.md')['links']['../../tutorials/antenna/01_hierarchy.py']['id'] == 'tutorials/antenna/01_hierarchy.py'
     assert not any(key.startswith(('docs/agents/', '.codex/agents/'))
                    or '/sources/project/' in key or key.endswith('PROGRESS.md') for key in book.entries)

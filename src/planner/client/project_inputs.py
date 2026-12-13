@@ -161,7 +161,9 @@ def add_project_inputs(project, inputs):
         if existing is None:
             pending.append(item)
         elif existing.fingerprint() != item.fingerprint():
-            raise ValueError(f'В проекте уже есть другая постановка «{item.name}». Выберите новое имя проекта.')
+            raise PlannerError('SOURCE_INPUT_CONFLICT',
+                               f'В проекте уже есть другая постановка «{item.name}». Выберите новое имя проекта.',
+                               object_name=item.name)
     for item in pending:
         project.add_item(item)
 

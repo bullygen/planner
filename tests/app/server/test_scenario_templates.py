@@ -176,7 +176,9 @@ def test_authoring_library_supplies_individual_telescopes_and_goals_without_load
     assert len(owner.get(base+'/branches/work').json()['project']['items'])==1
 
 
-def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients):
+def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients, tmp_path):
+    from runpy import run_path
+
     _, sessions = clients
     owner = sessions['owner']
     library = owner.get('/api/v1/authoring-library/analysis')
@@ -189,6 +191,15 @@ def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients):
                                 'graph_name':created['graph']}).raise_for_status().json()
     stored = owner.get(root+'/'+box['id']+'/file', params={'path':entry['name']}).raise_for_status().json()
     assert stored['text']==entry['value']
+    # The IDE runs the extracted analysis without the tutorial's module imports.
+    script = tmp_path / 'compare.py'
+    script.write_text(stored['text'], encoding='utf-8')
+    compare = run_path(str(script))['compare']
+    plan = {'status': 'FEASIBLE', 'scenario': {'epoch_utc': '2014-08-23T08:29:43', 'horizon_s': 5},
+            'actions': [dict(name='scan', goal_id='scan', kind='point', target_id='source',
+                             start_s=0, duration_s=2, resources=[], parameters={})]}
+    with pytest.raises(ValueError, match=r'^[0-9]{4}_EXAMPLE_EXECUTION_FAILED: .*SOAP'):
+        compare(plan, {'success': False}, {}, {}, plan, {}, {}, {}, {})
 
 
 def test_first_saved_board_joins_the_sketch_without_replacing_personal_code(clients):

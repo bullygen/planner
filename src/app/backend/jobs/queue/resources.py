@@ -14,6 +14,7 @@ from aps_app.db.schema import (
     resource_quotas,
     resource_reservations,
 )
+from aps_app.jobs import CONTAINER_EXECUTORS, WORKER_EXECUTORS, executor_matches
 from planner.errors import PlannerError, error_code
 from planner.domain.content import digest, json_bytes
 
@@ -81,7 +82,7 @@ class ResourceStore:
         if not isinstance(pool_id, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}', pool_id):
             raise PlannerError('RESOURCE_POLICY_INVALID', 'Некорректный ID пула')
         values = validate_capacity(capacity)
-        if (executor not in (None, 'process', 'podman') or type(enabled) is not bool or type(expected_revision) is not int or expected_revision < 0
+        if (executor not in (None, 'process', *CONTAINER_EXECUTORS) or type(enabled) is not bool or type(expected_revision) is not int or expected_revision < 0
                 or not isinstance(kinds, (list, tuple)) or not kinds or set(kinds) - {'worker', 'trainer'}
                 or len(kinds) != len(set(kinds)) or environments is not None and
                 (not isinstance(environments, list) or any(not isinstance(item, str) or not re.fullmatch('[a-f0-9]{64}', item)
@@ -148,11 +149,20 @@ class ResourceStore:
                 return self._pool(row)
         raise PlannerError('RESOURCE_POOL_NOT_FOUND', 'Ресурсный пул не зарегистрирован')
 
+    def worker_pool(self, connection, pool_id, executor):
+        if executor not in WORKER_EXECUTORS:
+            raise PlannerError('JOB_EXECUTOR_INVALID', 'Неизвестный executor worker')
+        pool = self.select_pool(connection, pool_id)
+        expected = executor if executor in CONTAINER_EXECUTORS else 'process'
+        if pool and pool['executor'] != expected:
+            raise PlannerError('RESOURCE_EXECUTOR_MISMATCH', 'Режим worker не соответствует настроенному пулу')
+        return pool
+
     def admit(self, connection, job, kind, request):
         requested = {'cpu_count': request['cpu_count'], 'rss_bytes': request['rss_bytes'], 'max_jobs': 1}
         pools = [self._pool(row) for row in connection.execute(select(resource_pools)).mappings()]
         required = request.get('requirements', {}).get('executor')
-        compatible = [pool for pool in pools if kind in pool['kinds'] and (not required or pool['executor'] == required)]
+        compatible = [pool for pool in pools if kind in pool['kinds'] and executor_matches(required, pool['executor'])]
         if required and not compatible:
             raise PlannerError('RESOURCE_EXECUTOR_UNAVAILABLE', 'Для запроса не настроен совместимый изолированный пул')
         if pools and not any(all(value <= pool['capacity'][key] for key, value in requested.items()) for pool in compatible):
@@ -169,10 +179,10 @@ class ResourceStore:
             return {'code': '0929_PREVIOUS_EXECUTOR_NOT_STOPPED'}
         document = connection.execute(select(job_resource_requests.c.document).where(job_resource_requests.c.job_id == job['id'])).scalar_one_or_none()
         if document is None:
-            return {'code': '1052_RESOURCE_REQUEST_NOT_INDEXED'} if pool else None
+            return {'code': '1052_RESOURCE_REQUEST_NOT_INDEXED'} if pool or executor == 'docker' else None
         request = json.loads(document)
         required = request['requirements'].get('executor')
-        if required and (pool is None or pool['executor'] != required or executor != required):
+        if not executor_matches(required, executor) or (required and (pool is None or pool['executor'] != required)):
             return {'code': '1031_RESOURCE_EXECUTOR_UNAVAILABLE'}
         if pool is None:
             return None

@@ -4,6 +4,7 @@
 исследуемую цель. Все аппаратные параметры ниже являются явными учебными входами.
 """
 
+from planner.errors import PlannerError
 from planner.presets.tracking import (
     delivery_order, make_experiment, make_observing_system, make_pair_experiment, prepare_pointing,
     recording_cycles, shared_station_array,
@@ -137,18 +138,18 @@ def make_project(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=3
     # Станция ground-a обслуживает оба канала доставки.
     import ariadna_data
     if type(rounds) is not int or rounds < 2:
-        raise ValueError("Нужны скан калибратора и хотя бы один скан научной цели")
+        raise PlannerError("EXAMPLE_ROUNDS_INVALID", "Нужны скан калибратора и хотя бы один скан научной цели")
     if eop_path is None:
         eop_path = ariadna_data.catalogue_directory()/"EOPC04_14_IAU2000_62-now.cat"
     if file_refs is not None:
         if ephemeris_path is not None:
-            raise ValueError("Укажите один комплект входов ARIADNA")
+            raise PlannerError("EXAMPLE_FILE_SOURCE", "Укажите один комплект входов ARIADNA")
         files = {"file_refs":file_refs}
     else:
         files = {"ephemeris_path":str(Path(ephemeris_path).resolve(strict=True)),
                  "eop_path":str(Path(eop_path).resolve(strict=True))}
     if ground_mode not in ("none","separate","shared"):
-        raise ValueError("ground_mode должен быть none, separate или shared")
+        raise PlannerError("EXAMPLE_GROUND_MODE", "ground_mode должен быть none, separate или shared")
     # Две независимые орбиты, одна станция и по одной записи от каждого борта.
     items, world = shared_station_array(horizon_s=82. + 20. * (rounds - 1), ground_scan=False)
     recording_cycles(world, rounds=rounds, first_deadline_s=77., cycle_s=20.)

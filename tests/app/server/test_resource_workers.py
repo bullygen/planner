@@ -34,6 +34,41 @@ def context(database, tmp_path, monkeypatch):
     return store, jobs, job
 
 
+def test_docker_worker_requires_config_and_an_explicit_request(context):
+    from aps_app.adapters.cli import parser
+    store, jobs, job = context
+    jobs.queue.resources.configure_pool('isolated', executor='docker',
+        capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
+    args = parser().parse_args(['worker', '--executor', 'docker', '--pool', 'isolated'])
+    with pytest.raises(PlannerError, match='LAUNCH_CONFIG_REQUIRED'):
+        run_worker(store.root, once=True, executor=args.executor, pool_id=args.pool)
+    with pytest.raises(PlannerError, match='RESOURCE_EXECUTOR_MISMATCH'):
+        jobs.claim(job_id=job['id'], executor='podman', pool_id=args.pool)
+    assert jobs.claim(job_id=job['id'], executor='docker', pool_id=args.pool) is None
+    assert jobs.claim(job_id=job['id'], pool_id='local')['id'] == job['id']
+
+
+def test_docker_script_executor_is_pinned_by_the_server(monkeypatch):
+    from aps_app.jobs.execution.receipt import require_executor
+    from aps_app.scripts.operation import application_plugin
+    monkeypatch.delenv('APS_SCRIPT_EXECUTOR', raising=False)
+    assert application_plugin().operations[0][1].resource_requirements == {'executor': 'podman'}
+    monkeypatch.setenv('APS_SCRIPT_EXECUTOR', 'docker')
+    requirements = application_plugin().operations[0][1].resource_requirements
+    assert requirements == {'executor': 'docker'}
+    request = {'execution_requirements': requirements}
+    require_executor(request, 'docker')
+    for other in ('connected', 'offline-process', 'podman'):
+        with pytest.raises(PlannerError, match='ISOLATED_EXECUTOR_REQUIRED'):
+            require_executor(request, other)
+    for other in ({}, {'executor': 'podman'}):
+        with pytest.raises(PlannerError, match='ISOLATED_EXECUTOR_REQUIRED'):
+            require_executor({'execution_requirements': other}, 'docker')
+    monkeypatch.setenv('APS_SCRIPT_EXECUTOR', 'process')
+    with pytest.raises(PlannerError, match='EXECUTION_REQUIREMENTS_INVALID'):
+        application_plugin()
+
+
 def test_verified_migration_preserves_request_and_separate_worker_releases_capacity(context):
     import aps_app
     store, jobs, job = context

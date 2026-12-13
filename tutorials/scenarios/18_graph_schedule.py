@@ -4,6 +4,7 @@
 выборки и критерии сравнения. Малый CPU-опыт проверяет путь данных до L4.
 """
 
+from planner.errors import PlannerError
 from planner import World
 # RA и Dec в радианах из строк снимка IERS. Это направления фазовых центров;
 # поток, структура квазаров и чувствительность антенн из координат не выводятся.
@@ -25,7 +26,7 @@ def make_intent(ephemeris_path=None, eop_path=None, *, file_refs=None, seed=42, 
     """Подготовить физический вход без вычисления расписания или задержек."""
     # EOP для геометрии L2/L3 интерполируется на начало сеанса; L4 читает весь C04.
     if type(scan_count) is not int or scan_count < 1:
-        raise ValueError('Число сканов должно быть положительным целым')
+        raise PlannerError('EXAMPLE_SCAN_COUNT', 'Число сканов должно быть положительным целым')
     # Координаты трёх станций и четырёх источников каталожные. Часы и механика приводов учебные.
     objective = {'name':'ut1_uncertainty','source':'science','metric':'sigma_ut1_s','direction':'min','unit':'s'}
     scene, provenance = geodetic_network(STATIONS, DIRECTIONS, epoch=EPOCH,
@@ -70,7 +71,7 @@ def make_project(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
     """Разделить типы сеансов до рестартов. Повтор учителя не создаёт нового семейства."""
     from planner.domain import ScenarioGeneratorConfig
     if not 4 <= scans <= 12:
-        raise ValueError('Для программы требуется от 4 до 12 сканов')
+        raise PlannerError('EXAMPLE_SCAN_COUNT', 'Для программы требуется от 4 до 12 сканов')
     def session(order, cadence, settle, count):
         return make_intent(ephemeris_path,eop_path,file_refs=file_refs,source_order=order,
                            cadence_s=cadence,settle_s=settle,scan_count=count)
@@ -180,7 +181,7 @@ def main():
     name=args.project
     if args.ephemeris is None:
         if not store.project_path(name).is_dir() or args.scans is not None or args.eop is not None:
-            parser.error('Укажите --ephemeris для новой постановки или --project с уже сохранёнными входами')
+            parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите --ephemeris для новой постановки или --project с уже сохранёнными входами')))
         project=store.open(name)
         inputs = program_inputs(project, PROJECT_CODE, name='graph-schedule')
     else:

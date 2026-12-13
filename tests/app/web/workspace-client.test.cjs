@@ -114,9 +114,9 @@ test('binary project files stream to the IDE, pin the chosen input and protect l
   let prompt;
   const binary = await analysisScript({ ...window, showInputBox: async args => { prompt = args.prompt; return 'table'; } },
     { scriptInputs: async (_, job) => job ? {outputs:[{title:'Координаты', description:'Файл', size_bytes:20*1024**2}]} :
-      {runs:[{title:'Расчёт', job_id:'previous'}]} }, { files: { 'study.py': {} } });
+      {runs:[{title:'Расчёт', job_id:'previous'}], project_input_bytes:108*1024**2} }, { files: { 'study.py': {} } });
   assert.match(prompt, /input_path/);
-  assert.equal(binary.configuration.disk_bytes, 92 * 1024 ** 2);
+  assert.equal(binary.configuration.disk_bytes, 416 * 1024 ** 2);
   assert.equal(await series([]), 32);
   assert.equal(await series([108, 4]), 368);
   assert.equal(await series([108, 108]), 512);

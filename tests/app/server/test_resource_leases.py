@@ -24,11 +24,11 @@ def pool(queue, name='host', *, cpu=4, ram=400, count=4, **options):
     return queue.resources.configure_pool(name, capacity={'cpu_count': cpu, 'rss_bytes': ram, 'max_jobs': count}, **options)
 
 
-def submit(queue, *, cpu=2, ram=100, owner='user', project='project', kind='worker', indexed=True):
+def submit(queue, *, cpu=2, ram=100, owner='user', project='project', kind='worker', indexed=True, executor=None):
     identifier, stamp = uuid.uuid4().hex, datetime.now(UTC).isoformat()
     attributes = {'compute_budget': DEFAULT_LIMITS | {'cpu_count': cpu, 'rss_bytes': ram}}
     request = {'job_id': identifier, 'project_id': project, 'owner': owner, 'attributes': attributes,
-               'engine_digest': 'a' * 64, 'execution_requirements': {}}
+               'engine_digest': 'a' * 64, 'execution_requirements': {'executor': executor} if executor else {}}
     record = {'id': identifier, 'project_id': project, 'owner': owner, 'operation': 'run_pipeline', 'object_name': 'graph',
         'attributes': json_bytes(attributes).decode(), 'status': 'QUEUED', 'requested': None, 'token': None,
         'progress': '{}', 'error': None, 'created_at': stamp, 'updated_at': stamp,

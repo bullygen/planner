@@ -11,6 +11,7 @@ from aps_app.projects.catalogue.forms import form_schemas
 from planner.catalogue import catalogue_snapshot
 from aps_app.projects.catalogue.store import EnvironmentStore
 from aps_app.db.schema import resource_pools
+from aps_app.jobs import executor_matches
 from aps_app.jobs.queue.resource_policy import policy_status
 from aps_app.jobs.queue.resources import ResourceStore
 from aps_app.projects.access import encode, require
@@ -120,7 +121,7 @@ def install_routes(app, projects, authorize, json_body):
             if not pools:
                 return 'unconfigured'
             for pool in pools:
-                if pool['enabled'] and 'trainer' in pool['kinds'] and (not container or pool['executor'] == 'podman'):
+                if pool['enabled'] and 'trainer' in pool['kinds'] and executor_matches('podman' if container else None, pool['executor']):
                     if pool['environments'] is None or engine_digest in pool['environments']:
                         return 'configured'
             return 'no_match'

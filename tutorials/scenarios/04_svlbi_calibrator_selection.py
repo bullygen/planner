@@ -7,6 +7,7 @@
 """
 
 # Начальное состояние и механика радиотелескопа взяты из общей учебной модели SOAP.
+from planner.errors import PlannerError
 from planner.presets.spacecraft import build_spacecraft_input, resource_inputs, soap_configuration
 
 from planner.presets.interferometry import interferometer_session
@@ -145,13 +146,13 @@ def main(output, *, intent=None):
     search_method = "greedy" if intent is None else "auto"
     intent = build_calibration_input() if intent is None else intent.clone()
     if not intent.scenario.config.get("svlbi_calibration"):
-        raise ValueError("Пример требует каталог и контракты калибраторов")
+        raise PlannerError("EXAMPLE_CALIBRATOR_CATALOGUE", "Пример требует каталог и контракты калибраторов")
     project = MissionProject(name="svlbi-calibrator-selection")
     project.add_item(intent)
     planner = MissionPlanner(project)
     observer, _ = configured_science(planner.registry, intent.scenario)
     if observer is not None and intent.scenario.profile.observation != "visibility":
-        raise ValueError("Научная ветвь примера требует observation=visibility")
+        raise PlannerError("EXAMPLE_VISIBILITY_REQUIRED", "Научная ветвь примера требует observation=visibility")
     schedule = planner.schedule(intent, solver_method=search_method)
     receipt = {
         "status": schedule.status,

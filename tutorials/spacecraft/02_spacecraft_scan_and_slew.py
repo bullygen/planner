@@ -5,6 +5,7 @@ python tutorials/spacecraft/02_spacecraft_scan_and_slew.py [--output receipt.jso
 проверка не является приёмкой реального КА или научной чувствительности.
 """
 
+from planner.errors import error_code
 from planner.domain.simulation import native_result_view
 import argparse
 import json
@@ -427,12 +428,11 @@ def main():
         twin = RecordedNativeTwin()
         plan = GdsScheduler(spacecraft_twin=twin).plan(intent)
         if plan.status != "FEASIBLE":
-            raise RuntimeError(
-                {"case": name, "status": plan.status, "violations": [v.to_dict() for v in plan.violations]}
-            )
+            details = {"case": name, "status": plan.status, "violations": [v.to_dict() for v in plan.violations]}
+            raise RuntimeError(f"{error_code('EXAMPLE_INFEASIBLE')}: {details}")
         result = twin.simulate_nominal(plan)
         if not result.success:
-            raise RuntimeError("Final native rollout not confirmed")
+            raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: SOAP не подтвердил итоговое исполнение")
         science = SingleDishScienceEngine().infer(SingleDishObservationEngine().generate(result))
         receipts[name] = {
             "plan": plan.to_dict(),

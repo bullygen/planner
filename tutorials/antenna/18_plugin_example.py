@@ -107,7 +107,7 @@ class SummarizePlannedScans(ScenarioTask):
         require_checked(obj)
         values = mean_scan_duration(obj)
         if not values:
-            raise PlannerError('SCENARIO_INPUT', 'Нужно антенное расписание с выбором видов действий')
+            raise PlannerError('EXAMPLE_SCAN_SELECTION', 'Выберите антенное расписание и задайте planning_metrics.action_kinds')
         metrics = schedule_metrics(obj)
         return self.keep(DataProduct(name='planned-scans', format_id='example-antenna-summary-1.0',
             data={'mean_duration_s': values[METRIC][0],

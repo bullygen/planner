@@ -1,4 +1,4 @@
-"""Resolve server-owned volume IDs and compile the fixed rootless Podman invocation.
+"""Resolve server-owned volume IDs and compile a fixed container invocation.
 
 This module prepares a launch plan only. The controller authenticates requests
 and verifies kernel gates before allowing the container entrypoint to continue.
@@ -15,7 +15,10 @@ IMAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[a-f0-9]{64}')
 
 
 class LaunchPolicy:
-    def __init__(self, value):
+    def __init__(self, value, *, executor='podman'):
+        if executor not in {'podman', 'docker'}:
+            raise PlannerError('LAUNCH_POLICY_INVALID', 'Выберите Docker или Podman на узле запуска')
+        self.executor = executor
         if not isinstance(value, dict) or set(value) != {'format_id', 'volumes_root', 'images', 'profiles'} or value['format_id'] != 'aps-launch-policy-1.0':
             raise PlannerError('LAUNCH_POLICY_INVALID', 'Нужна политика launcher известной версии')
         root = Path(value['volumes_root'])
@@ -61,6 +64,9 @@ class LaunchPolicy:
         if type(uid) is not int or uid <= 0 or type(gid) is not int or gid < 0:
             raise PlannerError('LAUNCH_ROOTLESS_REQUIRED', 'Launcher должен работать от непривилегированного пользователя')
         name = f'{prefix}-{payload["job_id"]}-{payload["generation"]}'
+        if self.executor == 'docker':
+            from aps_app.launcher.docker import arguments
+            return image, name, arguments(name, payload, profile, uid, gid)
         arguments = ['podman', '--remote=false', 'create', '--name', name, '--pull=never', '--restart=no',
             '--log-driver=k8s-file', '--log-opt=max-size=1mb',
             '--network=' + network, '--pid=private', '--ipc=private', '--uts=private', '--cgroupns=private', '--cgroups=enabled',
@@ -77,8 +83,15 @@ class LaunchPolicy:
         limits = payload['limits']
         identity = attempt_identity(payload)
         volumes = {role: self._volume(payload['job_id'], payload['generation'], role) for role in ('input', 'workspace')}
-        arguments += ['--volume', f'{volumes["input"]}:/input:ro,Z', '--volume', f'{volumes["workspace"]}:/workspace:rw,Z',
-            '--workdir=/workspace', '--entrypoint=/opt/venv/bin/python',
+        docker = self.executor == 'docker'
+        if docker:
+            arguments += ['--mount', f'type=bind,src={volumes["input"]},dst=/input,readonly',
+                          '--mount', f'type=bind,src={volumes["workspace"]},dst=/workspace',
+                          '--entrypoint=/usr/bin/timeout', '--env', 'APS_SCRIPT_EXECUTOR=docker']
+        else:
+            arguments += ['--volume', f'{volumes["input"]}:/input:ro,Z', '--volume', f'{volumes["workspace"]}:/workspace:rw,Z',
+                          '--entrypoint=/opt/venv/bin/python']
+        arguments += ['--workdir=/workspace',
             '--label', f'aps.job_id={payload["job_id"]}', '--label', f'aps.generation={payload["generation"]}',
             '--label', f'aps.request_sha256={payload["request_sha256"]}', '--label', f'aps.launch_identity={identity}']
         environment = {'PATH': '/opt/venv/bin:/usr/bin:/bin', 'HOME': '/workspace/home', 'TMPDIR': '/tmp',
@@ -89,11 +102,14 @@ class LaunchPolicy:
             'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'CMAKE_BUILD_PARALLEL_LEVEL')})
         for key, value in environment.items():
             arguments.extend(['--env', f'{key}={value}'])
-        arguments.extend([image, '-I', '-B', '-m', 'aps_app.launcher.entrypoint', '--identity', identity,
+        arguments.append(image)
+        if docker:
+            arguments.extend(['-k', '2s', str(limits['wall_time_s']) + 's', '/opt/venv/bin/python'])
+        arguments.extend(['-I', '-B', '-m', 'aps_app.launcher.entrypoint', '--identity', identity,
             '--input', '/input', '--work', '/workspace/work', '--timeout', str(limits['wall_time_s'])])
         return {'format_id': 'aps-launch-plan-1.0', 'name': name, 'identity': identity, 'image': image, 'argv': arguments,
                 'volume_paths': {key: str(path) for key, path in volumes.items()}, 'limits': dict(limits),
                 'execution_status': 'NOT_STARTED', 'required_before_start': [
-                    'durable nonce/attempt admission', 'rootless namespace and delegated cgroup probes',
+                    'durable nonce/attempt admission', 'namespace and cgroup probes',
                     'image availability and installed-runtime check', 'input hash/fencing verification',
                     'supervised start/stop and verified stop receipt']}

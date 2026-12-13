@@ -5,6 +5,7 @@
 Координаты каталожные. Ошибки, механика приводов и prior в этом опыте учебные.
 """
 
+from planner.errors import PlannerError
 from planner import World
 # RA и Dec в радианах из строк снимка IERS. Это направления фазовых центров;
 # поток, структура квазаров и чувствительность антенн из координат не выводятся.
@@ -26,7 +27,7 @@ def make_intent(ephemeris_path=None, eop_path=None, *, file_refs=None, seed=42, 
     """Подготовить физический вход без вычисления расписания или задержек."""
     # EOP для геометрии L2/L3 интерполируется на начало сеанса; L4 читает весь C04.
     if type(scan_count) is not int or scan_count < 1:
-        raise ValueError('Число сканов должно быть положительным целым')
+        raise PlannerError('EXAMPLE_SCAN_COUNT', 'Число сканов должно быть положительным целым')
     # Координаты трёх станций и четырёх источников каталожные. Часы и механика приводов учебные.
     objective = {'name':'scheduled_time','source':'planning','metric':'scheduled_time_s','direction':'max','unit':'s'}
     scene, provenance = geodetic_network(STATIONS, DIRECTIONS, epoch=EPOCH,

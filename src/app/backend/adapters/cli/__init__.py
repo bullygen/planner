@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 
+from aps_app.jobs import WORKER_EXECUTORS
 from planner.storage.layout import default_root
 from planner.errors import PlannerError
 
@@ -31,9 +32,9 @@ def parser():
     worker.add_argument("--kind", choices=("worker", "trainer"), default="worker")
     worker.add_argument("--once", action="store_true")
     worker.add_argument('--pool', help='ID зарегистрированного ресурсного пула этого worker')
-    worker.add_argument('--executor', choices=('connected', 'offline-process', 'podman'), default='connected',
+    worker.add_argument('--executor', choices=WORKER_EXECUTORS, default='connected',
         help='offline-process: установленный локальный job без БД; только доверенный код, не sandbox')
-    worker.add_argument('--launcher-config', help='Серверный JSON profile/key/policy для podman executor')
+    worker.add_argument('--launcher-config', help='Серверная конфигурация запуска Podman или Docker в формате JSON')
     layout = sub.add_parser('storage-migrate', help='Перенести остановленное локальное хранилище в каталог --data-root')
     layout.add_argument('--source', required=True, type=Path)
     metadata_transfer = sub.add_parser('metadata-migrate', help='Проверить перенос SQLite в PostgreSQL из APS_DATABASE_URL')

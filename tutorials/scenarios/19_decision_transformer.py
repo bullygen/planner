@@ -67,7 +67,7 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
     """Скопировать измеренные обучающие последовательности и физические входы независимых сеансов."""
     if packet is not None:
         if source_root is not None:
-            raise ValueError('Выберите один источник входов опыта')
+            raise PlannerError('EXAMPLE_TRANSFER_SOURCE', 'Выберите один источник входов опыта')
         project=MissionProject.from_dict(json.loads(Path(packet).read_bytes()))
         for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES),
                                 ('network-world', 'experiment-system-1.0')):
@@ -77,7 +77,7 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
         corpus = project.get_item('training-trajectories')
         cases = project.get_item('transfer-holdouts')
         if not corpus.data.get('dataset_id') or corpus.data['dataset_id'] != cases.data.get('dataset_id'):
-            raise ValueError('Траектории и контрольные случаи должны ссылаться на один исходный набор S06')
+            raise PlannerError('EXAMPLE_TRANSFER_DATASET', 'Траектории и контрольные случаи должны ссылаться на один исходный набор S06')
         session = project.get_item('earth-rotation-session')
         if not isinstance(session, ExperimentIntent):
             raise PlannerError('INPUTS_REQUIRED', 'В пакете нужен сеанс earth-rotation-session типа ExperimentIntent')
@@ -86,10 +86,10 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
             raise PlannerError('INPUTS_REQUIRED', 'Для сеанса в пакете нужна модель задержек ARIADNA')
         pinned = references(science['delay_model'])
         if {key: ref.to_dict() for key, ref in pinned.items()} != file_refs:
-            raise ValueError('Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
+            raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
         return prepare_new_session(project)
     if source_root is None:
-        raise ValueError('Для создания входов передайте хранилище S06 или закреплённый пакет')
+        raise PlannerError('EXAMPLE_TRANSFER_SOURCE', 'Для создания входов передайте хранилище S06 или закреплённый пакет')
     store = ProjectStore(source_root)
     original = store.open(source_project)
     archive = TrainingArchive(store, original)
@@ -99,7 +99,7 @@ def make_project(*, source_root=None, source_project='s06-graph-transformer', fi
         holdouts=heldout_cases(archive, reader.materialize(bench))
     physical=original.get_item('earth-rotation-session').clone()
     if file_refs is not None and file_refs!=physical.scenario.to_dict()['config']['science']['delay_model']['file_refs']:
-        raise ValueError('Нужны те же версии файлов астрометрии, что и при разметке')
+        raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Нужны те же версии файлов астрометрии, что и при разметке')
     world=original.get_item('network-world').clone()
     project=MissionProject(name='return-conditioned-sessions')
     for item in (physical,world,corpus,holdouts):
@@ -180,7 +180,7 @@ def main():
         return
     store=ProjectStore(args.data_root); name=args.project
     if not store.project_path(name).is_dir() and args.source_root is None:
-        parser.error('Для нового проекта укажите --source-root с исходными траекториями')
+        parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для нового проекта укажите --source-root с исходными траекториями')))
     project=store.open(name) if store.project_path(name).exists() else store.create(name)
     if args.source_root:
         inputs=stage_inputs(store,name,args.source_root,args.source_project)

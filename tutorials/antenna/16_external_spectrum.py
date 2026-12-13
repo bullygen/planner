@@ -248,6 +248,7 @@ def example_planner(*, science=False):
 
 if __name__ == '__main__':
     import argparse
+    import sys
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--science', action='store_true')
     args = parser.parse_args()
@@ -256,4 +257,5 @@ if __name__ == '__main__':
     print({'feasible': evaluation.feasible, 'objectives': evaluation.objectives,
            'metrics': evaluation.science.metrics if evaluation.science is not None else None})
     if not evaluation.feasible:
+        print(PlannerError('EXAMPLE_INFEASIBLE', 'Проверьте нарушения в расписании опыта'), file=sys.stderr)
         raise SystemExit(2)

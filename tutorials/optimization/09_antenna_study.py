@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 
+from planner.errors import PlannerError
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.integration import EvaluationCache, Module, notebook_plugins
@@ -141,7 +142,7 @@ def optimize(intent, context):
     descending = config['algorithm'] == 'descending'
     if descending:
         if metric != 'settle':
-            raise ValueError('Остановка на первом успехе применима только к времени успокоения')
+            raise PlannerError('EXAMPLE_STOP_METRIC', 'Остановка на первом успехе применима только к времени успокоения')
         cases = sorted(cases, key=lambda x: x['settle_s'], reverse=True)
 
     def score(physical):
@@ -234,7 +235,7 @@ def main():
     source.add_argument('--cases', default=CASE_FILE, help='Файл проекта со списком вариантов JSON')
     args = parser.parse_args()
     if sum(bool(value) for value in (args.cases, args.plot_only, args.from_result)) > 1:
-        parser.error('Выберите один источник данных для запуска')
+        parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите один источник данных для запуска')))
     args.output.mkdir(parents=True, exist_ok=True)
     if args.plot_only or args.from_result:
         from planner.client.script import read_result
@@ -252,12 +253,12 @@ def main():
             from planner.client.script import input_path
             cases = json.loads(input_path(args.cases).read_bytes())
             if not isinstance(cases, list) or not cases or not all(isinstance(c, dict) and 'settle_s' in c for c in cases):
-                parser.error('Нужен непустой список вариантов с полем settle_s')
+                parser.error(str(PlannerError('EXAMPLE_STUDY_CASES', 'Нужен непустой список вариантов с полем settle_s')))
         limit = NOISE_LIMIT_JY if args.limit is None else args.limit
         result = run(args.output, cases, limit=limit, algorithm=args.algorithm, metric=args.metric or METRIC)
     case = args.case
     if case is not None and not 1 <= case <= len(result['trials']):
-        parser.error('Нет опыта с таким номером')
+        parser.error(str(PlannerError('EXAMPLE_STUDY_INDEX', f"Выберите номер опыта от 1 до {len(result['trials'])}")))
 
     if 'APS_SCRIPT_CONTEXT' in os.environ:
         outputs = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_bytes())['outputs']

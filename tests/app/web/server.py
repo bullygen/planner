@@ -22,11 +22,16 @@ def main():
     parser.add_argument('--no-worker', action='store_true')
     parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for scenario calculations')
     parser.add_argument('--script-environment', action='store_true')
+    parser.add_argument('--docker-image', help='Publish the installed environment for a separate local Docker script worker')
     parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
     parser.add_argument('--resume-hosted', action='store_true', help='Reopen the completed code-server/worker fixture')
     parser.add_argument('--ready-file', type=Path, help='Write this invocation’s loopback URL to a private file')
     parser.add_argument('--resume', action='store_true', help='Resume this fixture database without changing accounts, environments or policy')
     args = parser.parse_args()
+    if args.docker_image:
+        if not args.no_worker or args.script_environment:
+            parser.error('Use --docker-image with --no-worker, without the simulated script environment')
+        os.environ['APS_SCRIPT_EXECUTOR'] = 'docker'
     args.output.mkdir(parents=True, exist_ok=True)
     if args.resume_chat:
         if not (args.output / 'chat-answered.json').is_file():
@@ -55,17 +60,17 @@ def main():
     if not args.resume:
         app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
         app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
-    if args.script_environment and not (args.output / 'script-environment.json').exists():
+    if (args.script_environment or args.docker_image) and not (args.output / 'script-environment.json').exists():
         from aps_app.projects.catalogue.manifest import export_environment
         from aps_app.projects.catalogue.store import EnvironmentStore
 
         from planner import MissionPlanner
         from planner.domain import MissionProject
         with MissionPlanner(MissionProject(name='script-catalogue'), artifact_store=app.state.store) as planner:
-            manifest = export_environment(planner=planner, image_ref='example.invalid/aps@sha256:' + 'a' * 64)
-        EnvironmentStore(app.state.jobs.queue.database).publish('browser-script', manifest)
-        app.state.jobs.queue.resources.configure_pool('scripts', executor='podman',
-            capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
+            manifest = export_environment(planner=planner, image_ref=args.docker_image or 'example.invalid/aps@sha256:' + 'a' * 64)
+        EnvironmentStore(app.state.jobs.queue.database).publish('docker-local' if args.docker_image else 'browser-script', manifest)
+        app.state.jobs.queue.resources.configure_pool('scripts', executor='docker' if args.docker_image else 'podman',
+            capacity={'cpu_count': 1, 'rss_bytes': (1024 if args.docker_image else 512) * 1024**2, 'max_jobs': 1})
         if not args.no_worker or args.resume_hosted:
             app.state.jobs.queue.resources.configure_pool('browser-process', executor='process',
                 capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})

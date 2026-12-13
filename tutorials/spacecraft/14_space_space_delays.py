@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from planner.errors import PlannerError, error_code
 from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
@@ -156,7 +157,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     from planner.presets.spacecraft import example_direction
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     from planner.domain import Goals, ObservationGoal
-    from planner.errors import PlannerError
     from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
     from planner.physics.spacecraft.orientation import attitude_for_target
 
@@ -493,7 +493,8 @@ def run_experiment(planner, project, world):
 def delay_polynomials(planner, execution, *, ephemeris_path=None, eop_path=None, file_refs=None):
     """Прочитать сохранённые траектории двух бортов и получить станционные полиномы ARIADNA."""
     if not execution.success:
-        raise RuntimeError([row.to_dict() for row in execution.feedback.violations])
+        violations = [row.to_dict() for row in execution.feedback.violations]
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {violations}")
     configuration = {
         "engine": "ariadna",
         "stations": {},
@@ -536,7 +537,7 @@ def delays_from_bundle(bundle, execution_name, *, ephemeris_path=None, eop_path=
         project = store.import_bundle("delay-analysis", bundle)
         execution = project.get_item(execution_name)
         if not isinstance(execution, TwinRunResult):
-            raise ValueError(f"В проекте нет выбранного исполнения L3: {execution_name}")
+            raise PlannerError("SYSTEM_SCIENCE_EXECUTION_MISSING", f"В проекте нет выбранного исполнения L3: {execution_name}")
         refs = None
         if context:
             refs = {}
@@ -592,14 +593,14 @@ def main():
         args.project_bundle = Path(context["inputs"]["project_bundle"])
         args.output = Path(context["outputs"]["polynomials"])
     if bool(args.execution) != bool(args.project_bundle):
-        parser.error("Для сохранённого исполнения укажите и проект, и имя результата")
+        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Для сохранённого исполнения укажите и проект, и имя результата")))
     if args.nominal and (args.ephemeris or args.eop or args.execution):
-        parser.error("--nominal не использует научные файлы или сохранённое исполнение")
+        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "--nominal не использует научные файлы или сохранённое исполнение")))
     if args.run and not args.nominal and not context and (args.ephemeris is None or args.eop is None):
-        parser.error("--run требует --ephemeris и --eop")
+        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "--run требует --ephemeris и --eop")))
     if args.execution:
         if not args.run:
-            parser.error("Для расчёта по сохранённому исполнению добавьте --run")
+            parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Для расчёта по сохранённому исполнению добавьте --run")))
         execution, polynomials, baseline = delays_from_bundle(args.project_bundle, args.execution,
             ephemeris_path=args.ephemeris, eop_path=args.eop, context=context)
     else:

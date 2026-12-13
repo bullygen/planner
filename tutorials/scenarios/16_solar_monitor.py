@@ -4,6 +4,7 @@
 SOAP по собственным ограничениям и оба боковых прибора — по ориентации их креплений.
 """
 
+from planner.errors import PlannerError
 from planner.presets.tracking import (
     delivery_order, make_experiment, make_observing_system, make_pair_experiment, prepare_pointing,
     recording_cycles, shared_station_array,
@@ -112,7 +113,7 @@ def make_project(*, rounds=5):
     from planner.physics.spacecraft.orientation import attitude_for_target
     from planner.physics.astrometry.geometry import times
     if type(rounds) is not int or rounds<2:
-        raise ValueError("Программе необходимы хотя бы два цикла")
+        raise PlannerError("EXAMPLE_ROUNDS_INVALID", "Программе необходимы хотя бы два цикла")
     # Один приёмный пункт обслуживает установленные на разных бортах радиометры.
     models, system = shared_station_array(horizon_s=82. + 20. * (rounds - 1), ground_scan=False)
     first, second, ground = models

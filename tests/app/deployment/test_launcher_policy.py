@@ -83,3 +83,32 @@ def test_key_permissions_and_symlinks_are_checked(tmp_path):
     link.symlink_to(key)
     with pytest.raises(PlannerError, match='LAUNCH_KEY_INVALID'):
         load_key(link)
+
+
+def test_docker_uses_only_two_mounts_and_limits_every_attempt(policy, request_payload):
+    rules = LaunchPolicy(policy, executor='docker')
+    plan = rules.plan(request_payload, uid=1000, gid=1000)
+    args = plan['argv']
+    assert args[:4] == ['docker', '--context', 'default', 'create']
+    assert args.count('--mount') == 2 and '--volume' not in args
+    assert {f"type=bind,src={plan['volume_paths']['input']},dst=/input,readonly",
+            f"type=bind,src={plan['volume_paths']['workspace']},dst=/workspace",
+            '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
+            '--pull=never', '1000:1000', 'APS_SCRIPT_EXECUTOR=docker'} <= set(args)
+    assert args[args.index('--memory')+1] == args[args.index('--memory-swap')+1]
+    assert args[args.index('--cgroup-parent')+1] == 'apsjob' + plan['identity'] + '.slice'
+    assert args[args.index(plan['image'])+1:][:3] == ['-k', '2s', '30s']
+    assert 'docker.sock' not in ' '.join(args)
+    with pytest.raises(PlannerError, match='LAUNCH_ROOTLESS_REQUIRED'):
+        rules.plan(request_payload, uid=0, gid=0)
+
+
+def test_docker_retains_counters_only_for_its_attempt():
+    from pathlib import Path
+    from aps_app.launcher.docker import DockerDriver
+
+    group = Path('/sys/fs/cgroup/apsjob123.slice')
+    proof = {'cgroup': str(group / 'docker-test.scope')}
+    assert DockerDriver._accounting_group(proof, '123') == group
+    with pytest.raises(PlannerError, match='LAUNCH_CGROUP_INVALID'):
+        DockerDriver().usage({'kernel': proof, 'identity': 'unrelated'})

@@ -28,7 +28,7 @@ def read_limits(root, limits):
         'cpu_quota_us': quota, 'cpu_period_us': period}
 
 
-def inspect_kernel(pid, limits):
+def inspect_kernel(pid, limits, *, docker=False):
     if type(pid) is not int or pid <= 1:
         raise PlannerError('LAUNCH_PID_INVALID', 'Нет подтверждённого PID контейнера')
     try:
@@ -36,12 +36,16 @@ def inspect_kernel(pid, limits):
         start_ticks = int((process / 'stat').read_text().rsplit(')', 1)[1].split()[19])
         root = cgroup_path(pid)
         namespaces = {}
-        for name in ('pid', 'user', 'mnt', 'net'):
+        for name in (('pid', 'mnt', 'net', 'ipc', 'uts') if docker else ('pid', 'user', 'mnt', 'net')):
             current, child = Path('/proc/self/ns') / name, process / 'ns' / name
             if current.stat().st_ino == child.stat().st_ino:
                 raise PlannerError('LAUNCH_NAMESPACE_UNCONFIRMED', f'Контейнер разделяет namespace хоста: {name}')
             namespaces[name] = child.stat().st_ino
         status = dict(line.split(':', 1) for line in (process / 'status').read_text().splitlines() if ':' in line)
+        if docker:
+            import os
+            if os.getuid() == 0 or set(status['Uid'].split()) != {str(os.getuid())} or int(status['Seccomp']) != 2:
+                raise PlannerError('LAUNCH_PRIVILEGES_UNCONFIRMED', 'Проверьте UID и профиль seccomp контейнера Docker')
         if status.get('NoNewPrivs', '').strip() != '1' or int(status['CapEff'].strip(), 16) != 0 or int(status['CapBnd'].strip(), 16) != 0:
             raise PlannerError('LAUNCH_PRIVILEGES_UNCONFIRMED', 'Не подтверждены no-new-privileges и drop capabilities')
         result = {'method': 'linux-cgroup-v2-proc', 'pid': pid, 'start_ticks': start_ticks,

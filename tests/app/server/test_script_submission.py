@@ -107,6 +107,9 @@ Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('s
     assert accepted['status'] == 'accepted', accepted
     assert service.apply_script(project, 'owner', ws['id'], **args) == accepted
     page = service.script_inputs(project, 'owner', ws['id'], limit=1)
+    from planner.domain.jobs import artifact_references
+    snapshot = service.projects.read(project, 'work', 'owner')['project']
+    assert page['project_input_bytes'] == sum(ref.size_bytes for ref in artifact_references(snapshot)) > 0
     assert page['runs'][0]['job_id'] == b and page['next_offset'] == 1
     assert service.script_inputs(project, 'owner', ws['id'], offset=1)['runs'][0]['job_id'] == a
     assert [o['step'] for o in service.script_inputs(project, 'owner', ws['id'], job_id=a)['outputs']] == ['project']

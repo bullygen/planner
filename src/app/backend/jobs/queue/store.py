@@ -151,13 +151,9 @@ class SQLQueueStore:
     def claim(self, *, kind='worker', job_id=None, pool_id=None, executor='connected'):
         if kind not in {'worker', 'trainer'}:
             raise PlannerError('JOB_KIND_INVALID', 'Неизвестная очередь вычислений')
-        if executor not in {'connected', 'offline-process', 'podman'}:
-            raise PlannerError('JOB_EXECUTOR_INVALID', 'Неизвестный executor worker')
         with self.database.transaction(write=True) as connection:
             self.resources.lock(connection)
-            pool = self.resources.select_pool(connection, pool_id)
-            if pool and pool['executor'] != ('podman' if executor == 'podman' else 'process'):
-                raise PlannerError('RESOURCE_EXECUTOR_MISMATCH', 'Режим worker не соответствует настроенному пулу')
+            pool = self.resources.worker_pool(connection, pool_id, executor)
             query = select(jobs, job_execution.c.execution_kind).join(job_execution, jobs.c.id == job_execution.c.job_id).outerjoin(
                 resource_waits, jobs.c.id == resource_waits.c.job_id).where(
                 jobs.c.status.in_(['QUEUED', 'WAITING_RESOURCE']), job_execution.c.execution_kind == kind).order_by(

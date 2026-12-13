@@ -5,8 +5,10 @@
 получает production status, размер набора не достаточен для научной приёмки.
 """
 import argparse
+import sys
 import json
 from planner import MissionPlanner
+from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline, training_pipeline
 from planner.storage.local_project_store import ProjectStore
 
@@ -110,6 +112,7 @@ def main():
     store.save(project.name, project)
     if result.failed:
         print(json.dumps({'failed_steps': result.failed, 'project_path': str(store.project_path(project.name))}, ensure_ascii=False))
+        print(PlannerError('SCENARIO_RUN_FAILED', 'Проверьте первый незавершённый шаг в failed_steps'), file=sys.stderr)
         raise SystemExit(2)
     entry = result.output
     print(json.dumps({'result': entry.name, 'type': type(entry).__name__, 'state': entry.state, 'project_path': str(store.project_path(project.name))}, ensure_ascii=False, indent=2))

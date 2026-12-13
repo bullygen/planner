@@ -157,10 +157,12 @@ def example_planner():
 
 
 if __name__ == '__main__':
+    import sys
     planner, intent = example_planner()
     result = planner.evaluate(intent)
     print({'feasible': result.feasible, 'science': result.science,
            'starts_s': [action.start_s for action in result.schedule.actions],
            'assignment': result.schedule.diagnostics['assignment']})
     if not result.feasible:
+        print(PlannerError('EXAMPLE_INFEASIBLE', 'Проверьте нарушения в расписании опыта'), file=sys.stderr)
         raise SystemExit(2)

@@ -45,6 +45,48 @@ try {
     await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
     await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
     await page.getByRole('button', { name: 'Документация', exact: true }).click();
+    const navigation = page.locator('.reference-navigation');
+    const search = page.getByLabel('Поиск по справке');
+    const matches = navigation.locator('li button');
+    const more = navigation.getByRole('button', { name: 'Показать ещё', exact: true });
+    const reader = page.locator('.reference-reader');
+    const follow = name => reader.getByRole('link', { name, exact: true }).click();
+    const appBook = () => navigation.getByRole('button', { name: 'Руководство приложения' }).click();
+    async function experiment() {
+      await appBook();
+      await follow('Соберите мир и подключите модели');
+      await expect(reader.locator('> .subtle')).toHaveText('docs/app/guide/experiment.md');
+    }
+    await experiment();
+    await search.fill('planner');
+    await expect(matches).toHaveCount(30);
+    const count = Number((await navigation.locator(':scope > small').innerText()).split(':').at(-1));
+    assert.ok(count > 30);
+    const cycles = reader.getByRole('link', { name: 'трёх циклов S05' });
+    assert.deepEqual({ nextPage: await more.isVisible(), newTab: await cycles.getAttribute('target') },
+      { nextPage: true, newTab: null });
+    for (let offset = 30; offset < count; offset += 30) {
+      await more.click();
+      await expect(matches).toHaveCount(Math.min(count, offset + 30));
+    }
+    await expect(more).toHaveCount(0);
+    assert.equal(new Set(await matches.locator('small').allTextContents()).size, count);
+    await search.fill('09_system_downlink.py');
+    await expect(matches).not.toHaveCount(count);
+    await expect(matches.filter({hasText: 'tutorials/scenarios/09_system_downlink.py'})).toHaveCount(1);
+    await search.fill('');
+    await cycles.click();
+    await expect(reader.getByRole('heading', { name: 'Запись, контакт и подтверждение доставки' })).toBeInViewport();
+    await experiment();
+    await follow('наземного наблюдателя S09');
+    await expect(reader.getByRole('heading', { name: 'Наземный наблюдатель и пункт приёма' })).toBeInViewport();
+    await appBook();
+    await follow('Установка и работа сервера');
+    await follow('Профили, HTTPS и резервная копия');
+    await expect(reader.getByRole('heading', { name: 'Изолированные профили local и server' })).toBeInViewport();
+    await follow('Проверка установки');
+    await expect(reader.locator('h1')).toHaveText('Проверка установки');
+    assert.equal(context.pages().length, 1);
     await page.getByRole('button', { name: 'Руководство planner', exact: true }).click();
     await expect(page.locator('.reference-reader h1')).toHaveText('Библиотека planner');
     await page.getByRole('link', { name: 'примера Python API', exact: true }).click();

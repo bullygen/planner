@@ -28,7 +28,7 @@ class ContainerExecutor:
             raise PlannerError('LAUNCH_PROFILE_UNAVAILABLE', 'Профиль coordinator не зарегистрирован launcher')
 
     @classmethod
-    def from_config(cls, path):
+    def from_config(cls, path, *, executor='podman'):
         from aps_app.launcher.policy import LaunchPolicy
         value = bounded_json(Path(path), 65536)
         common = {'format_id', 'policy', 'key_file', 'profile_id'}
@@ -37,15 +37,21 @@ class ContainerExecutor:
                 or any(not isinstance(value[key], str) or not Path(value[key]).is_absolute()
                        for key in ('policy', 'key_file', 'socket' if 'socket' in value else 'state'))):
             raise PlannerError('LAUNCH_CONFIG_INVALID', 'Нужна серверная конфигурация launcher с абсолютными путями')
-        policy, key = LaunchPolicy(bounded_json(Path(value['policy']), 1024**2)), load_key(value['key_file'])
+        policy = LaunchPolicy(bounded_json(Path(value['policy']), 1024**2), executor=executor)
+        key = load_key(value['key_file'])
         if 'socket' in value:
+            if executor == 'docker':
+                raise PlannerError('LAUNCH_CONFIG_INVALID', 'Для Docker задайте локальный каталог state')
             from aps_app.launcher.protocol.socket_transport import SocketLauncher
             launcher = SocketLauncher(policy, key, value['socket'])
         else:
             from aps_app.launcher.controller import Launcher
-            from aps_app.launcher.podman import PodmanDriver
             from aps_app.launcher.store import LaunchStore
-            launcher = Launcher(policy, LaunchStore(value['state']), PodmanDriver(), key)
+            if executor == 'docker':
+                from aps_app.launcher.docker import DockerDriver as Driver
+            else:
+                from aps_app.launcher.podman import PodmanDriver as Driver
+            launcher = Launcher(policy, LaunchStore(value['state']), Driver(), key)
         return cls(launcher, profile_id=value['profile_id'])
 
     def call(self, binding, action):

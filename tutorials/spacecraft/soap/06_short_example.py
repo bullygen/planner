@@ -150,11 +150,12 @@ def temporary_adapter(*, with_inputs=False):
     возвращённые пути результатов действительны только внутри блока with.
     """
     runtime = soap_installation_root()
+    from planner.errors import error_code
     from planner.storage.layout import default_root
     from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
     inputs = catalogue_root(default_root()) / "Files"
     if with_inputs and not inputs.is_dir():
-        raise FileNotFoundError(f"Отсутствуют научные входы SOAP: {inputs}")
+        raise FileNotFoundError(f"{error_code('EXAMPLE_SOAP_INPUTS_MISSING')}: Отсутствуют научные входы SOAP: {inputs}")
     with TemporaryDirectory(prefix="soap-api-example-") as temporary:
         data_root = Path(temporary)
         if with_inputs:

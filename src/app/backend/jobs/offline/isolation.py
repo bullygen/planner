@@ -21,9 +21,16 @@ def validate_container(input_root, identity):
     if gate.stat().st_size > 4096 or json.loads(gate.read_text()) != {'format_id': 'aps-launch-gate-1.0', 'identity': identity}:
         raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Нет согласованного разрешения launcher')
     mappings = [tuple(int(item) for item in line.split()) for line in Path('/proc/self/uid_map').read_text().splitlines()]
-    if (os.geteuid() == 0 or mappings == [(0, 0, 4294967295)]
+    docker = os.environ.get('APS_SCRIPT_EXECUTOR') == 'docker'
+    if docker:
+        status = dict(line.split(':', 1) for line in Path('/proc/self/status').read_text().splitlines() if ':' in line)
+        if (root != Path('/input') or not Path('/.dockerenv').exists()
+                or int(status['NoNewPrivs']) != 1 or int(status['CapBnd'], 16) != 0
+                or int(status['Seccomp']) != 2 or set(os.listdir('/sys/class/net')) != {'lo'}):
+            raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Проверьте изоляцию сети и процесса Docker')
+    if (os.geteuid() == 0 or (not docker and mappings == [(0, 0, 4294967295)])
             or not os.statvfs(root).f_flag & os.ST_RDONLY or not os.statvfs('/').f_flag & os.ST_RDONLY):
-        raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Нужны rootless namespace и read-only root/input mounts')
+        raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Нужны непривилегированный процесс и доступ к корню и входам только для чтения')
 
 
 @contextmanager
@@ -37,7 +44,9 @@ def container_scope(input_root, identity):
 
 
 def executor_kind():
-    return 'podman' if _container.get() else 'offline-process'
+    if not _container.get():
+        return 'offline-process'
+    return 'docker' if os.environ.get('APS_SCRIPT_EXECUTOR') == 'docker' else 'podman'
 
 
 @contextmanager

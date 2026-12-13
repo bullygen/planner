@@ -225,3 +225,37 @@ def test_incomplete_previous_cpu_accounting_cannot_reset_budget_on_resume(rig):
     with pytest.raises(PlannerError, match='JOB_USAGE_UNCONFIRMED'):
         supervise_job(store, jobs, job, executor='podman', container_executor=executor)
     assert runtime.starts == 0 and reserved(jobs) == 0
+
+
+def test_docker_worker_config_selects_its_own_driver(tmp_path):
+    import json
+    from aps_app.jobs.offline.container_executor import ContainerExecutor
+
+    key = tmp_path / 'key'
+    key.write_text('ab' * 32)
+    key.chmod(0o600)
+    policy = tmp_path / 'policy'
+    policy.write_text(json.dumps({'format_id': 'aps-launch-policy-1.0', 'volumes_root': str(tmp_path / 'job'),
+        'profiles': {'cpu': {'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'pids': 128, 'wall_time_s': 60,
+                              'tmpfs_bytes': 64 * 1024**2}}, 'images': {'b' * 64: 'example@sha256:' + 'c' * 64}}))
+    config = tmp_path / 'config'
+    config.write_text(json.dumps({'format_id': 'aps-coordinator-launcher-1.0', 'key_file': str(key),
+        'policy': str(policy), 'profile_id': 'cpu', 'state': str(tmp_path / 'state')}))
+    executor = ContainerExecutor.from_config(config, executor='docker')
+    from aps_app.launcher.docker import DockerDriver
+    assert isinstance(executor.launcher.driver, DockerDriver)
+    assert executor.launcher.policy.executor == 'docker'
+
+
+def test_container_checks_executor_before_preparing_input(rig, monkeypatch):
+    store, jobs, job, executor, runtime = rig
+    original = jobs.read_request
+
+    def request(*args, **kwargs):
+        value = original(*args, **kwargs)
+        return value | {'execution_requirements': {'executor': 'docker'}}
+
+    monkeypatch.setattr(jobs, 'read_request', request)
+    with pytest.raises(PlannerError, match='ISOLATED_EXECUTOR_REQUIRED'):
+        supervise_job(store, jobs, job, executor='podman', container_executor=executor)
+    assert runtime.plan is None and reserved(jobs) == 0

@@ -113,7 +113,7 @@ class JobManager:
             attributes['compute_budget'] = resolve_limits(requested, data_root=self.store.root, kind=kind)
             from aps_app.jobs.execution.receipt import admit_requirements
             admit_requirements(requirements, attributes['compute_budget'])
-            if requirements.get('executor') == 'podman' and (selected_environment is None or not selected_environment[1].get('image_ref')):
+            if 'executor' in requirements and (selected_environment is None or not selected_environment[1].get('image_ref')):
                 raise PlannerError('LAUNCH_ENVIRONMENT_REQUIRED', 'Изолированный job требует выбранное окружение с закреплённым образом')
             # Reject an impossible policy request before creating a run directory.
             # The queue repeats admission transactionally when it records the job.

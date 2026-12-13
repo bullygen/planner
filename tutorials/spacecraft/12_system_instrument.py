@@ -7,6 +7,7 @@
 """
 
 import argparse
+from planner.errors import error_code
 from planner import MissionPlanner
 from planner.domain import Goals, MissionProject
 from planner.plugins.experiment.composition import compose_experiment
@@ -414,8 +415,12 @@ def main():
         print("Подготовлена задача:", program.name, "из состава", system.name)
         return
     result = planner.evaluate(program, repair_limit=0)
-    if not result.feasible or result.twin is None or (not result.twin.success):
-        raise RuntimeError([v.to_dict() for v in result.schedule.violations])
+    if not result.feasible:
+        violations = [v.to_dict() for v in result.schedule.violations]
+        raise RuntimeError(f"{error_code('EXAMPLE_INFEASIBLE')}: {violations}")
+    if result.twin is None or not result.twin.success:
+        violations = [v.to_dict() for v in result.twin.feedback.violations] if result.twin else []
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: Нет подтверждения L3. {violations}")
     print("Подтверждённые действия:", [(a.goal_id, a.duration_s) for a in result.twin.executed_actions])
     print("Содержимое накопителей, byte:", result.twin.final_state["resources"]["storage_used_bytes"])
     print("Научная генерация включена:", result.science is not None)

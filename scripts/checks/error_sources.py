@@ -38,8 +38,47 @@ def _names(node, *, part=False):
             yield node.lineno, value
 
 
-def _python(path):
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), filename=str(path))):
+def _numbered_message(message):
+    # Keep argparse exit status and the native RuntimeError and OSError types.
+    if isinstance(message, ast.JoinedStr) and message.values:
+        message = message.values[0]
+        if isinstance(message, ast.FormattedValue):
+            message = message.value
+    if isinstance(message, ast.Constant) and isinstance(message.value, str):
+        return bool(re.match(_NUMBERED + r':\s', message.value))
+    if isinstance(message, ast.Call) and getattr(message.func, 'id', '') == 'str' and message.args:
+        message = message.args[0]
+    return (isinstance(message, ast.Call) and getattr(message.func, 'id', '') in {'PlannerError', 'error_code'}
+            and bool(message.args) and isinstance(message.args[0], ast.Constant))
+
+
+def _tutorial_messages(tree):
+    # A local rejection handled by the solver is not itself a public diagnostic.
+    caught = {inner for block in ast.walk(tree) if isinstance(block, ast.Try)
+              for handler in block.handlers if isinstance(handler.type, ast.Name)
+              for statement in block.body for inner in ast.walk(statement)
+              if isinstance(inner, ast.Raise) and isinstance(inner.exc, ast.Call)
+              and getattr(inner.exc.func, 'id', '') == handler.type.id}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node not in caught:
+            call = node.exc
+            if getattr(call.func, 'id', '') not in {'ValueError', 'RuntimeError', 'FileNotFoundError', 'FileExistsError'}:
+                continue
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'error' and (
+                isinstance(node.func.value, ast.Name) and node.func.value.id == 'parser'):
+            call = node
+        else:
+            continue
+        if not call.args or not _numbered_message(call.args[0]):
+            yield node.lineno
+
+
+def _python(path, *, tutorial=False):
+    tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+    if tutorial:
+        for line in _tutorial_messages(tree):
+            yield line, None, True
+    for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             token = _TOKEN.match(node.value)
             if token:
@@ -97,6 +136,9 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
 
     def check(path, records):
         for line, name, direct in records:
+            if name is None:
+                missing.add((path.relative_to(root), line, 'Укажите код отказа через PlannerError или error_code'))
+                continue
             if name in numbered or not direct and name in symbols:
                 continue
             reason = 'нужен ' + symbols[name] if name in symbols else 'нет такого кода в справочнике'
@@ -105,7 +147,7 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
     for directory in _PYTHON:
         for path in (root / directory).rglob('*.py'):
             if 'build' not in path.relative_to(root).parts:
-                check(path, _python(path))
+                check(path, _python(path, tutorial=directory == 'tutorials'))
     soap = root / _SOAP / 'soap_adapter/STATUS_CODES.md'
     if soap.is_file():
         check(soap, _soap(soap))

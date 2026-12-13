@@ -92,6 +92,49 @@ reply = {'code': '511_INPUT_INVALID'}
     check_sources(tmp_path, catalogue)
 
 
+def test_tutorial_errors_require_a_registered_prefix(tmp_path):
+    import pytest
+    from scripts.checks.error_sources import check_sources
+
+    lesson = tmp_path / 'tutorials' / 'lesson.py'
+    lesson.parent.mkdir()
+    catalogue = ['0013_INPUT_INVALID']
+    lesson.write_text("""raise ValueError('Укажите длительность')
+parser.error('Выберите режим')
+raise RuntimeError('9999_NO_SUCH_CODE: ошибка')
+raise FileExistsError(path)
+""")
+    with pytest.raises(ValueError) as rejected:
+        check_sources(tmp_path, catalogue)
+    for line in range(1, 5):
+        assert f'tutorials/lesson.py:{line}:' in str(rejected.value)
+    lesson.write_text("""try:
+    if invalid:
+        raise ValueError('unavailable')
+except ValueError:
+    return_value = {'code': '0013_INPUT_INVALID'}
+parser.error(str(PlannerError('INPUT_INVALID', 'Выберите режим')))
+raise RuntimeError(f"{error_code('INPUT_INVALID')}: {failed}")
+""")
+    check_sources(tmp_path, catalogue)
+
+
+def test_project_input_conflict_has_a_code_and_does_not_add_pending_models():
+    import pytest
+    from planner.client.project_inputs import add_project_inputs
+    from planner.domain import MissionProject, DataProduct
+
+    current = MissionProject(name='current')
+    current.add_item(DataProduct(name='shared', format_id='demo', data={'x': 1}))
+    supplied = MissionProject(name='supplied')
+    supplied.add_item(DataProduct(name='pending', format_id='demo', data={}))
+    supplied.add_item(DataProduct(name='shared', format_id='demo', data={'x': 2}))
+    with pytest.raises(PlannerError, match='1271_SOURCE_INPUT_CONFLICT') as error:
+        add_project_inputs(current, supplied)
+    assert error.value.details['object_name'] == 'shared'
+    assert current.get_item('pending') is None
+
+
 def test_error_numbers_append_in_name_order_and_invalid_edits_leave_files_intact(tmp_path):
     import pytest
     from scripts.checks.error_catalogue import synchronize

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import planner
 from aps_app import PACKAGE_ROOT
+from aps_app.jobs import CONTAINER_EXECUTORS
 from aps_app.jobs.compute_budget import ProcessMonitor, resolve_limits
 from aps_app.jobs.job_manager import JobManager
 from planner.errors import PlannerError
@@ -89,7 +90,7 @@ def supervise_job(store, jobs, current, *, executor='connected', container_execu
     try:
         with ClaimKeeper(jobs, current, directory) as keeper:
             try:
-                if executor == 'podman':
+                if executor in CONTAINER_EXECUTORS:
                     from aps_app.jobs.offline.container_worker import supervise_container
                     return supervise_container(store, jobs, current, keeper, lifecycle, container_executor)
                 return _supervise_job(store, jobs, current, executor=executor, lifecycle=lifecycle, keeper=keeper)
@@ -115,7 +116,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     if reconcile_completion(store, jobs, current, request=request):
         return
     if (directory / 'container-claim.json').exists():
-        raise PlannerError('LAUNCH_EXECUTOR_REQUIRED', 'Контейнерное задание возобновляется только через podman executor')
+        raise PlannerError('LAUNCH_EXECUTOR_REQUIRED', 'Для возобновления задания нужен контейнерный исполнитель')
     require_retry_safe(directory)
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
@@ -241,14 +242,14 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
     """Worker не делает fork живого MSB graph; child заново открывает immutable snapshot."""
     store, stopping = ProjectStore(data_root), False
     container_executor = None
-    if executor == 'podman':
+    if executor in CONTAINER_EXECUTORS:
         if launcher_config is None:
-            raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для podman worker нужна конфигурация launcher')
+            raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для контейнерного исполнителя нужна конфигурация запуска')
         from aps_app.jobs.offline.container_executor import ContainerExecutor
-        container_executor = ContainerExecutor.from_config(launcher_config)
+        container_executor = ContainerExecutor.from_config(launcher_config, executor=executor)
     jobs = JobManager(store)
     with jobs.queue.database.transaction() as connection:
-        selected_pool = jobs.queue.resources.select_pool(connection, pool_id)
+        selected_pool = jobs.queue.resources.worker_pool(connection, pool_id, executor)
     pool_id = selected_pool['id'] if selected_pool else None
     current = None
 

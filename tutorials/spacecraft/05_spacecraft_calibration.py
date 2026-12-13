@@ -1,9 +1,10 @@
-"""Spacecraft: 20-min point, native slew, calibration, L4 execution mask.
+"""Check the 20-minute spacecraft observation, the slew, the calibration and the L4 execution mask.
 
 Калибратор и измерения синтетические. Проверяется исполнение цепочки SOAP;
 достигнутая ошибка потока/фазы не оценивается без модели приёмника и шума.
 """
 
+from planner.errors import error_code
 from planner.domain.simulation import native_result_view
 import argparse
 import json
@@ -432,7 +433,7 @@ def reuse_calibrated_plan(source, project):
         or not dataset.records
         or (not all((record["calibration_executed"] for record in dataset.records)))
     ):
-        raise RuntimeError("Повторно вставленная калибровочная цепочка не подтверждена")
+        raise RuntimeError(f"{error_code('EXAMPLE_CALIBRATION_UNCONFIRMED')}: Повторно вставленная калибровочная цепочка не подтверждена")
     for item in (block, checked, execution, dataset):
         project.add_item(item)
     return {
@@ -475,7 +476,7 @@ def main():
         )
     require_checked(evaluation.schedule)
     if not evaluation.feasible or not evaluation.twin.success:
-        raise RuntimeError("Калибровочная цепочка не подтверждена L3")
+        raise RuntimeError(f"{error_code('EXAMPLE_CALIBRATION_UNCONFIRMED')}: Калибровочная цепочка не подтверждена L3")
     result = {
         "status": evaluation.schedule.status,
         "twin_success": evaluation.twin.success,

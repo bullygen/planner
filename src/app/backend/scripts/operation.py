@@ -10,6 +10,7 @@ import time
 from dataclasses import replace
 
 from aps_app import __version__
+from aps_app.jobs import CONTAINER_EXECUTORS
 from aps_app.projects.code.preparation.generator_inputs import verify
 from aps_app.jobs.offline.bundle import regular_path, verify_reference
 from aps_app.jobs.offline.isolation import script_context
@@ -95,7 +96,7 @@ class RunScript(PlannerOperation):
         environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR',
             'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'CUDA_VISIBLE_DEVICES') if key in os.environ}
         environment.update(value['environment'])
-        environment.update(APS_JOB_ID=context['job_id'], APS_SCRIPT_CONTEXT=str(root / 'context.json'),
+        environment.update(HOME=str(root), APS_JOB_ID=context['job_id'], APS_SCRIPT_CONTEXT=str(root / 'context.json'),
                            PYTHONDONTWRITEBYTECODE='1', MPLCONFIGDIR=str(root / 'matplotlib'))
         process = subprocess.Popen([sys.executable, '-I', '-B', '-u', '-m', 'aps_app.scripts.child',
             '--context', str(root / 'context.json')], cwd=outputs, env=environment,
@@ -154,10 +155,13 @@ def application_plugin():
     base = next((item for item in planning_contracts() if item.operation == 'run_script'), None)
     if base is None or not hasattr(OperationDescriptor, 'execution_requirements'):
         raise PlannerError('PLUGIN_CORE_INTERFACE_UNSUPPORTED', 'Установите planner wheel из той же поставки, что aps-app с RunScript')
+    executor = os.environ.get('APS_SCRIPT_EXECUTOR', 'podman')
+    if executor not in CONTAINER_EXECUTORS:
+        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Для APS_SCRIPT_EXECUTOR укажите podman или docker')
     descriptor = replace(base, provider_id='aps.scripts', provider_version=__version__,
         schema_id='aps.scripts/run_script/1.0', request_validator=validate_declared_code,
         result_validator=validate_result,
-        resource_requirements={'executor': 'podman'}, requirements_provider=requirements,
+        resource_requirements={'executor': executor}, requirements_provider=requirements,
         capabilities={'standalone_job': True, 'collector_validation': True},
         presentation={'title': 'Пользовательская программа', 'group': 'code', 'render_hints': ['json']})
     return ApplicationPlugin(name='aps.scripts', version=__version__, operations=((RunScript, descriptor),))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -16,17 +16,25 @@ type ReferenceDocument = ReferenceEntry & { content: string; project_entry_file?
 export function ReferenceNavigation({ project, query, onSelect }: {
   project: string; query: string; onSelect: (target: ReferenceTarget) => void;
 }) {
-  const result = useQuery({ queryKey: ['reference-search', project, query], enabled: query.length >= 2,
-    queryFn: () => request<{ entries: ReferenceEntry[]; total: number }>(projectUrl(project) + '/reference?limit=30&query=' + encodeURIComponent(query)) });
+  const result = useInfiniteQuery({
+    queryKey: ['reference-search', project, query], enabled: query.length >= 2, initialPageParam: 0,
+    queryFn: ({ pageParam }) => request<{ entries: ReferenceEntry[]; total: number; offset: number }>(
+      projectUrl(project) + '/reference?' + new URLSearchParams({ limit: '30', offset: String(pageParam), query })),
+    getNextPageParam: page => {
+      const next = page.offset + page.entries.length;
+      return next < page.total && page.entries.length ? next : undefined;
+    },
+  });
   return <section className="reference-navigation"><h3>Руководства и примеры</h3>
     <button onClick={() => onSelect({ id: 'docs/planner/README.md' })}>Руководство planner</button>
     <button onClick={() => onSelect({ id: 'docs/planner/TUTORIALS.md' })}>Туториалы planner</button>
     <button onClick={() => onSelect({ id: 'docs/app/README.md' })}>Руководство приложения</button>
     {query.length >= 2 && <>
       {result.error && <p role="alert">{String(result.error)}</p>}
-      {result.data && <small>В руководствах и исходниках: {result.data.total}</small>}
-      <ul>{result.data?.entries.map(row => <li key={row.id}><button onClick={() => onSelect({ id: row.id })}>
+      {result.data && <small>В руководствах и исходниках: {result.data.pages[0].total}</small>}
+      <ul>{result.data?.pages.flatMap(page => page.entries).map(row => <li key={row.id}><button onClick={() => onSelect({ id: row.id })}>
         {row.title}<small>{row.book}, {row.id}</small></button></li>)}</ul>
+      {result.hasNextPage && <button disabled={result.isFetching} onClick={() => void result.fetchNextPage()}>Показать ещё</button>}
     </>}
   </section>;
 }
@@ -67,6 +75,13 @@ function TutorialCopy({project, branch, graph, tutorial}: {
   </div>;
 }
 
+function referenceLink(links: ReferenceDocument['links'], href: string) {
+  // Markdown encodes Cyrillic headings. The manifest keeps the author's original address.
+  if (Object.hasOwn(links, href)) return links[href];
+  try { return links[decodeURI(href)]; }
+  catch { return undefined; }
+}
+
 export function ReferenceReader({ project, branch, graph, target, onSelect, onClose }: {
   project: string; branch:Branch; graph:string; target: ReferenceTarget; onSelect: (target: ReferenceTarget) => void; onClose: () => void;
 }) {
@@ -81,7 +96,7 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
       if (element && root.current?.contains(element)) element.scrollIntoView();
     }, 0);
     return () => clearTimeout(timer);
-  }, [document.data, target.id, target.fragment]);
+  }, [document.data, target]);
   if (document.error) return <section className="knowledge-article"><button onClick={onClose}>К статьям проекта</button>
     <p role="alert">{String(document.error)}</p></section>;
   if (!document.data) return <section className="knowledge-article"><p role="status">Загрузка руководства…</p></section>;
@@ -94,7 +109,7 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
     {value.kind === 'markdown' ? <div className="markdown-preview"><Markdown skipHtml
       remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeSlug, { prefix: 'reference-' }], [rehypeKatex, { output: 'mathml' }]]}
       components={{ a: ({ href, children, ...props }) => {
-        const link = href ? value.links[href] : undefined;
+        const link = href ? referenceLink(value.links, href) : undefined;
         if (link?.kind === 'reference' && link.id) return <a {...props} href={'#' + (link.fragment ?? '')}
           onClick={event => { event.preventDefault(); onSelect({ id: link.id!, fragment: link.fragment }); }}>{children}</a>;
         if (link?.kind === 'unavailable') return <span className="unbundled-reference" title={'Источник вне этой поставки: ' + (link.id ?? link.href)}>{children}</span>;

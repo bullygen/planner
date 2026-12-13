@@ -41,9 +41,11 @@ def usage_snapshot(claim, receipt):
 
 def supervise_container(store, jobs, job, keeper, lifecycle, executor):
     if executor is None:
-        raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для podman worker нужна серверная конфигурация launcher')
+        raise PlannerError('LAUNCH_CONFIG_REQUIRED', 'Для запуска контейнера задайте конфигурацию на сервере')
     directory = store.project_path(job['project_id']) / 'runs' / job['id']
     request = jobs.read_request(job, control=keeper.check)
+    from aps_app.jobs.execution.receipt import require_executor
+    require_executor(request, executor.launcher.policy.executor)
     if reconcile_completion(store, jobs, job, request=request):
         return
     require_retry_safe(directory)

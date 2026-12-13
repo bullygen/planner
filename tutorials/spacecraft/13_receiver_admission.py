@@ -7,6 +7,7 @@
 
 import argparse
 from copy import deepcopy
+from planner.errors import error_code
 from planner import MissionPlanner
 from planner.domain import Action, MissionProject, ObservationGoal, ScheduleCandidate
 from planner.plugins.science.astrometry.trajectories import trajectory_product
@@ -445,7 +446,8 @@ def run_example():
     )
     preliminary = planner.simulate(planner.check(plan))
     if not preliminary.success:
-        raise RuntimeError([v.to_dict() for v in preliminary.feedback.violations])
+        violations = [v.to_dict() for v in preliminary.feedback.violations]
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {violations}")
     ground_plan, _ = make_ground_request(preliminary)
     station = ground_plan.scenario.config["stations"][0]
     mount = {
@@ -507,7 +509,8 @@ def run_example():
     checked = planner.check(plan)
     body = planner.simulate(checked)
     if not body.success:
-        raise RuntimeError([v.to_dict() for v in body.feedback.violations])
+        violations = [v.to_dict() for v in body.feedback.violations]
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {violations}")
     orbit = trajectory_from_execution(body, max_gap_s=1.0)
     track = trajectory_product("sender-trajectory", orbit)
     planner.project.add_item(track)
@@ -524,7 +527,8 @@ def run_example():
     planner.project.add_item(permission)
     final = planner.simulate(planner.check(checked, inputs={station["station_id"]: permission.name}))
     if not final.success:
-        raise RuntimeError([v.to_dict() for v in final.feedback.violations])
+        violations = [v.to_dict() for v in final.feedback.violations]
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {violations}")
     state = final.final_state["resources"]
     sent = sum((sum(row["sent_bytes"]) for row in final.telemetry if "sent_bytes" in row))
     stored = sum(state["storage_used_bytes"])

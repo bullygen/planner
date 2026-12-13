@@ -6,6 +6,7 @@
 
 import argparse
 import json
+from planner.errors import error_code
 from planner.client.project_inputs import apply_input_versions, preparation_context, write_prepared_inputs
 from copy import deepcopy
 from planner import MissionPlanner
@@ -788,15 +789,18 @@ def main():
         return
     with MissionPlanner(project) as planner:
         checked, execution, transfers = run_experiment(planner, project)
-    if checked.status != "FEASIBLE" or not execution.success:
-        raise RuntimeError([v.to_dict() for v in checked.violations])
+    if checked.status != "FEASIBLE":
+        violations = [v.to_dict() for v in checked.violations] or execution.feedback
+        raise RuntimeError(f"{error_code('EXAMPLE_INFEASIBLE')}: {violations}")
+    if not execution.success:
+        raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {execution.feedback}")
     # Объём трафика относится к станциям. Полноту продукта и момент его получения
     # смотрим отдельно в квитанциях конечных получателей.
     print("Передано через станции, byte:", received_bytes_by_station(execution))
     print("Доставка:", transfers)
     incomplete = {name: receipt["status"] for name, receipt in transfers.items() if receipt["status"] != "DELIVERED"}
     if incomplete:
-        raise RuntimeError(f"Незавершённая доставка: {incomplete}")
+        raise RuntimeError(f"{error_code('EXAMPLE_DELIVERY_INCOMPLETE')}: Незавершённая доставка: {incomplete}")
     print("Научный L4 выключен")
 
 

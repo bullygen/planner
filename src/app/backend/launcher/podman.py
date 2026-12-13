@@ -126,7 +126,7 @@ class PodmanDriver:
 
     def stopped(self, record, snapshot):
         if snapshot['running'] or snapshot['pid'] != 0 or snapshot['status'] not in {'exited', 'stopped', 'created'}:
-            raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'Podman не подтвердил остановку')
+            raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'Служба не подтвердила остановку контейнера')
         if snapshot['status'] == 'created':
             if record['phase'] != 'STOPPING':
                 raise PlannerError('LAUNCH_STOP_UNCONFIRMED', 'Созданный контейнер ещё не выведен из обращения')

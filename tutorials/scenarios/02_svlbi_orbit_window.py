@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 from tempfile import mkdtemp
+from planner.errors import error_code
 from planner.storage.layout import default_root
 from planner.plugins.twin.spacecraft.soap_storage import catalogue_root
 import warnings
@@ -193,7 +194,7 @@ def main(args):
             end_offset_s=search[1],
         )
         if not windows:
-            raise RuntimeError("Нет окон в заданном интервале и при данном пороге")
+            raise RuntimeError(f"{error_code('EXAMPLE_ORBIT_WINDOW_EMPTY')}: Нет окон в заданном интервале и при данном пороге")
         chosen = windows[args.candidate_index]
         epoch = orbit.epoch + TimeDelta(chosen["start_offset_s"], format="sec")
         epoch.precision = 6
@@ -251,7 +252,7 @@ def main(args):
         evidence["native"] = result.to_dict()
         args.output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2))
         if not result.ok:
-            raise RuntimeError([i.to_dict() for i in result.issues])
+            raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {[i.to_dict() for i in result.issues]}")
         table = parse_table(Path(result.artifacts["ephemeris"]))
         origin = parse_timestamp(epoch_utc)
         offsets = np.array([(t - origin).total_seconds() for t in table.timestamps])
@@ -270,7 +271,7 @@ def main(args):
         }
         args.output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2))
         if error_m > 0.01 or speed_error > 1e-5 or abs(offsets[-1] - args.window_s) > 1e-5:
-            raise RuntimeError("Native орбита не совпадает с подготовленной таблицей")
+            raise RuntimeError(f"{error_code('EXAMPLE_ORBIT_MISMATCH')}: Орбита SOAP не совпадает с подготовленной таблицей")
     print(
         json.dumps(
             {key: evidence.get(key) for key in ("candidate_count", "epoch_utc", "selected", "comparison")},

@@ -170,10 +170,12 @@ async function analysisScript(window, client, workspace, receive) {
     { placeHolder: 'Файл анализа из проекта', ignoreFocusOut: true });
   if (!selected) return;
   const results = Object.create(null), inputs = Object.create(null), sizes = new Map();
+  let projectBytes = 0;
   async function pick(job) {
     let offset = 0;
     for (;;) {
       const page = await client.scriptInputs(offset, job);
+      if (!job) projectBytes = page.project_input_bytes ?? 0;
       const rows = job ? page.outputs : [...(page.manual_schedules ?? []), ...page.runs];
       const items = distinctTitles(rows, job ? 'Результат' : 'Расчёт').map(row => ({
         label: row.title, row, description: job ? readableName(row.description, '') :
@@ -226,7 +228,7 @@ async function analysisScript(window, client, workspace, receive) {
     results[alias] = manual_schedule ? { manual_schedule, revision } : { job_id, revision, step, variant };
     sizes.set(alias, output.row.size_bytes ?? 0);
   }
-  const inputBytes = [...sizes.values()].reduce((total, size) => total + size, 0);
+  const inputBytes = [...sizes.values()].reduce((total, size) => total + size, projectBytes);
   const configuration = { files: [selected.file], entrypoint: selected.file, inputs, results,
     outputs: { report: { path: 'report.json', media_type: 'application/json', max_bytes: 1024 ** 2, json_schema: true } },
     argv: [], environment: {}, seed: 42, network: 'none', log_bytes: 1024 ** 2,

@@ -65,3 +65,19 @@ def test_display_cases_row_break_is_not_an_inline_math_delimiter():
     equation = '\n$$\n' + r'\dot E=\begin{cases}x,&x\ge0,\\(x-y)/\eta,&x<0.\end{cases}' + '\n$$\n'
     assert rules.math_format_errors(equation) == []
     assert rules.math_format_errors(r'Используйте \(x+y\) внутри строки.')
+
+
+def test_antenna_report_distinguishes_empty_scans_from_missing_action_selection():
+    from runpy import run_path
+    from planner.domain import ScheduleCandidate
+    from planner.errors import PlannerError
+    from planner.plugins.scheduler.checker import check_schedule
+
+    lesson = run_path(str(rules.ROOT / 'tutorials/antenna/18_plugin_example.py'))
+    intent = lesson['build_antenna_input'](scan_count=0)
+    plan = ScheduleCandidate(name='empty', scenario=intent.scenario, goals=intent.goals)
+    assert lesson['mean_scan_duration'](plan)[lesson['METRIC']] == (None, 's')
+    del plan.scenario.config['planning_metrics']
+    checked = check_schedule(plan)
+    with pytest.raises(PlannerError, match=r'^[0-9]{4}_EXAMPLE_SCAN_SELECTION: .*action_kinds'):
+        lesson['SummarizePlannedScans'](None).execute(checked, {})

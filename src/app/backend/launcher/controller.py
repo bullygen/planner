@@ -40,7 +40,7 @@ class Launcher:
             self.driver.create(plan)
             snapshot = self.driver.inspect(plan, None)
             if snapshot is None:
-                raise PlannerError('LAUNCH_CREATE_UNCERTAIN', 'Podman не подтвердил созданный контейнер')
+                raise PlannerError('LAUNCH_CREATE_UNCERTAIN', 'Служба не подтвердила создание контейнера')
         record = self._bind(record, snapshot)
         if record['phase'] in {'ADMITTED', 'CREATING', 'CREATED'}:
             if snapshot['status'] != 'created':

@@ -6,6 +6,7 @@ python tutorials/spacecraft/06_spacecraft_spectral_survey.py --output build/cert
 L4 подтверждает экспозиции, не спектральную чувствительность реального прибора.
 """
 
+from planner.errors import PlannerError, error_code
 from planner.domain.simulation import native_result_view
 import argparse
 import json
@@ -230,7 +231,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     from planner.presets.spacecraft import example_direction
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     from planner.domain import Goals, ObservationGoal
-    from planner.errors import PlannerError
     from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
     from planner.physics.spacecraft.orientation import attitude_for_target
 
@@ -426,7 +426,7 @@ class NativeSurveyRecorder:
             link.symlink_to(inputs, target_is_directory=True)
         except FileExistsError:
             if not link.is_symlink() or link.resolve() != inputs:
-                raise ValueError("Представление таблиц в каталоге кэша SOAP изменилось")
+                raise PlannerError("EXAMPLE_SOAP_CACHE", "Представление таблиц в каталоге кэша SOAP изменилось")
         self.simulator = CachedSoapSimulator(SoapSimulator(data_root=native, auto_update=False), cache_directory)
         self.twin, self.probes, self.progress_path = (SoapTwin(self.simulator), [], progress_path)
 
@@ -456,7 +456,7 @@ def main(output, *, cache_directory=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     progress_path = output.with_suffix(".probes.jsonl")
     if progress_path.exists():
-        raise FileExistsError(f"Сохраните прежний журнал или выберите другой output: {progress_path}")
+        raise FileExistsError(f"{error_code('FILE_EXISTS')}: Сохраните прежний журнал или выберите другой output: {progress_path}")
     mission, survey = build_survey_input()
     cache_directory = cache_directory or output.parent / "survey-soap-cache"
     recorder = NativeSurveyRecorder(progress_path, cache_directory)
