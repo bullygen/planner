@@ -107,6 +107,30 @@ def test_unsealed_block_requires_real_check_and_preserves_relative_starts(mode):
         assert [a.start_s for a in planner.simulate(checked).executed_actions]==[60.,85.]
 
 
+def test_preview_binds_rules_once_per_plan_and_checks_each_start():
+    from unittest.mock import patch
+    from planner.domain import formula_constraints as hard, preferences as soft
+
+    value = intent(2)
+    value.scenario.config['constraints'] = [
+        rule(goal_ids=['scan-0'], source='1 / (1 + abs(start - 3))'),
+        dict(name='limit', kind='hard', expression=dict(kind='formula', goal_ids=['scan-1'], source='start >= 5'))]
+    original = plan(value, [3., 7.])
+    before = original.to_dict()
+    change = dict(action_id='scan-0', patch={'start_s': 4.})
+    with (patch.object(hard, 'bind_formula', wraps=hard.bind_formula) as mandatory,
+          patch.object(soft, 'bind_preference', wraps=soft.bind_preference) as preferred,
+          patch.object(hard, 'evaluate_expression', wraps=hard.evaluate_expression) as predicate,
+          patch.object(soft, 'evaluate_expression', wraps=soft.evaluate_expression) as score):
+        report = authoring.preview_reschedule(original, action_id='scan-0', changes=[change])
+    starts = {s['start_s']: s for s in report['starts']}
+    assert report['original']['suitability'] == 1 and starts[4]['suitability'] == .5
+    assert not starts[5]['conflicts'] and starts[6]['conflicts']
+    assert original.to_dict() == before
+    assert len(starts) == 10 and predicate.call_count == score.call_count == 11
+    assert (mandatory.call_count, preferred.call_count) == (2, 2)
+
+
 def test_add_missing_goal_keeps_its_physics_and_detects_conflicts_before_repair():
     value = intent(2)
     value.scenario.config['constraints'] = [rule(goal_ids=['scan-1'], source='1 / (1 + abs(start - 4))')]

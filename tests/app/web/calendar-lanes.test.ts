@@ -22,78 +22,75 @@ test('moving an action preserves its key and distinguishes simultaneous manoeuvr
   assert.equal(activityStyle('Ведение_'+ 'a'.repeat(64)).short,'Ведение');
 });
 
+function slot(id:string,kind:string,actor:string,start_s:number,duration_s:number) {
+  return {id,kind,goal:id,resources:[actor],start_s,duration_s,start_utc:'',target:null,locked:false};
+}
+
+function checkRows({rows,bars}:ReturnType<typeof calendarLanes>,actors:string[],lanes:number[],drives:number[]=[]) {
+  assert.deepEqual(rows.map(r=>r.actor),actors);
+  assert.deepEqual(bars.map(b=>b.y),lanes);
+  assert.deepEqual(rows.flatMap((r,i)=>r.drive?[i]:[]),drives);
+}
+
 test('an adjacent service and scan share a lane; an overlapping edit gets its own lane',()=>{
-  const actions=[{id:'service',resources:['spacecraft'],start_s:20,duration_s:2},
-    {id:'scan',resources:['spacecraft','antenna'],start_s:22,duration_s:10}];
+  const actions=[slot('service','service_scan','spacecraft',20,2),
+    {...slot('scan','expose','spacecraft',22,10),resources:['spacecraft','antenna']}];
   const base=calendarLanes(actions,{},false);
-  assert.deepEqual(base.rows,['spacecraft','antenna']);
-  assert.equal(base.assigned.get('spacecraft')?.get('scan'),0);
+  checkRows(base,['spacecraft','antenna'],[0,0,1]);
   const edit=calendarLanes(actions,{scan:{start_s:21,duration_s:10}},true);
-  assert.deepEqual(edit.rows,['Обзор','spacecraft','spacecraft','antenna']);
-  assert.equal(edit.assigned.get('spacecraft')?.get('scan'),2);
-  assert.equal(edit.assigned.get('antenna')?.get('scan'),3);
+  checkRows(edit,['Обзор','spacecraft','spacecraft','antenna'],[1,2,3]);
+  assert.equal(calendarLanes([{...actions[0],resources:[]}],{},false).rows[0].actor,'Без ресурса');
 });
 
 test('declared antenna motion and two overlapping transmissions keep selectable rows in any input order',()=>{
-  const intervals = [
-    {id:'follow',mode:'mount_track',start_s:8,duration_s:9},
-    {id:'a',mode:'transmit',start_s:8,duration_s:4},
-    {id:'b',mode:'transmit',start_s:9,duration_s:5},
-    {id:'c',mode:'transmit',start_s:12,duration_s:3},
-  ].map(slot=>({...slot,resources:['tx']}));
+  const intervals = [slot('follow','mount_track','tx',8,9),slot('a','transmit','tx',8,4),
+    slot('b','transmit','tx',9,5),slot('c','transmit','tx',12,3)];
   for(const slots of [intervals,intervals.toReversed()]){
-    const {assigned,motionRows,contactLabels}=calendarLanes(slots,{},false);
-    const rows=assigned.get('tx')!;
-    assert.deepEqual(['a','b','c','follow'].map(k=>rows.get(k)),[0,1,0,2]);
-    assert.deepEqual([...motionRows],[2]);
-    assert.deepEqual([...contactLabels],[[0,'Передача (TX)'],[1,'Передача (TX)']]);
+    const layout=calendarLanes(slots,{},false);
+    const {bars,rows}=layout;
+    checkRows(layout,['tx','tx','tx'],slots===intervals?[2,0,1,0]:[0,1,0,2],[2]);
+    assert.deepEqual(bars.map(b=>b.activity.parent),slots.map(s=>s.id));
+    assert.deepEqual(rows.map(row=>row.bars.map(b=>b.activity.parent)),[['a','c'],['b'],['follow']]);
+    assert.deepEqual(rows.map(r=>r.contact),['Передача (TX)','Передача (TX)',undefined]);
   }
 });
 
 test('concurrent transmitter contacts and drive intervals have stable, separately selectable lanes',()=>{
-  const slot=(id:string,start_s:number,duration_s:number,motion=false)=>({id,resources:['radio'],start_s,duration_s,motion});
-  const slots=[slot('tx-2',20,2),slot('track-1',2,5,true),slot('tx-1',5,2),slot('track-2',17,5,true),slot('acquire',0,2,true)];
-  const lanes=calendarLanes(slots,{},false);
-  const y=lanes.assigned.get('radio')!;
-  assert.deepEqual(lanes.rows,['radio','radio']);
-  assert.deepEqual([...lanes.motionRows],[1]);
-  for(const id of ['tx-1','tx-2']) assert.equal(y.get(id),0);
-  for(const id of ['acquire','track-1','track-2']) assert.equal(y.get(id),1);
-  const adjacent=calendarLanes([slot('track',0,5,true),slot('tx',5,2)],{},false);
-  assert.deepEqual(adjacent.rows,['radio']);
-  assert.equal(adjacent.motionRows.size,0);
+  const slots=[slot('tx-2','transmit','radio',20,2),slot('tx-1','transmit','radio',5,2)];
+  const drive=(action_id:string,start_s:number,duration_s:number)=>({action_id,start_s,duration_s,actor:'radio',
+    mode:'track',basis:'mount_trace',target:'A',scan_start_s:5});
+  const traces=[drive('tx-1',2,5),drive('tx-2',17,5),drive('tx-1',0,2)];
+  const lanes=calendarLanes(slots,{},false,new Set(),{},traces);
+  checkRows(lanes,['radio','radio'],[0,0,1,1,1],[1]);
+  const adjacent=calendarLanes(slots,{},false,new Set(),{},[drive('tx-1',0,5)]);
+  checkRows(adjacent,['radio'],[0,0,0]);
+  const changes={'tx-1':{start_s:6,duration_s:2}};
+  const moved=calendarLanes(slots,changes,false,new Set(),{},traces);
+  assert.deepEqual(moved.bars.map(b=>[b.activity.parent,b.draft]),[['tx-2',false],['tx-1',true],['tx-2',false]]);
+  assert.equal(calendarLanes([],changes,false,new Set(),{},traces).bars.length,1);
 });
 
 test('hiding a drive keeps both transmissions, the receiver and the other drive selectable',()=>{
-  const slots=[
-    {id:'tx:contact',resources:['a'],mode:'transmit'},
-    {id:'rx:contact',resources:['ground'],mode:'receive'},
-    {id:'drive:contact',resources:['a'],mode:'mount_track',motion:true},
-    {id:'tx:other',resources:['b'],mode:'transmit'},
-    {id:'drive:other',resources:['b'],mode:'mount_track'},
-  ].map(item=>({...item,start_s:10,duration_s:8}));
-  const body={id:'keep',resources:['body'],role:'spacecraft',mode:'hold',start_s:10,duration_s:8};
+  const slots=[slot('tx:contact','transmit','a',10,8),slot('rx:contact','receive','ground',10,8),
+    slot('drive:contact','mount_track','a',10,8),slot('tx:other','transmit','b',10,8),slot('drive:other','mount_track','b',10,8)];
+  const body={...slot('keep','hold','body',10,8),activities:[{actor:'body',role:'spacecraft',mode:'hold',basis:'plan'}]};
   assert.equal(calendarLanes([body],{},false,new Set(),{body:'КА-1'}).choices[0].title,'Ориентация, КА-1');
   const labels={a:'Антенна',b:'Антенна',ground:'Станция'};
   const hidden=new Set(['drive:a']);
   const filtered=calendarLanes(slots,{},false,hidden,labels);
-  assert.equal(filtered.assigned.get('a')?.has('drive:contact'),false);
-  assert.deepEqual(filtered.rows,['a','ground','b','b']);
-  assert.equal(filtered.assigned.get('a')?.get('tx:contact'),0);
-  assert.equal(filtered.contactLabels.get(0),'Передача (TX)');
-  assert.equal(filtered.assigned.get('ground')?.get('rx:contact'),1);
-  assert.equal(filtered.assigned.get('b')?.get('drive:other'),3);
-  assert.deepEqual([...filtered.motionRows],[3]);
+  checkRows(filtered,['a','ground','b','b'],[0,1,2,3],[3]);
+  assert.deepEqual(filtered.bars.map(b=>b.activity.parent),['tx:contact','rx:contact','tx:other','drive:other']);
+  assert.equal(filtered.rows[0].contact,'Передача (TX)');
   assert.deepEqual(filtered.choices.filter(x=>x.title.startsWith('Привод')).map(x=>x.title),
     ['Привод, Антенна','Привод, Антенна (2)']);
   const afterMove=calendarLanes(slots.toReversed(),{'tx:contact':{start_s:20,duration_s:8}},true,hidden,labels);
   assert.deepEqual(afterMove.choices,filtered.choices);
-  assert.equal(afterMove.assigned.get('a')?.has('drive:contact'),false);
+  assert.equal(afterMove.bars.some(b=>b.activity.parent==='drive:contact'),false);
   assert.deepEqual(calendarLanes([slots[2]],{},false,hidden,labels).rows,[]);
   const allHidden=calendarLanes(slots,{},false,new Set(filtered.choices.map(x=>x.id)),labels);
   assert.deepEqual(allHidden.rows,[]);
   assert.deepEqual(allHidden.choices,filtered.choices);
-  assert.equal(calendarLanes(slots,{},false).assigned.get('a')?.get('drive:contact'),1);
+  assert.equal(calendarLanes(slots,{},false).bars[2].y,1);
 });
 
 test('drag snaps the start to the L2 grid and keeps the optimized exposure unless resized',()=>{

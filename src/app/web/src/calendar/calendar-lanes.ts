@@ -2,8 +2,11 @@ import {distinctTitles, readableName} from '../presentation.ts';
 
 // Intervals are half-open. Adjacent actions may share a lane, intersecting drafts need separate lanes.
 type Interval = {start_s:number;duration_s:number};
-type Action = Interval & {id:string;resources:string[];mode?:string;role?:string;motion?:boolean};
-type Entry = {id:string;interval:Interval;motion:boolean;mode?:string};
+export type LaneAction = Interval & {id:string;resources:string[];kind:string;activities?:Activity[];target_label?:string;
+  target:string|null;goal:string;start_utc:string;locked:boolean;block_id?:string|null};
+export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
+type Bar = {key:string;activity:PickedActivity;action?:LaneAction;start:number;duration:number;motion:boolean;draft:boolean;y:number};
+type Row = {actor:string;bars:Bar[];drive:boolean;contact?:string};
 const driveModes = new Set(['mount_acquire','mount_track','track','slew','settle','hold','scan_motion','stabilize','stop','dump']);
 const laneNames = {attitude:'Ориентация',drive:'Привод',transmit:'Передача (TX)',receive:'Приём (RX)',action:'Действия'};
 
@@ -13,68 +16,73 @@ export function dragInterval(before:Interval,left:number,right:number,step:numbe
   return {start_s:Math.max(0,snap(left)),duration_s:moved?before.duration_s:Math.max(step,snap(right-left))};
 }
 
-function simultaneousMotion(entries:Entry[]) {
+function simultaneousMotion(entries:Bar[]) {
   let actionEnd = -Infinity, motionEnd = -Infinity;
-  for (const {interval, motion} of entries) {
-    const end = interval.start_s + interval.duration_s;
-    if (interval.start_s < (motion ? actionEnd : motionEnd)) return true;
-    if (motion) motionEnd = Math.max(motionEnd, end);
-    else actionEnd = Math.max(actionEnd, end);
+  for (const {start,duration,motion} of entries) {
+    if (start < (motion ? actionEnd : motionEnd)) return true;
+    if (motion) motionEnd = Math.max(motionEnd, start+duration);
+    else actionEnd = Math.max(actionEnd, start+duration);
   }
   return false;
 }
 
-export function calendarLanes(actions:Action[], edits:Record<string,Interval>, overview:boolean,
-  hidden:ReadonlySet<string>=new Set(), labels:Record<string,string>={}) {
-  const ids = (resources:string[]) => resources.length ? [...new Set(resources)] : ['Без ресурса'];
-  const rows:string[] = overview ? ['Обзор'] : [];
-  const motionRows = new Set<number>();
-  const contactLabels = new Map<number,string>();
-  const assigned = new Map<string,Map<string,number>>();
-  const byResource = new Map<string,Entry[]>();
+export function calendarLanes(actions:LaneAction[], edits:Record<string,Interval>, overview:boolean,
+  hidden:ReadonlySet<string>=new Set(), labels:Record<string,string>={}, drives:DriveInterval[]=[]) {
+  const rows:Row[] = overview ? [{actor:'Обзор',bars:[],drive:false}] : [];
+  const bars:Bar[] = [];
+  const byResource = new Map<string,Bar[]>();
   const tracks = new Map<string,string>();
-  for (const action of actions) for (const resource of ids(action.resources)) {
-    // A contact can share its action id and actor with the antenna drive.
-    const motion=action.motion===true || driveModes.has(action.mode ?? '');
-    const kind=motion ? (action.role==='spacecraft' ? 'attitude' : 'drive') : action.mode==='transmit' || action.mode==='receive' ? action.mode : 'action';
-    const key=kind+':'+resource;
-    if (!tracks.has(key)) tracks.set(key,laneNames[kind]+', '+readableName(labels[resource] ?? resource,'Участник'));
-    if (hidden.has(key)) continue;
-    const entries = byResource.get(resource) ?? [];
-    entries.push({id:action.id, interval:edits[action.id] ?? action, mode:action.mode,motion});
-    byResource.set(resource, entries);
+  function add(key:string, activity:PickedActivity, action?:LaneAction, role?:string) {
+    const {actor,mode,start_s:start,duration_s:duration,derived}=activity;
+    const motion=derived || driveModes.has(mode);
+    const kind=motion ? (role==='spacecraft' ? 'attitude' : 'drive') : mode==='transmit' || mode==='receive' ? mode : 'action';
+    const track=kind+':'+actor;
+    if (!tracks.has(track)) tracks.set(track,laneNames[kind]+', '+readableName(labels[actor] ?? actor,'Участник'));
+    if (hidden.has(track)) return;
+    const bar={key,activity,action,start,duration,motion,draft:!!action && !!edits[action.id],y:-1};
+    bars.push(bar);
+    if (!byResource.has(actor)) byResource.set(actor,[]);
+    byResource.get(actor)!.push(bar);
   }
-  for (const [resource,entries] of byResource) {
-    const indices = new Map<string,number>();
-    assigned.set(resource,indices);
-    entries.sort((a,b)=>a.interval.start_s-b.interval.start_s || a.id.localeCompare(b.id));
-    const split = simultaneousMotion(entries);
-    const bands = split ? [entries.filter(e=>!e.motion), entries.filter(e=>e.motion)] : [entries];
+  const unchanged = new Set<string>();
+  for (const action of actions) {
+    const {id,resources}=action, edit=edits[id], {start_s,duration_s}=edit ?? action;
+    if (edit && start_s===action.start_s && duration_s===action.duration_s) unchanged.add(id);
+    const target=readableName(action.target_label ?? action.target ?? action.goal,'Цель');
+    const parts=action.activities ?? (resources.length ? resources : ['Без ресурса'])
+      .map(actor=>({actor,mode:action.kind,role:'resource',basis:'plan'}));
+    for (const [i,{actor,mode,basis,role}] of parts.entries())
+      add('action:'+i+':'+id,{start_s,duration_s,parent:id,actor,mode,basis:edit?'draft':basis,target,derived:false},action,role);
+  }
+  // A measured drive trace cannot follow a moved scan.
+  let index=0;
+  for (const {action_id:parent,actor,mode,basis,target,start_s,duration_s} of drives) {
+    if (edits[parent] && !unchanged.has(parent)) continue;
+    add('drive:'+index++,{parent,actor,mode,basis,target:readableName(target,'Цель'),start_s,duration_s,derived:true});
+  }
+  for (const [actor,entries] of byResource) {
+    entries.sort((a,b)=>a.start-b.start || a.key.localeCompare(b.key));
+    const bands=simultaneousMotion(entries) ? [entries.filter(e=>!e.motion), entries.filter(e=>e.motion)] : [entries];
     for (const [band,parts] of bands.entries()) {
       const base = rows.length, ends:number[] = [];
-      const modes = new Map<number,Set<string>>();
-      for (const {id,interval,mode} of parts) {
-        let lane = ends.findIndex(end=>end<=interval.start_s);
-        if (lane < 0) lane = ends.length;
-        indices.set(id,base+lane);
-        ends[lane] = interval.start_s+interval.duration_s;
-        if (band===0) {
-          const used = modes.get(lane) ?? new Set<string>();
-          used.add(mode ?? '');
-          modes.set(lane,used);
+      for (const bar of parts) {
+        let lane = ends.findIndex(end=>end<=bar.start);
+        if (lane < 0) {
+          lane = ends.length;
+          rows.push({actor,bars:[],drive:band===1});
         }
-      }
-      for (let i=0;i<Math.max(1,ends.length);i++) {
-        if (split && band===1) motionRows.add(rows.length);
-        const used = modes.get(i);
-        if (used?.size===1 && used.has('transmit')) contactLabels.set(rows.length,laneNames.transmit);
-        if (used?.size===1 && used.has('receive')) contactLabels.set(rows.length,laneNames.receive);
-        rows.push(resource);
+        ends[lane] = bar.start+bar.duration;
+        bar.y=base+lane;
+        rows[bar.y].bars.push(bar);
       }
     }
   }
+  for (const row of rows) {
+    const mode=row.bars[0]?.activity.mode;
+    if ((mode==='transmit' || mode==='receive') && row.bars.every(b=>b.activity.mode===mode)) row.contact=laneNames[mode];
+  }
   const choices=distinctTitles([...tracks].sort(([a],[b])=>a.localeCompare(b)).map(([id,title])=>({id,title})), 'Дорожка');
-  return {rows,assigned,motionRows,contactLabels,choices};
+  return {rows,bars,resourceRows:byResource.size+Number(overview),choices};
 }
 
 export type Activity = {actor:string;mode:string;role:string;basis:string};

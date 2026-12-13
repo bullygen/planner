@@ -1,6 +1,7 @@
 """Resource/time projections and versioned overlays of immutable MSB job results."""
 
 import math
+from itertools import accumulate
 
 from planner.domain import PlanEvaluation, ScheduleCandidate
 from planner.errors import PlannerError
@@ -14,7 +15,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     from planner.authoring import calendar_locked_actions
     from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar.axes import axis_ticks, clock_ticks, utc_labels
-    from aps_app.projects.calendar.solver import origins
+    from aps_app.projects.calendar.solver import solver_metadata
     horizon = plan.scenario.horizon_s
     start = 0. if start_s is None else start_s
     end = horizon if end_s is None else end_s
@@ -44,22 +45,15 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
                          block_id=action.block_id,
                          locked=action.name in locked,
                          windows=[[w.start_s, w.end_s] for w in goal.windows if w.start_s < end and w.end_s > start] if goal else []))
-    density = []
-    if matched > limit:
-        active = 0
-        for i, delta in enumerate(changes[:-1]):
-            active += delta
-            if active:
-                density.append({'start_s':start + i*width, 'end_s':min(end,start+(i+1)*width), 'actions':active})
+    density = [{'start_s': start + i*width, 'end_s': min(end, start+(i+1)*width), 'actions': active}
+               for i, active in enumerate(accumulate(changes[:-1])) if active] if matched > limit else []
     keys = {a['id'] for a in rows}
     boundary = [{'action_id': item['action_id'], 'station_id': item.get('station_id'), 'time_s': item.get('time_s'),
                  'entry_state': item['entry_state']} for item in plan.state_trace
                 if isinstance(item, dict) and item.get('action_id') in keys and 'entry_state' in item]
     diagnostics = {k: plan.diagnostics[k] for k in ('check_level','search_window_s','planning_quantum_s','gds_grid_cells',
                    'gds_counters','stop_reason','iterations','solver_calls') if k in plan.diagnostics}
-    engine = plan.diagnostics.get('engine')
-    if hasattr(engine, 'to_dict'):
-        engine = engine.to_dict()
+    origin, search, engine = solver_metadata(plan)
     capabilities = engine.get('capabilities', {}) if isinstance(engine, dict) else {}
     if isinstance(engine, dict):
         diagnostics['solver_methods'] = capabilities.get('solver_methods',[])
@@ -77,11 +71,9 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
         by_action.setdefault(move['action_id'], []).append(move)
     for row in rows:
         row['activities'] = visible_activities(row['activities'], row['start_s'], row['duration_s'], by_action.get(row['id'], ()))
-    search = plan.diagnostics.get('gds_search_view')
-    if isinstance(search, dict) and search.get('schema')=='gds-search-view-1':
-        quantum = search.get('quantum_s')
-        if finite(quantum) and quantum>0:
-            diagnostics['planning_quantum_s'] = quantum
+    quantum = search.get('quantum_s')
+    if finite(quantum) and quantum > 0:
+        diagnostics['planning_quantum_s'] = quantum
     last_violations = plan.diagnostics.get('last_candidate_violations')
     if isinstance(last_violations, list):
         failures = [v for v in last_violations if isinstance(v,dict) and isinstance(v.get('code'),str)
@@ -96,7 +88,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed},
             'local_window':capabilities.get('local_window') is True,
             'global_repair':capabilities.get('global_repair') is not False,
-            'drive_intervals':movements, 'solver_origin':origins(plan),
+            'drive_intervals':movements, 'solver_origin':origin,
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
             'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'quantum_s':plan.scenario.time_quantum_s, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),

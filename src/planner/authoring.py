@@ -554,17 +554,17 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
         duration = target.duration_s
         members, goals = {action_id}, {target.goal_id}
     preferences = soft_preferences(draft.scenario, draft.goals.get_items(), draft.blocks)
-    related = {r.reference:r for r in preferences if goals.intersection(r.goal_ids)}
+    related = {r.reference: r.name for r in preferences if not goals.isdisjoint(r.goal_ids)}
+    draft_rules = {soft_preferences: preferences}
 
     def evaluate(schedule, start, span):
-        violations = inspect_structure(schedule)
+        # Only the single-scan draft keeps the same block origins at every start.
+        violations = inspect_structure(schedule, _draft_rules=draft_rules if schedule is draft else None)
         rules = []
         for row in schedule.diagnostics.get('soft_constraints', {}).get('rules', []):
-            rule = related.get(row['constraint_ref'])
-            if rule is not None:
-                for sample in row['samples']:
-                    if sample['action_id'] in members or row['kind'] == 'precedence':
-                        rules.append({'name':rule.name, 'value':sample['value']})
+            if row['constraint_ref'] in related:
+                rules.extend({'name': related[row['constraint_ref']], 'value': sample['value']}
+                             for sample in row['samples'] if sample['action_id'] in members or row['kind'] == 'precedence')
         extra = grid_errors if schedule is not base else []
         conflicts = extra + [{'message':v.message, 'actions':v.activity_ids, 'interval_s':v.time_range}
                              for v in sorted(violations, key=lambda v:members.isdisjoint(v.activity_ids))[:20]]

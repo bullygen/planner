@@ -4,6 +4,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 
+from aps_app.projects.calendar.solver import rule_label, rule_sources
 from planner.domain import ArtifactRef, DataProduct, DynamicConstraintFeedback, PlanEvaluation, SyntheticDataset, TwinRunResult
 from planner.errors import PlannerError
 from planner.runtime.telemetry import telemetry_fields, telemetry_points
@@ -19,16 +20,12 @@ class _LineWindow:
 
     def observe(self, point, start, end):
         if point[0] < start:
-            if self.before is None or point > self.before:
-                self.before = point
+            self.before = max(point, self.before or point)
         elif point[0] > end:
-            if self.after is None or point < self.after:
-                self.after = point
+            self.after = min(point, self.after or point)
         else:
-            if self.first is None or point < self.first:
-                self.first = point
-            if self.last is None or point > self.last:
-                self.last = point
+            self.first = min(point, self.first or point)
+            self.last = max(point, self.last or point)
 
     @staticmethod
     def edge(boundary, left, right):
@@ -56,7 +53,7 @@ def window_groups(points, start, end, bins=320, *, offset=0, limit=8, line_conte
             if key not in edges:
                 edges[key] = _LineWindow(metadata['label'])
             edges[key].observe(point, start, end)
-        if not line_context and not start <= t <= end:
+        elif not start <= t <= end:
             continue
         index = indices.setdefault(key, len(indices))
         if not start <= t <= end:
@@ -80,15 +77,14 @@ def window_groups(points, start, end, bins=320, *, offset=0, limit=8, line_conte
             if value < samples[1][2]: samples[1] = point
             if value > samples[2][2]: samples[2] = point
             if point > samples[3]: samples[3] = point
-    if line_context:
-        for key, edge in edges.items():
-            left = edge.edge(start, edge.before, edge.first or edge.after)
-            right = edge.edge(end, edge.last or edge.before, edge.after)
-            for visible_value in (left, right):
-                if visible_value is not None:
-                    minimum, maximum = min(minimum,visible_value), max(maximum,visible_value)
-            if offset <= indices[key] < offset+limit and (left is not None or right is not None):
-                groups.setdefault(key,(edge.label,{}))
+    for key, edge in edges.items():
+        left = edge.edge(start, edge.before, edge.first or edge.after)
+        right = edge.edge(end, edge.last or edge.before, edge.after)
+        for value in (left, right):
+            if value is not None:
+                minimum, maximum = min(minimum, value), max(maximum, value)
+                if offset <= indices[key] < offset + limit:
+                    groups.setdefault(key, (edge.label, {}))
     rows = []
     for key,(label,buckets) in sorted(groups.items(),key=lambda item:indices[item[0]]):
         retained = []
@@ -175,10 +171,10 @@ def model_executions(project, publications, job_id, twin):
 
 def channels(project, publications, job_id, selected, plan, *, participants=False):
     yield 'plan', 'План', plan, plan, 'state_trace'
-    twins = []
+    parents = {}
     instrument_data = []
     if isinstance(selected, PlanEvaluation) and selected.twin is not None:
-        twins.append(selected.twin)
+        parents[selected.twin.name] = selected.twin
     for item in project.get_item(job_id).provenance.get('outputs', []):
         name=item.get('name')
         if name not in publications:
@@ -192,13 +188,12 @@ def channels(project, publications, job_id, selected, plan, *, participants=Fals
         if isinstance(obj,DataProduct) and plan.checked_hash and (obj.provenance.get('schedule_hash') or obj.data.get('schedule_hash'))==plan.checked_hash and obj.fingerprint()==item.get('fingerprint'):
             yield 'product/'+name,'Продукт данных',obj,obj,'product_records'
         if (isinstance(obj,TwinRunResult) and obj.schedule.name==plan.name and obj.schedule.checked_hash==plan.checked_hash
-                and not any(t.name==name for t in twins) and obj.fingerprint()==item.get('fingerprint')):
+                and name not in parents and obj.fingerprint()==item.get('fingerprint')):
             if plan.checked_hash is None:
                 from planner.domain.plans import schedule_hash
                 if schedule_hash(obj.schedule)!=schedule_hash(plan):
                     continue
-            twins.append(obj)
-    parents = {twin.name:twin for twin in twins}
+            parents[obj.name] = obj
     for dataset in instrument_data:
         source = dataset.provenance['instrument_measurement']
         parent = parents.get(source.get('source_execution_name'))
@@ -210,8 +205,8 @@ def channels(project, publications, job_id, selected, plan, *, participants=Fals
             continue
         title = source.get('definition',{}).get('title') or source['instrument_id']
         yield 'measurements/'+dataset.name,'Измерения, '+title,dataset,dataset,'records'
-    for i,twin in enumerate(twins,1):
-        suffix=', модель '+str(i) if len(twins)>1 else ''
+    for i,twin in enumerate(parents.values(), 1):
+        suffix=', модель '+str(i) if len(parents)>1 else ''
         yield 'execution/'+twin.name, 'Исполнение'+suffix, twin, twin, 'telemetry'
         if twin.final_state or 'final_state' in twin.payload_refs:
             yield 'final/'+twin.name,'Состояние в конце исполнения'+suffix,twin,twin,'final_state'
@@ -261,6 +256,17 @@ def instrument_title(world, measurement, carrier):
     return f'{title}, {carrier}' if carrier and carrier not in title.split(', ') else title
 
 
+def _selected(rows, prefix, field):
+    if field is None:
+        yield from ((prefix + str(i), row) for i, row in enumerate(rows))
+    elif field.startswith(prefix):
+        suffix = field[len(prefix):]
+        if len(suffix) <= len(str(len(rows))) and suffix.isdecimal():
+            index = int(suffix)
+            if str(index) == suffix and index < len(rows):
+                yield field, rows[index]
+
+
 def project_series(project_id, streams, plan, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
     start = 0. if start is None else start
     end = plan.scenario.horizon_s if end is None else end
@@ -275,7 +281,7 @@ def project_series(project_id, streams, plan, field, start, end, *, store, world
     from planner.physics.telemetry import position_series
     spatial=['map'] if field is None and (next(station_rows(plan),None) is not None or geographic_zones(plan)['features']) else []
     fields, baseline_datasets = [], []
-    titles = carrier_titles(world)
+    titles = carrier_titles(world) if field is None else {}
     for source, title, entity, owner, trace_field in streams:
         from aps_app.projects.calendar import channels as raw
         if field is None and trace_field == 'records' and entity.provenance.get('format_id') == 'array-point-visibility-1.0':
@@ -335,67 +341,63 @@ def project_series(project_id, streams, plan, field, start, end, *, store, world
             desc, points = telemetry_points(entity, field[len(source)+1:], rows=rows, include_gaps=True)
             return {'field':field, 'label':desc['label'], 'unit':desc['unit'], 'range_s':[start,end],
                     **samples(points)}
-    view=plan.diagnostics.get('gds_search_view') or {}
-    for resource in view.get('resources',[]):
-        key='gds-capacity:'+str(resource['index'])
-        if resource['capacity'] is None:
+    def curve(label, unit, points):
+        values = ((label, {'label': label}, t, v) for t, v in points)
+        return {'field': field, 'label': label, 'unit': unit, 'range_s': [start, end], **samples(values)}
+
+    view = plan.diagnostics.get('gds_search_view') or {}
+    for resource in view.get('resources', ()):
+        key = 'gds-capacity:' + str(resource['index'])
+        if resource['capacity'] is None or field not in (None, key):
             continue
-        label=resource['name']
-        desc={'id':key,'label':label,'unit':'ед. ресурса','source':'Предел ресурса GDS','role':'Вход поиска'}
-        if field is None:
+        label = resource['name']
+        desc = {'id': key, 'label': label, 'unit': 'ед. ресурса', 'source': 'Предел ресурса GDS', 'role': 'Вход поиска'}
+        if field is not None:
+            bounds = plan.diagnostics.get('search_window_s', [0., plan.scenario.horizon_s])
+            return {**desc, **curve(label, desc['unit'], ((t, resource['capacity']) for t in bounds))}
+        fields.append(desc)
+
+    sources = rule_sources(plan) if field is None or field.startswith('gds-suitability:') else {}
+    for kind in ('visibility', 'suitability'):
+        prefix = 'gds-' + kind + ':'
+        trace = plan.diagnostics.get('gds_' + kind) or {}
+        for key, row in _selected(trace.get('series', ()), prefix, field):
+            if row.get('source') == 'slot_weight' or constraint_goal not in (None, row['goal']):
+                continue
+            name, unit = rule_label(row, sources, visibility=kind == 'visibility')
+            label = name + ', ' + row['goal']
+            hard = row.get('source') == 'hard_predicate'
+            if field is not None:
+                data = curve(label, unit, row['points'])
+                if kind == 'suitability':
+                    data['partial'] = trace.get('partial', False)
+                if hard and data['groups']:
+                    data['axis'] = {'range': [-.07, 1.07], 'values': [0., 1.], 'labels': ['0', '1'], 'offset': 0, 'power': 0, 'note': ''}
+                return data
+            desc = {'id': key, 'label': label, 'unit': unit, 'role': 'Вход поиска', 'constraint_goals': [row['goal']]}
+            if kind == 'visibility':
+                desc['source'] = 'Проверка видимости GDS'
+            else:
+                desc.update(source='Жёсткое условие GDS' if hard else 'Пригодность в поиске GDS',
+                            line_shape='hv' if hard else 'linear')
             fields.append(desc)
-        elif field==key:
-            low,high=plan.diagnostics.get('search_window_s',[0.,plan.scenario.horizon_s])
-            values=((label,{'label':label},t,resource['capacity']) for t in (low,high))
-            return {**desc,'field':key,'range_s':[start,end],**samples(values)}
-    physical=plan.diagnostics.get('gds_visibility') or {}
-    for i, series in enumerate(physical.get('series',[])):
-        if constraint_goal is not None and series['goal']!=constraint_goal:
-            continue
-        key='gds-visibility:'+str(i)
-        label='Запас над горизонтом, '+series['constraint']+', '+series['goal']
-        if field is None:
-            fields.append({'id':key,'label':label,'unit':'°','source':'Проверка видимости GDS','role':'Вход поиска','constraint_goals':[series['goal']]})
-        elif field==key:
-            values=((label,{'label':label},t,v) for t,v in series['points'])
-            return {'field':key,'label':label,'unit':'°','range_s':[start,end],**samples(values)}
-    native = plan.diagnostics.get('gds_suitability', {})
-    from aps_app.projects.calendar.solver import rule_sources
-    sources=rule_sources(plan)
-    for i, series in enumerate(native.get('series', [])):
-        if series.get('source') == 'slot_weight':
-            continue
-        if constraint_goal is not None and series['goal']!=constraint_goal:
-            continue
-        key = 'gds-suitability:' + str(i)
-        name = sources.get(series['constraint'],{}).get('name',series['constraint']) + ', ' + series['goal']
-        hard=series.get('source')=='hard_predicate'
-        if field is None:
-            fields.append({'id':key, 'label':name, 'unit':'1', 'source':'Жёсткое условие GDS' if hard else 'Пригодность в поиске GDS',
-                           'role':'Вход поиска','constraint_goals':[series['goal']],'line_shape':'hv' if hard else 'linear'})
-        elif field == key:
-            points = ((name, {'label':name}, t, v) for t,v in series['points'])
-            data=samples(points)
-            if hard and data['groups']:
-                data['axis']={'range':[-.07,1.07],'values':[0.,1.],'labels':['0','1'],'offset':0,'power':0,'note':''}
-            return {'field':key,'label':name,'unit':'1','range_s':[start,end],'partial':native.get('partial',False),
-                    **data}
-    report = plan.diagnostics.get('soft_constraints',{})
-    for index, row in enumerate(report.get('rules',[]) if isinstance(report,dict) else []):
-        measurements = row.get('samples',[])
-        action_goals={a.name:a.goal_id for a in plan.actions}
+
+    report = plan.diagnostics.get('soft_constraints')
+    rules = report.get('rules', ()) if isinstance(report, dict) else ()
+    action_goals = {a.name: a.goal_id for a in plan.actions} if rules and (field is None or constraint_goal is not None) else {}
+    for key, row in _selected(rules, 'suitability:', field):
+        measurements = row.get('samples', ())
         if constraint_action is not None or constraint_goal is not None:
-            measurements=[s for s in measurements if (constraint_action is None or s.get('action_id')==constraint_action)
-                          and (constraint_goal is None or action_goals.get(s.get('action_id'))==constraint_goal)]
+            measurements = [s for s in measurements if constraint_action in (None, s.get('action_id'))
+                            and constraint_goal in (None, action_goals.get(s.get('action_id')))]
         if not measurements:
             continue
-        key = 'suitability:'+str(index)
-        if field is None:
-            fields.append({'id':key,'label':row['constraint_name'],'unit':'1','source':'Пригодность выбранных действий','role':'Оценка после поиска','constraint_goals':sorted({action_goals[s['action_id']] for s in measurements if s.get('action_id') in action_goals})})
-        elif field == key:
-            points = ((row['constraint_name'], {'label':row['constraint_name']}, s['time_s'],s['value']) for s in measurements)
-            return {'field':field,'label':row['constraint_name'],'unit':'1','range_s':[start,end],
-                    **samples(points)}
+        label = row['constraint_name']
+        if field is not None:
+            return curve(label, '1', ((s['time_s'], s['value']) for s in measurements))
+        goals = {action_goals[s['action_id']] for s in measurements if s.get('action_id') in action_goals}
+        fields.append({'id': key, 'label': label, 'unit': '1', 'source': 'Пригодность выбранных действий',
+                       'role': 'Оценка после поиска', 'constraint_goals': sorted(goals)})
     if field is not None:
         raise PlannerError('PLOT_EMPTY','В выбранном результате нет такого ряда')
     return {'fields':fields, 'external_sources':[], 'spatial':spatial, 'baseline_datasets':baseline_datasets}

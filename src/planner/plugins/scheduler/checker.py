@@ -58,7 +58,7 @@ def _fail(errors, code, message, action=None):
 
 
 def inspect_structure(result, *, revalidate_block_configuration=False, allow_pending_calibration=False,
-                      allow_pending_controls=False, allow_pending_auxiliary=False):
+                      allow_pending_controls=False, allow_pending_auxiliary=False, _draft_rules=None):
     """Update L2 diagnostics on an isolated draft without sealing it or invoking L3."""
     from planner.domain.simulation.routines import routine_allowed, validate_routine_bindings
     validate_routine_bindings(result)
@@ -102,8 +102,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
             fail("0646_LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
         pending = False
         if allow_pending_auxiliary and scenario.scenario in {'spacecraft', 'svlbi'}:
-            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
-            from planner.plugins.scheduler.spacecraft.program.parallel import validate_auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary, validate_auxiliary
             pending = auxiliary(action)
             if pending:
                 validate_auxiliary(action)
@@ -166,16 +165,20 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
                     errors[-1].activity_ids = [a.name for a in before + after]
             except PlannerError as error:
                 fail(error.code, str(error))
-        elif kind == "antenna_visit":
-            continue  # Полная последовательность уже проверена выше, включая историю событий.
-        elif kind == "formula":
-            continue  # Общий контракт и явная область целей проверяются ниже.
-        else:
+        elif kind not in ("antenna_visit", "formula"):
             fail("0230_CONSTRAINT_UNSUPPORTED", "Checker не поддерживает тип ограничения")
+
+    def bind(function, *args):
+        if _draft_rules is None:
+            return function(scenario, *args)
+        if function not in _draft_rules:
+            _draft_rules[function] = function(scenario, *args)
+        return _draft_rules[function]
+
     from planner.domain.formula_constraints import snapshot_formulas, block_formulas, formula_satisfied
     try:
-        nested_formulas = block_formulas(scenario, result.blocks)  # preflight области/единиц/released
-        formulas = snapshot_formulas(scenario, goals.values())
+        nested_formulas = bind(block_formulas, result.blocks)  # preflight области/единиц/released
+        formulas = bind(snapshot_formulas, goals.values())
         for rule in formulas:
             for key in rule.goal_ids:
                 if key not in activities:
@@ -193,7 +196,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
         fail(error.code, str(error))
     from planner.domain.preferences import soft_preferences, preference_report
     try:
-        preferences = soft_preferences(scenario, goals.values(), result.blocks)
+        preferences = bind(soft_preferences, goals.values(), result.blocks)
         if preferences:
             result.diagnostics["soft_constraints"] = preference_report(preferences, result.actions)
     except PlannerError as error:
@@ -208,7 +211,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
     from planner.domain.hierarchy import block_violations
     from planner.domain.precedence import block_precedences
     try:
-        nested_precedences = block_precedences(scenario, result.blocks)  # released, units и полные local IDs
+        nested_precedences = bind(block_precedences, result.blocks)  # released, units и полные local IDs
         if precedence_count or nested_precedences:
             result.diagnostics['precedence_constraints'] = {'schema_version': 'hard-precedence-1.0',
                 'snapshot_rule_count': precedence_count, 'block_rule_count': len(nested_precedences)}

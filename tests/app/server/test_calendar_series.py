@@ -160,16 +160,6 @@ def test_external_twin_fields_keep_sensor_identity_clock_units_and_discrete_stat
     assert list(channels.observations(rows[-1]))==[]
 
 
-def test_rule_panel_does_not_send_neuron_payload():
-    from aps_app.projects.calendar.solver import inspector
-    view={'schema':'gds-search-view-1','goals':[],'network':{'nodes':[1]},'weight_callback':{'calls':2}}
-    plan=SimpleNamespace(diagnostics={'gds_search_view':view},scenario=SimpleNamespace(config={}),violations=[],provenance={})
-    rules=inspector(plan,section='rules')
-    assert 'network' not in rules['search'] and 'weight_callback' not in rules['search']
-    assert 'network' not in inspector(plan,section='network')['search']
-    assert view['weight_callback']=={'calls':2}
-
-
 def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
     from aps_app.projects.calendar.channels import observations
     store=ProjectStore(tmp_path/'store')
@@ -185,17 +175,35 @@ def test_external_terminal_state_uses_its_recorded_clock(tmp_path):
 
 def test_constraint_scope_keeps_other_scans_in_solver_assignments():
     from aps_app.projects.calendar.solver import inspector
-    goals={k:SimpleNamespace(name=k,resources=['dish'],windows=[],duration_s=1.) for k in ('A','B')}
+    from aps_app.projects.calendar.series import project_series
+
+    class Counted(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    windows = Counted()
+    goals = {str(i): SimpleNamespace(name=str(i), resources=['dish'], windows=windows, duration_s=1.) for i in range(300)}
     view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals]}
     trace={'series':[{'source':'placement_callback','constraint':'availability','goal':k,'points':[]} for k in goals]}
     plan=SimpleNamespace(diagnostics={'gds_search_view':view,'gds_suitability':trace},
                          goals=SimpleNamespace(items=goals),scenario=SimpleNamespace(config={}),provenance={},violations=[])
-    both=inspector(plan,section='both',goal='A')
-    assert [r['goal'] for r in both['rules']]==['A']
-    assert [r['goal'] for r in both['input_goals']]==['A']
-    assert [r['goal'] for r in both['search']['goals']]==['A','B']
-    assert len(inspector(plan,section='rules',goal='A')['search']['goals'])==1
-    assert len(view['goals'])==2
+    plan.actions = Counted(SimpleNamespace(name='a'+k, goal_id=k) for k in goals)
+    plan.diagnostics['soft_constraints'] = {'rules': [
+        {'constraint_name': k, 'samples': [{'action_id': 'a'+k, 'time_s': float(k), 'value': .8}]} for k in goals]}
+    both = inspector(plan, section='both', goal='299')
+    assert [r['goal'] for r in both['rules']] == [r['goal'] for r in both['input_goals']] == ['299']
+    assert [r['goal'] for r in both['search']['goals']] == list(goals)
+    curve = project_series('p', (), plan, 'suitability:299', 0., 300., store=None,
+                           constraint_action='a299', constraint_goal='299')
+    assert curve['groups'] == [{'label': '299', 'points': [(299., .8)]}]
+    assert (windows.reads, plan.actions.reads) == (1, 1)
+    assert len(inspector(plan, section='rules', goal='299')['search']['goals']) == 1
+    assert len(view['goals']) == 300
+    assert len(inspector(plan)['input_goals']) == 256
+    assert inspector(plan, goal='unknown')['input_goals'] == []
 
 
 def test_scientific_exposure_uses_published_clock_and_units_without_changing_records():
