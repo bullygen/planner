@@ -1,7 +1,7 @@
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
-import {openSelection,markField,applySelection} from './calendar-selection.mjs';
+import {openSelection,markField,applySelection,checkPickerWidth} from './calendar-selection.mjs';
 const [url,dir,project,branch,job]=process.argv.slice(2);
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1540,height:1320}});
@@ -33,17 +33,13 @@ try{
   if(clicks.some(id=>!saved.some(v=>v.id===id)))throw Error('An unselected field was requested');
   await fig.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,'twin-measurements.png')});
   const plots=await fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').map(t=>({name:t.name,count:t.x.length,range:[t.x[0],t.x.at(-1)],axis:t.xaxis})));
-  if(process.env.APS_PICKER_NARROW==='1'){
-    await page.setViewportSize({width:420,height:820});
-    const list=await openSelection(pane);
-    await list.getByLabel('Найти величину').fill('Азимут');
-    await expect(list.getByRole('checkbox',{checked:true}).first()).toBeVisible();
-    const widths=await list.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,checked:[...el.querySelectorAll('input:checked')].map(i=>i.value)}));
-    if(widths.scroll>widths.width+1)throw Error(JSON.stringify(widths));
-    await list.scrollIntoViewIfNeeded();
-    await page.screenshot({path:path.join(dir,'picker-narrow.png')});
-    await writeFile(path.join(dir,'picker-narrow.json'),JSON.stringify(widths,null,2));
-  }
+  await page.setViewportSize({width:1366,height:768});
+  const list=await openSelection(pane);
+  await list.getByLabel('Найти величину').fill('Азимут');
+  await expect(list.getByRole('checkbox',{checked:true}).first()).toBeVisible();
+  await checkPickerWidth(list);
+  await list.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(dir,'picker-laptop.png')});
   if(errors.length)throw Error(JSON.stringify(errors));
   await writeFile(path.join(dir,'state-series.json'),JSON.stringify({available:options.length,availableFields:options.filter(o=>!o.id.startsWith('panel:')).length,selected:saved,requests:clicks,plots,errors},null,2));
 }finally{await browser.close();}

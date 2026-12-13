@@ -18,3 +18,19 @@ export async function applySelection(picker){
   const plots=dialog.getByRole('button',{name:/^Графики \(/});
   if(await plots.count() && await plots.getAttribute('aria-expanded')==='false')await plots.click();
 }
+
+export async function checkPickerWidth(picker){
+  const widths=await picker.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));
+  if(widths.width===0 || widths.scroll>widths.width+1)throw Error('Data picker overflow '+JSON.stringify(widths));
+}
+
+export async function checkAxisLabels(fig){
+  const beyond=await fig.evaluate(el=>{
+    const bounds=el.getBoundingClientRect();
+    return [...el.querySelectorAll('g[class$="tick"] text,g.annotation-text-g text')].filter(text=>{
+      const rect=text.getBoundingClientRect();
+      return rect.width && (rect.left<bounds.left-2 || rect.right>bounds.right+2);
+    }).map(text=>text.textContent);
+  });
+  if(beyond.length)throw Error('Axis labels outside the plot '+JSON.stringify(beyond));
+}

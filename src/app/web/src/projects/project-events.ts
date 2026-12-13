@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { projectUrl } from '../api.ts';
 
 export function useProjectEvents(project: string) {
   const queries = useQueryClient();
+  const online = useSyncExternalStore(onlineManager.subscribe, () => onlineManager.isOnline());
   const [connected, setConnected] = useState(false);
   useEffect(() => {
+    if (!online) {
+      setConnected(false);
+      return;
+    }
     const source = new EventSource(projectUrl(project) + '/events/stream');
     let timer: ReturnType<typeof setTimeout> | undefined;
     let accessChanged = false;
@@ -35,6 +40,6 @@ export function useProjectEvents(project: string) {
       source.addEventListener(name, refreshData);
     }
     return () => { source.close(); if (timer !== undefined) clearTimeout(timer); };
-  }, [project, queries]);
+  }, [project, queries, online]);
   return connected;
 }

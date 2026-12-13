@@ -1,4 +1,4 @@
-import {openSelection,markField,applySelection} from './calendar-selection.mjs';
+import {openSelection,markField,applySelection,checkAxisLabels} from './calendar-selection.mjs';
 import path from 'node:path';
 import {readFile,writeFile} from 'node:fs/promises';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -42,19 +42,11 @@ try{
   if(geometry.axes.some(r=>r[0]!==0 || Math.abs(r[1]-end)>1e-6) || geometry.values.some(ax=>!ax.labels?.length || ax.labels.some(t=>t.length>10)))
     throw Error('Incorrect bounds or unreadable physical axes: '+JSON.stringify(geometry));
   await page.screenshot({path:path.join(out,'spacecraft-balances.png')});
-  if(process.env.APS_VERIFY_NARROW==='1'){
-    await page.setViewportSize({width:420,height:800});
-    await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width),{timeout:6000}).toBeLessThan(425);
-    const audit=await fig.evaluate(el=>{
-      const b=el.getBoundingClientRect();
-      const beyond=[...el.querySelectorAll('g[class$="tick"] text,g.annotation-text-g text')].filter(text=>{
-        const rect=text.getBoundingClientRect();return rect.width && (rect.left<b.left-2 || rect.right>b.right+2);
-      }).map(text=>text.textContent);
-      return {width:b.width,beyond,dialogWidth:el.closest('dialog').clientWidth,scrollWidth:el.closest('dialog').scrollWidth};
-    });
-    await writeFile(path.join(out,'spacecraft-narrow.json'),JSON.stringify(audit,null,2));
-    await fig.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(out,'spacecraft-narrow.png')});
-    if(audit.beyond.length || audit.scrollWidth>audit.dialogWidth+2)throw Error('Narrow scale overflow '+JSON.stringify(audit));
-  }
+  await page.setViewportSize({width:1366,height:768});
+  await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width),{timeout:6000}).toBeLessThan(1366);
+  await checkAxisLabels(fig);
+  await expect.poll(()=>pane.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  await fig.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(out,'spacecraft-laptop.png')});
   await writeFile(path.join(out,'spacecraft-browser.json'),JSON.stringify({source,battery,storage,display_range_s:[0,end],geometry,real_provider:report.twins},null,2));
 }finally{await browser.close();}

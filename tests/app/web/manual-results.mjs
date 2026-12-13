@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
-import {openSelection,markField,applySelection} from './calendar-selection.mjs';
+import {openSelection,markField,applySelection,checkPickerWidth,checkAxisLabels} from './calendar-selection.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 import {readJson} from './browser-read.mjs';
 
@@ -13,12 +13,15 @@ const directory=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
 const screenshots=process.env.APS_SCREENSHOT_DIRECTORY??'build/screenshots';
 assert.ok(directory);
 const record=JSON.parse(await readFile(join(directory,scenario+'-project.json'),'utf8'));
+const screens=[{width:1366,height:768},{width:1920,height:1080}];
+const viewport=screens.find(size=>size.width===Number(process.argv[5]??1920));
+assert.ok(viewport,'Выберите ширину 1366 или 1920');
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:{width:1600,height:1060},storageState:join(directory,scenario+'-session.json')});
+const page=await browser.newPage({viewport,storageState:join(directory,scenario+'-session.json')});
 const btn=(parent,name)=>parent.getByRole('button',{name,exact:true});
 page.setDefaultTimeout(12000);
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const info={scenario,phase};
+const info={scenario,phase,viewport};
 const get=(path,params)=>readJson(page,path,params);
 async function capture(view){
   await mkdir(screenshots,{recursive:true});assert.deepEqual(errors,[]);
@@ -42,6 +45,48 @@ async function inspect(){
   await btn(page.locator('[data-project-id="'+record.project+'"]'),'Открыть рабочую ветвь').click();
   const base='/api/v1/projects/'+record.project,objects=page.getByRole('tab',{name:'Объекты',exact:true});
   await expect(objects).toBeVisible();
+  if(phase==='reconnect'){
+    assert.equal(scenario,'S05');
+    const stream=page.getByTestId('project-stream');
+    await expect(stream).toHaveText('Изменения подключены');
+    const writes=[];
+    let connections=0;
+    page.on('request',req=>{
+      const path=new URL(req.url()).pathname;
+      if(path===base+'/events/stream')connections++;
+      if(path.startsWith(base+'/') && req.method()==='POST' && /\/(jobs|configure)$/.test(path))writes.push(path);
+    });
+    if(await objects.getAttribute('aria-selected')==='true')await objects.click();
+    const world=page.locator('.world-canvas');
+    await world.locator('.react-flow__controls-fitview').click();
+    await world.locator('.react-flow__node[data-id^="model:"]').first().click();
+    await btn(page,'Изменить модель').click();
+    const palette=page.locator('#edge-palette');
+    const field=palette.locator('input[type="number"]:visible:not([disabled])').first();
+    await field.fill('12.75');
+    await page.context().setOffline(true);
+    try{
+      await expect(stream).toContainText('восстанавливается');
+      for(const value of ['12','12.3','12.34','12.345'])await field.fill(value);
+      await expect(field).toHaveValue('12.345');
+    }finally{await page.context().setOffline(false);}
+    await expect(stream).toHaveText('Изменения подключены');
+    assert.equal(connections,1);
+    await expect(field).toHaveValue('12.345');
+    await page.reload();
+    await search.or(objects).first().waitFor();
+    if(await search.isVisible()){
+      await search.fill(record.project);
+      await page.getByLabel('Рабочая ветвь').fill(record.branch);
+      await btn(page.locator('[data-project-id="'+record.project+'"]'),'Открыть рабочую ветвь').click();
+    }
+    await expect(stream).toHaveText('Изменения подключены');
+    if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
+    await expect(field).toHaveValue('12.345');
+    assert.equal(connections,2);
+    assert.deepEqual(writes,[]);
+    return;
+  }
   if(phase==='program'){
     assert.equal(scenario,'S02');
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
@@ -53,8 +98,8 @@ async function inspect(){
     const properties=page.locator('#edge-inspector');
     await expect(properties).toBeVisible();
     const heading=await properties.locator('h2').first().innerText();
-    for(const width of [1600,540]){
-      await page.setViewportSize({width,height:1060});
+    for(const size of screens){
+      await page.setViewportSize(size);
       await btn(page,'Программа действий').click({timeout:3000});
       const table=page.getByRole('dialog',{name:'Программа действий'});
       await expect(table.getByRole('row').nth(1)).toBeVisible();
@@ -161,8 +206,7 @@ async function inspect(){
     await expect(fig.locator('.barlayer').first()).toBeVisible({timeout:18000});
     if(phase==='hover'){
       assert.equal(scenario,'S05');
-      const width=Number(process.argv[5]??540);
-      await page.setViewportSize({width,height:1060});
+      const {width}=viewport;
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeLessThan(width);
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeGreaterThan(width-200);
       await fig.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -287,6 +331,7 @@ async function inspect(){
       if(scenario==='S04' && field.id.endsWith('/["signal"]'))assert.match(visible,/^Измеренный сигнал/);
       labels.push(field.unit?visible.split(' ('+field.unit+')')[0]:visible.split(', '+field.source)[0]);
     }
+    await checkPickerWidth(picker);
     await applySelection(picker);
     await expect(panel.getByRole('button',{name:/^Ещё каналы/})).toHaveCount(0);
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers'&&t.y.some(Number.isFinite)).map(t=>t.yaxis)).size),{timeout:18000}).toBe(chosen.length);
@@ -311,6 +356,7 @@ async function inspect(){
       return {title:await visible(title),sample:await visible(point)};
     },{label,i})));
     assert.ok(markers.every(row=>row.title&&row.sample),JSON.stringify({labels,markers}));
+    await checkAxisLabels(fig);
     await capture('plots');
   }
 }
