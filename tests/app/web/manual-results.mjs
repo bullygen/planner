@@ -25,7 +25,7 @@ async function capture(view){
   assert.deepEqual(await findTechnicalLabels(page),[],view+' содержит служебную подпись');
   await page.screenshot({path:join(screenshots,scenario+'-'+view+'.png'),animations:'disabled'});
 }
-try{
+async function inspect(){
   await page.goto(root+'/workbench/');
   const search=page.getByLabel('Найти проект'),login=page.getByLabel('Имя пользователя');
   await search.or(login).first().waitFor({state:'visible'});
@@ -42,6 +42,30 @@ try{
   await btn(page.locator('[data-project-id="'+record.project+'"]'),'Открыть рабочую ветвь').click();
   const base='/api/v1/projects/'+record.project,objects=page.getByRole('tab',{name:'Объекты',exact:true});
   await expect(objects).toBeVisible();
+  if(phase==='program'){
+    assert.equal(scenario,'S02');
+    if(await objects.getAttribute('aria-selected')==='true')await objects.click();
+    const world=page.locator('.world-canvas');
+    const model=world.locator('.react-flow__node[data-id^="model:"]').first();
+    await expect(model).toBeVisible();
+    await world.locator('.react-flow__controls-fitview').click();
+    await model.click();
+    const properties=page.locator('#edge-inspector');
+    await expect(properties).toBeVisible();
+    const heading=await properties.locator('h2').first().innerText();
+    for(const width of [1600,540]){
+      await page.setViewportSize({width,height:1060});
+      await btn(page,'Программа действий').click({timeout:3000});
+      const table=page.getByRole('dialog',{name:'Программа действий'});
+      await expect(table.getByRole('row').nth(1)).toBeVisible();
+      await btn(table,'Закрыть таблицу целей').click();
+      await expect(properties.locator('h2').first()).toHaveText(heading);
+      await expect(properties).toBeVisible();
+    }
+    await expect(properties).toContainText('Учебный пример SOAP');
+    await expect(properties).not.toContainText('flight acceptance');
+    return;
+  }
   const branch=await get(base+'/branches/'+record.branch),scene=branch.project.items[record.graph];
   assert.ok(scene?.steps);
   assert.equal(branch.active_workflow,record.graph);
@@ -104,7 +128,7 @@ try{
     await expect(page.getByRole('region',{name:'Сравнение экранов'})).toContainText('Поиск L1',{timeout:24000});
     await capture('comparison');
   }
-  if(phase==='all'||phase==='calendar'||phase==='plots'){
+  if(phase==='all'||phase==='calendar'||phase==='plots'||phase==='hover'){
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const job=base+'/jobs/'+record.job;const state=await get(job);
     assert.equal(state.status,'COMPLETE',String(state.error?.message??state.error??state.status));
@@ -135,6 +159,33 @@ try{
     }
     const fig=panel.locator('.aps-calendar-figure');
     await expect(fig.locator('.barlayer').first()).toBeVisible({timeout:18000});
+    if(phase==='hover'){
+      assert.equal(scenario,'S05');
+      const width=Number(process.argv[5]??540);
+      await page.setViewportSize({width,height:1060});
+      await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeLessThan(width);
+      await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeGreaterThan(width-200);
+      await fig.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      const point=await fig.evaluate(el=>{
+        const bars=el.data.find(trace=>trace.name==='Действия');
+        const i=bars.meta.findIndex(row=>row.actor==='ground-a' && row.mode==='track' && row.start_s===7);
+        if(i<0)throw Error('Нет ведения ground-a в 7 с');
+        const {xaxis:x,yaxis:y}=el._fullLayout;
+        return {x:x._offset+x.l2p(7.5),y:y._offset+y.l2p(bars.y[i])};
+      });
+      await fig.hover({position:point});
+      const hover=fig.locator('.hoverlayer .hovertext').first();
+      await expect(hover).toBeVisible();
+      const text=await hover.evaluate(el=>[...el.querySelectorAll('text.nums tspan.line')].map(n=>n.textContent).join(' ')||el.textContent);
+      const box=await hover.boundingBox(), area=await fig.boundingBox();
+      info.hover={width,text,box,area};
+      assert.match(text,/Ведение антенной/);
+      assert.match(text,/Цель наземного скана, Действие подтверждено L3, [0-9:]+, 1 с/);
+      assert.ok(box.x>=area.x-1 && box.x+box.width<=area.x+area.width+1,'Подсказка выходит за границы расписания');
+      await fig.click({position:point});
+      await expect(panel.getByRole('status',{name:'Выбранная операция'})).toContainText(/Ведение антенной.*7–8 с/);
+      return;
+    }
     const legend=await panel.locator('.calendar-key .action-kind').evaluateAll(items=>items.map(item=>{
       const {x,top,bottom}=item.getBoundingClientRect();return {x,top,bottom};
     }));
@@ -147,7 +198,7 @@ try{
       const labels=await panel.locator('.calendar-key .action-kind').allTextContents();
       const plotText=await fig.evaluate(el=>{
         const bars=el.data.find(trace=>trace.name==='Действия');
-        return [...bars.text,...bars.hovertext,...el.layout.annotations.map(note=>note.text),
+        return [...bars.text,...bars.hovertext.map(text=>text.replaceAll('<br>',' ')),...el.layout.annotations.map(note=>note.text),
           ...Array.from(el.querySelectorAll('.shapelayer title'),title=>title.textContent)];
       });
       assert.equal(published.status,'FEASIBLE');
@@ -262,5 +313,9 @@ try{
     assert.ok(markers.every(row=>row.title&&row.sample),JSON.stringify({labels,markers}));
     await capture('plots');
   }
+}
+try{
+  await inspect();
+  assert.deepEqual(errors,[]);
   console.log(JSON.stringify(info));
 }finally{await browser.close();}

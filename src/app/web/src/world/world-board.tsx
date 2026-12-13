@@ -8,7 +8,6 @@ import { compatibleTargets } from './world-composition.ts';
 import { worldProjection } from './world.ts';
 import type { World, WorldSelection } from './world.ts';
 import type { WorldActions } from './world-tools.tsx';
-import GoalsTable from './goals-table.tsx';
 
 function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
@@ -64,7 +63,6 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
   const [targetFilter, setTargetFilter] = useState('');
   const targets = useMemo(()=>!world || !port ? [] : port.kind==='model' ? world.data.components :
     compatibleTargets(world,port.source.slice('component:'.length),port.kind),[world,port]);
-  const [goalsOpen, setGoalsOpen] = useState(false);
   const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   useEffect(() => setNodes(graph.nodes), [graph]);
@@ -82,7 +80,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       }}
       onPaneClick={()=>setPort(null)}
       onNodeDragStop={(_, node) => move({ ...positions, [node.id]: node.position })}
-      onNodeClick={(_, node) => node.data.kind === 'goals' ? setGoalsOpen(true)
+      onNodeClick={(_, node) => node.data.kind === 'goals' ? actions.openGoals()
         : select({ section: String(node.data.kind), id: String(node.data.ref ?? 'world') })}
       onEdgeClick={(_, edge) => {
         const [section, ...rest] = edge.id.split(':');
@@ -101,8 +99,6 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
         <button key={c.id} onClick={()=>{connect(port.source,'component:'+c.id,port.kind); setPort(null);}}>{readableName(c.title,'Объект')}</button>)}
       <button onClick={()=>setPort(null)}>Закрыть</button></div>}
     <div className="world-legend"><span>Состав</span><span>Привязка модели</span><span>Размещение</span><span>Передача данных на приёмник</span><span>Данные L2/L3</span><span>Модель измерений</span></div>
-    {world && <button className="goals-open" onClick={() => setGoalsOpen(true)}>Программа действий</button>}
-    {world && goalsOpen && <GoalsTable entity={world} close={() => setGoalsOpen(false)} actions={actions} />}
     {!world && <p className="canvas-hint">Откройте состав проекта или создайте мир в панели «Объекты».</p>}
   </div>;
 }

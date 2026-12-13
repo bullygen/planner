@@ -261,7 +261,6 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .goal-details .glyphicon-arrow-up::before { content: 'Выше'; }
 .goal-details .glyphicon-arrow-down::before { content: 'Ниже'; }
 .goal-details .glyphicon-copy::before { content: '⧉'; }
-.goals-open { position: absolute; top: 10px; right: 10px; z-index: 5; }
 .hosted-ide-toolbar { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .hosted-ide.is-open { display: flex; flex-direction: column; min-height: 72vh; }
 .hosted-ide iframe { flex: 1; width: 100%; min-height: 70vh; border: 2px solid #809db4; background: white; }

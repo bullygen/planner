@@ -17,6 +17,7 @@ import SourceCollection from '../workspace/source-collection.tsx';
 
 export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
   labelFor:(name:unknown,fallback?:string)=>string;
+  openGoals: () => void;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;
   addComponent: (kind: string, roles: string[], title: string) => void; showModel: (name: string) => void;
   save: () => Promise<void>; addWorkflow: () => void; copyModel: (entity: Entity) => void; removeComponent: (id: string) => void;
@@ -200,9 +201,12 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
+    const description = (model?.scenario as Record<string,any> | undefined)?.config?.description;
     return <section className="panel-content"><h2>{actions.labelFor(selection.id,'Модель')}</h2><p>{actions.privatePreview?'Параметры из открытого файла IDE.':'Сохранённый вход внешнего цифрового двойника.'}</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
-      {typeof (model?.scenario as any)?.config?.description==='string' && <p>{(model?.scenario as any).config.description}</p>}
+      {typeof description==='string' && <p>{description==='SOAP integration sandbox; не flight acceptance и не годовая программа'
+        ? 'Учебный пример SOAP. Результаты не подтверждают готовность к полёту и не заменяют годовую программу наблюдений.'
+        : description}</p>}
       <SurfaceInspector key={selection.id} model={model}/>
       {model?.type==='ExperimentIntent' && <details><summary>Численные параметры модели</summary>
         <ExperimentFields data={model} disabled onChange={()=>{}}/>

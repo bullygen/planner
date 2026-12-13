@@ -503,6 +503,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [bindings, changeBindings] = useState<Record<string, string>>(() => initial?.bindings ?? {});
   const [positions, setPositions] = useState<Positions>(() => initial?.positions ?? {});
   const [selected, select] = useState<string | null>(null);
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [boardMode, setBoardMode] = useState<BoardMode>((initial?.boardMode === 'calendar' || initial?.boardMode === 'spatial') && !branch.access.read_paths.includes('') ? 'world' : initial?.boardMode ?? 'world');
   const [world, changeWorld] = useState<World | null>(initial?.world ?? null);
   const [worldDirty, setWorldDirty] = useState(initial?.worldDirty ?? false);
@@ -1003,6 +1004,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   };
   const labelFor=useMemo(()=>projectLabels(shownBranch.project.items,shownWorld?.name),[shownBranch.project.items,shownWorld?.name]);
   const worldActions: WorldActions = { world:shownWorld, labelFor, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
+    openGoals: () => setGoalsOpen(true),
     dirty: worldDirty, start: startWorld, open: chooseWorld, update: updateWorld, applyPhysical, select: inspectWorld, addComponent,
     showModel: name => setVisibleModels(previous => previous.includes(name) ? previous : [...previous, name]), save: saveWorld,
     prepareModel: component => {
@@ -1077,8 +1079,11 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         {branch.access.read_paths.includes('') && (['calendar','spatial'] as const).map(mode=>
           <button key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}>{boardTitles[mode]}</button>)}
         {boardMode === 'world' && shownWorld && <><span>{labelFor(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
+          <button onClick={worldActions.openGoals}>Программа действий</button>
           <button disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
       </nav>
+      {goalsOpen && shownWorld && boardMode==='world' &&
+        <GoalsTable entity={shownWorld} actions={worldActions} close={()=>setGoalsOpen(false)}/>}
         {showCode && boardMode === 'world' && world && branch.access.read_paths.includes('') && <>
           <div hidden={!!peer}><WorldSource base={base} revision={branch.revision} world={world} onDraft={setLocalPython}
             applyPhysical={canEdit && !busy ? applyPhysical : undefined}/></div>

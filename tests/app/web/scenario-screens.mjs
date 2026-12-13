@@ -194,7 +194,7 @@ try{
         await button(page,'Вычисления').click();
         edited='as_of_s';
       }else if(timedGoal){
-        await button(canvas,'Программа действий').click();
+        await button(page,'Программа действий').click();
         const goals=page.getByRole('dialog',{name:'Программа действий'});
         await goals.getByRole('button',{name:'Открыть цель '+timedGoal,exact:true}).click();
         const duration=goals.locator('input[id$="_duration_s"]');
@@ -490,7 +490,7 @@ try{
         S05:['Удержание ориентации КА','Ведение антенной','Поворот','Наведение передающей антенны','Сопровождение станции передатчиком','Экспозиция','Передача данных','Приём данных']};
       const rendering=await fig.evaluate(el=>{
         const b=el.data.find(t=>t.name==='Действия');
-        return {names:b.hovertext,colors:b.marker.color,rows:b.y.map(y=>el.layout.yaxis.ticktext[y])};
+        return {names:b.hovertext.map(text=>text.replaceAll('<br>',' ')),colors:b.marker.color,rows:b.y.map(y=>el.layout.yaxis.ticktext[y])};
       });
       const colors=new Set();
       for(const label of routes[scenario]){
@@ -505,11 +505,11 @@ try{
     if(['S04','S05','S09'].includes(scenario)){
       const lanes=await fig.evaluate(el=>{
         const bars=el.data.find(t=>t.name==='Действия');
-        return bars.hovertext.flatMap((text,i)=>{
-          if(!text.includes(', Передача данных, '))return [];
+        return bars.meta.flatMap((part,i)=>{
+          if(part.mode!=='transmit')return [];
           const begin=bars.base[i], end=begin+bars.x[i];
-          const j=bars.hovertext.findIndex((desc,k)=>bars.customdata[k]===bars.customdata[i] &&
-            desc.includes(', Сопровождение станции передатчиком, ') && bars.base[k]<=begin && end<=bars.base[k]+bars.x[k]);
+          const j=bars.meta.findIndex((drive,k)=>bars.customdata[k]===bars.customdata[i] &&
+            drive.mode==='mount_track' && bars.base[k]<=begin && end<=bars.base[k]+bars.x[k]);
           return [{contact:bars.customdata[i],actor:bars.meta[i].actor,tx:bars.y[i],drive:bars.y[j],label:el.layout.yaxis.ticktext[bars.y[j]],
             txLabel:el.layout.yaxis.ticktext[bars.y[i]],spacing:Math.abs(el._fullLayout.yaxis.l2p(bars.y[i])-el._fullLayout.yaxis.l2p(bars.y[j]))}];
         });
@@ -700,7 +700,7 @@ try{
       if(await plots.getAttribute('aria-expanded')==='true')await plots.click();
       await page.setViewportSize({width:1600,height:1060});
       const contact=await fig.evaluate(el=>{
-        const bars=el.data.find(t=>t.name==='Действия'), i=bars.hovertext.findIndex(t=>t.includes(', Передача данных, '));
+        const bars=el.data.find(t=>t.name==='Действия'), i=bars.meta.findIndex(part=>part.mode==='transmit');
         return {id:bars.customdata[i],start:bars.base[i],end:bars.base[i]+bars.x[i]};
       });
       const start=Math.max(0,contact.start-3), end=contact.end+8;
@@ -719,7 +719,7 @@ try{
         const point=await fig.evaluate((el,{label,contact})=>{
           const bars=el.data.find(t=>t.name==='Действия'), t=(contact.start+contact.end)/2;
           const i=bars.hovertext.findIndex((desc,k)=>bars.customdata[k]===contact.id &&
-            desc.includes(', '+label+', ') && bars.base[k]<=t && t<bars.base[k]+bars.x[k]);
+            desc.replaceAll('<br>',' ').includes(', '+label+', ') && bars.base[k]<=t && t<bars.base[k]+bars.x[k]);
           if(i<0)throw Error('Missing '+label+' at '+t);
           const x=el._fullLayout.xaxis,y=el._fullLayout.yaxis;
           return {x:x._offset+x.l2p(t),y:y._offset+y.l2p(bars.y[i])};
@@ -779,7 +779,7 @@ try{
       const expected={S01:'Ведение антенной',S02:'Разгрузка маховиков',S03:'Поворот'}[scenario];
       const point=await fig.evaluate((el,label)=>{
         const bars=el.data.find(t=>t.name==='Действия');
-        const ids=bars.hovertext.flatMap((t,i)=>t.includes(', '+label+', ')?[i]:[]);
+        const ids=bars.hovertext.flatMap((t,i)=>t.replaceAll('<br>',' ').includes(', '+label+', ')?[i]:[]);
         const i=ids.sort((a,b)=>bars.x[b]-bars.x[a])[0];
         const ax=el._fullLayout.xaxis,ay=el._fullLayout.yaxis;
         return {x:ax._offset+ax.l2p(bars.base[i]+bars.x[i]/2),y:ay._offset+ay.l2p(bars.y[i])};

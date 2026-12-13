@@ -34,7 +34,7 @@ const palette = ['#176595','#b33d23','#397246','#764ba0','#936214','#086e77','#9
 const escape = (s:string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const engineConfig = {responsive:true, scrollZoom:true, displayModeBar:false, displaylogo:false, showTips:false, doubleClick:'autosize' as const, edits:{shapePosition:true}};
 
-function wrapAxisHeading(text:string, width:number, context:CanvasRenderingContext2D) {
+function wrapText(text:string, width:number, context:CanvasRenderingContext2D) {
   const lines:string[]=[];
   let line='';
   for(const word of text.split(/\s+/)){
@@ -73,7 +73,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const family=getComputedStyle(document.documentElement).fontFamily;
   ctx.font='13px '+family;
   const selectedFields=curves.map(curve=>curve.field);
-  const headings=curves.map(({field,axis})=>wrapAxisHeading(
+  const headings=curves.map(({field,axis})=>wrapText(
     [[cleanField(field.label),plotSource(field,selectedFields)].filter(Boolean).join(', '),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
     Math.max(45,figureWidth-leftMargin-rightMargin-12), ctx));
   const heights=[laneHeight,...curves.map(()=>121)];
@@ -133,19 +133,21 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     annotations.push({xref:'paper',yref:'paper',x:1,y:0,xanchor:'right',yanchor:'top',yshift:-23,
       text:escape(['Время от эпохи, с',p.ticks?.note].filter(Boolean).join(', ')),showarrow:false});
   }
+  // Plotly places the label on one side of the pointer. Leave room for its tip and padding.
+  const hoverWidth=Math.max(60,figureWidth/2-24);
   const titles:string[]=[];
   for(const {activity,action,y,start,duration} of bars){
     const {parent,actor,mode,basis,target,derived}=activity;
     const utc=action?.start_utc && start===action.start_s ? timeLabel(action.start_utc) : null;
-    const title=escape([resourceLabel(actor),activityStyle(mode).label,target,
+    const title=[resourceLabel(actor),activityStyle(mode).label,target,
       basisLabels[basis] ?? (derived?'':basis),utc ?? (derived?start.toFixed(2):start)+' с от эпохи',
-      (derived?duration.toFixed(2):duration)+' с'].join(', '));
-    titles.push(title);
+      (derived?duration.toFixed(2):duration)+' с'].join(', ');
+    titles.push(wrapText(title,hoverWidth,ctx).map(escape).join('<br>'));
     if(action && p.editable && !action.locked && !action.block_id && p.selected===parent){
       editable.set(shapes.length,{id:parent,row:y,activity});
       shapes.push({type:'rect',xref:'x',yref:'y',x0:start,x1:start+duration,
         y0:y-.21,y1:y+.21,editable:true,layer:'above',fillcolor:'rgba(26,106,142,0.14)',
-        line:{width:2,color:'#175e7d'},name:title});
+        line:{width:2,color:'#175e7d'},name:escape(title)});
     }
   }
   // Label only the visible part of a slot, without changing its clock or its click target.
@@ -180,6 +182,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
     text:bars.map(r=>r.start>=p.range[0] && r.start+r.duration<=p.range[1] &&
       r.duration*pixelsPerSecond>4+ctx.measureText(activityStyle(r.activity.mode).short).width ? activityStyle(r.activity.mode).short : ''),
     textposition:'inside',insidetextanchor:'middle',textfont:{color:'#fff',size:11},
+    hoverlabel:{align:'left',font:{family,size:13}},
     hovertemplate:'%{hovertext}<extra></extra>',marker:{color:bars.map(r=>activityStyle(r.activity.mode).color),
       line:{width:bars.map(r=>r.draft || p.station===r.activity.actor?2:1),color:bars.map(r=>r.draft?'#b66b0f':'#334e60')}}};
   data.push(activityTrace);
