@@ -4,7 +4,7 @@ import AuthoringLibrary, {FieldValue, type ProfileRef} from './world/authoring-l
 import WorldSource, {type PhysicalChanges} from './world/world-source.tsx';
 import {useWorkspacePreview,type BoardDraft} from './workspace/workspace-preview.ts';
 import './workbench-vendors.css';
-import { downloadText, projectLabels, readableName, shownJson, technicalField } from './presentation.ts';
+import { downloadText, projectLabels, stepLabel, readableName, shownJson, technicalField } from './presentation.ts';
 import { Activity, createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent, IDockviewPanelProps } from 'dockview-react';
@@ -142,7 +142,7 @@ function Canvas() {
         const members = node.data.members as string[] | undefined;
         const key = String(step?.attributes?.task ?? step?.task ?? step?.operation ?? input?.type);
         const title = typeof input?.format_id === 'string' ? formatLabel(input.format_id) : workflowNames[key];
-        const name = step ? readableName(node.id,'Шаг') : work.worldActions.labelFor(work.bindings[node.id] || node.id,'Вход');
+        const name = step ? stepLabel(node.id) : work.worldActions.labelFor(work.bindings[node.id] || node.id,'Вход');
         return { ...node, type:'contract', data:{ ...node.data, input: !!(members || step),
           label: members ? node.data.label : title ?? name,
           overview: members ? `Открыть шаги (${members.length})` : title ? name : 'Параметры',
@@ -150,7 +150,7 @@ function Canvas() {
             work.pipeline.steps[id] && !verbs.has(work.pipeline.steps[id].operation)) } };
       }
       return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n')
-        .map(line=>line===work.bindings[node.id] ? work.worldActions.labelFor(line) : readableName(line,'Объект')).join('\n'),
+        .map(line=>step && line===node.id ? stepLabel(line) : line===work.bindings[node.id] ? work.worldActions.labelFor(line) : readableName(line,'Объект')).join('\n'),
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         unavailable: !!work.runtime && !!step && !verbs.has(step.operation),
         input: step ? portLabel(op?.input_port) : null,
@@ -202,7 +202,7 @@ function Canvas() {
           {(stage.data.members as string[]).map(id => {
             const step = work.pipeline.steps[id];
             const title = step.operation === 'train' ? trainingStepTitle(work.pipeline.steps,id) : workflowNames[step.operation];
-            return <option key={id} value={id}>{title}, {readableName(id,'Шаг')}</option>;
+            return <option key={id} value={id}>{title}, {stepLabel(id)}</option>;
           })}
         </select>}
       </Panel>}
@@ -211,7 +211,7 @@ function Canvas() {
           {Array.from({length:pages}, (_,i) => <option key={i} value={i}>{i*graphPageSize+1}–{Math.min((i+1)*graphPageSize,fullGraph.nodes.length)} из {fullGraph.nodes.length}</option>)}
         </select></label>
         {!!outside.length && <label>Связи с другими группами <select value="" onChange={e => { if(e.target.value) work.select(e.target.value); }}>
-          <option value="">Перейти к узлу</option>{outside.map(id => <option key={id} value={id}>{readableName(id,'Узел')}</option>)}
+          <option value="">Перейти к узлу</option>{outside.map(id => <option key={id} value={id}>{stepLabel(id,'Узел')}</option>)}
         </select></label>}
       </Panel>}
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
@@ -359,7 +359,7 @@ function PipelineInspector() {
   const moduleId = 'engine:training:' + parameters.module;
   const moduleForm = training && typeof parameters.module === 'string' && work.runtime?.form_schemas[moduleId];
   return <section className="panel-content">
-    <h2>{readableName(work.selected,'Шаг')}: {step.operation}</h2><p>{descriptor?.description}</p>
+    <h2>{stepLabel(work.selected)}: {step.operation}</h2><p>{descriptor?.description}</p>
     {(['train','propose','generate_training_instances','simulate_training','benchmark'].includes(step.operation) || descriptor?.execution_kind==='trainer') &&
       <TrainingInputs saved={work.savedGraph} id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
         environment={work.environment} engines={work.runtime?.catalogue.engines} select={work.select} editable={work.editable && !work.busy}
@@ -382,7 +382,7 @@ function PipelineInspector() {
       </details>}
       <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={source} onChange={event => setSource(event.target.value)}>
         <option value="">Проект</option>{[...Object.keys(work.bindings), ...Object.keys(work.pipeline.steps)].filter(id => id !== work.selected).map(id =>
-          <option key={id} value={id}>{readableName(id,'Узел')}</option>)}</select>
+          <option key={id} value={id}>{stepLabel(id,'Узел')}</option>)}</select>
       <button onClick={() => source ? void work.checkConnection(source, work.selected!) : update({ ...step, obj: null })}>
         {source ? 'Проверить и связать' : 'Использовать контекст проекта'}</button>
       {work.proposed?.target === work.selected && <div role="status" className="connection-check">
@@ -401,7 +401,7 @@ function PipelineInspector() {
         </datalist>
         <label>Вход или результат<select value={parameterSource} onChange={event=>setParameterSource(event.target.value)}>
           <option value="">Выберите блок</option>{[...Object.keys(work.bindings),...Object.keys(work.pipeline.steps)]
-            .filter(key=>key!==work.selected).map(key=><option key={key} value={key}>{readableName(key,'Блок')}</option>)}
+            .filter(key=>key!==work.selected).map(key=><option key={key} value={key}>{stepLabel(key,'Блок')}</option>)}
         </select></label>
         <button disabled={!/^[A-Za-z][A-Za-z0-9_]*$/.test(parameterPort) || ['obj','attributes','after','operation','task'].includes(parameterPort) || technicalField(parameterPort) || !parameterSource} onClick={()=>update(editParameters(step,{[parameterPort]:'@'+parameterSource}))}>Связать параметр</button>
       </details>}
@@ -799,7 +799,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     setSaved(null); setBudget(value.budget); setEnvironment(value.environment); setProposed(null); setDirty(true);
     setSourceOrigin(branch.active_workflow);
     sessionStorage.removeItem(value.key); setGraphDrafts(previous => previous.filter(item => item.key !== value.key));
-    setMessage('Черновик графа открыт с исходными данными.');
+    setMessage('Открыт черновик вычислений с исходными данными.');
   }
   async function checkConnection(source: string, target: string) {
     if (!runtime.data || !branch || busy || branch.protected || !branch.access.capabilities.includes('edit')) return;
@@ -820,7 +820,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     try {
       const result = await request<ConnectionCheck>(projectUrl(project) + '/connections/check', body);
       if (latest.current.pipeline !== pipeline || latest.current.bindings !== bindings) {
-        setMessage('Граф изменился во время проверки; проверьте связь ещё раз.'); return;
+        setMessage('Схема изменилась во время проверки. Проверьте связь ещё раз.'); return;
       }
       selectNode(target);
       if (result.status === 'COMPATIBLE') setPipeline(connectObject(pipeline, source, target));
@@ -829,7 +829,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   }
   function acceptConnection() {
     if (!proposed || proposed.result.status !== 'UNKNOWN' || proposed.pipeline !== pipeline || proposed.bindings !== bindings) {
-      setMessage('Граф изменился; проверьте связь ещё раз.'); return;
+      setMessage('Схема изменилась. Проверьте связь ещё раз.'); return;
     }
     setPipeline(connectObject(pipeline, proposed.source, proposed.target)); setProposed(null);
   }
@@ -1106,7 +1106,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           catalogue={catalogue.data} user={user} onContext={setKnowledgeContext} target={articleTarget} onCloseTarget={() => setArticleTarget(null)} initialSubject={selected ? pipeline.steps[selected]?.operation : undefined}
           onAdd={identifier => {
             const op = operations.find(value => value.id === identifier);
-            if (!op || !editable) { setMessage('Операция недоступна в этой ветви или сохраняемом графе.'); return; }
+            if (!op || !editable) { setMessage('Операция недоступна в этой ветви или схеме вычислений.'); return; }
             const next=appendOperation(pipeline,bindings,op);
             setPipeline(next.pipeline); selectNode(next.id); setSpace('constructor');
           }} /></Suspense> } />

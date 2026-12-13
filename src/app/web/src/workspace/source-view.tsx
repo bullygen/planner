@@ -1,4 +1,4 @@
-import {downloadText, readableName} from '../presentation.ts';
+import {downloadText, stepLabel} from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
@@ -73,21 +73,21 @@ export default function SourceView({ project, branch, user, saving, selected, on
   <section className="source-view" aria-busy={waiting} inert={waiting}>
     <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} onVisible={setIdeWorkspace} />
     <details className="source-fallback" hidden={ideVisible}><summary>Принятый код вычислений</summary>
-    <p>{source.data?.generated_from_snapshot ? 'Это декларация подготовленного снимка. Её правки не переписывают исходный пользовательский генератор.'
-      : source.data?.scope === 'selected_function_region' ? `Граф связан с участком ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются как пользовательский код.`
-      : 'Это частичная проекция PipelineDefinition. Полный проект редактируется в IDE.'}</p>
+    <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
+      : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`
+      : 'Здесь показана часть вычислений. Чтобы изменить весь проект, откройте его в IDE.'}</p>
     {graph ? <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
       : <p>Сохраните вычисления, чтобы открыть их код Python.</p>}
     {source.error && <p role="alert">{String(source.error)}</p>}
     {source.data && <><nav aria-label="Шаги в исходнике">{Object.keys(source.data.source_map).map((id,i) =>
-      <button key={id} aria-pressed={node === id} onClick={() => { setNode(id); text.current?.focus(); }}>{readableName(id,'Шаг '+(i+1))}</button>)}
+      <button key={id} aria-pressed={node === id} onClick={() => { setNode(id); text.current?.focus(); }}>{stepLabel(id,'Шаг '+(i+1))}</button>)}
       <button disabled={!node || !source.data.source_map[node]} onClick={() => node && onSelect(node)}>Показать блок на доске</button>
       <button disabled={sendingRange || !node || !source.data.source_map[node] || !branch.access.capabilities.includes('edit')}
         onClick={() => void shareRange()}>{pendingRange.current ? 'Повторить передачу участка' : 'Передать участок в IDE'}</button></nav>
       {rangeStatus && <p role="status">{rangeStatus}</p>}
       <textarea ref={text} aria-label={source.data.source_path ?? 'workflow.py'} readOnly spellCheck={false} value={source.data.source_text} />
 
-      {!!source.data.opaque_ranges.length && <p>Соседний пользовательский код сохранён отдельно от проекции графа и при просмотре не выполняется.</p>}</>}
+      {!!source.data.opaque_ranges.length && <p>Код за пределами выбранного участка сохраняется и при просмотре не выполняется.</p>}</>}
     </details>
     {!ideVisible && <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>}
   </section></>;

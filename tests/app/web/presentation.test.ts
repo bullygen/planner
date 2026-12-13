@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fileChoices, inputFilename, distinctTitles, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
+import {stepLabel, fileChoices, inputFilename, distinctTitles, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
 import {inputModel} from '../../../src/app/web/src/forms/input-model.js';
 
 test('display retains scientific values and removes technical fields from nested records',()=>{
@@ -27,6 +27,10 @@ test('display retains scientific values and removes technical fields from nested
     {'x-parameter-path':{input_field:'input',system_path:[],policy:{system_prefixes:[[]],profile_path:[],module_roles:[],protected:[]}}},
     {}, {});
   assert.deepEqual(choices.options.map(option => option.value), [['parameter_registry','sefd_jy']]);
+  assert.equal(stepLabel('step_12'), 'Шаг 12');
+  assert.equal(stepLabel('@step_2'), 'Шаг 2');
+  assert.equal(stepLabel('estimate_step_2'), 'estimate_step_2');
+  assert.equal(inputFilename('step_2.py'), 'step_2.py');
   assert.equal(readableName('capture_parameter_passport_2'), 'Сохранить параметры модели 2');
   const required={properties:{passport_name:{type:'string'},mass_kg:{type:'number'}},required:['passport_name','mass_kg']};
   assert.deepEqual(JSON.parse(shownJson(required)),{properties:{mass_kg:{type:'number'}},required:['mass_kg']});

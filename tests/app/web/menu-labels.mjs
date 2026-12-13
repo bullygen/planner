@@ -42,5 +42,5 @@ export async function findTechnicalLabels(page){
   const jsonFindings=jsonFields.filter(value=>identity.test(value)||shortIdentity.test(value)||technical.test(value)||format.test(value)||arrow.test(value))
     .map(value=>'Описание объекта, '+(value.length>60?'служебное значение':value));
   return [...new Set([...jsonFindings,...[...lines,...text,...generated].filter(line=>
-    identity.test(line) || shortIdentity.test(line) || technical.test(line) || format.test(line) || arrow.test(line))])];
+    /\bstep_[1-9]\d*\b/.test(line) || identity.test(line) || shortIdentity.test(line) || technical.test(line) || format.test(line) || arrow.test(line))])];
 }

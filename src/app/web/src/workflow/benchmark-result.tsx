@@ -1,4 +1,4 @@
-import {readableName} from '../presentation.ts';
+import {stepLabel, readableName} from '../presentation.ts';
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {request} from '../api.ts';
@@ -25,7 +25,7 @@ export default function BenchmarkResult({jobUrl,step}:{jobUrl:string;step:string
       return request<Page>(jobUrl+'/benchmark?'+p);
     },getNextPageParam:page=>page.next_offset ?? undefined});
   const first=result.data?.pages[0];
-  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Сравнение методов{step && ', '+readableName(step,'шаг')}</summary>
+  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Сравнение методов{step && ', '+stepLabel(step,'шаг')}</summary>
     {open && <section aria-label="Сравнение методов на контрольных задачах">
       {result.isPending && <p role="status">Загрузка результатов сравнения…</p>}
       {result.error && <p role="alert">{String(result.error)}</p>}

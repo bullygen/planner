@@ -6,7 +6,7 @@ import { budgetErrors, environmentError } from '../workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from '../workflow/submission.ts';
 import type { RJSFSchema } from '@rjsf/utils';
 import { solverField } from '../../generated/validators.ts';
-import { downloadText, inputFilename, readableName, when, shownJson, solverTitles } from '../presentation.ts';
+import { downloadText, inputFilename, stepLabel, readableName, when, shownJson, solverTitles } from '../presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
@@ -340,7 +340,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         }}>{v.insert?'Удалить слот':'Вернуть исходное время'}</button></p>)}
     </details>}
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
-      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{readableName(row.step,'Шаг')} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
+      <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{stepLabel(row.step)} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
     {Object.keys(plan.diagnostics).length>0 && <details><summary>Диагностика L2</summary>
       {plan.diagnostics.engine && <p>Планировщик — {readableName(plan.diagnostics.engine.name, 'Внешний планировщик')}</p>}
       {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
@@ -406,7 +406,7 @@ export default function Calendar(props: Props) {
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
-          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? readableName(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
+          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
       {outputs.hasNextPage && <button onClick={()=>void outputs.fetchNextPage()}>Ещё варианты</button>}</div>
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>readableName(k,'Оценка')+' '+v.toLocaleString('ru-RU',{maximumSignificantDigits:7})+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
     <label><input type="checkbox" checked={allBranches} onChange={event => setAllBranches(event.target.checked)} />

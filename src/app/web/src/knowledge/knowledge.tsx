@@ -234,7 +234,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           <dt>Входы</dt><dd>{contract.input_types.join(', ')}</dd><dt>Результаты</dt><dd>{contract.result_types.join(', ')}</dd></dl>
         <p>Контракт установлен. Научная проверка и готовность входных данных здесь не подтверждаются.</p>
         <details><summary>Параметры из контракта</summary><pre>{shownJson(contract.parameters_schema)}</pre></details>
-        <button onClick={() => onAdd(contract.id)}>Добавить операцию в граф</button>
+        <button onClick={() => onAdd(contract.id)}>Добавить в вычисления</button>
       </section>}
     </section>
     {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Статья на момент запуска">

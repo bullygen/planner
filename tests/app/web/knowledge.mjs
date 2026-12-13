@@ -198,7 +198,7 @@ try {
     }
     if (errors.length) throw new Error(errors.join('\n'));
     await page.screenshot({ path: path.join(output, 'knowledge.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Добавить операцию в граф', exact: true }).click();
+    await page.getByRole('button', { name: 'Добавить в вычисления', exact: true }).click();
     await expect(page.locator('.react-flow__node')).toHaveCount(1);
     report = { status: 'PASS', milkdown: true, git_push: sync, final_sync: finalSync, conflict_preserved: true, formula_rendered: true,
       authors: [session.user.user_id, otherSession.user.user_id], other_member_draft_http: privateDraft.status(),

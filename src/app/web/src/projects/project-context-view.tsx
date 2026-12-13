@@ -1,4 +1,4 @@
-import {readableName, shownJson, technicalField} from '../presentation.ts';
+import {stepLabel, readableName, shownJson, technicalField} from '../presentation.ts';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from '../api.ts';
@@ -57,7 +57,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
   if (!catalogue) return <section className="knowledge-article"><p role="status">Загрузка структуры проекта…</p></section>;
   return <section className="knowledge-article project-context" aria-label="Контекст текущего проекта" data-revision={branch.revision}>
     <h1>Текущий проект</h1><p>Ветвь: <strong>{readableName(branch.branch_id,'Рабочая ветвь')}</strong></p>
-    <p>Объекты и значения взяты из принятого снимка с учётом ваших прав. Несохранённый граф остаётся отдельным черновиком.</p>
+    <p>Объекты и значения взяты из принятого снимка с учётом ваших прав. Несохранённые изменения остаются в черновике.</p>
     <h2>Объекты конфигурации</h2>
     <label>Найти объект<input value={search} onChange={event => setSearch(event.target.value)} /></label>
     <div className="context-object-list">{context.objects.filter(row => (row.name + row.type + row.path).toLowerCase().includes(search.toLowerCase())).map(row =>
@@ -78,21 +78,21 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
           const selected = prefix ? engines.filter(engine => engine.path.startsWith(prefix) && (block.level === engine.level || !/^L[1-5]$/.test(block.level))) : [];
           const module = block.step.module ?? block.step.attributes?.module;
           const override = block.step.operation === 'train' && typeof module === 'string' && !module.startsWith('@') ? module : null;
-          return <tr key={block.id}><td>{readableName(block.id,'Шаг')}, {block.level}<small>{block.step.operation}</small></td>
-            <td>{readableName(input ?? block.step.obj,'контекст MSB')}</td><td>{override ? 'training: ' + override + ' (параметр шага)' : selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
+          return <tr key={block.id}><td>{stepLabel(block.id)}, {block.level}<small>{block.step.operation}</small></td>
+            <td>{stepLabel(input ?? block.step.obj,'контекст MSB')}</td><td>{override ? 'training: ' + override + ' (параметр шага)' : selected.length ? selected.map(engine => engine.kind + ': ' + engine.id).join(', ')
               : 'Нет однозначной привязки профиля; результат шага требует данных запуска'}</td></tr>;
-        })}</tbody></table><p className="subtle">Привязки взяты из рабочего графа. Они не являются поимённой трассой вызовов.</p></section>}
+        })}</tbody></table><p className="subtle">Здесь показаны связи на доске. Список фактических вызовов зависит от запуска.</p></section>}
     {blocks.length ? <table data-testid="project-blocks"><thead><tr><th>Шаг</th><th>Уровень</th><th>Операция и вход</th><th>Поставщик контракта</th></tr></thead>
-      <tbody>{blocks.map(block => <tr key={block.id}><td>{readableName(block.id,'Шаг')}</td><td>{block.level}</td>
-        <td>{block.step.operation}<small>{readableName(block.step.obj, 'проект / контекст MSB')}</small></td>
+      <tbody>{blocks.map(block => <tr key={block.id}><td>{stepLabel(block.id)}</td><td>{block.level}</td>
+        <td>{block.step.operation}<small>{stepLabel(block.step.obj, 'проект / контекст MSB')}</small></td>
         <td>{block.descriptor?.contract.provider_id ?? 'Контракт отсутствует в выбранном runtime'}</td></tr>)}</tbody></table>
-      : <p>В принятой конфигурации нет PipelineDefinition с шагами. Профиль движков сам по себе не создаёт блоки.</p>}
+      : <p>В сохранённой схеме пока нет шагов. Выбор движков не добавляет блоки.</p>}
     <h2>Движки, выбранные в конфигурации</h2>
     {engines.length ? <table data-testid="selected-engines"><thead><tr><th>Уровень</th><th>Профиль</th><th>Движок</th><th>Состояние</th></tr></thead>
       <tbody>{engines.map(engine => <tr key={engine.path + engine.kind}><td>{engine.level}, {engine.kind}</td><td>{engine.profile}<small>{readableName(engine.path,'Профиль')}</small></td>
         <td>{engine.id}</td><td>{engine.specification ? 'Зарегистрирован в текущем runtime' : 'Нет в текущем runtime'}
           {engine.specification?.capabilities.workflow_placeholder === true && <small>Номинальная проверка; не научная модель</small>}
-          {engine.scope === 'pipeline-metadata' && <small>Поле профиля графа; фактический выбор задают входы его операций</small>}</td></tr>)}</tbody></table>
+          {engine.scope === 'pipeline-metadata' && <small>Профиль вычислений. Выбор движка зависит от входных данных операции.</small>}</td></tr>)}</tbody></table>
       : <p>В доступной части конфигурации нет явно выбранных EngineProfile.</p>}
     <h2>Сохранённые запуски этой ветви</h2>
     {!fullRead ? <p>Результаты запусков требуют чтения всех их входов; частичный доступ к конфигурации не открывает эти данные.</p> : <>

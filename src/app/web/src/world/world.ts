@@ -2,7 +2,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
 import type { Entity } from '../api.ts';
-import { distinctTitles, projectLabels, readableName } from '../presentation.ts';
+import { distinctTitles, projectLabels, stepLabel, readableName } from '../presentation.ts';
 import { catalogueTarget } from './goals.ts';
 import { formatLabel } from '../workflow/typed-graph.ts';
 
@@ -366,7 +366,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
         target:remap(node.id),targetHandle:'profile-in',className:'world-edge-measurement',deletable:false});
       nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + offsetX + (columns[column]+lane) * 280, y: 20 + row * 140 },
         data: { kind: step ? 'operation' : 'input', ref: node.id, reversePorts:reverse, profilePort:stage==='measurements', label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : labelFor(bindings[node.id])), description: task ?? node.id } });
+          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : labelFor(bindings[node.id])), description: task ?? (step ? stepLabel(node.id) : node.id) } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));

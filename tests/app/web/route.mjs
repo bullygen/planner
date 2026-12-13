@@ -128,12 +128,15 @@ try {
     if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
       await page.getByText('Принятый код вычислений', { exact: true }).click();
-      await expect(page.getByLabel('workflow.py', { exact: true })).toHaveValue(/PipelineDefinition.from_dict/);
-      await expect(page.getByLabel('workflow.py', { exact: true })).toHaveAttribute('readonly', '');
-      await page.getByRole('navigation', { name: 'Шаги в исходнике' }).getByRole('button', { name: 'step_1', exact: true }).click();
-      await expect(page.getByLabel('workflow.py', { exact: true })).toBeFocused();
-      const selectedSource = await page.getByLabel('workflow.py', { exact: true }).evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
-      if (!selectedSource.includes('inspect') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
+      const source = page.getByLabel('main.py', { exact: true });
+      await expect(source).toHaveValue(/with MissionPlanner\(project\) as planner:/);
+      await expect(source).not.toHaveValue(/PipelineDefinition\.from_dict/);
+      await expect(source).toHaveAttribute('readonly', '');
+      await expect(page.locator('.source-fallback')).not.toContainText(/граф(?!ик)/i);
+      await page.getByRole('navigation', { name: 'Шаги в исходнике' }).getByRole('button', { name: 'Шаг 1', exact: true }).click();
+      await expect(source).toBeFocused();
+      const selectedSource = await source.evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
+      if (!selectedSource.includes('planner.inspect(') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
       if (mode === '--workspace') {
         await page.getByText('Файлы и задания', { exact: true }).click();
         await page.locator('.workspace-controls > summary').click();
@@ -273,7 +276,7 @@ try {
       if (runs.runs.length !== 1 || runs.runs[0].id !== lostSubmission.response.job_id) throw new Error('Lost response produced a duplicate');
       await writeFile(path.join(output, 'lost-submission.json'), JSON.stringify({ requests: lostSubmissions, state }, null, 2));
     }
-    await expect(page.getByRole('row', { name: /step_1 COMPLETE/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /Шаг 1 COMPLETE/ })).toBeVisible();
     const canvasBounds = await page.locator('.canvas').boundingBox();
     for (const node of await page.locator('.react-flow__node').all()) {
       const bounds = await node.boundingBox();

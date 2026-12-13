@@ -2,6 +2,11 @@ import type {RJSFSchema} from '@rjsf/utils';
 import {distinctTitles, readableName} from '../../ide_extension/presentation.cjs';
 export {distinctTitles, projectLabels, readableName, technicalField, shownJson} from '../../ide_extension/presentation.cjs';
 
+export function stepLabel(id: unknown, fallback = 'Шаг') {
+  const match = typeof id === 'string' && /^@?step_([1-9]\d*)$/.exec(id);
+  return match ? 'Шаг ' + match[1] : readableName(id, fallback);
+}
+
 export function inputFilename(name: string) {
   return name.split('/').map(part => part.split('.').map(word => word ? readableName(word, 'Данные') : '').join('.')).join('/');
 }
