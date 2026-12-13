@@ -88,6 +88,12 @@ def model_bindings(rows):
             yield 'bind', row
 
 
+def _common(rows, exclude):
+    first, *others = rows
+    return {key: value for key, value in first.items()
+            if key not in exclude and all(key in row and row[key] == value for row in others)}
+
+
 def goal_series(rows):
     """Preserve native goal order. Factor only settings that every goal in a series shares."""
     for _, iterator in groupby(rows, key=lambda row: row['kind']):
@@ -95,12 +101,10 @@ def goal_series(rows):
         if len(series) == 1:
             yield 'goal', series[0]
             continue
-        def common(records):
-            return {k:v for k,v in records[0].items()
-                    if k not in ('name','goal_key') and all(k in r and r[k]==v for r in records[1:])}
-        base = common(series)
+        identity = ('name', 'goal_key')
+        base = _common(series, identity)
         if 'parameters' not in base:
-            shared = common([row.get('parameters', {}) for row in series])
+            shared = _common((row.get('parameters', {}) for row in series), identity)
             if shared:
                 base['parameters'] = shared
         goals = []
@@ -117,7 +121,7 @@ def goal_series(rows):
 def request_series(rows, *, method):
     """Describe exposures or deliveries with their common setup and one record per request."""
     if len(rows)>1:
-        shared = {k:v for k,v in rows[0].items() if k!='id' and all(k in r and r[k]==v for r in rows[1:])}
+        shared = _common(rows, ('id',))
         if shared:
             yield method+'_series', {**shared,'requests':[{k:v for k,v in r.items() if k not in shared} for r in rows]}
             return

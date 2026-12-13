@@ -70,9 +70,6 @@ CONFIGURATION_UNITS = {
     "resources.storage.capacity_bytes.*": "byte", "resources.storage.initial_used_bytes.*": "byte",
     "resources.formatter.authoritative_mode_power_w.*": "W", "resources.formatter.component_unit_power_w.*": "W",
     "resources.formatter.idle_power_w": "W",
-    "resources.solar_array.area_m2": "m2", "resources.solar_array.efficiency_bol": "1",
-    "resources.solar_array.degradation_fraction": "1", "resources.solar_array.bus_efficiency": "1",
-    "resources.solar_array.solar_irradiance_w_m2": "W/m2",
     **{f"resources.{profile}.*.{key}": unit for profile in ("solar_generation_w", "base_power_w")
        for key, unit in (("start_s", "s"), ("end_s", "s"), ("value", "W"))},
     **{f"resources.thermal.{field}": "K" for field in ("initial_temperature_k", "min_temperature_k",

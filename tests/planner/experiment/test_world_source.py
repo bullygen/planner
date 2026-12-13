@@ -1,15 +1,29 @@
 """The board exchanges physical inputs and editable Python with the same planner API."""
 import json
-import pytest
+from copy import deepcopy
 from runpy import run_path
+from unittest.mock import patch
+
+import pytest
+from astropy import units as u
+from planner import World
+from planner.world_source import render_world, read_world_source
 
 
-def test_world_program_can_be_run_and_edited(tmp_path):
-    from planner.world_source import render_world, read_world_source
+@pytest.fixture
+def dish():
+    return run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
 
-    project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
-    model = project.get_item('spacecraft-demo')
-    world = project.get_item('radiometer-world').to_dict()
+
+def execute_world(folder, code, inputs):
+    (folder / 'world.py').write_text(code)
+    (folder / 'physical_inputs.json').write_text(json.dumps(inputs))
+    return run_path(str(folder / 'world.py'))['make_world']()
+
+
+def test_world_program_can_be_run_and_edited(tmp_path, dish):
+    model = dish.get_item('spacecraft-demo')
+    world = dish.get_item('radiometer-world').to_dict()
     inputs = {model.name: model.to_dict()}
     result = render_world(world, inputs)
     code = result['source_text']
@@ -18,9 +32,7 @@ def test_world_program_can_be_run_and_edited(tmp_path):
     assert 'schema_version' not in code and 'fingerprint' not in code
     code = code.replace('1000.0 * u.Jy', '1.8 * u.kJy').replace('4.0 * u.s', '4100 * u.ms', 1)
     code += '\n# Комментарий физика\ndef my_analysis():\n    return 17\n'
-    (tmp_path / 'world.py').write_text(code)
-    (tmp_path / 'physical_inputs.json').write_text(json.dumps(result['physical_inputs']))
-    executed = run_path(str(tmp_path / 'world.py'))['make_world']()
+    executed = execute_world(tmp_path, code, result['physical_inputs'])
     assert executed.build().data['observations'][0]['duration_s'] == 4.1
     assert executed.receiver('radiometer').sefd.value == pytest.approx(1800)
     parsed = read_world_source(code, world, inputs)
@@ -29,7 +41,6 @@ def test_world_program_can_be_run_and_edited(tmp_path):
     assert world['data']['observations'][0]['duration_s'] == 4
 
     # Continue editing the same receiver after adding a goal in the IDE.
-    from astropy import units as u
     receiver = executed.receiver('radiometer')
     executed.goal(name='later', kind='point', target_id='synthetic-point', resources=['radiometer'], exposure=5000*u.ms)
     receiver.sefd = 2*u.kJy
@@ -37,9 +48,25 @@ def test_world_program_can_be_run_and_edited(tmp_path):
     assert executed.project.get_item(model.name).goals['later'].duration_s == 5
 
 
-def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
-    from planner.world_source import render_world, read_world_source
+def test_series_keeps_individual_exposures_and_selects_one_model():
+    from tests.fixtures.antenna import demo_intent
 
+    world = World.draft('series')
+    world.goal_series(goals=iter(()))
+    model = demo_intent(scan_count=2)
+    world.project.add_item(model)
+    rows = [dict(name=f'scan-{i}') for i in range(300)]
+    rows[1].update(duration_s=5., parameters={'gain': 2})
+    with patch.object(type(world.project), 'get_all', autospec=True, side_effect=type(world.project).get_all) as reads:
+        world.goal_series(goals=iter(rows), exposure=4100*u.ms, parameters={'gain': 1, 'band': 'L'},
+                          kind='science_scan', target_id='source-0', resources=['synthetic-0'])
+        assert reads.call_count <= 1
+    goals = world.project.get_item(model.name).goals
+    assert goals['scan-1'].parameters == {'gain': 2, 'band': 'L'}
+    assert goals['scan-1'].duration_s == 5 and goals['scan-299'].duration_s == 4.1
+
+
+def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     world = {'type':'DataProduct', 'name':'draft', 'data':{'schema_version':'experiment-system-1.0', 'system_id':'sketch',
         'components':[{'id':'dish','title':'Антенна','kind':'antenna','roles':['carrier']}],
         'mounts':[], 'connections':[], 'observations':[], 'transfers':[]}}
@@ -48,6 +75,8 @@ def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     path.write_text(result['source_text'])
     draft = run_path(str(path))['make_world']()
     assert draft.definition == world['data']
+    draft.observe_series(exposure=4*u.s, requests=[dict(id='a'), dict(id='b', exposure=500*u.ms)])
+    assert [row['duration_s'] for row in draft.observations] == [4., .5]
     assert read_world_source(result['source_text'], world, {})['world'] == world
 
     # A board can select processing before any instrument has a model.
@@ -55,15 +84,13 @@ def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     settings = processing_input_form().draft
     settings['name'] = world['data']['workflow_ref'] = 'radio'
     rendered = render_world(world, {}, explicit_models=True, partial=True)
-    path.write_text(rendered['source_text'])
     inputs = dict(rendered['physical_inputs'], project_inputs={'radio': settings})
-    (tmp_path / 'physical_inputs.json').write_text(json.dumps(inputs))
-    draft = run_path(str(path))['make_world']()
+    draft = execute_world(tmp_path, rendered['source_text'], inputs)
     assert draft.additional[draft.definition['workflow_ref']] == settings
 
 
 def test_world_changes_preserve_notes_and_independent_functions():
-    from planner.world_source import render_world, refresh_world_source
+    from planner.world_source import refresh_world_source
     item = {'name':'world','data':{'components':[], 'mounts':[], 'connections':[], 'observations':[], 'transfers':[]}}
     original = render_world(item, {})['source_text'].replace('    return world', '    # Проверить эфемериды\n    return world')
     original += '\n# Local analysis\ndef flux():\n    return 17\n'
@@ -75,7 +102,6 @@ def test_world_changes_preserve_notes_and_independent_functions():
 
 
 def test_world_source_rejects_an_invalid_board_shape():
-    from planner.world_source import render_world, read_world_source
     item = {'name':'world','data':{'components':[], 'mounts':[], 'connections':[], 'observations':[], 'transfers':[]}}
     source = render_world(item, {})['source_text'].replace('    return world','    world.settings(components=17)\n    return world')
     with pytest.raises(ValueError):
@@ -83,9 +109,7 @@ def test_world_source_rejects_an_invalid_board_shape():
 
 
 def test_spectral_response_handles_individual_gain_and_preserves_irregular_response():
-    from planner import World
     from planner.world_source import _spectral_expression
-    from astropy import units as u
 
     physics=World.draft('antenna')
     assert physics.frequency_edges(first=1*u.GHz,spacing=2*u.MHz,count=3)==[1e9,1.002e9,1.004e9]
@@ -94,11 +118,9 @@ def test_spectral_response_handles_individual_gain_and_preserves_irregular_respo
     assert _spectral_expression('response',response) is None
 
 
-def test_unbound_native_model_cannot_disappear_on_publication():
-    from planner.world_source import render_world, read_world_source
-    project=run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
-    world=project.get_item('radiometer-world').to_dict()
-    models={'spacecraft-demo':project.get_item('spacecraft-demo').to_dict()}
+def test_unbound_native_model_cannot_disappear_on_publication(dish):
+    world=dish.get_item('radiometer-world').to_dict()
+    models={'spacecraft-demo':dish.get_item('spacecraft-demo').to_dict()}
     rendered=render_world(world,models,explicit_models=True)
     assert "    world.place(source='synthetic-point')\n" in rendered['source_text']
     assert "instrument='radiometer',\n" in rendered['source_text']
@@ -109,7 +131,7 @@ def test_unbound_native_model_cannot_disappear_on_publication():
 
 def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_path):
     from math import cos, radians, sin
-    from planner.world_source import render_world, read_world_source, shared_telescope
+    from planner.world_source import shared_telescope
 
     project = run_path('tutorials/scenarios/17_sunshade_geometry.py')['make_project'](right_y_m=3.5)
     worlds = {'trial': 'world', 'reference': 'reference_world'}
@@ -166,7 +188,6 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
 
 
 def test_changed_screen_dimensions_recalculate_only_geometric_areas():
-    from copy import deepcopy
     from planner.world_source import apply_screen_dimensions
 
     original = {
@@ -187,7 +208,6 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
 
 def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     import ast
-    from planner.world_source import render_world, read_world_source
 
     project = run_path('tutorials/scenarios/09_system_downlink.py')['make_project']()
     world = project.get_item('two-spacecraft').to_dict()
@@ -201,25 +221,20 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
         for arg in call.keywords if arg.arg == 'objects'
     ]
     assert groups and all(len({key.lineno for key in group.keys}) == len(group.keys) for group in groups)
-    (tmp_path / 'world.py').write_text(source)
-    (tmp_path / 'physical_inputs.json').write_text(json.dumps(result['physical_inputs']))
-    executed = run_path(str(tmp_path / 'world.py'))['make_world']().build().data
+    executed = execute_world(tmp_path, source, result['physical_inputs']).build().data
     assert executed == world['data']
     parsed = read_world_source(source, world, models, physical_inputs=result['physical_inputs'])
     assert parsed['world']['data'] == executed
 
 
-def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
+def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path, dish):
     from pathlib import Path
-    from unittest.mock import patch
-    from planner import World
     from planner.errors import PlannerError
     from planner.storage.local_project_store import artifact_reference
-    from planner.world_source import render_world, read_world_source, select_file
+    from planner.world_source import select_file
 
-    project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
-    model = project.get_item('spacecraft-demo').to_dict()
-    world = project.get_item('radiometer-world').to_dict()
+    model = dish.get_item('spacecraft-demo').to_dict()
+    world = dish.get_item('radiometer-world').to_dict()
     first, second = [artifact_reference(digit * 64, 15, role='project-input', media_type='text/plain').to_dict()
                      for digit in ('a', 'b')]
     model['scenario']['config']['science']['delay_model'] = {'file_refs': {'eop':first}}
@@ -243,9 +258,7 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
     assert selection == {'world': world, 'models': {model['name']: actual}}
     assert original_science['delay_model']['file_refs']['eop'] == first
     assert selection['models'][model['name']]['scenario']['config']['science']['delay_model']['file_refs']['eop'] is not second
-    (tmp_path/'world.py').write_text(edited)
-    (tmp_path/'physical_inputs.json').write_text(json.dumps(side))
-    assert run_path(str(tmp_path/'world.py'))['make_world']().project.get_item(model['name']).to_dict() == actual
+    assert execute_world(tmp_path, edited, side).project.get_item(model['name']).to_dict() == actual
     for name in ('C04.cat', '../C04.cat', str(Path('/tmp')/'C04.cat')):
         bad = code.replace("world.input_file('morning/C04.cat')", f'world.input_file({name!r})')
         with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
@@ -256,19 +269,14 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path):
     legacy = edited.replace("world.input_file('evening/C04.cat')", 'world.saved(0)')
     side['world_fields'] = [first]
     del side['input_files']
-    (tmp_path/'world.py').write_text(legacy)
-    (tmp_path/'physical_inputs.json').write_text(json.dumps(side))
     assert read_world_source(legacy,world,models,physical_inputs=side)['models'] == {}
-    assert run_path(str(tmp_path/'world.py'))['make_world']().project.get_item(model['name']).to_dict() == model
+    assert execute_world(tmp_path, legacy, side).project.get_item(model['name']).to_dict() == model
 
 
-def test_catalogue_proof_stays_with_its_measured_direction():
-    from copy import deepcopy
-    from planner import World
+def test_catalogue_proof_stays_with_its_measured_direction(dish):
     from planner.world_source import _model_fields
 
-    project = run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
-    model = project.get_item('spacecraft-demo').to_dict()
+    model = dish.get_item('spacecraft-demo').to_dict()
     config = model['scenario']['config']
     origin = {'source_sha256':'a' * 64, 'source_url':'https://example.org/catalogue.txt', 'line':1}
     first = {**config['sources'][0], 'source_id':'A', 'provenance':origin}
@@ -301,7 +309,6 @@ def test_catalogue_proof_stays_with_its_measured_direction():
 
 
 def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
-    from planner.world_source import render_world, read_world_source
     from tests.planner.antenna.test_instruments import instrument_system
 
     parameters = dict(mode='difference', on=['shared-exposure'], reference='off', gain=2.)
@@ -318,9 +325,7 @@ def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
     assert "world.receiver('rx_a').configure(" in code and code.count("'difference'") == 1
     assert not read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models']
     code = code.replace("reference='off'", "reference='another'")
-    (tmp_path / 'world.py').write_text(code)
-    (tmp_path / 'physical_inputs.json').write_text(json.dumps(result['physical_inputs']))
-    executed = run_path(str(tmp_path / 'world.py'))['make_world']()
+    executed = execute_world(tmp_path, code, result['physical_inputs'])
     changed = read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models'][source.name]
     assert changed == executed.project.get_item(source.name).to_dict() == updated["models"][source.name]
     model = changed['scenario']['config']['system_instruments']['rx_a']['measurement_model']

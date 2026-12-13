@@ -51,30 +51,56 @@ def _restore_numbers(original, edited, model_quantities):
     return edited
 
 
+def _world_paths(names):
+    return [stem + ".py" for stem in sorted(names)]
+
+
+def _builder_marker(names):
+    files = ", ".join(map(repr, _world_paths(names)))
+    return IMPORT + f"@project_worlds(__file__, {files})\n"
+
+
+def _world_decorators(fn):
+    return [d for d in fn.decorator_list
+            if isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "project_worlds"]
+
+
 def bind_builder(text, name, names):
-    path_args = ", ".join(repr(stem + ".py") for stem in sorted(names))
-    decorator = "@project_worlds(__file__, " + path_args + ")\n"
     tree = ast.parse(text)
     (fn,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name]
-    if any(
-        isinstance(dec, ast.Call) and getattr(dec.func, "id", "") == "project_worlds"
-        for dec in fn.decorator_list
-    ):
+    if _world_decorators(fn):
         return text
     lines = text.splitlines(keepends=True)
     offset = min([fn.lineno, *(dec.lineno for dec in fn.decorator_list)]) - 1
-    lines[offset:offset] = [IMPORT, decorator]
+    lines.insert(offset, _builder_marker(names))
     return "".join(lines)
 
 
 def original_builder(text, names):
-    marker = (
-        IMPORT
-        + "@project_worlds(__file__, "
-        + ", ".join(repr(stem + ".py") for stem in sorted(names))
-        + ")\n"
-    )
-    return text.replace(marker, "", 1)
+    return text.replace(_builder_marker(names), "", 1)
+
+
+def _loads_worlds(functions, paths, versions):
+    """Check both supported project builders without executing either one."""
+    def matches(call, version=None):
+        if not call.args or not isinstance(call.args[0], ast.Name) or call.args[0].id != "__file__":
+            return False
+        if [arg.value if isinstance(arg, ast.Constant) else None for arg in call.args[1:]] != paths:
+            return False
+        if version is None:
+            return not call.keywords
+        match call.keywords:
+            case [ast.keyword(arg="versions", value=ast.Name(id=name))]:
+                return name == version
+        return False
+
+    decorators = [d for fn in functions for d in _world_decorators(fn)]
+    if len(decorators) == 1 and matches(decorators[0]):
+        return True
+    match functions:
+        case [ast.FunctionDef(body=[ast.Return(value=ast.Call() as call)])]:
+            return isinstance(call.func, ast.Name) and call.func.id == "load_world_project" and matches(call, versions)
+    return False
 
 
 def model_rows(entity, get, *, partial=False):
@@ -174,46 +200,26 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
     return {**source, **finish(desc, files).document()}
 
 
+def _copy_name(name, project, pending):
+    target = name + "_copy"
+    index = 2
+    while target in pending or project.get_item(target) is not None:
+        target = f"{name}_copy_{index}"
+        index += 1
+    return target
+
+
 def updates(parsed, project):
     """Read declared physical edits, allocate immutable names, and rebind the program once."""
     if not parsed.manifest.get("physical_worlds"):
         return parsed, {}
     entities, bindings, files = {}, dict(parsed.bindings), dict(parsed.files)
     desc = deepcopy(parsed.manifest)
-    path, builder = symbol(desc["sections"]["project"]["symbol"])
-    tree = ast.parse(files[path])
-    wanted = [stem + ".py" for stem in sorted(desc["physical_worlds"].values())]
-    functions = [fn for fn in tree.body if isinstance(fn, ast.FunctionDef) and fn.name == builder]
-    decorators = [
-        d
-        for fn in functions
-        for d in fn.decorator_list
-        if isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "project_worlds"
-    ]
-    legacy = (
-        len(decorators) == 1
-        and not decorators[0].keywords
-        and decorators[0].args
-        and ast.unparse(decorators[0].args[0]) == "__file__"
-        and [n.value if isinstance(n, ast.Constant) else None for n in decorators[0].args[1:]] == wanted
-    )
-    direct = (
-        functions[0].body[0].value
-        if len(functions) == 1
-        and len(functions[0].body) == 1
-        and isinstance(functions[0].body[0], ast.Return)
-        else None
-    )
-    if not legacy and not (
-        isinstance(direct, ast.Call)
-        and ast.unparse(direct.func) == "load_world_project"
-        and direct.args
-        and ast.unparse(direct.args[0]) == "__file__"
-        and [n.value if isinstance(n, ast.Constant) else None for n in direct.args[1:]] == wanted
-        and ((not direct.keywords and not desc["sections"]["project"].get("versions"))
-             or (len(direct.keywords)==1 and direct.keywords[0].arg=="versions"
-                 and ast.unparse(direct.keywords[0].value)==desc["sections"]["project"].get("versions")))
-    ):
+    role = desc["sections"]["project"]
+    path, builder = symbol(role["symbol"])
+    worlds = desc["physical_worlds"]
+    functions = [fn for fn in ast.parse(files[path]).body if isinstance(fn, ast.FunctionDef) and fn.name == builder]
+    if not _loads_worlds(functions, _world_paths(worlds.values()), role.get("versions")):
         raise PlannerError("WORLD_SOURCE_INVALID", "Подключите объявленные файлы мира к функции проекта")
     additional = {}
 
@@ -226,15 +232,7 @@ def updates(parsed, project):
             )
         return item.to_dict()
 
-    def available(name):
-        target = name + "_copy"
-        index = 2
-        while target in entities or project.get_item(target) is not None:
-            target = f"{name}_copy_{index}"
-            index += 1
-        return target
-
-    for alias, stem in desc["physical_worlds"].items():
+    for alias, stem in worlds.items():
         current = get(parsed.bindings[alias])
         models = model_rows(current, get)
         path, datafile = stem + ".py", stem + "_inputs.json"
@@ -249,7 +247,7 @@ def updates(parsed, project):
                 previous = project.get_item(origin)
                 if previous is not None and previous.to_dict()==model:
                     continue
-                target = available(origin) if previous is not None or origin in entities else origin
+                target = _copy_name(origin, project, entities) if previous is not None or origin in entities else origin
                 model["name"] = target
                 entities[target] = model
                 renamed[origin] = target
@@ -257,7 +255,7 @@ def updates(parsed, project):
             authored = world["name"]
             target = authored
             if target in entities or project.get_item(target) is not None:
-                target = available(target)
+                target = _copy_name(target, project, entities)
             world["name"] = target
             entities[target] = world
             bindings[alias] = target
@@ -271,7 +269,6 @@ def updates(parsed, project):
             raise PlannerError(
                 "WORLD_SOURCE_INVALID", "Проверьте декларации мира, модели и цели в файле " + path
             ) from error
-    worlds = desc["physical_worlds"]
     expected = project_inputs(parsed.bindings, worlds, get)
     # Older projects saved only direct arguments. Restore omissions from the pinned revision.
     if additional != expected and additional != {k: v for k, v in expected.items() if k in parsed.bindings.values()}:
@@ -451,11 +448,7 @@ def align_board_models(original, entity, project, read):
     entity = deepcopy(entity)
     copies = {}
     for previous, model in models.items():
-        name = previous + "_copy"
-        index = 2
-        while name in copies or project.get_item(name) is not None:
-            name = f"{previous}_copy_{index}"
-            index += 1
+        name = _copy_name(previous, project, copies)
         model["name"] = name
         copies[name] = model
     rename_references(entity["data"], {key: model["name"] for key, model in models.items()})
@@ -589,7 +582,7 @@ def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=
                              data_files=[stem+"_inputs.json" for stem in desc["physical_worlds"].values()], parameters=[])
             if analysis:
                 generator["files"].append(script)
-    world_files = ", ".join(repr(stem + ".py") for stem in sorted(desc["physical_worlds"].values()))
+    world_files = ", ".join(map(repr, _world_paths(desc["physical_worlds"].values())))
     launcher = "run_world_program(main, make_project, __file__)" if preparation else "main()"
     imports = "load_world_project, run_world_program" if preparation else "load_world_project"
     files[path] = (

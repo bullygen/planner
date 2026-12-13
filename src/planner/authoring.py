@@ -217,6 +217,8 @@ class WorldSketch:
                 fields['parameters'] = {**settings['parameters'], **row.get('parameters',{})}
             if 'duration_s' in row:
                 fields.pop('exposure',None)
+            if model_name is None:
+                model_name = self._model_name(None)
             self.goal(model_name=model_name, **fields)
 
     def observe_goals(self, *, model_name=None, goals, **fields):
@@ -344,7 +346,9 @@ class WorldSketch:
         """Use the declared targets and instruments for each request in a scan series."""
         for request in requests:
             row = {**settings, **request}
-            self.observe(exposure=None if 'duration_s' in row else exposure, **row)
+            if 'duration_s' not in row:
+                row.setdefault('exposure', exposure)
+            self.observe(**row)
 
     def transfer_series(self, *, requests, **settings):
         """Send a sequence of measurement products with shared transfer settings."""
