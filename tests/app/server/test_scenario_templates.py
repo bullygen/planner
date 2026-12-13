@@ -2,7 +2,7 @@
 import pytest
 
 from aps_app.projects.inputs.scenarios import SCENARIOS
-from tests.app.server.test_project_http import clients
+from tests.app.server.test_project_http import clients as clients
 
 
 def test_template_catalogue_and_private_editable_project(clients):

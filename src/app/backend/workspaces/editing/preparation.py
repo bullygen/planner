@@ -42,8 +42,7 @@ class PreparedInputs(GeneratorControls):
         from aps_app.projects.code.preparation.parameters import parse, public
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            if self.projects._branch(connection, project, row['branch_id'])['head_revision'] != base_revision:
-                raise PlannerError('REVISION_CONFLICT', 'Принятая ревизия изменилась')
+            self._preparation_branch(connection, project, row, base_revision)
         origin, declaration, files = self._parameter_source(project, actor, row, base_revision, object_name)
         _, parsed = parse(declaration, files)
         result = {'version': row['version'], 'code_commit': row['head_commit'], 'bindings': origin['bindings'],
@@ -66,60 +65,50 @@ class PreparedInputs(GeneratorControls):
             raise PlannerError('INPUT_INVALID', 'Нужны объект, ревизия и значения объявленных параметров')
         payload = {'kind': 'source_parameters', 'version': version, 'base_revision': base_revision, 'object_name': object_name, 'values': values, **({'auto_names': True} if auto_names else {})}
 
-        def save_parameters(connection, row, record):
+        def prepare(connection, row):
             requested = dict(values)
-            try:
-                self.version(row, version)
-                if self.projects._branch(connection, project, row['branch_id'])['head_revision'] != base_revision:
-                    raise PlannerError('REVISION_CONFLICT', 'Принятая ревизия изменилась')
-                origin, declaration, files = self._parameter_source(project, actor, row, base_revision, object_name)
-                if set(requested) - set(origin['parameters']):
-                    raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'Параметр не объявлен генератором')
-                access = self._access(connection, project, actor)
-                revision = self.projects._revision(connection, project, base_revision)
-                snapshot = self.projects._snapshot(project, revision).to_dict()['items']
-                if auto_names:
-                    _, entries = parse(declaration, files, selected=origin['parameters'])
-                    taken = set(snapshot)
-                    for key, entry in entries.items():
-                        if key in requested or not any(t['path'] == ['name'] for t in entry.get('targets', [])):
-                            continue
-                        current = entry['value']
-                        if not isinstance(current, str) or current not in taken:
-                            continue
-                        root = re.sub(r'-v[0-9]+$', '', current)
-                        number = 2
-                        while f'{root}-v{number}' in taken:
-                            number += 1
-                        requested[key] = f'{root}-v{number}'
-                        taken.add(requested[key])
-                for key in requested:
-                    targets = origin['parameters'][key].get('targets', [])
-                    if 'overrides' in origin['parameters'][key]:
-                        targets = [origin['parameters'][key]['overrides']]
-                    if not targets:
-                        require(access, 'edit', path='')
-                    for target in targets:
-                        name = origin['bindings'][target['binding']]
-                        path, _ = resolve_parameter_target(snapshot.get(name), target['path'])
-                        require(access, 'edit', path=encode(('items', name, *map(str, path))))
-                repository = self.repository(project, workspace)
-                updated, updated_files, parameters = patch(declaration, files, requested, origin['bindings'])
-                parameters = {key: parameters[key] for key in origin['parameters']}
-                from aps_app.projects.code.preparation.collection_overrides import load_bases, validate_values
-                validate_values(parameters, load_bases(self.projects.store, project, origin), requested)
-                changes = {path: text for path, text in updated_files.items() if text != files[path]}
-                if updated != declaration:
-                    changes['aps-project.json'] = json.dumps(updated, ensure_ascii=False, indent=2) + '\n'
-                commit = repository.prepare_files(changes, base=row['head_commit'], actor=actor, request_id=record['id']) if changes else row['head_commit']
-            except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT', '0926_PREPARATION_STALE'} else 'invalid',
-                    'code': error.code, 'message': error.message, 'details': error.details, 'request_id': record['id']})
-            connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(head_commit=commit, version=version + 1, updated_at=time.time()))
-            return self._finish(connection, record, {'status': 'saved', 'version': version + 1, 'code_commit': commit,
-                'request_id': record['id'], 'requires_preparation': True, 'parameters': parameters})
+            self._preparation_branch(connection, project, row, base_revision)
+            origin, declaration, files = self._parameter_source(project, actor, row, base_revision, object_name)
+            if set(requested) - set(origin['parameters']):
+                raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'Параметр не объявлен генератором')
+            access = self._access(connection, project, actor)
+            revision = self.projects._revision(connection, project, base_revision)
+            snapshot = self.projects._snapshot(project, revision).to_dict()['items']
+            if auto_names:
+                _, entries = parse(declaration, files, selected=origin['parameters'])
+                taken = set(snapshot)
+                for key, entry in entries.items():
+                    if key in requested or not any(t['path'] == ['name'] for t in entry.get('targets', [])):
+                        continue
+                    current = entry['value']
+                    if not isinstance(current, str) or current not in taken:
+                        continue
+                    root = re.sub(r'-v[0-9]+$', '', current)
+                    number = 2
+                    while f'{root}-v{number}' in taken:
+                        number += 1
+                    requested[key] = f'{root}-v{number}'
+                    taken.add(requested[key])
+            for key in requested:
+                targets = origin['parameters'][key].get('targets', [])
+                if 'overrides' in origin['parameters'][key]:
+                    targets = [origin['parameters'][key]['overrides']]
+                if not targets:
+                    require(access, 'edit', path='')
+                for target in targets:
+                    name = origin['bindings'][target['binding']]
+                    path, _ = resolve_parameter_target(snapshot.get(name), target['path'])
+                    require(access, 'edit', path=encode(('items', name, *map(str, path))))
+            updated, updated_files, parameters = patch(declaration, files, requested, origin['bindings'])
+            parameters = {key: parameters[key] for key in origin['parameters']}
+            from aps_app.projects.code.preparation.collection_overrides import load_bases, validate_values
+            validate_values(parameters, load_bases(self.projects.store, project, origin), requested)
+            changes = {path: text for path, text in updated_files.items() if text != files[path]}
+            if updated != declaration:
+                changes['aps-project.json'] = json.dumps(updated, ensure_ascii=False, indent=2) + '\n'
+            return changes, {'parameters': parameters}
 
-        return self._edit_request(project, actor, workspace, request_key, payload, save_parameters)
+        return self._save_preparation(project, actor, workspace, request_key, payload, prepare)
 
     def _prepared_job(self, project, actor, workspace, job_id, output_name):
         if self.projects.jobs is None:

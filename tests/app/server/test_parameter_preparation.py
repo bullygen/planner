@@ -46,8 +46,12 @@ def test_constructor_patch_preserves_accepted_world_until_new_preparation(prepar
     assert 'width = 2.5  # measured width, m' in text and "project.get_item('world-v2')" in text
     manifest = service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text']
     assert json.loads(manifest)['sections']['program']['inputs']['world']['entity'] == 'world-v2'
+    unchanged = service.patch_parameters(project, 'owner', ws['id'], **{
+        **kwargs, 'version': patched['version'], 'auto_names': False, 'request_key': 'same-width'})
+    assert unchanged['code_commit'] == patched['code_commit']
+    assert unchanged['version'] == patched['version'] + 1 and unchanged['requires_preparation']
     # A second owned edit is allowed before computing; unrelated code stays intact.
-    patched = service.patch_parameters(project, 'owner', ws['id'], **{**kwargs, 'version': patched['version'],
+    patched = service.patch_parameters(project, 'owner', ws['id'], **{**kwargs, 'version': unchanged['version'],
         'values': {'width': 3.0}, 'request_key': 'parameters-2'})
     assert patched['status'] == 'saved', patched
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_PREPARATION_REQUIRED'):

@@ -68,12 +68,39 @@ class GeneratorControls:
         configuration.update({key: deepcopy(execution[key]) for key in FIELDS})
         return origin, description, identity, configuration, execution
 
+    def _preparation_branch(self, connection, project, row, base_revision):
+        branch = self.projects._branch(connection, project, row['branch_id'])
+        if branch['head_revision'] != base_revision:
+            raise PlannerError('REVISION_CONFLICT', 'Принятая ревизия изменилась')
+        return branch
+
+    def _save_preparation(self, project, actor, workspace, request_key, payload, prepare):
+        """Save the generator draft once. Only a later preparation can change the accepted world."""
+        def save(connection, row, record):
+            version = payload['version']
+            try:
+                self.version(row, version)
+                changes, result = prepare(connection, row)
+                commit = row['head_commit']
+                if changes:
+                    commit = self.repository(project, workspace).prepare_files(
+                        changes, base=commit, actor=actor, request_id=record['id'])
+            except PlannerError as error:
+                conflict = error.symbol in {'WORKSPACE_CONFLICT', 'REVISION_CONFLICT'} or (
+                    payload['kind'] == 'source_parameters' and error.symbol == 'PREPARATION_STALE')
+                return self._finish(connection, record, {'status': 'conflict' if conflict else 'invalid',
+                    'code': error.code, 'message': error.message, 'details': error.details, 'request_id': record['id']})
+            connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
+                head_commit=commit, version=version + 1, updated_at=time.time()))
+            return self._finish(connection, record, {'status': 'saved', 'version': version + 1,
+                'code_commit': commit, 'request_id': record['id'], 'requires_preparation': True, **result})
+
+        return self._edit_request(project, actor, workspace, request_key, payload, save)
+
     def generator_state(self, project, actor, workspace, *, base_revision, object_name):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            branch = self.projects._branch(connection, project, row['branch_id'])
-            if branch['head_revision'] != base_revision:
-                raise PlannerError('REVISION_CONFLICT', 'Принятая ревизия изменилась')
+            branch = self._preparation_branch(connection, project, row, base_revision)
             access = self._access(connection, project, actor)
         origin, description, identity, configuration, execution = self._generator_document(project, actor, row, base_revision, object_name)
         return {'version': row['version'], 'base_revision': base_revision, 'code_commit': row['head_commit'],
@@ -88,31 +115,22 @@ class GeneratorControls:
         payload = {'kind': 'generator_execution', 'version': version, 'base_revision': base_revision,
                    'object_name': object_name, 'execution': execution}
 
-        def save_generator(connection, row, record):
-            try:
-                self.version(row, version)
-                validate(execution)
-                if self.projects._branch(connection, project, row['branch_id'])['head_revision'] != base_revision:
-                    raise PlannerError('REVISION_CONFLICT', 'Принятая ревизия изменилась')
-                access = self._access(connection, project, actor)
-                require(access, 'edit', path='')
-                _, description, identity, _, _ = self._generator_document(project, actor, row, base_revision, object_name)
-                if identity is None:
-                    raise PlannerError('SOURCE_GENERATOR_UNDECLARED', 'Сначала объявите генератор в manifest проекта')
-                revision = self.projects._revision(connection, project, base_revision)
-                snapshot = self.projects._snapshot(project, revision)
-                allowed = {digest(ref.to_dict()) for ref in artifact_references(snapshot.to_dict())}
-                if any(digest(ref) not in allowed for ref in execution['inputs'].values()):
-                    raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой ревизии')
-                description['generators'][identity]['execution'] = deepcopy(execution)
-                manifest(description)
-                commit = self.repository(project, workspace).prepare_files({MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'},
-                    base=row['head_commit'], actor=actor, request_id=record['id'])
-            except PlannerError as error:
-                return self._finish(connection, record, {'status': 'conflict' if error.code in {'1645_WORKSPACE_CONFLICT', '1061_REVISION_CONFLICT'} else 'invalid',
-                    'code': error.code, 'message': error.message, 'details': error.details, 'request_id': record['id']})
-            connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(head_commit=commit, version=version + 1, updated_at=time.time()))
-            return self._finish(connection, record, {'status': 'saved', 'version': version + 1, 'code_commit': commit,
-                'execution': execution, 'requires_preparation': True, 'request_id': record['id']})
+        def prepare(connection, row):
+            validate(execution)
+            self._preparation_branch(connection, project, row, base_revision)
+            access = self._access(connection, project, actor)
+            require(access, 'edit', path='')
+            _, description, identity, _, _ = self._generator_document(project, actor, row, base_revision, object_name)
+            if identity is None:
+                raise PlannerError('SOURCE_GENERATOR_UNDECLARED', 'Сначала объявите генератор в manifest проекта')
+            revision = self.projects._revision(connection, project, base_revision)
+            snapshot = self.projects._snapshot(project, revision)
+            allowed = {digest(ref.to_dict()) for ref in artifact_references(snapshot.to_dict())}
+            if any(digest(ref) not in allowed for ref in execution['inputs'].values()):
+                raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой ревизии')
+            description['generators'][identity]['execution'] = deepcopy(execution)
+            manifest(description)
+            changes = {MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'}
+            return changes, {'execution': execution}
 
-        return self._edit_request(project, actor, workspace, request_key, payload, save_generator)
+        return self._save_preparation(project, actor, workspace, request_key, payload, prepare)
