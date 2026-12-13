@@ -5,6 +5,7 @@ import json
 import pytest
 
 from planner.runtime.extensions import ApplicationPlugin
+from aps_app.db.schema import job_envelopes
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job
 from planner.domain import DataProduct, JobEnvelope
@@ -133,8 +134,8 @@ def test_legacy_request_and_database_still_execute(context):
     old_keys = ('operation', 'object_name', 'attributes', 'owner', 'execution_kind',
                 'execution_requirements', 'operation_contract', 'project_fingerprint')
     atomic_json(directory / 'request.json', {key: request[key] for key in old_keys})
-    with jobs.connect() as db:
-        db.execute('DELETE FROM job_envelopes WHERE job_id=?', (job['id'],))
+    with jobs.queue.database.transaction(write=True) as db:
+        db.execute(job_envelopes.delete().where(job_envelopes.c.job_id == job['id']))
     claim = jobs.claim(job_id=job['id'])
     execute_job(store.root, job['id'], claim['token'])
     assert jobs.get(job['id'])['status'] == 'COMPLETE' and CopyValue.calls == 1

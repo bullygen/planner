@@ -128,14 +128,15 @@ def test_incomplete_snapshot_and_unrepresentable_budget_have_controlled_errors(t
 
 
 def test_orphan_cleanup_does_not_depend_on_new_default_policy(tmp_path, capacities, monkeypatch):
+    from aps_app.db.schema import jobs as job_table
     from aps_app.jobs import worker
     store = ProjectStore(tmp_path)
     jobs, job = queued(store)
     claimed = jobs.claim(job_id=job['id'])
     directory = store.project_path('fixture') / 'runs' / job['id']
     (directory / 'process-claim.json').write_text('{"marker":"fixture-only"}')
-    with jobs.connect() as connection:
-        connection.execute("UPDATE jobs SET updated_at='2000-01-01T00:00:00+00:00' WHERE id=?", (job['id'],))
+    with jobs.queue.database.transaction(write=True) as connection:
+        connection.execute(job_table.update().where(job_table.c.id == job['id']).values(updated_at='2000-01-01T00:00:00+00:00'))
     calls = []
     class Monitor:
         def __init__(self, process, marker, root, limits):

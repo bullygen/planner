@@ -1,10 +1,9 @@
-"""Durable job index в SQLite; источником расчёта остаётся immutable file snapshot."""
+"""Очередь заданий с неизменяемым снимком входных файлов."""
 
 import json
 import os
-import sqlite3
 import uuid
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, nullcontext
 from typing import ClassVar
 
 from aps_app.jobs.execution.invocation import job_subject, operation_contract, utc_now
@@ -29,7 +28,6 @@ class JobManager:
         self.HEAVY_OPERATIONS = {item['operation'] for item in descriptors if item['execution_kind'] in {'worker', 'trainer'}}
         self.TRAINING_OPERATIONS = {item['operation'] for item in descriptors
                                     if item['task'] is None and item['execution_kind'] == 'trainer'}
-        self.path = store.root / "aps.sqlite"
         from aps_app.db.database import Database
         from aps_app.jobs.queue.store import SQLQueueStore
         if queue_store is None:
@@ -38,9 +36,6 @@ class JobManager:
             queue_store = SQLQueueStore(database, training_operations=type(self).TRAINING_OPERATIONS,
                                         lease_seconds=lease_seconds)
         self.queue = queue_store
-        if self.queue.database.dialect == 'sqlite':
-            from pathlib import Path
-            self.path = Path(self.queue.database.engine.url.database)
 
     def task_kinds(self):
         """Очереди доверенных шагов для GUI; представления читаются отдельным GET API."""
@@ -55,20 +50,6 @@ class JobManager:
         if descriptor.execution_kind not in {'worker', 'trainer'}:
             raise PlannerError('OPERATION_NOT_HEAVY', 'Эта операция не является worker job')
         return descriptor.execution_kind
-
-    @contextmanager
-    def connect(self):
-        """Legacy local SQLite diagnostics; service code uses QueueStore methods."""
-        if self.queue.database.dialect != 'sqlite':
-            raise PlannerError('SQLITE_DIAGNOSTICS_ONLY', 'Для серверной очереди используйте QueueStore')
-        connection = sqlite3.connect(self.path, timeout=30)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        try:
-            with connection:
-                yield connection
-        finally:
-            connection.close()
 
     def enqueue(self, project_id, operation, object_name, attributes, owner, expected_fingerprint, *,
                 project_snapshot=None, revision_context=None, connection=None, selected_environment=None, model_inputs=None):

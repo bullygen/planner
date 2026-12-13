@@ -2,8 +2,6 @@
 
 import mimetypes
 from datetime import UTC, datetime
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import ClassVar
 
 from planner.domain import DataProduct
@@ -23,7 +21,7 @@ from planner.plugins.experiment.experiments import (
 )
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.storage.local_project_store import safe_path
+from planner.storage.local_project_store import artifact_staging
 
 
 def _freeze(task, protocol):
@@ -134,18 +132,12 @@ class ExportExperiment(ScenarioTask):
         store = self.planner.artifact_store
         if store is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Для экспорта нужен ProjectStore")
-        root = store.project_path(self.planner.project.name)
-        temporary_root = safe_path(root, "tmp")
-        temporary_root.mkdir(exist_ok=True)
-        initial_bytes = sum(path.stat().st_size for path in root.rglob("*") if path.is_file() and not path.is_symlink())
-        # Staging files, zip and their CAS copies coexist until successful publication.
-        staging_budget = max(0, (store.quota_bytes - initial_bytes) // 2)
-        with TemporaryDirectory(prefix="experiment-export-", dir=temporary_root) as temporary:
-            directory = Path(temporary) / "files"
+        with artifact_staging(store, self.planner.project.name, "experiment-export-") as (temporary, staging_budget):
+            directory = temporary / "files"
             directory.mkdir()
             def check():
                 self.planner.engine_context.check()
-                size = sum(path.stat().st_size for path in Path(temporary).rglob("*") if path.is_file())
+                size = sum(path.stat().st_size for path in temporary.rglob("*") if path.is_file())
                 if size > staging_budget:
                     raise PlannerError("QUOTA_EXCEEDED", "Недостаточно квоты для экспорта и его CAS-копии")
             def records():
@@ -156,7 +148,7 @@ class ExportExperiment(ScenarioTask):
                         raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Источник сохранённой сводки изменился")
                     yield record
             manifest = export_saved(protocol.to_dict(), report, records(), directory, check=check)
-            bundle = Path(temporary) / "publication.zip"
+            bundle = temporary / "publication.zip"
             archive_export(directory, bundle, check=check)
             check()
             artifacts = {path.name: store.put_artifact_file(self.planner.project.name, path, role="experiment-publication",

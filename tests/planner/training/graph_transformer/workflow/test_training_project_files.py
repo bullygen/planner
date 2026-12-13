@@ -85,7 +85,9 @@ def test_complete_layout_keeps_msb_root_and_uses_streamed_refs(files_fixture, mo
         assert reference.role not in {'model-weights', 'instances-index', 'episodes-index', 'prefix-index', 'ranking-index'}
         return original(project, reference)
     monkeypatch.setattr(store, 'read_artifact', read)
+    (root / 'tmp').rmdir()  # A transferred project can omit empty directories.
     result = publish(planner, composition)
+    assert not list((root / 'tmp').iterdir())
     manifest = read_json(planner, result.artifacts['manifest'])
     assert all((root / folder).is_dir() for folder in DIRECTORIES)
     assert (root / 'project.json').read_bytes() == project_before
@@ -239,7 +241,7 @@ def test_new_simulator_namespace_needs_no_code_branch(files_fixture):
     planner, _, _, bindings = files_fixture
     bindings['SimulatorConfig'][0]['namespace'] = 'laboratory'
     composition = planner.run_task(planner.project, task='training_project', bindings=bindings)
-    result = publish(planner, composition)
+    publish(planner, composition)
     root = planner.artifact_store.project_path(planner.project.name)
     assert list((root / 'configs/laboratory').glob('*.json'))
     assert not list((root / 'configs/soap').iterdir())

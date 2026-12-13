@@ -3,8 +3,6 @@
 import json
 import os
 from copy import deepcopy
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from planner.domain import DataProduct
 from planner.domain.plans import schedule_hash
@@ -12,7 +10,7 @@ from planner.errors import PlannerError
 from planner.plugins.twin.resource_ledger import ledger_schema
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.storage.local_project_store import json_bytes, safe_path
+from planner.storage.local_project_store import artifact_staging, json_bytes
 
 
 class EvaluateResourceLedger(ScenarioTask):
@@ -39,16 +37,10 @@ class EvaluateResourceLedger(ScenarioTask):
         store = self.planner.artifact_store
         if store is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Потоковый отчёт требует ProjectStore")
-        root = store.project_path(self.planner.project.name)
-        temporary_root = safe_path(root, "tmp")
-        temporary_root.mkdir(exist_ok=True)
-        initial_bytes = sum(path.stat().st_size for path in root.rglob("*") if path.is_file() and not path.is_symlink())
-        # Временный файл и атомарная CAS-копия могут сосуществовать.
-        staging_budget = max(0, (store.quota_bytes - initial_bytes) // 2)
-        written = 0
-        with TemporaryDirectory(prefix="resource-ledger-", dir=temporary_root) as directory:
-            samples, violations = Path(directory) / "samples.jsonl", Path(directory) / "violations.jsonl"
+        with artifact_staging(store, self.planner.project.name, "resource-ledger-") as (directory, staging_budget):
+            samples, violations = directory / "samples.jsonl", directory / "violations.jsonl"
             with samples.open("wb") as sample_file, violations.open("wb") as violation_file:
+                written = 0
                 def emit(stream, row):
                     nonlocal written
                     data = json_bytes(row) + b"\n"

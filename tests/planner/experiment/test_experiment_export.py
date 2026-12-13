@@ -8,6 +8,7 @@ import subprocess
 import sys
 import zipfile
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from tests.planner.experiment.test_experiment_protocol import definition
@@ -132,7 +133,7 @@ def test_mutated_source_cannot_change_saved_publication(tmp_path):
         read_analysis(altered)
 
 
-def test_cancellation_and_quota_do_not_publish_partial_report(tmp_path):
+def test_cancellation_and_quota_do_not_publish_partial_report(tmp_path, monkeypatch):
     planner, store, _, result = saved_analysis(tmp_path, formats=["csv"])
     before = {item.name for item in planner.project.get_items()}
     def cancelled():
@@ -141,8 +142,21 @@ def test_cancellation_and_quota_do_not_publish_partial_report(tmp_path):
     response = planner.run_task(result, task="export_experiment", raise_on_error=False)
     assert not response.ok and "CANCELLED" in response.error
     planner.control = None
+    root = store.project_path("study")
+    scan = Path.rglob
+    staging = []
+    def unstable_scan(directory, pattern):
+        yield from scan(directory, pattern)
+        if directory == root:
+            staging.extend((root / "tmp").glob("experiment-export-*"))
+            yield root / "runs" / ".writing-renamed"
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rglob", unstable_scan)
+        response = planner.run_task(result, task="export_experiment", raise_on_error=False)
+        assert not response.ok and "STORAGE_BUSY" in response.error
+        assert not staging  # Fail before creating any report files.
     store.quota_bytes = 1
     response = planner.run_task(result, task="export_experiment", raise_on_error=False)
     assert not response.ok and "0960_QUOTA_EXCEEDED" in response.error
     assert {item.name for item in planner.project.get_items()} == before
-    assert not list((store.project_path("study") / "tmp").glob("experiment-export-*"))
+    assert not list((root / "tmp").glob("experiment-export-*"))

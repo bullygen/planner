@@ -39,6 +39,27 @@ def project_tmp(root: Path) -> Path:
     return directory
 
 
+def _project_bytes(root: Path) -> int:
+    # A checkpoint can be renamed while CAS holds its own writer lock.
+    # Scan again after a vanished entry to include the published name.
+    for _ in range(3):
+        try:
+            entries = (path.lstat() for path in root.rglob("*"))
+            return sum(info.st_size for info in entries if stat.S_ISREG(info.st_mode))
+        except FileNotFoundError:
+            continue
+    raise PlannerError("STORAGE_BUSY", "Файлы проекта меняются во время подсчёта квоты")
+
+
+@contextlib.contextmanager
+def artifact_staging(store, project_id, prefix):
+    """Временные файлы и их копии в CAS одновременно занимают место."""
+    root = store.project_path(project_id)
+    budget = max(0, (store.quota_bytes - _project_bytes(root)) // 2)
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=project_tmp(root)) as directory:
+        yield Path(directory), budget
+
+
 def file_digest(path: Path) -> str:
     """Потоковый hash больших телеметрических файлов без загрузки в память."""
     with path.open("rb") as stream:
@@ -305,21 +326,7 @@ source создаёт доверенный worker. Перед активацие
 
     def check_quota(self, root: Path, additional_bytes: int):
         """Учитывать все обычные файлы проекта и новую запись."""
-        # Run checkpoints can be published with rename while CAS holds its
-        # own writer lock. Re-enumerate after a vanished name so the renamed
-        # file is included. Inspect type and size from the same lstat.
-        for attempt in range(3):
-            try:
-                used = 0
-                for path in root.rglob("*"):
-                    info = path.lstat()
-                    if stat.S_ISREG(info.st_mode):
-                        used += info.st_size
-                break
-            except FileNotFoundError:
-                if attempt == 2:
-                    raise PlannerError("STORAGE_BUSY", "Файлы проекта меняются во время подсчёта квоты")
-        if used + additional_bytes > self.quota_bytes:
+        if _project_bytes(root) + additional_bytes > self.quota_bytes:
             raise PlannerError("QUOTA_EXCEEDED", "Превышен размер хранилища проекта")
 
     def upload(self, project_id: str, relative: str, data: bytes) -> dict:

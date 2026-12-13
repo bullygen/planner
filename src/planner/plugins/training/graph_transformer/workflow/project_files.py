@@ -6,7 +6,6 @@ project.json остаётся сериализацией MSB. Конфигура
 """
 
 import os
-import shutil
 import tempfile
 from pathlib import Path
 from typing import ClassVar
@@ -22,6 +21,7 @@ from planner.storage.local_project_store import (
     digest,
     file_digest,
     fsync_directory,
+    project_tmp,
     safe_path,
 )
 
@@ -213,15 +213,12 @@ def materialize_project(planner, product):
     require_storage(planner)
     composition = read_project(planner, product)
     with planner.artifact_store.lock(planner.project.name) as root:
-        staging = Path(tempfile.mkdtemp(prefix='training-files-', dir=safe_path(root, 'tmp')))
-        try:
-            writer = _Files(planner, staging)
+        with tempfile.TemporaryDirectory(prefix='training-files-', dir=project_tmp(root)) as staging:
+            writer = _Files(planner, Path(staging))
             for role, bindings in composition['bindings'].items():
                 for binding in bindings:
                     writer.binding(role, binding)
             return writer.publish(composition)
-        finally:
-            shutil.rmtree(staging)
 
 
 class SaveTrainingFiles(ScenarioTask):
