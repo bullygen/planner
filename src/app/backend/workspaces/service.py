@@ -9,6 +9,7 @@ import zipfile
 
 from sqlalchemy import insert, select, update
 
+from aps_app.projects.code import physical_sources
 from aps_app.projects.code.managed import parse, source_hash
 from aps_app.projects.code.storage import read_source
 from aps_app.db.schema import jobs, workspace_requests, workspace_runs, workspaces
@@ -28,13 +29,6 @@ EMPTY_PROGRAM = '# Пользовательская программа APS\n'
 
 def wire(value):
     return json_bytes(value).decode()
-
-
-def _draft_inputs(snapshot):
-    def get(name):
-        item = snapshot.get_item(name)
-        return item.to_dict() if item is not None else None
-    return get
 
 
 class Workspaces(SourceMerges, PreparedInputs):
@@ -167,8 +161,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 files = {path: self.projects.store.read_artifact(project, ArtifactRef.from_dict(ref)).decode('utf-8') for path, ref in bundle['files'].items()}
                 applied_hash = ''
             elif source.get('format_id') == 'aps-project-source-2.0':
-                from aps_app.projects.code.physical_sources import attach
-                source = attach(source, lambda name: snapshot.get_item(name).to_dict(),
+                source = physical_sources.attach(source, lambda name: snapshot.get_item(name).to_dict(),
                                 prepared=json.loads(original['prepared_refs']))
                 files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
                 from aps_app.projects.code.embedded import replace
@@ -200,7 +193,6 @@ class Workspaces(SourceMerges, PreparedInputs):
             return self.describe(row)
 
     def _upgrade_physics(self, connection, row, access):
-        from aps_app.projects.code.physical_sources import attach
         from aps_app.projects.code.project_source import MANIFEST
         repository = self.repository(row['project_id'],row['id'])
         paths = repository.files(row['head_commit'])
@@ -219,8 +211,8 @@ class Workspaces(SourceMerges, PreparedInputs):
         if current.get('bindings') != local['bindings']:
             return row  # Never migrate a draft whose input names have changed.
         prepared = json.loads(revision['prepared_refs'])
-        get = _draft_inputs(project)
-        new = attach(local, get, paths, prepared=prepared)
+        get = physical_sources.draft_inputs(project)
+        new = physical_sources.attach(local, get, paths, prepared=prepared)
         if 'physical_worlds' not in new['manifest']:
             return row
         changes={path:text for path,text in new['files'].items() if local['files'].get(path)!=text}
@@ -228,7 +220,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         commit=repository.prepare_files(changes,base=row['head_commit'],actor=row['user_id'],request_id='physical-worlds')
         updated={'head_commit':commit,'version':row['version']+1,'updated_at':time.time()}
         if current.get('bundle_hash')==row['applied_source_hash']:
-            updated['applied_source_hash']=attach(current,get,paths,prepared=prepared).get('bundle_hash',row['applied_source_hash'])
+            updated['applied_source_hash']=physical_sources.attach(current,get,paths,prepared=prepared).get('bundle_hash',row['applied_source_hash'])
         connection.execute(update(workspaces).where(workspaces.c.id==row['id']).values(**updated))
         return row|updated
 
@@ -269,7 +261,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 raise PlannerError('REVISION_CONFLICT','Проект изменился во время передачи эскиза')
             snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
             try:
-                changes = files_for_sketch(**drawing, revision=revision, get=_draft_inputs(snapshot))
+                changes = files_for_sketch(**drawing, revision=revision, get=physical_sources.draft_inputs(snapshot))
                 previous = {path:repository.content(row['head_commit'],path) for path in repository.files(row['head_commit'])
                             if path.startswith('sketch/')}
                 preserve_edits(previous,changes)
@@ -294,7 +286,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             try:
                 revision = json.loads(files['board.json'])['revision']
                 snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
-                return {**read_files(files, _draft_inputs(snapshot)), 'version': row['version']}
+                return {**read_files(files, physical_sources.draft_inputs(snapshot)), 'version': row['version']}
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
                 raise PlannerError('WORLD_SOURCE_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
 

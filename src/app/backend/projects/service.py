@@ -625,17 +625,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             require(access, 'read', path='')
             self._branch(connection, project_id, branch_id)
             project = self._snapshot(project_id, self._revision(connection, project_id, revision))
-            models = {}
-            for binding in entity['data'].get('model_bindings', []):
-                if not isinstance(binding, dict) or not isinstance(binding.get('input_ref'), str):
-                    raise PlannerError('INPUT_INVALID', 'Укажите вход для модели')
-                name = binding['input_ref']
-                item = project.get_item(name)
-                if item is not None:
-                    models[name] = item.to_dict()
+            bindings = entity['data'].get('model_bindings', [])
+            if not isinstance(bindings, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get('input_ref'), str) for row in bindings
+            ):
+                raise PlannerError('INPUT_INVALID', 'Укажите вход для модели')
+            models = physical_sources.model_rows(entity, physical_sources.draft_inputs(project), partial=True)
             from aps_app.projects.inputs.uploads import registered_files
-            has_tables = bool(file_roles(entity, models))
-            needs_files = file_selection is not None or has_tables or source_text and 'world.input_file' in source_text
+            has_tables = file_selection is not None or bool(file_roles(entity, models))
+            needs_files = has_tables or source_text and 'world.input_file' in source_text
             choices = registered_files(connection, project_id) if needs_files else {}
         try:
             if file_selection == {}:

@@ -105,6 +105,13 @@ def _loads_worlds(functions, paths, versions):
     return False
 
 
+def draft_inputs(snapshot):
+    def get(name):
+        item = snapshot.get_item(name)
+        return item.to_dict() if item is not None else None
+    return get
+
+
 def model_rows(entity, get, *, partial=False):
     rows = entity["data"].get("model_bindings", [])
     if partial:

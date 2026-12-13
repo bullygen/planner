@@ -22,6 +22,10 @@ def test_world_preview_and_python_edit(tmp_path):
         text = preview.json()['source_text'].replace('антенна','телескоп') + '\n# Комментарий физика\ndef my_analysis():\n    return 17\n'
         parsed = client.post(url+'/world-preview', json={**body, 'source_text':text})
         assert parsed.is_success and parsed.json()['world']['data']['system_id'] == 'телескоп'
+        for links in (None, {}, [None], [{}], [{'input_ref':None}]):
+            invalid = {**world, 'data': {**world['data'], 'model_bindings':links}}
+            response = client.post(url+'/world-preview', json={**body, 'entity':invalid})
+            assert response.status_code == 400 and response.json()['code'] == '0511_INPUT_INVALID'
         assert client.get(url).json()['revision'] == revision
 
 

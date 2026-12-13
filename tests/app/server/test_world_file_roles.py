@@ -24,7 +24,14 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
     world = inputs[made['world']]
     def choose(selection):
         return projects.preview_world(project, 'work', 'owner', revision=revision, entity=world, file_selection=selection)
-    listing = choose({})
+    from unittest.mock import patch
+    from planner import world_source
+    from planner.domain import MissionProject
+    expected = list(dict.fromkeys(row['input_ref'] for row in world['data']['model_bindings']))
+    with patch.object(MissionProject, 'get_item', autospec=True, side_effect=MissionProject.get_item) as reads, \
+            patch.object(world_source, 'file_roles', wraps=world_source.file_roles) as roles:
+        listing = choose({})
+    assert ([call.args[1] for call in reads.call_args_list], roles.call_count) == (expected, 1)
     rows = listing['roles']
     assert len(rows) == 5
     eop, = (r for r in rows if r['role'] == 'eop')
