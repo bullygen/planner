@@ -56,28 +56,35 @@ def dependency_versions(root='asc-mission-planner'):
     never resolve/download packages. Missing optional/required distributions stay
     explicit nulls. Unrelated packages in the environment do not enter the hash.
     """
-    extras = metadata.metadata(root).get_all('Provides-Extra') or []
-    pending = [(root, frozenset(extras))]
+    package = Requirement(root)
+    package.extras.update(metadata.metadata(root).get_all('Provides-Extra') or [])
+    versions = requirement_versions([package])
+    if 'msb-arch' in versions:  # Preserve the public v3 key.
+        versions['msb_arch'] = versions.pop('msb-arch')
+    return dict(sorted(versions.items()))
+
+
+def requirement_versions(requirements):
+    """Read installed versions for selected Requirement objects. Apply markers to their dependencies."""
+    pending = list(requirements)
     visited, versions = set(), {}
     while pending:
-        name, requested_extras = pending.pop()
-        name = canonicalize_name(name)
-        identity = name, requested_extras
+        package = pending.pop()
+        name = canonicalize_name(package.name)
+        identity = name, frozenset(package.extras)
         if identity in visited:
             continue
         visited.add(identity)
-        key = 'msb_arch' if name == 'msb-arch' else name  # Preserve the public v3 key.
         try:
-            versions[key] = metadata.version(name)
-            requirements = metadata.requires(name) or []
+            versions[name] = metadata.version(name)
+            children = metadata.requires(name) or []
         except metadata.PackageNotFoundError:
-            versions[key] = None
+            versions[name] = None
             continue
-        for text in requirements:
-            requirement = Requirement(text)
-            if requirement.marker is None or any(requirement.marker.evaluate({'extra': extra})
-                                                  for extra in ('', *sorted(requested_extras))):
-                pending.append((requirement.name, frozenset(requirement.extras)))
+        for child in map(Requirement, children):
+            if child.marker is None or any(child.marker.evaluate({'extra': extra})
+                                           for extra in ('', *sorted(package.extras))):
+                pending.append(child)
     return dict(sorted(versions.items()))
 
 

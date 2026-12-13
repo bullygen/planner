@@ -4,10 +4,9 @@ from importlib import metadata
 import tomllib
 
 from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
 
 from aps_app import PACKAGE_ROOT
-from planner.runtime.provenance import content_hash
+from planner.runtime.provenance import content_hash, requirement_versions
 from planner.domain.content import digest
 
 
@@ -23,25 +22,7 @@ def application_dependencies():
         if project['name'] != 'aps-app':
             raise RuntimeError('Unexpected application packaging manifest')
         initial = project['dependencies']
-    pending = [Requirement(value) for value in initial]
-    seen, versions = set(), {}
-    while pending:
-        requirement = pending.pop()
-        name, extras = canonicalize_name(requirement.name), frozenset(requirement.extras)
-        if (name, extras) in seen:
-            continue
-        seen.add((name, extras))
-        try:
-            versions[name] = metadata.version(name)
-            children = metadata.requires(name) or []
-        except metadata.PackageNotFoundError:
-            versions[name] = None
-            continue
-        for raw in children:
-            child = Requirement(raw)
-            if child.marker is None or any(child.marker.evaluate({'extra': extra}) for extra in ('', *extras)):
-                pending.append(child)
-    return dict(sorted(versions.items()))
+    return requirement_versions(map(Requirement, initial))
 
 
 def executor_manifest():

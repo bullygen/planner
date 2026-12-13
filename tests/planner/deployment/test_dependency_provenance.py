@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from packaging.requirements import Requirement
 
 from planner.runtime import provenance
 from scripts.planner import dependencies
@@ -54,6 +55,9 @@ def test_declared_dependency_closure_captures_numerics_without_unrelated_package
     before = provenance.dependency_versions('aps')
     assert before == {'aps': '1', 'numpy': '2', 'scipy': '3', 'msb_arch': '4',
                       'plugin': '5', 'missing': None, 'absent-leaf': None}
+    selected = [Requirement('plugin[feature]'), Requirement('plugin[unused]'), Requirement('msb_arch')]
+    assert provenance.requirement_versions(selected) == {
+        'plugin': '5', 'absent-leaf': None, 'unselected': None, 'msb-arch': '4'}
     versions['unrelated'] = '900'
     assert provenance.dependency_versions('aps') == before
     versions['numpy'] = '2.1'

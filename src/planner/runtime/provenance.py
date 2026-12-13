@@ -4,7 +4,11 @@ from importlib import metadata as metadata
 
 from planner.runtime.engines.implementation import content_hash as content_hash
 from planner.runtime.extensions import evaluation_input_manifest as evaluation_input_manifest
-from planner.runtime.source_version import dependency_versions as dependency_versions, registry_manifest
+from planner.runtime.source_version import (
+    dependency_versions as dependency_versions,
+    registry_manifest,
+    requirement_versions as requirement_versions,
+)
 
 
 def software_manifest(*, data_root=None, registry=None, planner=None, include_project_inputs=True):
