@@ -42,11 +42,10 @@ class SuitabilityTrace:
                           for (source,name,goal),bins in self.series.items()]}
 
 
-def install_preferences(problem, preferences, goals, *, origin_s, quantum_s, window=None, trace=None):
+def install_preferences(problem, preferences, goals, indices, *, origin_s, quantum_s, window=None, trace=None):
     """Точные unary/pair функции; внешние immutable действия окна — константы."""
     if not preferences:
         return
-    indices = {goal.name: index for index, goal in enumerate(goals)}
     outside = {a.goal_id: a for a in window.preserved if a.goal_id not in indices} if window else {}
     for preference in preferences:
         if preference.expression['kind'] != 'precedence':

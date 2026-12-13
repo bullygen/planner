@@ -4,11 +4,8 @@ from planner.domain.formula_constraints import formula_satisfied
 from planner.domain.precedence import precedence_satisfied
 
 
-def install_formula_constraints(problem, rules, goals, *, origin_s, quantum_s, trace=None):
+def install_formula_constraints(problem, rules, goals, indices, *, origin_s, quantum_s, trace=None):
     """False исключает конкретное размещение; omitted не является действием."""
-    if not rules:
-        return
-    indices = {goal.name: index for index, goal in enumerate(goals)}
     for rule in rules:
         for key in rule.goal_ids:
             if key not in indices:

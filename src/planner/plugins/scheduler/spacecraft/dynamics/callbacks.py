@@ -14,6 +14,7 @@ from copy import deepcopy
 import gds
 from scipy.spatial.transform import Rotation
 
+from planner.domain.plans import placed_action
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
@@ -200,9 +201,7 @@ class SpacecraftCallbacks:
                     action = Action.from_dict(saved)
                     action.set({"start_s": start_s, "duration_s": duration_s})
                 else:
-                    action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                                    start_s=start_s, duration_s=duration_s, resources=goal.resources,
-                                    parameters=goal.parameters)
+                    action = placed_action(goal, start_s, duration_s=duration_s)
                 goals.add(goal)
             actions.append(action)
         # При условной оценке локального repair неизменное будущее также

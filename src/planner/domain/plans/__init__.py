@@ -13,6 +13,14 @@ from planner.errors import PlannerError
 from planner.domain.content import digest
 
 
+def placed_action(goal, start_s, *, duration_s=None, name=None, block_id=None):
+    """Перенести физические параметры цели в действие на выбранном месте расписания."""
+    return Action(name=goal.name if name is None else name, goal_id=goal.name, kind=goal.kind,
+                  target_id=goal.target_id, start_s=start_s,
+                  duration_s=goal.duration_s if duration_s is None else duration_s,
+                  resources=list(goal.resources), parameters=goal.parameters, block_id=block_id)
+
+
 def schedule_hash(schedule: ScheduleCandidate) -> str:
     """Содержание без статуса проверки: контекст, цели и фактические действия."""
     from planner.domain.content import content_identity

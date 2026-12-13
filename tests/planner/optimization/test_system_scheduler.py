@@ -17,7 +17,7 @@ def scheduler_for(planner, system):
     return intent, planner.registry.resolve("scheduler", intent.scenario).with_twin(twin)
 
 
-def test_real_model_feedback_moves_common_start_past_outage():
+def movable_during_outage():
     planner, system = coordinated_system()
     planner.project.get_item("network-b").scenario.config["stations"][0]["observation_unavailable"] = [
         [0.0, 120.0]
@@ -25,7 +25,11 @@ def test_real_model_feedback_moves_common_start_past_outage():
     value = deepcopy(system.data)
     value["observations"][0]["window_s"] = [100.0, 150.0]
     value["planning"].update(max_checks=16, iterations=100, repair_steps=25)
-    intent, scheduler = scheduler_for(planner, system_product("movable", value))
+    return scheduler_for(planner, system_product("movable", value))
+
+
+def test_real_model_feedback_moves_common_start_past_outage():
+    intent, scheduler = movable_during_outage()
     result = scheduler.plan(intent)
     assert result.status == "FEASIBLE"
     first = next(action for action in result.actions if action.goal_id == "joint-first")
@@ -98,12 +102,7 @@ def test_physical_budget_stops_search_with_last_reason():
 
 def test_known_physical_failure_with_uncomputed_dependents_still_allows_search(monkeypatch):
     from planner.domain import Violation
-    planner, system = coordinated_system()
-    planner.project.get_item('network-b').scenario.config['stations'][0]['observation_unavailable'] = [[0., 120.]]
-    value = deepcopy(system.data)
-    value['observations'][0]['window_s'] = [100., 150.]
-    value['planning'].update(max_checks=16, iterations=100, repair_steps=25)
-    intent, scheduler = scheduler_for(planner, system_product('movable', value))
+    intent, scheduler = movable_during_outage()
     original = scheduler.twin.recheck_full_plan
     def with_dependent_unknown(*args, **kwargs):
         report = original(*args, **kwargs)

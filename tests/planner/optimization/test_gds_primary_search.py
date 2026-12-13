@@ -45,19 +45,19 @@ def test_integer_gaps_are_native_constraints_without_a_python_lookup_for_each_pa
     assert [(p.min_gap,p.max_gap) for p in received] == [(2,4)]
 
 
-def test_first_possible_exposure_respects_measured_initial_pointing(monkeypatch):
+def test_solar_exposures_respect_initial_pointing_and_contacts_start_before_deadlines(monkeypatch):
     from runpy import run_path
     from planner import MissionPlanner
 
     project = run_path('tutorials/scenarios/16_solar_monitor.py')['make_project']()
-    observed = []
+    domains = {}
 
     class ReachedSolver(BaseException):
         pass
 
     def solve(problem, options):
-        for n in range(2):
-            observed.append(min(memoryview(problem.domain_columns(n)['start'])))
+        for i, goal in enumerate(intent.goals.get_items()):
+            domains[goal.name] = list(memoryview(problem.domain_columns(i)['start']))
         raise ReachedSolver
 
     def unexpected(*args):
@@ -65,8 +65,14 @@ def test_first_possible_exposure_respects_measured_initial_pointing(monkeypatch)
     monkeypatch.setattr(gds, 'greedy', solve)
     monkeypatch.setattr(gds, 'solve_gds', unexpected)
     with MissionPlanner(project) as planner, pytest.raises(ReachedSolver):
-        planner.schedule(planner.prepare(project.get_item('solar-world')))
-    assert observed == [33, 24]
+        intent = planner.prepare(project.get_item('solar-world'))
+        planner.schedule(intent)
+    first, second = intent.goals.get_items()[:2]
+    assert [min(domains[first.name]), min(domains[second.name])] == [33, 24]
+    transfers = intent.scenario.config['system_transfers']
+    assert 'send-receiver-scan-1' in transfers
+    for name, link in transfers.items():
+        assert max(domains[name]) * intent.scenario.time_quantum_s < link['request']['deadline_s']
 
 
 def test_mandatory_chain_prunes_only_starts_incompatible_with_its_duration():
@@ -122,28 +128,6 @@ def test_consecutive_receipts_from_same_spacecraft_still_need_station_settling()
     assert callbacks and callbacks[0](first,following) == 0.
     following.start = 11
     assert callbacks[0](first, following) == 1.
-
-
-def test_a_generated_contact_cannot_start_at_or_after_its_own_receipt_deadline(monkeypatch):
-    from runpy import run_path
-    from planner import MissionPlanner
-
-    project = run_path('tutorials/scenarios/16_solar_monitor.py')['make_project']()
-    domains = {}
-
-    class ReachedSolver(BaseException):
-        pass
-
-    def solve(problem, options):
-        domains.update({g.name:list(memoryview(problem.domain_columns(i)['start'])) for i,g in enumerate(intent.goals.get_items())})
-        raise ReachedSolver
-
-    monkeypatch.setattr(gds, 'greedy', solve)
-    with MissionPlanner(project) as planner, pytest.raises(ReachedSolver):
-        intent = planner.prepare(project.get_item('solar-world'))
-        planner.schedule(intent)
-    deadline=intent.scenario.config['system_transfers']['send-receiver-scan-1']['request']['deadline_s']
-    assert max(domains['send-receiver-scan-1']) * intent.scenario.time_quantum_s < deadline
 
 
 def test_large_antenna_grid_keeps_full_drive_checks_without_a_quadratic_prefilter():

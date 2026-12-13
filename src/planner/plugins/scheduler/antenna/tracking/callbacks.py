@@ -128,13 +128,12 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                                    long_slew_count=previous["long_slew_count"],
                                    cumulative_slew_deg=previous["cumulative_slew_deg"])
             if request.state[-1] == 1.:
-                from planner.domain import Action
+                from planner.domain.plans import placed_action
                 from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
                 from planner.plugins.twin.antenna.tracking.routines import condition_samples, tracking_reader
                 context = SimpleNamespace(scenario=scenario, goals=SimpleNamespace(get_items=lambda: [goal]))
                 if has_runtime_conditions(context):
-                    action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                                    start_s=start, duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
+                    action = placed_action(goal, start)
                     context.actions = [action]
                     def read_state(at_s):
                         values = {}

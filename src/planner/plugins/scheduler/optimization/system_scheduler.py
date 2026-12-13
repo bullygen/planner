@@ -14,15 +14,16 @@ from typing import ClassVar
 import gds
 
 from planner.runtime.engines.implementation import engine_spec
-from planner.domain import Action, ScheduleCandidate, Violation
+from planner.domain import ScheduleCandidate, Violation
 from planner.domain.formula_constraints import snapshot_formulas
-from planner.domain.plans import intent_from_schedule
+from planner.domain.plans import intent_from_schedule, placed_action
 from planner.domain.precedence import snapshot_precedences
 from planner.domain.preferences import soft_preferences
 from planner.errors import PlannerError
 from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence
+from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action
+from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, precedence_bounds
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, count_gds, measured_search
 from planner.plugins.scheduler.constraints.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
@@ -102,6 +103,7 @@ class SystemScheduler:
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
+        "plan_validation": "../../../domain/plans/__init__.py",
         "checker": "../checker.py",
         "search_view": "search_view.py",
         "contact_settling": "../../experiment/antenna/system_transfers.py",
@@ -110,6 +112,7 @@ class SystemScheduler:
         'goal_references': '../../../domain/rules/goal_references.py',
         "precedence_contract": "../../../domain/precedence.py",
         "preference_contract": "../../../domain/preferences.py",
+        "concurrent_resources": "../constraints/concurrent_resources.py",
         "native_formulas": "../constraints/formulas.py",
         "native_preferences": "../constraints/preferences.py",
         "observation_conditions": "../../../domain/rules/observation_conditions.py",
@@ -206,6 +209,10 @@ class SystemScheduler:
         horizon = math.floor(scene.horizon_s / quantum)
         if horizon * len(goals) > max_cells:
             raise PlannerError("COMPUTE_BUDGET_EXHAUSTED", "Общая сетка превышает бюджет")
+
+        def schedule(name, **fields):
+            return ScheduleCandidate(name=name, scenario=scene.clone(), goals=intent.goals.clone(), **fields)
+
         # A receipt for an entire product cannot precede the end of its exposure.
         deadlines = {}
         contact_starts = {}
@@ -215,7 +222,6 @@ class SystemScheduler:
             contact_starts[name] = (math.ceil(request['deadline_s'] / quantum) - 1) * quantum
             for name in request['observation_ids']:
                 deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
-        from planner.plugins.scheduler.constraints.formulas import precedence_bounds
         preparation = getattr(self.twin, 'preparation_limits', None)
         if preparation:
             starts, station_groups = preparation(scene, precedences)
@@ -236,10 +242,8 @@ class SystemScheduler:
                 if first <= last:
                     windows.append(gds.Window(first, min(horizon, last + length)))
             if not windows and not goal.optional:
-                return ScheduleCandidate(
-                    name="no-system-window",
-                    scenario=scene.clone(),
-                    goals=intent.goals.clone(),
+                return schedule(
+                    "no-system-window",
                     status="INFEASIBLE",
                     violations=[
                         Violation(
@@ -253,44 +257,20 @@ class SystemScheduler:
                 windows_by_goal[goal.name] = windows
         goals = [goal for goal in goals if goal.name in windows_by_goal]
         if not goals:
-            return self.check(
-                ScheduleCandidate(
-                    name="empty-optional-program",
-                    scenario=scene.clone(),
-                    goals=intent.goals.clone(),
-                    actions=[],
-                )
-            )
+            return self.check(schedule("empty-optional-program"))
         problem = gds.Problem(horizon, quantum)
-        base = gds.Resource()
-        base.name = "Общие действия"
-        base.capacity = max(1, len(goals))
-        base.sequence = False
-        problem.add_resource(base)
-        resources = {}
-        for name in sorted({resource for goal in goals for resource in goal.resources}):
-            resource = gds.Resource()
-            resource.name = name
-            resource.capacity = 1.0
-            resource.sequence = False
-            resources[name] = problem.add_resource(resource)
+        add_capacity(problem, "Общие действия", len(goals))
+        names = {name for goal in goals for name in goal.resources}
+        resources = {name: add_capacity(problem, name, 1.0) for name in sorted(names)}
+        indices = {}
         for goal in goals:
-            action = gds.Action()
-            action.name = goal.name
-            action.optional = goal.optional
-            action.priority = goal.priority
-            mode = gds.Mode()
-            mode.resource = 0
-            mode.duration = goal.duration_s
-            mode.demands = [gds.Demand(resources[name], 1.0) for name in goal.resources]
-            action.modes = [mode]
+            action = goal_action(goal, [gds.Demand(resources[name], 1.0) for name in goal.resources])
             action.windows = windows_by_goal[goal.name]
-            problem.add_action(action)
-        install_formula_constraints(problem, formulas, goals, origin_s=0.0, quantum_s=quantum)
+            indices[goal.name] = problem.add_action(action)
+        install_formula_constraints(problem, formulas, goals, indices, origin_s=0.0, quantum_s=quantum)
         from planner.plugins.scheduler.constraints.preferences import SuitabilityTrace
         trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
-        install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
-        indices = {goal.name: index for index, goal in enumerate(goals)}
+        install_preferences(problem, preferences, goals, indices, origin_s=0.0, quantum_s=quantum, trace=trace)
         from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
         install_contact_settling(problem, scene, indices, station_groups)
         for rule in precedences:
@@ -321,26 +301,8 @@ class SystemScheduler:
             return frozenset(indices[g] for g in names if g in indices)
 
         def candidate(placements):
-            actions = []
-            for place in placements:
-                if place.omitted:
-                    continue
-                goal = goals[place.action]
-                actions.append(
-                    Action(
-                        name=goal.name,
-                        goal_id=goal.name,
-                        kind=goal.kind,
-                        target_id=goal.target_id,
-                        start_s=place.start * quantum,
-                        duration_s=goal.duration_s,
-                        resources=list(goal.resources),
-                        parameters=goal.parameters,
-                    )
-                )
-            return ScheduleCandidate(
-                name="system-candidate", scenario=scene.clone(), goals=intent.goals.clone(), actions=actions
-            )
+            actions = [placed_action(goals[p.action], p.start * quantum) for p in placements if not p.omitted]
+            return schedule("system-candidate", actions=actions)
 
         def validate(placements):
             nonlocal checks, hits, best, last_feedback
@@ -446,10 +408,8 @@ class SystemScheduler:
             if not solved.feasible and best is not None:
                 chosen = best
         except gds.EmptyDomainError as error:
-            return ScheduleCandidate(
-                name="empty-system-domain",
-                scenario=scene.clone(),
-                goals=intent.goals.clone(),
+            return schedule(
+                "empty-system-domain",
                 status="INFEASIBLE",
                 violations=[Violation(name="domain", code="0469_GDS_DOMAIN_EMPTY", message=str(error))],
             )
@@ -460,10 +420,8 @@ class SystemScheduler:
             chosen = best
         from planner.plugins.scheduler.optimization.search_view import search_view
         if chosen is None or (best is None and (stopped or not solved.feasible)):
-            return ScheduleCandidate(
-                name="system-search-limit",
-                scenario=scene.clone(),
-                goals=intent.goals.clone(),
+            return schedule(
+                "system-search-limit",
                 status="TIMEOUT",
                 violations=[
                     Violation(

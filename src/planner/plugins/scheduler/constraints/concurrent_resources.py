@@ -7,6 +7,28 @@ import gds
 from planner.domain.plans.concurrent_resources import ConcurrentResources
 
 
+def add_capacity(problem, name, capacity, *, initial_state=()):
+    resource = gds.Resource()
+    resource.name = name
+    resource.capacity = capacity
+    resource.sequence = False
+    resource.initial_state = list(initial_state)
+    return problem.add_resource(resource)
+
+
+def goal_action(goal, demands, *, resource=0, duration_s=None):
+    mode = gds.Mode()
+    mode.resource = resource
+    mode.duration = goal.duration_s if duration_s is None else duration_s
+    mode.demands = demands
+    action = gds.Action()
+    action.name = goal.name
+    action.priority = goal.priority
+    action.optional = goal.optional
+    action.modes = [mode]
+    return action
+
+
 class GdsConcurrentResources:
     def __init__(self, problem, configuration, goals, primary_names):
         self.policy = ConcurrentResources(configuration)
@@ -20,20 +42,17 @@ class GdsConcurrentResources:
                     self.policy.invalid('Потребление выше единицы требует явной ёмкости в concurrent_actions')
             return
         for name in sorted({r for goal in goals for r in self.policy.demands(goal)} - self.indices.keys()):
-            resource = gds.Resource()
-            resource.name, resource.capacity, resource.sequence = name, self.policy.capacity(name), False
-            self.indices[name] = problem.add_resource(resource)
+            self.indices[name] = add_capacity(problem, name, self.policy.capacity(name))
 
-    def apply_mode(self, mode, goal, primary_name=None):
-        demands = self.policy.demands(goal)
+    def demands(self, goal, primary_name=None):
         if self.serial:
-            mode.demands = []
-            return
-        mode.demands = [gds.Demand(self.indices[name], value) for name, value in demands.items() if name != primary_name]
+            return []
+        demands = self.policy.demands(goal)
         if primary_name in demands and demands[primary_name] != 1.:
             self.policy.invalid('Последовательная линия требует единичное потребление')
         if primary_name and (self.policy.capacity(primary_name) != 1. or self.policy.limits.get(primary_name, {}).get('unit', '1') != '1'):
             self.policy.invalid('Последовательная линия требует единичную ёмкость')
+        return [gds.Demand(self.indices[name], value) for name, value in demands.items() if name != primary_name]
 
     def install(self, problem, goals, *, origin_s, quantum_s):
         for i, goal in enumerate(goals):

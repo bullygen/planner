@@ -11,7 +11,7 @@ import gds
 from planner.runtime.engines.implementation import _function_identity
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
 from planner.domain.simulation.dynamics import checked_twin_result
-from planner.domain.plans import require_checked, schedule_hash
+from planner.domain.plans import placed_action, require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
 from planner.storage.local_project_store import digest
@@ -191,9 +191,10 @@ class _ReplayContext:
         actions = [action.clone() for action in actions]
         extras = {name: item.clone() for name, item in extras.items()}
         start = self.origin_s + request.start_seconds
-        operation = Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
-            start_s=start, duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
-        sample_actions = [*actions, operation] if phase == 'operation' else actions
+        sample_actions = actions
+        if phase == 'operation':
+            operation = placed_action(goal, start)
+            sample_actions = [*actions, operation]
         placed = {action.goal_id for action in sample_actions}
         mandatory = {item.name for item in self.goals if not item.optional}
         end = self.forecast_end_s if phase == 'operation' and mandatory <= placed else start + (goal.duration_s if phase == 'operation' else 0.)

@@ -13,7 +13,7 @@ from typing import ClassVar
 import gds
 
 from planner.domain import Action, ExperimentIntent, ScheduleCandidate, TimeWindow, Violation
-from planner.domain.plans import schedule_approximation, schedule_hash
+from planner.domain.plans import placed_action, schedule_approximation, schedule_hash
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
@@ -338,7 +338,7 @@ class GdsScheduler:
         else:
             resource.initial_state = [0.]
         problem.add_resource(resource)
-        from planner.plugins.scheduler.constraints.concurrent_resources import GdsConcurrentResources
+        from planner.plugins.scheduler.constraints.concurrent_resources import GdsConcurrentResources, add_capacity, goal_action
         auxiliaries, auxiliary_resource = set(), None
         primary_names = {}
         if scenario.scenario in {'spacecraft', 'svlbi'}:
@@ -352,9 +352,7 @@ class GdsScheduler:
                     raise PlannerError('COMPATIBILITY_MATRIX_REQUIRED', 'Параллельные действия требуют concurrent_actions')
                 for i in auxiliaries:
                     validate_auxiliary(goals[i])
-                extra = gds.Resource()
-                extra.name, extra.sequence, extra.capacity, extra.initial_state = 'Бортовые действия', False, float(len(auxiliaries)), [0.]
-                auxiliary_resource = problem.add_resource(extra)
+                auxiliary_resource = add_capacity(problem, 'Бортовые действия', len(auxiliaries), initial_state=[0.])
             primary_names = {'spacecraft': 0}
         concurrency = GdsConcurrentResources(problem, config, goals, primary_names)
         from planner.plugins.scheduler.constraints.formulas import precedence_bounds
@@ -381,23 +379,22 @@ class GdsScheduler:
         bounds = (precedence_bounds(goals, precedences, scenario.horizon_s, earliest=earliest, deadlines=deadlines)
                   if not window and (config.get('constraints') or precedences or earliest or deadlines) else {})
         limits = window.boundary_limits_for(g.name for g in goals if g.name not in fixed) if window else {}
+        ids = {}
         for goal_index, goal in enumerate(goals):
-            action = gds.Action()
-            action.name, action.priority = goal.name, goal.priority
-            # Вставленный блок сохраняет состав даже при optional исходной цели.
-            action.optional = (goal.optional and goal.name not in fixed
-                               and goal.name not in block_members and goal.name not in required_before)
             if astronomical and goal.target_id not in sources and (scenario.scenario == "antennaarray" or goal.parameters.get("produces_observations")):
                 raise PlannerError("SOURCE_UNAVAILABLE", "Источник цели отсутствует в каталоге")
+            saved = fixed.get(goal.name)
+            auxiliary_goal = goal_index in auxiliaries
+            primary = 'spacecraft' if primary_names and not auxiliary_goal else None
+            action = goal_action(goal, concurrency.demands(goal, primary),
+                                 resource=auxiliary_resource if auxiliary_goal else 0,
+                                 duration_s=saved["duration_s"] if saved else goal.duration_s)
+            # Вставленный блок сохраняет состав даже при optional исходной цели.
+            if saved or goal.name in block_members or goal.name in required_before:
+                action.optional = False
             if goal.target_id in sources:
                 source = sources[goal.target_id]
                 action.pointing = unit_direction(*source_coordinates(source)).tolist()
-            mode = gds.Mode()
-            saved = fixed.get(goal.name)
-            mode.duration = saved["duration_s"] if saved else goal.duration_s
-            mode.resource = auxiliary_resource if goal_index in auxiliaries else 0
-            concurrency.apply_mode(mode, goal, 'spacecraft' if primary_names and goal_index not in auxiliaries else None)
-            action.modes = [mode]
             if saved:
                 fixed_slot = round((saved["start_s"] - origin) / quantum)
                 action.windows = [gds.Window(fixed_slot, fixed_slot + gds.duration_slots(saved["duration_s"], quantum))]
@@ -433,16 +430,15 @@ class GdsScheduler:
                 if not action.optional or saved:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
                 action.suitability = [0.] * horizon
-            problem.add_action(action)
+            ids[goal.name] = problem.add_action(action)
         concurrency.install(problem, goals, origin_s=origin, quantum_s=quantum)
         if scenario.scenario in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.program.parallel import install_duplicate_streams
             install_duplicate_streams(problem, goals)
         from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence
-        install_formula_constraints(problem, formulas, goals, origin_s=origin, quantum_s=quantum, trace=trace)
+        install_formula_constraints(problem, formulas, goals, ids, origin_s=origin, quantum_s=quantum, trace=trace)
         from planner.plugins.scheduler.constraints.preferences import install_preferences
-        install_preferences(problem, preferences, goals, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
-        ids = {goal.name: i for i, goal in enumerate(goals)}
+        install_preferences(problem, preferences, goals, ids, origin_s=origin, quantum_s=quantum, window=window, trace=trace)
         for index, constraint in enumerate(precedences):
             # Mapped block IDs and calibration links need the complete set of goals.
             # An external adapter can also change the supplied scenario during preparation.
@@ -640,10 +636,8 @@ class GdsScheduler:
                 actions.append(restored)
             else:
                 member_name, block_id = member_ids.get(goal.name, (goal.name, None))
-                actions.append(Action(name=member_name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                                  start_s=origin + placement.start * problem.slot_seconds, duration_s=goal.duration_s,
-                                  resources=goal.resources, parameters=goal.parameters,
-                                  locked=False, block_id=block_id))
+                start_s = origin + placement.start * problem.slot_seconds
+                actions.append(placed_action(goal, start_s, name=member_name, block_id=block_id))
         candidate_goals = intent.goals.clone()
         if 'external_dynamics' in report:
             context = report['external_dynamics']
