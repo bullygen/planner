@@ -105,7 +105,7 @@ def test_schedule_overview_covers_the_last_action_and_half_open_boundaries():
     from aps_app.projects.calendar import window
     actions = [SimpleNamespace(name=f'scan-{i}', goal_id='target', start_s=float(i), duration_s=1., resources=['station'],
                                kind='scan', target_id='source', locked=False) for i in range(20_000)]
-    scene = SimpleNamespace(horizon_s=20_000., config={}, epoch_utc='2020-01-01T00:00:00Z',time_scale='UTC',
+    scene = SimpleNamespace(horizon_s=20_000., time_quantum_s=0.5, config={}, epoch_utc='2020-01-01T00:00:00Z',time_scale='UTC',
                             profile=SimpleNamespace(scheduler='gds'),provenance={})
     plan = SimpleNamespace(actions=actions,goals=SimpleNamespace(items={}),scenario=scene, state_trace=[],
                            diagnostics={},status='DRAFT',checked_hash=None,violations=[],provenance={})
@@ -113,6 +113,7 @@ def test_schedule_overview_covers_the_last_action_and_half_open_boundaries():
     assert page['matched'] == 20_000 and len(page['actions']) == 100 and len(page['density']) == 96
     assert page['density'][-1]['end_s'] == 20_000 and page['density'][-1]['actions'] > 0
     zoom = window(plan,{},start_s=19_990,end_s=20_000)
+    assert page['quantum_s'] == zoom['quantum_s'] == 0.5
     assert zoom['matched'] == 10 and zoom['actions'][-1]['id'] == 'scan-19999' and zoom['density'] == []
 
 

@@ -161,3 +161,31 @@ def test_full_product_delivery_rules_out_exposures_ending_after_its_deadline():
     row = next(item for item in result.diagnostics['gds_search_view']['goals'] if item['goal'] == exposure)
     assert row['size'] > 1
     assert max(value['end_s'] for value in row['values']) <= request['deadline_s']
+
+
+def test_local_edit_keeps_other_requests_until_the_operator_releases_them():
+    from planner.authoring import revise_observations
+    planner, _, original = observing_system()
+    plan = planner.run_task(original, task='evaluate_experiment_system', repair_limit=0).schedule
+    first, other = sorted(plan.actions, key=lambda a:a.start_s)
+    changes = [{'action_id':first.name, 'patch':{'start_s':65., 'duration_s':25.}}]
+    fixed = revise_observations(plan, original, name='fixed', changes=changes, movable=[])
+    assert fixed.data['observations'][1]['start_s'] == other.start_s
+    assert fixed.data['observations'][0]['window_s'] == [60.,90.]
+    result = planner.run_task(fixed, task='evaluate_experiment_system', repair_limit=0)
+    assert result.feasible and result.twin.success
+    next_plan = result.schedule
+    assert sorted(a.start_s for a in next_plan.actions) == [65., other.start_s]
+    changes[0]['patch']['start_s'] = 60.
+    from planner.authoring import preview_reschedule
+    options = preview_reschedule(next_plan, program=fixed, action_id=first.name, changes=changes)
+    rows = {r['start_s']:r for r in options['starts']}
+    assert not rows[60.]['conflicts'] and rows[70.]['conflicts']
+    changes[0]['patch']['duration_s'] = 21.
+    options = preview_reschedule(next_plan, program=fixed, action_id=first.name, changes=changes)
+    assert 'сетк' in next(r for r in options['starts'] if r['start_s']==60.)['conflicts'][0]['message']
+    changes[0]['patch']['duration_s'] = 25.
+    free = revise_observations(next_plan, fixed, name='free', changes=changes, movable=[other.name])
+    assert 'start_s' not in free.data['observations'][1]
+    assert fixed.data['observations'][0]['start_s'] == 65.
+    assert 'start_s' not in original.data['observations'][0]

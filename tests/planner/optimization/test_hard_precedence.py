@@ -47,6 +47,9 @@ def test_gap_is_computed_with_physical_duration_not_separately_rounded(reverse):
         checked = check_schedule(plan(value, starts))
         assert actual is allowed
         assert (checked.status == 'FEASIBLE') is allowed
+        if not allowed:
+            error = next(v for v in checked.violations if v.code == '0911_PRECEDENCE')
+            assert error.activity_ids == [before, after]
 
 
 def test_native_presence_rule_does_not_allow_after_without_optional_before():

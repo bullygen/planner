@@ -6,6 +6,12 @@ type Action = Interval & {id:string;resources:string[];mode?:string;motion?:bool
 type Entry = {id:string;interval:Interval;motion:boolean;mode?:string};
 const driveModes = new Set(['mount_acquire','mount_track','track','slew','settle','hold','scan_motion','stabilize','stop','dump']);
 
+export function dragInterval(before:Interval,left:number,right:number,step:number):Interval {
+  const snap=(time:number)=>Number((Math.round(time/step)*step).toPrecision(14));
+  const moved=Math.abs(right-left-before.duration_s)<1e-8;
+  return {start_s:Math.max(0,snap(left)),duration_s:moved?before.duration_s:Math.max(step,snap(right-left))};
+}
+
 function simultaneousMotion(entries:Entry[]) {
   let actionEnd = -Infinity, motionEnd = -Infinity;
   for (const {interval, motion} of entries) {

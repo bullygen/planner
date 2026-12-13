@@ -315,11 +315,18 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return service.calendar_window(project_id, job_id, authorize(request, capability='read')['user_id'],
                                        step=step, variant=variant, start_s=start_s, end_s=end_s, offset=offset, limit=limit)
 
+    @app.post('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/preview')
+    async def calendar_preview(project_id: str, job_id: str, request: Request):
+        from aps_app.projects.calendar import preview
+        actor = signed_in(request, capability='read', mutation=True)
+        body = await json_body(request, 'action_id', 'branch', 'step', 'changes', optional=('variant',))
+        return await run_in_threadpool(preview, service, project_id, job_id, actor, **body)
+
     @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/calendar')
     async def calendar_version(project_id: str, branch_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request)
-        if set(body) - {'variant'} != {'base_revision', 'job', 'step', 'name', 'changes'} or not isinstance(body['job'], str) or (
+        if set(body) - {'variant', 'movable'} != {'base_revision', 'job', 'step', 'name', 'changes'} or not isinstance(body['job'], str) or (
                 body['step'] is not None and not isinstance(body['step'], str)):
             raise PlannerError('INPUT_INVALID', 'Нужны версия, исходное задание, шаг и правки календаря')
         value = await run_in_threadpool(service.calendar_version, project_id, branch_id, actor, source_guard=check_paths,

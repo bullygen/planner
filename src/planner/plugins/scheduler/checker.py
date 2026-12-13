@@ -5,6 +5,8 @@
 подтверждение без исполнителя не выдаётся.
 """
 
+from functools import partial
+
 from planner.domain import Violation
 from planner.domain.simulation.dynamics import checked_twin_result
 from planner.errors import PlannerError
@@ -19,6 +21,45 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     selected_twin = (twin if twin is not None else spacecraft_twin
                      if schedule.scenario.scenario in {'spacecraft', 'svlbi'} else None)
     result = schedule.clone()
+    scenario = result.scenario
+    errors = inspect_structure(result, revalidate_block_configuration=revalidate_block_configuration,
+        allow_pending_calibration=allow_pending_calibration, allow_pending_controls=allow_pending_controls,
+        allow_pending_auxiliary=allow_pending_auxiliary)
+    fail = partial(_fail, errors)
+    if dynamics and not errors:
+        from planner.plugins.twin import checking_twin
+        with checking_twin(scenario, selected_twin) as model:
+            if model is None:
+                fail('1599_TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
+            else:
+                _check_selected_twin(result, model, errors, fail)
+    result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
+    if revalidate_block_configuration:
+        result.diagnostics["block_contract_reuse"] = False
+        if dynamics and not errors and result.blocks:
+            from planner.domain.hierarchy import configuration_hash, node_hash
+            from planner.storage.local_project_store import digest
+            unsealed = result.clone()
+            for placement in unsealed.blocks:
+                placement.configuration_revalidation = {}
+            evidence = {"configuration_hash": configuration_hash(result.scenario),
+                        "schedule_hash": schedule_hash(unsealed), "telemetry_hash": digest(result.state_trace)}
+            for placement in result.blocks:
+                placement.configuration_revalidation = dict(evidence, node_hash=node_hash(placement.node), start_s=placement.start_s)
+    result.status = "INFEASIBLE" if errors else "FEASIBLE"
+    result.violations = errors
+    result.checked_hash = None if errors else schedule_hash(result)
+    return result
+
+
+def _fail(errors, code, message, action=None):
+    errors.append(Violation(name=f"violation-{len(errors)}", code=code, message=message,
+                            activity_ids=[action.name] if action else []))
+
+
+def inspect_structure(result, *, revalidate_block_configuration=False, allow_pending_calibration=False,
+                      allow_pending_controls=False, allow_pending_auxiliary=False):
+    """Update L2 diagnostics on an isolated draft without sealing it or invoking L3."""
     from planner.domain.simulation.routines import routine_allowed, validate_routine_bindings
     validate_routine_bindings(result)
     for key in ("dynamic_feedback", "feedback_schedule_hash", "momentum_dumps", "antenna_trace_hash", "dynamic_twin",
@@ -42,11 +83,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         from planner.plugins.scheduler.antenna.antenna_visit_rules import schedule_visit_violations
         errors.extend(schedule_visit_violations(result))
 
-    def fail(code, message, action=None):
-        """Стабильный structured violation для UI и последующей итерации."""
-        errors.append(Violation(name=f"violation-{len(errors)}", code=code, message=message,
-                                activity_ids=[action.name] if action else []))
-
+    fail = partial(_fail, errors)
     if scenario.scenario == "antennaarray":
         from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
         checkpoint = execution_checkpoint(scenario)
@@ -126,6 +163,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
                 if after and (not before or not precedence_satisfied(expression, before[0].start_s,
                                                                      before[0].duration_s, after[0].start_s)):
                     fail("0911_PRECEDENCE", "Нарушено предшествование")
+                    errors[-1].activity_ids = [a.name for a in before + after]
             except PlannerError as error:
                 fail(error.code, str(error))
         elif kind == "antenna_visit":
@@ -185,30 +223,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         errors.extend(sequence_violations(result, allow_pending=allow_pending_calibration))
         from planner.plugins.scheduler.spacecraft.propulsion_actions import propulsion_sequence_violations
         errors.extend(propulsion_sequence_violations(result, allow_pending=allow_pending_controls))
-    if dynamics and not errors:
-        from planner.plugins.twin import checking_twin
-        with checking_twin(scenario, selected_twin) as model:
-            if model is None:
-                fail('1599_TWIN_REQUIRED', 'Для динамической проверки этого сценария нужен явный цифровой двойник')
-            else:
-                _check_selected_twin(result, model, errors, fail)
-    result.diagnostics = dict(result.diagnostics, check_level="dynamics" if dynamics else "structure")
-    if revalidate_block_configuration:
-        result.diagnostics["block_contract_reuse"] = False
-        if dynamics and not errors and result.blocks:
-            from planner.domain.hierarchy import configuration_hash, node_hash
-            from planner.storage.local_project_store import digest
-            unsealed = result.clone()
-            for placement in unsealed.blocks:
-                placement.configuration_revalidation = {}
-            evidence = {"configuration_hash": configuration_hash(result.scenario),
-                        "schedule_hash": schedule_hash(unsealed), "telemetry_hash": digest(result.state_trace)}
-            for placement in result.blocks:
-                placement.configuration_revalidation = dict(evidence, node_hash=node_hash(placement.node), start_s=placement.start_s)
-    result.status = "INFEASIBLE" if errors else "FEASIBLE"
-    result.violations = errors
-    result.checked_hash = None if errors else schedule_hash(result)
-    return result
+    return errors
 
 
 def _check_selected_twin(result, selected_twin, errors, fail):

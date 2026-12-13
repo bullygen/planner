@@ -93,7 +93,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
             'drive_intervals':movements, 'solver_origin':origins(plan),
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
-            'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),
+            'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'quantum_s':plan.scenario.time_quantum_s, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),
             'status': plan.status, 'recalculate': plan.provenance.get('calendar_overlay', {}).get('recalculate', []),
             'checked_hash': plan.checked_hash, 'actions': rows,
             'next_offset': offset + limit if matched > offset + limit else None,
@@ -129,11 +129,27 @@ def outputs(project, publications, output, operation):
         else:
             yield {**source, 'name': value['name'] if isinstance(value, dict) else value.name}
 
-def revised_program(service, project_id, branch_id, actor, plan, source, name, changes):
-    from planner.authoring import revise_observations
+def program_input(service, project_id, branch_id, actor, plan, source):
     stamp = plan.scenario.provenance.get('system_program')
+    if not isinstance(stamp, dict):
+        return None
     snapshot = service.read(project_id, branch_id, actor, revision=source['revision'])['project']
-    program = snapshot.get('items', {}).get(stamp.get('system_name')) if isinstance(stamp, dict) else None
-    revised = revise_observations(plan, program, name=name, changes=changes)
+    return snapshot.get('items', {}).get(stamp.get('system_name'))
+
+
+def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):
+    from planner.authoring import preview_reschedule
+    if not all(isinstance(v, str) for v in (branch, action_id)) or any(
+            v is not None and not isinstance(v, str) for v in (step, variant)):
+        raise PlannerError('INPUT_INVALID', 'Выберите расчёт и действие')
+    plan, source = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
+    program = program_input(service, project_id, branch, actor, plan, source)
+    return preview_reschedule(plan, program=program, action_id=action_id, changes=changes)
+
+
+def revised_program(service, project_id, branch_id, actor, plan, source, name, changes, movable=None):
+    from planner.authoring import revise_observations
+    program = program_input(service, project_id, branch_id, actor, plan, source)
+    revised = revise_observations(plan, program, name=name, changes=changes, movable=movable)
     revised.provenance['calendar_overlay'] = {'source': source, 'changes': changes}
     return revised

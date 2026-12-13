@@ -1,5 +1,5 @@
 import type {ScanScope} from './calendar-picker.tsx';
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {ReactFlow, Position, type Node, type Edge} from '@xyflow/react';
 import {request} from '../api.ts';
@@ -107,5 +107,60 @@ export function SolverInspector({address,step,variant,selected,rules,table,netwo
       {(rules||table)&&<EvidenceView key={'conditions'+(scope?.id??selected)} e={query.data} selected={scope?.goal??selected} fixed={scope} rulesVisible={rules} table={table} network={false}/>}
       {network&&<EvidenceView key="network" e={query.data} selected={selected} rulesVisible={false} table={false} network/>}
     </>:<p>{query.error?String(query.error):'Загрузка…'}</p>}
+  </section>;
+}
+
+type Trial = {start_s:number; duration_s:number; suitability:number|null; rules:{name:string;value:number}[];
+  conflict_count:number; conflicts:{message:string;actions:string[];interval_s:number[]}[]};
+type Comparison = {original:Trial; starts:Trial[]; windows:number[][]; quantum_s:number; movable:string[]};
+const seconds=(v:number)=>v.toLocaleString('ru-RU',{maximumFractionDigits:9});
+const span=(t:Trial)=>seconds(t.start_s)+'–'+seconds(t.start_s+t.duration_s)+' с';
+const score=(t:Trial)=>t.suitability===null?'без предпочтений':'пригодность '+fmt(t.suitability);
+
+export function StartComparison({address,body,start,choose,movable,allow}:{
+  address:string;body:unknown;start:number;choose:(time:number)=>void;movable:string[];allow:(ids:string[])=>void;
+}) {
+  const key=JSON.stringify(body);
+  const [ready,setReady]=useState('');
+  useEffect(()=>{
+    const timer=setTimeout(()=>setReady(key),160);
+    return ()=>clearTimeout(timer);
+  },[key]);
+  const query=useQuery({queryKey:['start-comparison',address,key],enabled:ready===key,retry:false,
+    staleTime:Infinity,gcTime:30000,queryFn:()=>request<Comparison>(address+'/preview',body)});
+  const data=query.data, trial=data?.starts.find(t=>t.start_s===start);
+  if(!data || !trial)return <div className="start-comparison" role="status">{query.error?String(query.error):'Сравнение времени…'}</div>;
+  const conflicts=trial.conflicts;
+  const alternatives=[...new Set([...data.movable,...movable])];
+  return <section className="start-comparison" aria-label="Выбор времени">
+    <div><strong>Выбор времени</strong>　Шаг {seconds(data.quantum_s)} с
+      {data.windows.map(([a,b],i)=><span key={i}>　Окно {seconds(a)}–{seconds(b)} с</span>)}</div>
+    <p>Исходное время {span(data.original)}, {score(data.original)}. Выбрано <b>{span(trial)}</b>, {score(trial)}.</p>
+    <div className="start-options" role="group" aria-label="Начало в секундах">
+      {data.starts.map(t=><button key={t.start_s} aria-label={'Начать в '+seconds(t.start_s)+' с'}
+        aria-pressed={t===trial} className={t.conflict_count?'conflict':''}
+        title={t.conflict_count?readableName(t.conflicts[0].message):score(t)} onClick={()=>choose(t.start_s)}>
+        <b>{seconds(t.start_s)}</b><small>{t.conflict_count?'Конфликт':t.suitability==null?'Свободно':fmt(t.suitability)}</small>
+      </button>)}
+    </div>
+    {trial.rules.length>0 && <details><summary>Вклад условий</summary>
+      <table><thead><tr><th>Условие</th><th>В расчёте</th><th>После переноса</th></tr></thead>
+        <tbody>{trial.rules.map((r,i)=><tr key={i}><th>{readableName(r.name,'Предпочтение')}</th>
+          <td>{fmt(data.original.rules[i]?.value)}</td><td>{fmt(r.value)}</td></tr>)}</tbody></table>
+      <small>Пригодность — произведение оценок. Единица означает, что все предпочтения выполнены.</small>
+    </details>}
+    <div aria-live="polite">
+      {conflicts.length?<><b>Нарушений в плане — {trial.conflict_count}</b>
+        <ul>{conflicts.map((c,i)=><li key={i}>{readableName(c.message,'Нарушено условие')}
+          {c.interval_s.length===2 && ', '+c.interval_s.map(seconds).join('–')+' с'}
+          {c.actions.map(id=>', '+readableName(id,'действие'))}</li>)}</ul></>:<b>Конфликтов по условиям L2 нет. </b>}
+      {trial.rules.map((r,i)=><span key={i}> {readableName(r.name,'Предпочтение')} {fmt(r.value)}. </span>)}
+      До проверки L3 движение и состояние приборов не подтверждены.
+    </div>
+    {alternatives.length>0 && <details><summary>Разрешить перенос соседних заявок ({movable.length})</summary>
+      <p>Сейчас показаны конфликты при сохранении времени соседей. При пересборке планировщик сможет перенести отмеченные заявки в пределах их окон.</p>
+      {alternatives.map(id=><label key={id}><input type="checkbox" checked={movable.includes(id)}
+        onChange={e=>allow(e.target.checked?[...movable,id]:movable.filter(k=>k!==id))}/>{readableName(id,'Заявка')}</label>)}
+    </details>}
   </section>;
 }

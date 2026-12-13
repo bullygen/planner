@@ -947,7 +947,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                              start_s=start_s,end_s=end_s,offset=offset,limit=limit)
 
     def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes, request_key,
-                         variant=None, expected_source=None, source_guard):
+                         variant=None, expected_source=None, source_guard, movable=None):
         if not isinstance(job, str) or step is not None and not isinstance(step, str):
             raise PlannerError('INPUT_INVALID', 'Нужны ID задания и выбранный шаг')
         plan, source = self.read_job(project_id, job, actor, calendar=True, step=step, variant=variant)
@@ -956,7 +956,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         program = bool(changes) and 'system_program' in plan.scenario.provenance
         if program:
             from aps_app.projects.calendar import revised_program
-            value = revised_program(self, project_id, branch_id, actor, plan, source, name, changes).to_dict()
+            value = revised_program(self, project_id, branch_id, actor, plan, source, name, changes, movable).to_dict()
         else:
             value = {'type': 'ScheduleCandidate', 'name': name, 'from_run': source, 'changes': changes}
         source_guard(value)

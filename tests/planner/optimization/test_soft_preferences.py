@@ -242,3 +242,28 @@ def test_old_checked_plan_without_preference_report_requires_recheck():
     checked.diagnostics.pop('soft_constraints')
     with pytest.raises(PlannerError, match='PLAN_RECHECK_REQUIRED'):
         require_checked(checked)
+
+
+def test_preview_reschedule_compares_the_whole_draft_without_changing_the_result():
+    from planner import authoring
+    value = intent(2)
+    value.scenario.config['constraints'] = [
+        rule(goal_ids=['scan-0'], source='1 / (1 + abs(start - 2))'),
+        dict(rule('precedence', before='scan-0', after='scan-1', min_gap_s=2.,
+                  unsatisfied_suitability=.25), name='gap')]
+    original = check_schedule(plan(value, [0., 6.]))
+    saved = original.to_dict()
+    changes = [{'action_id':'scan-1', 'patch':{'start_s':4., 'locked':True}},
+               {'action_id':'scan-0', 'patch':{'start_s':3.}}]
+    report = authoring.preview_reschedule(original, action_id='scan-0', changes=changes)
+    rows = {r['start_s']:r for r in report['starts']}
+    assert report['original']['suitability'] == pytest.approx(1/3)
+    assert rows[2.]['suitability'] == .25 and not rows[2.]['conflicts']
+    assert [r['value'] for r in rows[3.]['rules']] == [.5, .25]
+    assert set(rows[3.]['conflicts'][0]['actions']) == {'scan-0', 'scan-1'}
+    assert rows[3.]['conflicts'][0]['interval_s'] == [4., 5.]
+    assert rows[6.]['suitability'] == pytest.approx(.05)
+    assert original.to_dict() == saved
+    original.actions[0].locked = True
+    with pytest.raises(PlannerError, match='LOCKED_PLAN'):
+        authoring.preview_reschedule(original, action_id='scan-0', changes=changes)

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {actionTitles,activityStyle,calendarLanes} from '../../../src/app/web/src/calendar/calendar-lanes.ts';
+import {actionTitles,activityStyle,calendarLanes,dragInterval} from '../../../src/app/web/src/calendar/calendar-lanes.ts';
 
 test('moving an action preserves its key and distinguishes simultaneous manoeuvres',()=>{
   const activities=[{actor:'КА',mode:'slew',role:'drive',basis:'plan'}];
@@ -53,4 +53,11 @@ test('concurrent transmitter contacts and drive intervals have stable, separatel
   const adjacent=calendarLanes([slot('track',0,5,true),slot('tx',5,2)],{},false);
   assert.deepEqual(adjacent.rows,['radio']);
   assert.equal(adjacent.motionRows.size,0);
+});
+
+test('drag snaps the start to the L2 grid and keeps the optimized exposure unless resized',()=>{
+  const slot={start_s:60,duration_s:25.123};
+  assert.deepEqual(dragInterval(slot,64.12,89.243,5),{start_s:65,duration_s:25.123});
+  assert.deepEqual(dragInterval(slot,60,88.8,5),{start_s:60,duration_s:30});
+  assert.deepEqual(dragInterval(slot,60,60.1,5),{start_s:60,duration_s:5});
 });

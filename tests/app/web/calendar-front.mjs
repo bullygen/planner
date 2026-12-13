@@ -28,6 +28,17 @@ try {
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   const duration=dialog.getByLabel('Длительность, с',{exact:true});
   await expect.poll(async()=>Number(await duration.inputValue())).toBeCloseTo(selected.objectives.exposure,5);
+  const local=dialog.getByRole('region',{name:'Выбор времени'});
+  const start=dialog.getByLabel('Начало, с',{exact:true});
+  const saved=await start.inputValue();
+  await expect(local).toContainText('До проверки L3');
+  await start.fill('95');
+  await expect(local).toContainText('не помещается');
+  await button('Применить к черновику').click();
+  await button('Отменить перенос').click();
+  await expect(start).toHaveValue(saved);
+  await expect(local).toContainText('Конфликтов по условиям L2 нет');
+  await local.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(directory,'front.png')});
   await duration.fill('20');
   await button('Применить к черновику').click();

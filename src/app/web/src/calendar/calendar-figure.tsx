@@ -1,4 +1,4 @@
-import {calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
+import {dragInterval,calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type {ReactNode} from 'react';
@@ -26,7 +26,7 @@ export type PickedActivity = Interval & {parent:string; actor:string; mode:strin
 type Props = {
   address:string; step:string|null; variant?:string; preferences:string; selectedGoal:string; station:string; onStation:(id:string)=>void; onScan:(id:string,t:number)=>void; networkAvailable:boolean; zone:string;
   resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; edits:Record<string,Interval>; selected:string;
-  range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
+  quantum:number; range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
   onWindow:(r:Range)=>void; onActivity:(activity:PickedActivity)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
 };
 const palette = ['#176595','#b33d23','#397246','#764ba0','#936214','#086e77','#993672'];
@@ -339,7 +339,7 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
           return;
         }
         if(Number.isFinite(left)&&Number.isFinite(right)&&right>left){
-          p.onEdit(record.id,{start_s:left,duration_s:right-left});
+          p.onEdit(record.id,dragInterval(record.interval,left,right,p.quantum));
         }
         return;
       }
