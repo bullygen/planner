@@ -3,6 +3,7 @@ import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {editPreparedWorld,inspectFailedPreparation} from './edit-prepared-world.mjs';
 import {openSelection,markField,applySelection} from './calendar-selection.mjs';
+import {findTechnicalLabels} from './menu-labels.mjs';
 
 const [url, fixture, view] = process.argv.slice(2);
 const {scenario,project_id,branch,world,graph,nodes,job_id,fields,source,revision,seed,seed_node='measure',surface:panel,generator_edit,generator_error,step='check'} = JSON.parse(await readFile(fixture,'utf8'));
@@ -48,6 +49,16 @@ try{
     return manifest;
   }
   const editSeed = view==='edit-seed' || (view==='edit' && scenario==='S07');
+  const training = ['S06','S07'].includes(scenario);
+  async function checkStages(flow){
+    await expect(flow.locator('.react-flow__node')).toHaveCount(7);
+    await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:8);
+    await expect(flow.locator('.react-flow__node[data-id="measure"]')).toHaveCount(0);
+    await expect(button(flow,scenario==='S06'?'Подготовка выборки':'Обучение')).toBeVisible();
+    await expect(button(flow,'Контрольный сеанс')).toBeVisible();
+    expect(await findTechnicalLabels(page)).toEqual([]);
+    await capture('training-stages');
+  }
   if(view==='generator-error'){
     await externalGenerator();
     await inspectFailedPreparation(page,generator_error,{world});
@@ -68,6 +79,7 @@ try{
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();
     await checkActive();
+    if(training)await button(page,'Все шаги').click();
     await page.locator('.canvas .react-flow__node[data-id="'+seed_node+'"]').click();
     await page.getByText('Все поля шага (JSON)',{exact:true}).click();
     const field=page.locator('#step-json');
@@ -135,14 +147,26 @@ try{
         await checkActive();
         if(await objects.getAttribute('aria-selected')==='true')await objects.click();
         const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
-        await flow.locator('.react-flow__node[data-id="measure"]').click();
-        await page.getByText('Все поля шага (JSON)',{exact:true}).click();
-        const field=page.locator('#step-json'), step=JSON.parse(await field.inputValue());
-        (step.attributes ?? step).seed=43;
-        const draft=JSON.stringify(step,null,2);
-        await field.fill(draft);
-        await expect(field).toHaveValue(draft);
-        await button(page,'Применить поля').click();
+        if(training){
+          await checkStages(flow);
+          await button(flow,'Обучение').click();
+          if(scenario==='S07')await flow.getByLabel('Шаг этапа').selectOption('adapt');
+          await page.getByText('Настройки обучения',{exact:true}).click();
+          const count=page.getByLabel(scenario==='S06'?'Предел шагов обучения':'Число обновлений',{exact:true});
+          const initial=scenario==='S06'?48:16;
+          await expect(count).toHaveValue(String(initial));
+          await count.fill(String(initial+1));
+          const current=async()=>JSON.parse(await page.locator('#step-json').inputValue()).attributes;
+          await expect.poll(async()=>scenario==='S06'?(await current()).configuration.max_training_steps:(await current()).parameters.updates).toBe(initial+1);
+          await count.fill(String(initial));
+          await button(flow,'К этапам').click();
+          await button(flow,'Контрольный сеанс').click();
+          await expect(page.getByRole('region',{name:'Входы обучения'})).toBeVisible();
+          await flow.getByLabel('Шаг этапа').selectOption('measure');
+          await expect(flow.locator('.react-flow__node[data-id="measure"]')).toBeVisible();
+          await capture('training-steps');
+        }else await flow.locator('.react-flow__node[data-id="measure"]').click();
+        await page.locator('#operation_synthesize_seed').fill('43');
       }else if(editCutoff){
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
         await button(page,'Настройки совместной модели').click();
@@ -356,6 +380,36 @@ try{
     await checkActive();
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
+    if(training){
+      const current=async()=>await (await page.request.get(url+branchEndpoint+'/workflow?'+new URLSearchParams({object_name:graph}))).json();
+      const before=await current();
+      await checkStages(flow);
+      await button(flow,scenario==='S06'?'Подготовка выборки':'Обучение').click();
+      const step=flow.getByLabel('Шаг этапа');
+      await expect(step.locator('option')).toHaveCount(scenario==='S06'?7:3);
+      if(scenario==='S07')await expect(step.locator('option')).toHaveText([/Исходная сеть/,/Обучение с нуля/,/Адаптация/]);
+      await step.selectOption(scenario==='S06'?'dataset':'adapt');
+      if(scenario==='S07'){
+        const inputs=page.getByRole('region',{name:'Входы обучения'});
+        await expect(inputs).not.toContainText('отсутствует в каталоге');
+        await expect(inputs).toContainText('зарегистрирован');
+      }
+      await button(flow,'К этапам').click();
+      await expect(page.locator('#edge-inspector')).toBeHidden();
+      await checkStages(flow);
+      await button(page,'IDE').click();
+      await page.getByText('Принятый код вычислений',{exact:true}).click();
+      const source=page.getByRole('navigation',{name:'Шаги в исходнике'});
+      await button(source,'measure').click();
+      await button(source,'Показать блок на доске').click();
+      await expect(step).toHaveValue('measure');
+      await expect(page.getByRole('heading',{name:/measure.*synthesize/})).toBeVisible();
+      await expect(button(page,'Сохранить вычисления')).toBeDisabled();
+      const after=await current();
+      expect(after.revision).toBe(before.revision);
+      expect(after.source_text).toBe(before.source_text);
+      expect(after.entity).toEqual(before.entity);
+    }
     for(const id of nodes)await expect(flow.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
     await flow.locator('.react-flow__controls-fitview').click();
     await expect.poll(()=>flow.locator('.react-flow__edge').count()).toBeGreaterThanOrEqual(nodes.length-1);

@@ -5,7 +5,7 @@ import Form from '@rjsf/core';
 import { createPrecompiledValidator } from '@rjsf/validator-ajv8';
 import type { FieldProps, RJSFSchema, WidgetProps } from '@rjsf/utils';
 import compiled from '../../generated/validators.ts';
-import {FieldValue} from '../world/authoring-library.tsx';
+import {FieldValue,fieldTitle} from '../world/authoring-library.tsx';
 import ExperimentFields from './experiment-fields.tsx';
 import { PassportFields } from './passport-fields.tsx';
 import { PhysicalObject } from './physical-form.tsx';
@@ -122,7 +122,7 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
       } else {
         control = <JsonProperty disabled={locked} value={value} onChange={next => change(key, next)} />;
       }
-      return <label key={key}>{field.title ?? key}{typeof field['x-unit'] === 'string' && ', ' + field['x-unit']}
+      return <label key={key}>{field.title ?? (descriptor.kind==='engine-parameters' ? fieldTitle(key) : key)}{typeof field['x-unit'] === 'string' && ', ' + field['x-unit']}
         {control}{field.description && <small>{field.description}</small>}</label>;
     })}
     {onSubmit && <button type={tagName === 'form' ? 'submit' : 'button'} disabled={disabled}

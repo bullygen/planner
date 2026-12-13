@@ -3,6 +3,19 @@ import test from 'node:test';
 import { connectObject, operationFor, portLabel } from '../../../src/app/web/src/workflow/typed-graph.ts';
 import { newPipeline } from '../../../src/app/web/src/workflow/graph.ts';
 
+test('the three training roles follow the link to the initial weights', async () => {
+  const { trainingStepTitle } = await import('../../../src/app/web/src/workflow/typed-graph.ts');
+  const steps = {
+    other: { operation: 'train', attributes: { parameters: { updates:32 } } },
+    first: { operation: 'train', parameters: { updates:16 } },
+    last: { operation: 'train', attributes: { initial_model:'@first', parameters: { updates:16 } } },
+  };
+  assert.equal(trainingStepTitle(steps, 'other'), 'Обучение с нуля');
+  assert.equal(trainingStepTitle(steps, 'first'), 'Исходная сеть');
+  assert.equal(trainingStepTitle(steps, 'last'), 'Адаптация');
+  assert.equal(trainingStepTitle({single: steps.first}, 'single'), 'Обучение');
+});
+
 test('typed links change only the canonical MSB object reference and retain IDs and order', () => {
   const pipeline = { ...newPipeline('work'), steps: { read: { operation: 'inspect', obj: '@old', after: ['prior'], attributes: { get: 'data' } } } };
   const connected = connectObject(pipeline, 'new_input', 'read');

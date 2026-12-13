@@ -20,7 +20,10 @@ const names:Record<string,string>={name:'Название',id:'Имя объек
   component_id:'Объект на доске',input_ref:'Имя физической модели',object_id:'Объект модели',seed:'Зерно генератора',
   blocks:'Принятые блоки расписания',decisions:'Решения планировщика',initial_schedule:'Исходное расписание',
   config:'Настройки',parameters:'Параметры',goals:'Цели',items:'Записи',data:'Данные',scenario:'Модель',kind:'Тип',
-  bandwidth:'Полоса пропускания',learning_rate:'Скорость обучения',epochs:'Эпохи обучения'};
+  bandwidth:'Полоса пропускания',learning_rate:'Скорость обучения',epochs:'Эпохи обучения',
+  max_training_steps:'Предел шагов обучения',max_validation_steps:'Предел шагов проверки',profile:'Профиль',
+  updates:'Число обновлений',family:'Семейство сеансов',desired_return:'Целевая награда',contrast_return:'Награда для сравнения'};
+export const fieldTitle=(key:string)=>names[key]??key;
 const hidden=new Set(['type','provenance','payload_refs','artifacts','data_schema','format_id','schema','isactive','parameter_registry_binding']);
 const label=(key:string)=>names[key]??readableName(key.replaceAll('_',' '),'Параметр');
 

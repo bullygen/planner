@@ -12,6 +12,14 @@ export function operationFor(step: Step, operations: Record<string, PortOperatio
     && row.contract.task === (step.task ?? step.attributes?.task ?? null));
 }
 
+export function trainingStepTitle(steps: Pipeline['steps'], id: string) {
+  const initial = (step: Step) => step.initial_model ?? step.attributes?.initial_model;
+  if (initial(steps[id])) return 'Адаптация';
+  const transfers = Object.values(steps).filter(step => step.operation === 'train' && initial(step));
+  if (transfers.some(step => initial(step) === '@' + id)) return 'Исходная сеть';
+  return transfers.length ? 'Обучение с нуля' : 'Обучение';
+}
+
 const formatTitles = new Map([
   ['experiment-system', 'физический мир'],
   ['vlbi-slot-trajectories', 'обучающие траектории РСДБ'],

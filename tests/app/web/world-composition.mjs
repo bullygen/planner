@@ -42,7 +42,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   page.setDefaultTimeout(6000);
   const button = name => page.getByRole('button', { name, exact: true });
-  await page.goto('http://127.0.0.1:8080/workbench/');
+  await page.goto((process.argv[3] ?? 'http://127.0.0.1:8080')+'/workbench/');
   await expect(page.getByRole('heading', { name: 'Вход в APS' })).toBeVisible();
   await button('Создать аккаунт').click();
   await page.getByLabel('Имя пользователя').fill('scenario-e2e-' + randomBytes(6).toString('hex'));
@@ -130,7 +130,8 @@ try {
     const chosen=steps.find(([,step])=>step.operation==='train' && (scenario==='S06' || step.attributes?.initial_model || step.initial_model));
     assert.ok(chosen);
     await expect(button('Вычисления')).toHaveAttribute('aria-pressed','true');
-    await page.locator('.canvas[aria-label="Схема вычислений"] .react-flow__node[data-id="'+chosen[0]+'"]').click();
+    await button('Обучение').click();
+    if(scenario==='S07')await page.getByLabel('Шаг этапа').selectOption(chosen[0]);
     const section=page.getByRole('region',{name:'Входы обучения'});
     await expect(section).toContainText('trainer');
     if (scenario==='S06') await expect(section).toContainText('session-families');

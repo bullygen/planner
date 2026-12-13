@@ -56,15 +56,27 @@ def test_all_nine_inputs_match_the_accepted_python_graph():
 
 
 def test_training_and_transfer_templates_use_the_full_session_horizon():
+    from collections import Counter
     from aps_app.projects.inputs.scenarios import load
     from planner.client.project_inputs import version_data
     from planner.domain import ExperimentIntent
 
     _, training, _ = load('S06')
     families = training['project']['items']['session-families']['config']['generation']['families']
-    _, transfer, _ = load('S07')
+    _, transfer, source = load('S07')
+    assert Counter(row['split'] for row in families) == dict(train=2, validation=2, test=2, ood_test=2)
+    assert len({row['family_id'] for row in families}) == len(families)
+    training_steps = {name: {**step, **step.get('attributes', {})}
+                      for name, step in source['entity']['steps'].items() if step['operation'] == 'train'}
+    assert {name: step['parameters']['updates'] for name, step in training_steps.items()} == {
+        'pretrain': 16, 'scratch': 32, 'adapt': 16}
+    assert {name: step.get('initial_model') for name, step in training_steps.items()} == {
+        'pretrain': None, 'scratch': None, 'adapt': '@pretrain'}
+    assert all(step['training_data'] == '@trajectories' for step in training_steps.values())
     inputs = transfer['project']['items']
     holdouts = inputs['transfer-holdouts']['data']
+    assert {case['family_id']: case['split'] for case in holdouts['cases']} == {
+        row['family_id']: row['split'] for row in families if row['split'] in {'test', 'ood_test'}}
     base = ExperimentIntent.from_dict(holdouts['base_intent'])
     intents = [family['intent'] for family in families]
     for case in holdouts['cases']:

@@ -151,6 +151,10 @@ try {
   }
   await btn('Python вычислений').click();
   const operations=new Set();
+  if(['S06','S07'].includes(id)){
+    await inspect('Этапы обучения');
+    await btn('Все шаги').click();
+  }
   await page.locator('.canvas .react-flow__controls-fitview').click();
   for(const [key,row] of Object.entries(branch.project.items[scenario.graph].steps)){
     if(operations.has(row.operation))continue;

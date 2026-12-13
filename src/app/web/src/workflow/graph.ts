@@ -144,6 +144,98 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
   return { nodes, edges };
 }
 
+/** A read-only view. Keep the actual steps and their positions for editing. */
+export function trainingOverview(pipeline: Pipeline, bindings: Record<string, string>, graph: ReturnType<typeof projection>) {
+  const steps = pipeline.steps;
+  const ids = Object.keys(steps);
+  if (!ids.some(id => steps[id].operation === 'train') || graph.nodes.length > 400) return null;
+  const depth = dependencyDepths(graph.nodes, graph.edges);
+  if (graph.edges.some(e => depth.get(e.source)! >= depth.get(e.target)!)) return null;
+  ids.sort((a, b) => depth.get(a)! - depth.get(b)!);
+  const groups = new Map<string, { id: string; label: string; members: string[] }>();
+  const children = new Map(graph.nodes.map(n => [n.id, new Set<string>()]));
+  const data = new Map(graph.nodes.map(n => [n.id, [] as string[]]));
+  for (const edge of graph.edges) {
+    children.get(edge.source)!.add(edge.target);
+    if (edge.id.startsWith('data:')) data.get(edge.source)!.push(edge.target);
+  }
+  for (const id of ids) {
+    if (groups.has(id)) continue;
+    const step = steps[id], members = [id];
+    let label: string;
+    let chain: string[] = [];
+    if (step.operation === 'generate_training_instances') {
+      label = 'Подготовка выборки';
+      chain = ['solve_teacher', 'perturb_plans', 'select_simulation_batch', 'simulate_training', 'run_science_generator', 'build_dataset'];
+    } else if (step.operation === 'propose') {
+      label = 'Контрольный сеанс';
+      if (data.get(id)!.some(next => steps[next].operation === 'repair')) chain.push('repair');
+      chain.push('check', 'simulate', 'synthesize', 'infer');
+    } else if (step.operation === 'train') {
+      label = 'Обучение';
+      const sample = (s: Step) => s.training_data ?? s.attributes?.training_data;
+      for (const next of ids) {
+        const other = steps[next];
+        if (other.operation === 'train' && step.obj === other.obj && sample(step) === sample(other) &&
+            children.get(members.at(-1)!)!.has(next)) members.push(next);
+      }
+      if (members.length === 1) continue;
+    } else continue;
+    for (const operation of chain) {
+      const source = members.at(-1)!;
+      const next = data.get(source)!;
+      if (next.length !== 1 || steps[next[0]].operation !== operation) return null;
+      const obj = steps[next[0]].obj;
+      if (obj !== undefined && obj !== '@' + source) return null;
+      members.push(next[0]);
+    }
+    const group = { id: 'stage-' + id, label, members };
+    if (Object.hasOwn(steps, group.id) || Object.hasOwn(bindings, group.id)) return null;
+    for (const member of members) {
+      if (groups.has(member)) return null;
+      groups.set(member, group);
+    }
+  }
+  if (!groups.size) return null;
+  const nodes: Node[] = [];
+  for (const node of graph.nodes) {
+    const group = groups.get(node.id);
+    if (group && group.members[0] !== node.id) continue;
+    nodes.push(group ? { id: group.id, data: { label: group.label, members: group.members },
+      position: node.position, draggable: false, connectable: false }
+      : { ...node, data: { ...node.data, reversePorts: false } });
+  }
+  const pairs = new Map<string, Edge>();
+  for (const edge of graph.edges) {
+    const source = groups.get(edge.source)?.id ?? edge.source;
+    const target = groups.get(edge.target)?.id ?? edge.target;
+    if (source === target) continue;
+    const pair = JSON.stringify([source, target]);
+    const other = pairs.get(pair);
+    if (!other) pairs.set(pair, { ...edge, id: 'link-' + pairs.size, source, target });
+    else if (other.label !== edge.label) {
+      other.label = 'данные и порядок';
+      delete other.style;
+    }
+  }
+  const edges = [...pairs.values()];
+  const columns = dependencyDepths(nodes, edges);
+  if (edges.some(e => columns.get(e.source)! >= columns.get(e.target)!)) return null;
+  // Align inputs with their consumers. Leave the top lane clear for the control session.
+  const occupied = new Set<string>();
+  for (const node of nodes) {
+    const column = columns.get(node.id)!;
+    const member = (node.data.members as string[] | undefined)?.[0] ?? node.id;
+    const op = steps[member]?.operation ?? steps[data.get(member)![0]]?.operation;
+    let lane = op === 'prepare' || op === 'propose' ? 0
+      : op === 'train' ? 1 : op === 'generate_training_instances' ? 2 : 3;
+    while (occupied.has(column + ':' + lane)) lane++;
+    occupied.add(column + ':' + lane);
+    node.position = { x: column * 350, y: lane * 184 };
+  }
+  return { nodes, edges };
+}
+
 export function newPipeline(name: string): Pipeline {
   return { type: 'PipelineDefinition', name, profile: { type: 'EngineProfile', name: 'selected' }, steps: {} };
 }

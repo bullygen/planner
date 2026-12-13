@@ -48,6 +48,8 @@ try{
   await btn(page,'Вычисления').click();
   const openedGraph=page.locator('.canvas[aria-label="Схема вычислений"]');
   await expect(openedGraph).toBeVisible();
+  const training=['S06','S07'].includes(scenario);
+  if(training)await btn(openedGraph,'Все шаги').click();
   for(const key of Object.keys(scene.steps))await expect(openedGraph.locator('.react-flow__node[data-id="'+key+'"]')).toBeAttached();
   if(phase==='all'||phase==='boards'){
     await btn(page,'Мир и модели').click();
@@ -63,6 +65,12 @@ try{
     assert.ok(labels.length>=2 && labels.every(label=>label.trim()));info.worldComponents=labels;
     await capture('world');await btn(page,'Вычисления').click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
+    if(training){
+      await expect(flow.locator('.react-flow__node')).toHaveCount(7);
+      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:8);
+      await capture('training-stages');
+      await btn(flow,'Все шаги').click();
+    }
     for(const key of Object.keys(scene.steps))await expect(flow.locator('.react-flow__node[data-id="'+key+'"]')).toBeVisible();
     assert.doesNotMatch(await flow.innerText(),/\bexperiment-system-\d+\.\d+/i);
     await flow.locator('.react-flow__controls-fitview').click();

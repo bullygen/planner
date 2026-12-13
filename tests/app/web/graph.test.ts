@@ -63,3 +63,86 @@ test('unassigned inputs stay visible in a sketch and prevent publication', async
   assert.equal(view.nodes.find(n=>n.id==='families')?.data.label,'families\nВыберите объект');
   assert.equal(view.edges.filter(e=>e.id.startsWith('data:')).length,2);
 });
+
+test('training overview keeps dependencies and edit targets after renaming and sorting steps', async () => {
+  const { trainingOverview } = await import('../../../src/app/web/src/workflow/graph.ts');
+  for (const transfer of [false, true]) {
+    const bindings: Record<string, string> = { sky: 'world', sample: 'archive' };
+    if (transfer) bindings.test = 'holdouts';
+    const pipeline: Pipeline = { type: 'PipelineDefinition', name: 'study', steps: {} };
+    let last = '';
+    function add(id: string, operation: string, obj = last, attributes = {}) {
+      pipeline.steps[id] = { operation, obj: '@' + obj, after: last ? [last] : [], attributes };
+      last = id;
+    }
+    add('intent', 'prepare', 'sky');
+    const preparation = ['generate_training_instances', 'solve_teacher', 'perturb_plans', 'select_simulation_batch',
+      'simulate_training', 'run_science_generator', 'build_dataset'];
+    if (transfer) {
+      for (const id of ['original','fresh','adapted']) add(id, 'train', 'intent',
+        { training_data: '@sample', ...(id === 'adapted' && { initial_model: '@original' }) });
+      add('trial', 'propose', 'intent', { model_entry: '@adapted' });
+      add('fix', 'repair');
+    } else {
+      preparation.forEach((op, i) => add('data' + i, op, i ? last : 'sample'));
+      add('network', 'train');
+      add('scores', 'benchmark', 'network', { dataset: '@data6' });
+      add('trial', 'propose', 'intent', { training_run: '@network' });
+    }
+    for (const op of ['check', 'simulate', 'synthesize', 'infer']) add('my_' + op, op);
+    if (transfer) add('scores', 'run_task', 'test', { scratch: '@fresh', adapted: '@adapted' });
+    pipeline.steps = Object.fromEntries(Object.entries(pipeline.steps).sort());
+    const graph = projection(pipeline, bindings, { intent: { x: 9000, y: 3 } });
+    const snapshot = structuredClone({ pipeline, bindings, graph });
+    assert.deepEqual([graph.nodes.length, graph.edges.length], transfer ? [14, 28] : [17, 31]);
+    const view = trainingOverview(pipeline, bindings, graph);
+    assert.ok(view);
+    assert.deepEqual({ pipeline, bindings, graph }, snapshot);
+    assert.deepEqual([view.nodes.length, view.edges.length], transfer ? [7, 8] : [7, 9]);
+    const stage = (label: string) => view.nodes.find(n => n.data.label === label)!;
+    const session = stage('Контрольный сеанс');
+    assert.deepEqual(session.data.members, ['trial', ...(transfer ? ['fix'] : []), 'my_check', 'my_simulate', 'my_synthesize', 'my_infer']);
+    if (transfer) assert.deepEqual(stage('Обучение').data.members, ['original','fresh','adapted']);
+    else assert.deepEqual(stage('Подготовка выборки').data.members, preparation.map((_, i) => 'data' + i));
+    const [source, target] = transfer ? [session.id, 'scores'] : ['scores', session.id];
+    assert.ok(view.edges.some(e => e.source === source && e.target === target && e.label === 'порядок'));
+    assert.ok(view.edges.some(e => e.label === 'данные и порядок'));
+    assert.ok(view.nodes.every(n => n.position.x < 9000));
+    assert.deepEqual(new Set(view.nodes.flatMap(n => n.data.members ?? n.id)), new Set(graph.nodes.map(n => n.id)));
+    const positions = new Map(view.nodes.map(node => [node.id, node.position]));
+    for (const edge of view.edges) {
+      const a = positions.get(edge.source)!, b = positions.get(edge.target)!;
+      assert.ok(!view.nodes.some(n => n.position.x === (a.x + b.x)/2 && n.position.y === (a.y + b.y)/2),
+        `edge label hidden behind a block: ${edge.source} / ${edge.target}`);
+    }
+    const broken = () => trainingOverview(pipeline, bindings, projection(pipeline, bindings, {}));
+    // An external intermediate dependency cannot be hidden behind a circular link to the stage.
+    pipeline.steps.extra = { operation: 'inspect', obj: '@my_check' };
+    pipeline.steps.my_simulate.after = ['extra'];
+    assert.equal(broken(), null);
+    delete pipeline.steps.extra;
+    pipeline.steps.my_simulate.after = ['my_check'];
+    pipeline.steps.my_simulate.obj = '@intent';
+    assert.equal(broken(), null);
+  }
+});
+
+test('training stages never merge independent datasets, branches or interleaved steps', async () => {
+  const { trainingOverview } = await import('../../../src/app/web/src/workflow/graph.ts');
+  const bindings = { sky: 'world', day: 'a', night: 'b' };
+  const pipeline: Pipeline = { type: 'PipelineDefinition', name: 'study', steps: {} };
+  const overview = () => trainingOverview(pipeline, bindings, projection(pipeline, bindings, {}));
+  const training = { operation: 'train', obj: '@sky', training_data: '@day' };
+  pipeline.steps.a = training;
+  pipeline.steps.b = { ...training, training_data: '@night', after: 'a' };
+  assert.equal(overview(), null);
+  pipeline.steps.b = { ...training, after: 'a' };
+  pipeline.steps.c = training;
+  pipeline.steps.d = { ...training, after: 'c' };
+  const stages = overview()!.nodes.filter(n => n.data.members);
+  assert.deepEqual(stages.map(n => n.data.members), [['a', 'b'], ['c', 'd']]);
+  assert.notEqual(stages[0].id, stages[1].id);
+  pipeline.steps.extra = { operation: 'inspect', obj: '@a' };
+  pipeline.steps.b.after = ['a', 'extra'];
+  assert.equal(overview(), null);
+});

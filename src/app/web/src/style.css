@@ -50,6 +50,12 @@ small, .subtle { display: block; color: #54677a; font-size: .8rem; }
 .contract-node { min-width: 160px; max-width: 240px; padding: .8rem; border: 3px solid #6389a3; border-radius: 9px; background: white; text-align: center; overflow-wrap: anywhere; box-shadow: 0 2px 6px #18364d12; }
 .contract-node strong { display: block; padding: .4rem 0; }
 .react-flow__node.selected .contract-node { outline: 2px solid #147bb1; }
+.training-stage button { width: 202px; padding: 1rem .5rem; border-radius: 4px; border-color: #698ca4; }
+.training-stage strong { font-size: 15px; }
+.training-stage small { margin-top: .4rem; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.react-flow__node.selected .training-stage button { outline: 2px solid #147bb1; }
+.training-navigation { display: flex; gap: .5rem; max-width: calc(100% - 32px); }
+.training-navigation button { white-space: nowrap; }
 .connection-check { border-left: 3px solid #829baf; padding: .6rem; margin: .7rem 0; background: #f3f6f8; }
 .quantity-field { display: flex; align-items: center; gap: .4rem; }
 .quantity-field input { flex: 1; width: 80%; }

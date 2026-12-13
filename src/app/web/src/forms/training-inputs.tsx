@@ -35,7 +35,7 @@ function PublishedWeights({branch,graph,step}:{branch:Branch;graph:string;step:s
   const rows=query.data?.pages.flatMap(page=>page.results) ?? [];
   return <details onToggle={event=>setOpen(event.currentTarget.open)}><summary>Веса завершённых запусков</summary>
     {open && (query.isPending ? <p>Загрузка результатов…</p> : query.error ? <p role="alert">{String(query.error)}</p> : <>
-      {!rows.length && <p>У этого шага в этом графе пока нет опубликованных весов.</p>}
+      {!rows.length && <p>У этого шага пока нет опубликованных весов.</p>}
       {rows.map(row=><div key={row.job} data-training-job={row.job}><p><strong>{readableName(row.name,'Обучение')}</strong>, {when(row.created_at)}</p>
         {row.module && <p>Модуль {row.module}</p>}
         {row.dataset_id && <p>Обучающий набор <code>{readableName(row.dataset_id,'Сохранённый набор')}</code></p>}
@@ -49,7 +49,7 @@ function PublishedWeights({branch,graph,step}:{branch:Branch;graph:string;step:s
 
 export default function TrainingInputs({id,branch,pipeline,bindings,options,environment,engines,select,choose,editable,saved}:
   {id:string;branch:Branch;pipeline:Pipeline;bindings:Record<string,string>;options?:RunOptions;environment:EnvironmentChoice;
-   engines:Record<string,any>[];select:(id:string)=>void;choose:(name:string,field:string)=>void;editable:boolean;saved:boolean}) {
+   engines?:Record<string,any>[];select:(id:string)=>void;choose:(name:string,field:string)=>void;editable:boolean;saved:boolean}) {
   const step = pipeline.steps[id];
   const attrs = {...step.attributes,...step};
   const parents=ancestors(id,pipeline,bindings);
@@ -72,12 +72,13 @@ export default function TrainingInputs({id,branch,pipeline,bindings,options,envi
   const runtime=options ? environment?.id ?? 'Текущее окружение' : 'Загрузка окружения';
   return <section className="training-inputs" aria-label="Входы обучения"><h3>Данные и веса</h3>
     <p>Очередь обучения: trainer. {runtime}{reason && ', '+reason}. {poolText}</p>
-    {module && <p>Модуль {module}: {engines.some(e=>e.kind==='training' && e.plugin_id===module) ? 'зарегистрирован' : 'отсутствует в каталоге текущего окружения'}.</p>}
+    {module && <p>Модуль {readableName(module,'обучения')} {engines === undefined ? 'проверяется'
+      : engines.some(e=>e.kind==='training' && e.plugin_id===module) ? 'зарегистрирован' : 'отсутствует в каталоге текущего окружения'}.</p>}
     {data.length ? <ul>{data.map(item=><li key={item.name}>{readableName(item.name,'Данные')} ({item.type})
       {item.type==='ScenarioGeneratorConfig' && <details><summary>Семейства генератора</summary><ul>{((item.config as any)?.generation?.families ?? []).map((family:any)=><li key={family.family_id}>{family.family_id}, сеансов: {family.instances}</li>)}</ul></details>}
       {item.format_id==='vlbi-slot-trajectories-1.0' && <p>Обучающие траектории, набор {readableName((item.data as any)?.dataset_id ?? item.name,'Сохранённый набор')}.</p>}
     </li>)}</ul> : <p>Не выбран набор семейств или обучающих данных. Выберите источник шага ниже.</p>}
-    {!!sources.length && <p>Веса готовят шаги {sources.map(key=><button type="button" key={key} onClick={()=>select(key)}>{key}</button>)}</p>}
+    {!!sources.length && <p>Веса готовят шаги {sources.map(key=><button type="button" key={key} onClick={()=>select(key)}>{readableName(key,'Обучение')}</button>)}</p>}
     {displayWeights && !sources.length && !weights.length && <p>{step.operation==='propose' ? 'Для предложения расписания нужен результат обучения. Добавьте шаг обучения или откройте ветвь с весами.' : 'Обучение начинается без сохранённых весов.'}</p>}
     {saved && publishedStep && <PublishedWeights key={publishedStep} branch={branch} graph={pipeline.name} step={publishedStep}/>}
     {!!weights.length && <details><summary>Сохранённые результаты обучения ({weights.length})</summary>

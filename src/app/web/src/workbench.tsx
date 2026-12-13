@@ -1,6 +1,6 @@
 import GraphSource from './workflow/graph-source.tsx';
 import SketchControls,{type ReturnedSketch} from './workflow/sketch-controls.tsx';
-import AuthoringLibrary, {type ProfileRef} from './world/authoring-library.tsx';
+import AuthoringLibrary, {FieldValue, type ProfileRef} from './world/authoring-library.tsx';
 import WorldSource, {type PhysicalChanges} from './world/world-source.tsx';
 import {useWorkspacePreview,type BoardDraft} from './workspace/workspace-preview.ts';
 import './workbench-vendors.css';
@@ -14,11 +14,11 @@ import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
-import { appendOperation, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection } from './workflow/graph.ts';
+import { appendOperation, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, trainingOverview } from './workflow/graph.ts';
 import type { Pipeline, Positions, Step } from './workflow/graph.ts';
 import { useProjectEvents } from './projects/project-events.ts';
 import ContractForm from './forms/contract-forms.tsx';
-import { connectObject, operationFor, portLabel } from './workflow/typed-graph.ts';
+import { connectObject, formatLabel, operationFor, portLabel, trainingStepTitle } from './workflow/typed-graph.ts';
 import type { ConnectionCheck, PortOperation } from './workflow/typed-graph.ts';
 import TrainingInputs from './forms/training-inputs.tsx';
 import RunSettings from './workflow/run-settings.tsx';
@@ -78,6 +78,15 @@ const Context = createContext<Work | null>(null);
 function useWork() { const work = useContext(Context); if (!work) throw new Error('Missing workbench'); return work; }
 
 function ContractNode({ data, isConnectable }: NodeProps) {
+  if (data.overview) return <div className="training-stage">
+    {!!data.input && <Handle id="obj" type="target" position={Position.Left} isConnectable={false}/>}
+    <button type="button" className="nodrag" aria-label={String(data.label)}>
+      <strong>{String(data.label)}</strong>
+      <small>{String(data.overview)}</small>
+      {data.unavailable === true && <small>Операция недоступна</small>}
+    </button>
+    <Handle id="result" type="source" position={Position.Right} isConnectable={false}/>
+  </div>;
   return <div className="contract-node">
     {!!data.input && <><Handle id="obj" type="target" position={data.reversePorts?Position.Right:Position.Left} isConnectable={isConnectable} />
       <small>{String(data.input)}</small></>}
@@ -90,12 +99,27 @@ function ContractNode({ data, isConnectable }: NodeProps) {
 }
 const nodeTypes = { contract: ContractNode };
 
+const trainingNames: Record<string,string> = {
+  prepare:'Подготовка сеанса', generate_training_instances:'Генерация сеансов', solve_teacher:'Планы учителя',
+  perturb_plans:'Варианты планов', select_simulation_batch:'Отбор вариантов', simulate_training:'Моделирование',
+  run_science_generator:'Разметка', build_dataset:'Сборка выборки', train:'Обучение', benchmark:'Сравнение с GDS',
+  compare_decision_policies:'Сравнение методов', propose:'Предложение расписания', repair:'Ремонт расписания',
+  check:'Проверка', simulate:'Исполнение', synthesize:'Измерения', infer:'Оценка',
+  ScenarioGeneratorConfig:'Семейства сеансов',
+};
+
 function Canvas() {
   const work = useWork();
   const [goalsEntity, setGoalsEntity] = useState<Entity | null>(null);
   const [group, setGroup] = useState(0);
   const fullGraph = useMemo(() => projection(work.pipeline, work.bindings, work.positions),
     [work.pipeline, work.bindings, work.positions]);
+  const stages = useMemo(() => trainingOverview(work.pipeline, work.bindings, fullGraph),
+    [work.pipeline, work.bindings, fullGraph]);
+  const [details, setDetails] = useState<boolean>();
+  const stage = stages?.nodes.find(n => Array.isArray(n.data.members) && n.data.members.includes(work.selected));
+  const editing = details ?? (!work.savedGraph && !work.worldActions.privatePreview);
+  const overview = stage || editing ? null : stages;
   const grouped = fullGraph.nodes.length > 400;
   const pages = Math.ceil(fullGraph.nodes.length / graphPageSize);
   const page = Math.min(group, Math.max(0, pages - 1));
@@ -105,13 +129,24 @@ function Canvas() {
     if (index >= 0) setGroup(Math.floor(index / graphPageSize));
   }, [work.selected, grouped, fullGraph.nodes]);
   const graph = useMemo(() => {
-    const view = graphWindow(fullGraph, page);
+    const view = overview ?? graphWindow(fullGraph, page);
     const verbs = new Set(Object.values(work.runtime?.catalogue.operations ?? {}).map(row => row.contract.operation));
     const result = { nodes: view.nodes, edges: view.edges };
     result.nodes = result.nodes.map(node => {
       const step = work.pipeline.steps[node.id];
       const op = step && operationFor(step, work.runtime?.catalogue.operations ?? {});
       const input = work.branch.project.items?.[work.bindings[node.id]];
+      if (overview) {
+        const members = node.data.members as string[] | undefined;
+        const key = String(step?.attributes?.task ?? step?.task ?? step?.operation ?? input?.type);
+        const title = typeof input?.format_id === 'string' ? formatLabel(input.format_id) : trainingNames[key];
+        const name = readableName(work.bindings[node.id] || node.id, step ? 'Шаг' : 'Вход');
+        return { ...node, type:'contract', data:{ ...node.data, input: !!(members || step),
+          label: members ? node.data.label : title ?? name,
+          overview: members ? `Открыть шаги (${members.length})` : title ? name : 'Параметры',
+          unavailable: !!work.runtime && (members ?? [node.id]).some(id =>
+            work.pipeline.steps[id] && !verbs.has(work.pipeline.steps[id].operation)) } };
+      }
       return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n').map(line=>readableName(line,'Объект')).join('\n'),
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         unavailable: !!work.runtime && !!step && !verbs.has(step.operation),
@@ -122,11 +157,11 @@ function Canvas() {
     result.edges = result.edges.map(edge => {
       const pair = edge.source + ':' + edge.target;
       const combined = edgeIds.has('data:' + pair) && edgeIds.has('order:' + pair);
-      return { ...edge, sourceHandle: 'result', targetHandle: 'obj', label: combined
+      return { ...edge, sourceHandle: 'result', targetHandle: 'obj', labelStyle:overview ? {fontSize:14} : undefined, label: combined
         ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
     });
     return result;
-  }, [fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch]);
+  }, [overview, fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch]);
   const outside = useMemo(() => {
     if (!grouped || !work.selected) return [];
     const inside = new Set(graph.nodes.map(n => n.id));
@@ -143,16 +178,33 @@ function Canvas() {
   }, [view, graph.nodes.length, page]);
   return <div className="canvas" aria-label="Схема вычислений">
     <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} elevateEdgesOnSelect={false} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
-      nodesConnectable={work.editable} nodesDraggable={!work.worldActions.privatePreview} deleteKeyCode={null}
+      nodesConnectable={!overview && work.editable} nodesDraggable={!overview && !work.worldActions.privatePreview} deleteKeyCode={null}
       onNodesChange={onNodesChange}
-      onNodeClick={(_, node) => work.select(node.id)}
+      onNodeClick={(_, node) => {
+        if (Array.isArray(node.data.members)) {
+          setDetails(true);
+          work.select(node.data.members[0]);
+        } else work.select(node.id);
+      }}
       onNodeDragStop={(_, node) => work.setPositions({ ...work.positions, [node.id]: node.position })}
       onConnect={connection => {
         if (!work.editable || !connection.source || !connection.target || connection.source === connection.target) return;
         void work.checkConnection(connection.source, connection.target);
       }}>
+      {stages && <Panel position="top-left" className="training-navigation">
+        <button onClick={() => { if (!overview) work.select(null); setDetails(!!overview); }}>
+          {overview ? 'Все шаги' : 'К этапам'}
+        </button>
+        {stage && <select aria-label="Шаг этапа" value={work.selected ?? ''} onChange={e=>work.select(e.target.value)}>
+          {(stage.data.members as string[]).map(id => {
+            const step = work.pipeline.steps[id];
+            const title = step.operation === 'train' ? trainingStepTitle(work.pipeline.steps,id) : trainingNames[step.operation];
+            return <option key={id} value={id}>{title}, {readableName(id,'Шаг')}</option>;
+          })}
+        </select>}
+      </Panel>}
       {grouped && <Panel position="top-center" className="graph-navigation">
-        <label>Узлы графа <select value={page} onChange={e => setGroup(Number(e.target.value))}>
+        <label>Блоки <select value={page} onChange={e => setGroup(Number(e.target.value))}>
           {Array.from({length:pages}, (_,i) => <option key={i} value={i}>{i*graphPageSize+1}–{Math.min((i+1)*graphPageSize,fullGraph.nodes.length)} из {fullGraph.nodes.length}</option>)}
         </select></label>
         {!!outside.length && <label>Связи с другими группами <select value="" onChange={e => { if(e.target.value) work.select(e.target.value); }}>
@@ -299,11 +351,14 @@ function PipelineInspector() {
   const parameters = { ...step.attributes, ...Object.fromEntries(Object.entries(step).filter(([key]) => !['operation', 'obj', 'after', 'attributes'].includes(key))) };
   const formId = 'operation:' + descriptor?.id;
   const form = work.runtime?.form_schemas[formId];
+  const training = step.operation === 'train';
+  const moduleId = 'engine:training:' + parameters.module;
+  const moduleForm = training && typeof parameters.module === 'string' && work.runtime?.form_schemas[moduleId];
   return <section className="panel-content">
     <h2>{readableName(work.selected,'Шаг')}: {step.operation}</h2><p>{descriptor?.description}</p>
     {(['train','propose','generate_training_instances','simulate_training','benchmark'].includes(step.operation) || descriptor?.execution_kind==='trainer') &&
       <TrainingInputs saved={work.savedGraph} id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
-        environment={work.environment} engines={work.runtime?.catalogue.engines ?? []} select={work.select} editable={work.editable && !work.busy}
+        environment={work.environment} engines={work.runtime?.catalogue.engines} select={work.select} editable={work.editable && !work.busy}
         choose={(name,field)=>{
           let alias=Object.keys(work.bindings).find(key=>work.bindings[key]===name);
           if (!alias) {
@@ -314,6 +369,13 @@ function PipelineInspector() {
           update(editParameters(step,{[field]:'@'+alias},[field]));
         }}/>}
     <fieldset disabled={!work.editable || work.busy}>
+      {training && parameters.configuration != null && typeof parameters.configuration==='object' && <FieldValue field="Настройки обучения" value={parameters.configuration}
+        onChange={configuration=>update(editParameters(step,{configuration}))}/>}
+      {moduleForm && (parameters.parameters == null || typeof parameters.parameters==='object') && <details className="physical-values"><summary>Настройки обучения</summary>
+        <ContractForm key={editorKey} id={moduleId} descriptor={moduleForm} context={work.formContext}
+          data={(parameters.parameters ?? {}) as Record<string,unknown>} disabled={!work.editable || work.busy}
+          onChange={parameters=>update(editParameters(step,{parameters}))}/>
+      </details>}
       <label htmlFor="step-source">Источник объекта</label><select id="step-source" value={source} onChange={event => setSource(event.target.value)}>
         <option value="">Проект</option>{[...Object.keys(work.bindings), ...Object.keys(work.pipeline.steps)].filter(id => id !== work.selected).map(id =>
           <option key={id} value={id}>{readableName(id,'Узел')}</option>)}</select>
@@ -906,6 +968,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const worldIssues = showWorldIssues && world ? missingWorldFields(world) : [];
   const shownSelection=peer && peerSelection?.node!==undefined ? peerSelection.node : selected;
   const inspectNode=(node:string|null)=>{
+    if(!node)showPanel(null);
     if(!peer){selectNode(node);return;}
     setPeerSelection(previous=>({...previous,node}));if(node){setBoardMode('pipeline');showPanel('inspector');}
   };
