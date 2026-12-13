@@ -20,38 +20,38 @@ from planner.storage.local_project_store import ProjectStore
 from tests.fixtures.benchmark import admission_evidence, ranking, save_benchmark
 
 
+COMMON_GATES = ('enough_test_families', 'no_observed_hidden_physical_failure', 'failure_noninferiority',
+                'cost_improvement', 'uses_learned_planning', 'ranking_useful', 'ood_fallback',
+                'measured_model_diagnostics', 'complete_gds_diagnostics', 'objective:cost', 'objective:science')
+L1_GATES = (*COMMON_GATES, 'complete_pair_timing', 'all_classical_fronts_covered',
+            'all_retained_plans_physically_checked', 'objective:benchmark:hypervolume')
+
+
+@pytest.fixture(scope='module')
+def evidence_by_role():
+    return {role: admission_evidence(role) for role in ('l1', 'l2')}
+
+
 @pytest.mark.parametrize('role', ['l1', 'l2'])
 @pytest.mark.parametrize('passed', [True, False])
 def test_complete_producer_evidence_preserves_success_or_failure(role, passed):
     evidence = admission_evidence(role, passed=passed)
+    expected = L1_GATES if role == 'l1' else (*COMMON_GATES, 'structural_feasibility')
+    assert set(evidence['metrics']['gates']) == set(expected)
     assert validate_gate_evidence(evidence) is evidence
     assert evidence['metrics']['passed'] is passed
 
 
 # Both roles check the same common criteria. Each role also has specific criteria.
 @pytest.mark.parametrize('role,gate', [
-    ('l1', 'enough_test_families'),
-    ('l1', 'no_observed_hidden_physical_failure'),
-    ('l1', 'failure_noninferiority'),
-    ('l1', 'cost_improvement'),
-    ('l1', 'uses_learned_planning'),
-    ('l1', 'ranking_useful'),
-    ('l1', 'ood_fallback'),
-    ('l1', 'measured_model_diagnostics'),
-    ('l1', 'complete_gds_diagnostics'),
-    ('l1', 'objective:cost'),
-    ('l1', 'objective:science'),
-    ('l1', 'complete_pair_timing'),
-    ('l1', 'all_classical_fronts_covered'),
-    ('l1', 'all_retained_plans_physically_checked'),
-    ('l1', 'objective:benchmark:hypervolume'),
+    *(('l1', gate) for gate in L1_GATES),
     ('l2', 'cost_improvement'),
     ('l2', 'structural_feasibility'),
 ])
-def test_every_required_criterion_must_be_present(role, gate):
-    evidence = admission_evidence(role)
+def test_every_required_criterion_must_be_present(evidence_by_role, role, gate):
+    evidence = deepcopy(evidence_by_role[role])
     del evidence['metrics']['gates'][gate]
-    with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
+    with pytest.raises(PlannerError, match='^0122_BENCHMARK_EVIDENCE_MISMATCH:'):
         validate_gate_evidence(evidence)
 
 
@@ -87,8 +87,8 @@ def test_every_required_criterion_must_be_present(role, gate):
     lambda e: e.update(metrics=[]),
     lambda e: e['metrics'].update(intervals=[]),
 ])
-def test_incomplete_or_contradictory_evidence_cannot_grant_admission(mutate):
-    evidence = admission_evidence()
+def test_incomplete_or_contradictory_evidence_cannot_grant_admission(evidence_by_role, mutate):
+    evidence = deepcopy(evidence_by_role['l2'])
     mutate(evidence)
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
         validate_gate_evidence(evidence)
@@ -134,17 +134,20 @@ def test_previous_model_requires_its_complete_independent_noninferiority_evidenc
         validate_gate_evidence(evidence)
 
 
-def planner_fixture(tmp_path):
+@pytest.fixture
+def admission(tmp_path, monkeypatch):
     store = ProjectStore(tmp_path)
-    return NS(artifact_store=store, project=store.create('admission'), run_directory=tmp_path / 'run')
+    planner = NS(artifact_store=store, project=store.create('admission'), run_directory=tmp_path / 'run')
+    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
+    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
+    return planner, entry
 
 
 @pytest.mark.parametrize('role', ['l1', 'l2'])
-def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(tmp_path, monkeypatch, role):
-    planner = planner_fixture(tmp_path)
+def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(admission, monkeypatch, role):
+    planner, entry = admission
     evidence = admission_evidence(role)
     benchmark = save_benchmark(planner, evidence)
-    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
     original = planner.artifact_store.read_artifact
     reads = []
     def read(project, reference):
@@ -152,7 +155,6 @@ def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(tmp
         reads.append(reference.role)
         return original(project, reference)
     monkeypatch.setattr(planner.artifact_store, 'read_artifact', read)
-    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
     record = approval.checked_evidence(planner, entry, benchmark)
     entry.set({'state': 'PRODUCTION', 'benchmark': {'roles': {role: record}}})
     config = evidence['configuration']['search_contract' if role == 'l1' else 'inference']
@@ -164,8 +166,8 @@ def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(tmp
     assert approval.production_approval(planner, entry, role, config) == '0085_ARTIFACT_CORRUPTED'
 
 
-def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path, monkeypatch):
-    planner = planner_fixture(tmp_path)
+def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(admission):
+    planner, entry = admission
     evidence = admission_evidence()
     evidence['metrics']['gates'] = {'test_only': True}
     reference = publish_json(planner, 'fixture-benchmark-results', evidence)
@@ -173,8 +175,6 @@ def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path
         publish_summary(planner, evidence, reference)
     benchmark = BenchmarkRun(name='invalid', **{key: evidence[key] for key in ('metrics', 'configuration', 'model_hash', 'dataset_hash')},
         provenance={'results_ref': reference.to_dict()})
-    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
-    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_REQUIRED'):
         approval.checked_evidence(planner, entry, benchmark)
     # Import path may contain a pre-existing malformed summary: do not trust producer validation alone.
@@ -188,12 +188,10 @@ def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(tmp_path
     assert approval.production_approval(planner, entry, 'l2', evidence['configuration']['inference']) == '0122_BENCHMARK_EVIDENCE_MISMATCH'
 
 
-def test_failed_complete_benchmark_is_retained_but_cannot_promote(tmp_path, monkeypatch):
-    planner = planner_fixture(tmp_path)
+def test_failed_complete_benchmark_is_retained_but_cannot_promote(admission):
+    planner, entry = admission
     evidence = admission_evidence(passed=False)
     benchmark = save_benchmark(planner, evidence)
-    monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
-    entry = ModelRegistryEntry(name='candidate', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
     with pytest.raises(PlannerError, match='MODEL_BENCHMARK_FAILED'):
         approval.checked_evidence(planner, entry, benchmark)
 

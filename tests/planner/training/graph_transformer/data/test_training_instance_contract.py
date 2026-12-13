@@ -1,5 +1,6 @@
 """Training §10: сохранённые малые входы и расширение неизвестным прибором."""
 
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace as NS
@@ -33,11 +34,13 @@ from planner.plugins.training.graph_transformer.environment.adapters import (
 )
 from planner.plugins.training.graph_transformer.environment.registry import training_domain
 from planner.plugins.training.graph_transformer.model.graph import (
+    EDGE_FEATURES,
+    NODE_FEATURES,
     STATE_FEATURES,
     build_graph,
     prefix_state,
 )
-from tests.fixtures.dataset import FixtureTrainingDomain
+from tests.fixtures.dataset import FixtureTrainingDomain, fixture_registry
 
 
 class LaboratoryDomain(FixtureTrainingDomain):
@@ -49,30 +52,37 @@ class LaboratoryDomain(FixtureTrainingDomain):
 
 
 @pytest.fixture
-def input_factory(manifest_factory):
-    planner, _ = manifest_factory
-    def make(scenario='laboratory', config=None, adapter=None):
-        if adapter is None:
-            adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
-                       'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[scenario]
-        planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={scenario: adapter}),)
-        for engine in planner.registry.engines.values():
-            engine.spec.scenarios = [scenario]
-        scene = ScenarioSnapshot(name='input', scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
-            frame='fixture-frame', config=config or {'initial_temperature_k': 12., 'capacity': {'samples': 3}},
-            profile=EngineProfile(name='profile', scheduler='fixture-scheduler', twin='fixture-twin'))
-        goals = Goals(name='goals')
-        for name in ('z', 'a'):
-            goals.add(ObservationGoal(name=name, target_id=name, kind='sample', duration_s=1.))
-        intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
-        record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
-        return intent, record
-    return planner, make
+def planner(manifest_factory):
+    return manifest_factory[0]
 
 
-def test_complete_input_preserves_unknown_physics_and_does_not_mutate_template(input_factory):
-    planner, make = input_factory
-    intent, record = make()
+def make_input(planner, scenario='laboratory', config=None, adapter=None):
+    if adapter is None:
+        adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
+                   'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[scenario]
+    planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={scenario: adapter}),)
+    for engine in planner.registry.engines.values():
+        engine.spec.scenarios = [scenario]
+    scene = ScenarioSnapshot(name='input', scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
+        frame='fixture-frame', config=config or {'initial_temperature_k': 12., 'capacity': {'samples': 3}},
+        profile=EngineProfile(name='profile', scheduler='fixture-scheduler', twin='fixture-twin'))
+    goals = Goals(name='goals')
+    for name in ('z', 'a'):
+        goals.add(ObservationGoal(name=name, target_id=name, kind='sample', duration_s=1.))
+    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
+    record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
+    return intent, record
+
+
+@pytest.fixture(scope='module')
+def laboratory_record():
+    with closing(fixture_registry()) as registry:
+        _, record = make_input(NS(registry=registry))
+    return record
+
+
+def test_complete_input_preserves_unknown_physics_and_does_not_mutate_template(planner):
+    intent, record = make_input(planner)
     original = deepcopy(intent.to_dict())
     assert validate_instance(record) is record
     assert record['initial_state'] == {'temperature_k': 12.}
@@ -88,43 +98,45 @@ def test_complete_input_preserves_unknown_physics_and_does_not_mutate_template(i
     assert intent.to_dict() == original
 
 
-def test_goal_order_survives_sorted_json_and_complete_episode_build(input_factory):
-    planner, make = input_factory
-    intent, record = make()
+def teacher_episode(planner, reference, actions):
+    row = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train'}
+    plan = {**row, 'seed': 42, 'instance_ref': reference.to_dict(), 'generator_id': 'ready-fixture',
+            'generator': {'plugin_version': '1'}, 'generator_parameters': {}, 'label_scope': 'structural_only',
+            'actions': [action.to_dict() for action in actions]}
+    row['reference'] = publish_json(planner, 'teacher-plan', plan).to_dict()
+    episode = episode_record(planner, row)
+    assert episode['plan'] == plan['actions'] and episode['structural_feasible']
+    assert episode['simulation'] is episode['science_evaluation'] is None
+    return episode
+
+
+def test_goal_order_survives_sorted_json_and_complete_episode_build(planner):
+    _, record = make_input(planner)
     reference = publish_json(planner, 'training-instance', record)
     stored = read_instance(planner, reference)
     assert list(stored['intent']['goals']['items']) == ['a', 'z']  # CAS canonical JSON
     restored = restore_intent(stored)
     assert [goal.name for goal in restored.goals.get_items()] == ['z', 'a']
-    actions = [Action(name=name, goal_id=name, target_id=name, kind='sample', start_s=float(index), duration_s=1.).to_dict()
+    actions = [Action(name=name, goal_id=name, target_id=name, kind='sample', start_s=float(index), duration_s=1.)
                for index, name in enumerate(('z', 'a'))]
-    plan = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train', 'seed': 42,
-            'instance_ref': reference.to_dict(), 'generator_id': 'ready-fixture', 'generator': {'plugin_version': '1'},
-            'generator_parameters': {}, 'actions': actions, 'label_scope': 'structural_only'}
-    plan_ref = publish_json(planner, 'teacher-plan', plan)
-    row = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train', 'reference': plan_ref.to_dict()}
-    episode = episode_record(planner, row)
+    episode = teacher_episode(planner, reference, actions)
     assert episode['teacher_actions'] == [0, 1, 2]
     assert episode['initial_state']['temperature_k'] == 12.
-    assert episode['simulation'] is episode['science_evaluation'] is None
-    assert episode['structural_feasible']
 
 
 @pytest.mark.parametrize('field', ['initial_state', 'goals', 'constraints', 'resources', 'environment', 'objectives',
                                  'locked_plan_prefix', 'domain_versions', 'input_bindings', 'model_bindings', 'training_adapter'])
-def test_required_instance_fields_cannot_disappear(input_factory, field):
-    _, make = input_factory
-    _, record = make()
+def test_required_instance_fields_cannot_disappear(laboratory_record, field):
+    record = laboratory_record.copy()
     del record[field]
-    with pytest.raises(PlannerError, match='TRAINING_INSTANCE_INVALID'):
+    with pytest.raises(PlannerError, match='^1540_TRAINING_INSTANCE_INVALID:'):
         validate_instance(record)
 
 
 @pytest.mark.parametrize('change', ['state', 'resources', 'seed', 'scenario', 'goal_order', 'goal_set', 'model_kind', 'model_id',
                                   'model_version', 'adapter_version', 'twin_disagreement', 'nonfinite'])
-def test_source_views_graph_and_versions_cannot_disagree(input_factory, change):
-    _, make = input_factory
-    _, value = make()
+def test_source_views_graph_and_versions_cannot_disagree(laboratory_record, change):
+    value = deepcopy(laboratory_record)
     if change == 'state': value['initial_state']['temperature_k'] += 1
     elif change == 'resources': value['resources']['capacity']['samples'] += 1
     elif change == 'seed': value['seed'] += 1
@@ -141,13 +153,12 @@ def test_source_views_graph_and_versions_cannot_disagree(input_factory, change):
         validate_instance(value)
 
 
-def test_locked_prefix_objectives_and_all_other_settings_are_retained(input_factory):
-    planner, make = input_factory
+def test_locked_prefix_objectives_and_all_other_settings_are_retained(planner):
     config = {'initial_temperature_k': 12., 'capacity': {'samples': 3}, 'unusual_model': {'unit': 'custom-unit', 'parameter': 19.},
               'constraints': [{'name': 'rule', 'expression': {'kind': 'fixture'}}],
               'objectives': [{'name': 'score', 'direction': 'max', 'unit': '1', 'source': 'science', 'metric': 'score'}],
               'locked_actions': [{'name': 'z', 'goal_id': 'z', 'start_s': 0., 'duration_s': 1.}], 'past_until_s': 1.}
-    intent, record = make(config=config)
+    intent, record = make_input(planner, config=config)
     assert record['locked_plan_prefix'] == {'actions': config['locked_actions'], 'past_until_s': 1.}
     assert record['constraints'] == config['constraints']
     assert record['objectives']['score'] == config['objectives'][0]
@@ -155,35 +166,33 @@ def test_locked_prefix_objectives_and_all_other_settings_are_retained(input_fact
     assert restore_intent(record).to_dict() == intent.to_dict()
     config['objectives'] *= 2
     with pytest.raises(PlannerError, match='TRAINING_INSTANCE_INVALID'):
-        make(config=config)
+        make_input(planner, config=config)
 
 
-def test_antenna_input_does_not_require_spacecraft_resources(input_factory, monkeypatch):
-    planner, make = input_factory
+def test_antenna_input_does_not_require_spacecraft_resources(planner, monkeypatch):
     monkeypatch.setattr(AntennaTrainingDomain, 'build_graph', FixtureTrainingDomain.build_graph)
     config = {'stations': [{'station_id': 'station', 'initial_state': {'az_deg': 17., 'el_deg': 20., 'az_velocity_deg_s': .5}}],
               'eop': {'xp_rad': 1e-8}, 'sources': []}
-    _, record = make('antennaarray', config)
+    _, record = make_input(planner, 'antennaarray', config)
     assert record['initial_state']['stations']['station'] == config['stations'][0]['initial_state']
     assert record['resources'] == {'stations': config['stations']}
     assert record['environment']['configuration']['eop'] == {'xp_rad': 1e-8}
     assert 'resources' not in record['resources'] and 'resource_core_sha256' not in record['training_adapter']['inputs']
     # Уже заданный checkpoint: проверяется транспорт, не процесс торможения.
     config['antenna_execution'] = {'resume_s': 4., 'resume_states': {'station': {'az_deg': 18., 'el_deg': 20.}}}
-    _, record = make('antennaarray', config)
+    _, record = make_input(planner, 'antennaarray', config)
     assert record['initial_state'] == config['antenna_execution']
 
 
 @pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(input_factory, monkeypatch, scenario):
+def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(planner, monkeypatch, scenario):
     monkeypatch.setattr(SpacecraftTrainingDomain, 'build_graph', FixtureTrainingDomain.build_graph)
-    _, make = input_factory
     config = {'soap_payload': {'spacecraft': {'state_vector': [1., 2., 3., 4., 5., 6.], 'quaternion': [1., 0., 0., 0.],
                                             'angular_velocity': [.1, .2, .3]},
                  'control_systems': {'reaction_wheels': {'parameters': [{'initial_speed': [1., 2., 3., 4.]}]}}},
               'resources': {'battery': {'initial_charge_ah': 17.}, 'storage': {'initial_used_bytes': [1., 2.]},
                             'thermal': None, 'initial_propellant_kg': 19., 'cryocooler_available': False}}
-    _, record = make(scenario, config)
+    _, record = make_input(planner, scenario, config)
     assert record['initial_state']['spacecraft'] == config['soap_payload']['spacecraft']
     assert record['initial_state']['reaction_wheels']['0']['initial_speed'] == [1., 2., 3., 4.]
     assert record['initial_state']['battery'] == {'initial_charge_ah': 17.}
@@ -193,12 +202,10 @@ def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(input_factory,
     assert len(record['training_adapter']['inputs']['resource_core_sha256']) == 64
 
 
-def test_custom_domain_uses_common_graph_mask_and_decoder_entrypoints(input_factory):
+def test_custom_domain_uses_common_graph_mask_and_decoder_entrypoints(planner):
     from planner.plugins.training.graph_transformer.environment.masks import hard_mask
-    from planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
     from planner.plugins.training.graph_transformer.model.network import tensor_graph
-    planner, make = input_factory
-    intent, record = make()
+    intent, record = make_input(planner)
     plugins = planner.registry.application_plugins()
     assert build_graph(intent, plugins=plugins) == record['graph']
     assert hard_mask(intent, [], plugins=plugins)['mask'] == [True, True, False]
@@ -210,9 +217,8 @@ def test_custom_domain_uses_common_graph_mask_and_decoder_entrypoints(input_fact
     assert tensors['goal_count'] == 2 and tuple(tensors['nodes'].shape) == (3, len(NODE_FEATURES))
 
 
-def test_input_contract_checks_saved_versions_without_current_plugin(input_factory, tmp_path):
-    planner, make = input_factory
-    _, record = make()
+def test_input_contract_checks_saved_versions_without_current_plugin(planner, tmp_path):
+    _, record = make_input(planner)
     reference = publish_json(planner, 'training-instance', record)
     planner.registry.plugins = ()
     planner.registry.engines.clear()
@@ -224,12 +230,9 @@ def test_input_contract_checks_saved_versions_without_current_plugin(input_facto
     assert read_instance(NS(project=restored, artifact_store=store), reference) == record
 
 
-def test_custom_domain_reaches_decoder_with_fixed_model_output(input_factory):
+def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
     """Training §1: полные действия неизвестного прибора, без управления физикой."""
-    import torch
-
     from planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
-    from planner.plugins.training.graph_transformer.model.graph import EDGE_FEATURES, NODE_FEATURES
     class CompleteActionDomain(LaboratoryDomain):
         def hard_mask(self, intent, prefix, **kwargs):
             result = super().hard_mask(intent, prefix, **kwargs)
@@ -241,8 +244,7 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(input_factory):
                     action.resources = list(goal.resources)
             return result
 
-    planner, make = input_factory
-    intent, _ = make(adapter=CompleteActionDomain())
+    intent, _ = make_input(planner, adapter=CompleteActionDomain())
     intent.scenario.time_quantum_s = .25
     intent.scenario.config['environment_series'] = [{'time_s': 0., 'value': .5}, {'time_s': 3., 'value': .75}]
     intent.scenario.config['objectives'] = [{'name': 'quality', 'source': 'science', 'metric': 'quality', 'unit': '1', 'direction': 'max'}]
@@ -284,14 +286,7 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(input_factory):
         assert action.duration_s == goal.duration_s and action.kind == goal.kind
         assert action.parameters == goal.parameters and action.resources == ['detector']
     assert actions[0].start_s == .25 and actions[1].start_s == actions[0].get_end_s() + .25
-    plan = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train', 'seed': 42,
-            'instance_ref': reference.to_dict(), 'generator_id': 'ready-fixture', 'generator': {'plugin_version': '1'},
-            'generator_parameters': {}, 'actions': [action.to_dict() for action in actions], 'label_scope': 'structural_only'}
-    plan_ref = publish_json(planner, 'teacher-plan', plan)
-    episode = episode_record(planner, {key: plan[key] for key in ('plan_id', 'instance_id', 'family_id', 'split')} |
-                             {'reference': plan_ref.to_dict()})
-    assert episode['plan'] == plan['actions'] and episode['structural_feasible']
-    assert episode['simulation'] is episode['science_evaluation'] is None
+    teacher_episode(planner, reference, actions)
 
 
 @pytest.mark.parametrize('bindings', [
@@ -314,10 +309,9 @@ def test_duplicate_or_missing_training_provider_is_explicit():
         training_domain('laboratory', plugins=())
 
 
-def test_generator_uses_explicit_prototype_without_example_factory(input_factory, monkeypatch):
+def test_generator_uses_explicit_prototype_without_example_factory(planner, monkeypatch):
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
-    planner, make = input_factory
-    intent, _ = make()
+    intent, _ = make_input(planner)
     original = intent.to_dict()
     monkeypatch.setattr(planner.registry, 'make_example', lambda *a, **k: pytest.fail('No hidden input factory'))
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': '1'})
@@ -331,12 +325,11 @@ def test_generator_uses_explicit_prototype_without_example_factory(input_factory
     assert record['scenario_type'] == 'laboratory' and record['goals'][0]['name'] == 'z'
 
 
-def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(input_factory, monkeypatch):
+def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(planner, monkeypatch):
     from copy import deepcopy
 
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
-    planner, make = input_factory
-    intent, _ = make()
+    intent, _ = make_input(planner)
     intent.scenario.config['fixture_parameter'] = 0.
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': 'fixed-version'})
     config = {'max_instances': 2, 'families': [{'family_id': 'fixture-family', 'split': 'train',
