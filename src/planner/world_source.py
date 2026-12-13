@@ -134,6 +134,11 @@ class _SharedFields:
         if not key or not isinstance(value, (dict, list)):
             return None
         encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+        if key == 'filenames':
+            # The six SOAP tables belong to one installation, even with short paths.
+            paths = {'egm_path', 'eop_path', 'tls_path', 'eph_path', 'gm_path', 'igrf_path'}
+            if isinstance(value, dict) and value.keys() == paths and all(isinstance(v, str) for v in value.values()):
+                return key, encoded
         return (key, encoded) if len(encoded) >= 180 else None
 
     def declare(self, key, value, stored):
@@ -224,7 +229,7 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
         return f'world.saved({len(stored)-1})'
 
     nested = indent + 4 if indent is not None else None
-    separate_entries = key in ('objects', 'file_refs') and isinstance(value, dict) and len(value) > 1
+    separate_entries = key in ('objects', 'file_refs', 'filenames') and isinstance(value, dict) and len(value) > 1
     def collection(left, parts, right):
         one = left + ', '.join(parts) + right
         if not parts or indent is None or (not separate_entries and '\n' not in one and len(one) + indent < 94):
@@ -277,7 +282,9 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
         if len(value)>=5 and type(value[0]) in (int,float) and all(type(item) is type(value[0]) and item==value[0] for item in value[1:]):
             return f'[{value[0]!r}] * {len(value)}'
         common = None
-        if shared and len(value)>=3 and all(isinstance(row,dict) for row in value):
+        # Distinct sources and surfaces can have equal coordinates or normals.
+        if (shared and len(value)>=3 and all(isinstance(row,dict) for row in value)
+                and key != 'sources' and 'normal' not in value[0]):
             fields = {k:v for k,v in value[0].items() if k not in ('id','name','parameter_id','value','label')
                       and all(k in row and type(v) is type(row[k]) and row[k]==v for row in value[1:])}
             if len(fields)>=3:

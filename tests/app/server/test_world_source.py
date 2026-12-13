@@ -450,6 +450,20 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         assert digest(live.build().to_dict())==digest(world)
         assert digest({k:live.project.get_item(k).to_dict() for k in models})==digest(models)
         assert read_world_source(code,world,models)['models']=={}
+        if scenario in ('S04','S05','S09'):
+            link = "'filenames': filenames"
+            assert code.count('    filenames = {') == 1 and code.count(link) == 2
+            assert code.split('    filenames = {')[1].split('}', 1)[0].count("_path': ") == 6
+            first, _, tail = code.rpartition(link)
+            edited = first + "'filenames': {**filenames, 'eop_path': 'local.txt'}" + tail
+            updates = read_world_source(edited, world, models, physical_inputs=package['physical_inputs'])['models']
+            name, = updates
+            assert updates[name]['scenario']['config']['soap_payload']['filenames']['eop_path'] == 'local.txt'
+            (tmp_path/'world.py').write_text(edited)
+            revised = run_path(str(tmp_path/'world.py'))['make_world']().project
+            assert {k: revised.get_item(k).to_dict() for k in models} == models | updates
+            repeated = render_world(world, models | updates, explicit_models=True)['source_text']
+            assert repeated.count("'eop_path': 'local.txt'") == repeated.count("'eop_path': 'eop.txt'") == 1
         if scenario in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code
@@ -476,6 +490,24 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             parsed=read_world_source(text,world,models)
             changed=parsed['models']['spacecraft-demo']
             assert next(iter(changed['goals']['items'].values()))['parameters']['pointing_tolerance_rad']==0.0002
+
+            # Equal measurements remain independently editable even for three records.
+            panels = original['soap_payload']['geometry']['solar_panels']
+            panels['parameters'].append(dict(panels['parameters'][0], position=[0., 1., 0.]))
+            panels['count'] = 3
+            original['sources'].append(dict(original['sources'][0], source_id='third'))
+            expanded = render_world(world, models, explicit_models=True)
+            edited = expanded['source_text']
+            for key, rows, value in (('normal', panels['parameters'], [0., 1., 0.]),
+                                     ('dec_rad', original['sources'], 0.1)):
+                entry = f"{key!r}: {rows[1][key]!r}"
+                prefix, second, third = edited.rsplit(entry, 2)
+                edited = prefix + f"{key!r}: {value!r}" + second + entry + third
+                rows[1][key] = value
+            (tmp_path/'world.py').write_text(edited)
+            (tmp_path/'physical_inputs.json').write_text(json.dumps(expanded['physical_inputs']))
+            live = run_path(str(tmp_path/'world.py'))['make_world']()
+            assert live.project.get_item('spacecraft-demo').to_dict() == models['spacecraft-demo']
 
 
 def test_private_outline_roundtrip_before_required_fields(tmp_path):
