@@ -78,6 +78,8 @@ def _engines(*kinds):
 
 def _evaluate(subject, attributes, context):
     """Same declared L2/L3/L4 selection as the existing evaluation operation."""
+    if isinstance(subject, ScheduleCandidate) and attributes.get('repair_limit', 0) != 0:
+        raise PlannerError('REPAIR_LIMIT_INVALID', 'Для оценки готового плана отключите автоматический ремонт')
     _engines('scheduler', 'twin')(subject, attributes, context)
     from planner.operations.workflow import configured_science
     configured_science(context.registry, subject.scenario)
@@ -165,7 +167,7 @@ def planning_contracts():
                 role='L4.generate', execution_kind='worker', request_validator=_engines('observation')),
         declare('infer', SyntheticDataset, ScienceEvaluation, role='L4.infer', execution_kind='worker',
                 request_validator=_engines('science')),
-        declare('evaluate', ExperimentIntent, PlanEvaluation, {'repair_limit': REPAIR_LIMIT},
+        declare('evaluate', (ExperimentIntent, ScheduleCandidate), PlanEvaluation, {'repair_limit': REPAIR_LIMIT},
                 role='workflow', execution_kind='worker', request_validator=_evaluate),
         declare('optimize', ExperimentIntent, OptimizationResult,
                 {'mode': {'enum': ['pareto', 'extrema', 'sensitivity']}, 'variables': ARRAY,

@@ -75,7 +75,8 @@ test('analysis selects published results by name and retries the same job withou
         const job = url.searchParams.get('job_id');
         if (job === first.job_id) return { outputs: [{ title: 'Исполнение', description: 'L3', step: 'execute', variant: null }] };
         if (job === second.job_id) return { outputs: [{ title: 'Вариант 2', description: 'Шум 120 мЯн', step: 'optimize', variant: '/front/1' }] };
-        return url.searchParams.get('offset') === '20' ? { runs: [second] } : { runs: [first], next_offset: 20 };
+        return url.searchParams.get('offset') === '20' ? { runs: [second] } : { runs: [first], next_offset: 20,
+          manual_schedules: [{ title: 'Проба', manual_schedule: 'f'.repeat(32), revision: 'head' }] };
       }
       sent.push({ path, body, key });
       if (path === '/scripts') {
@@ -90,7 +91,7 @@ test('analysis selects published results by name and retries the same job withou
   }
   const uri = name => ({ scheme: 'file', fsPath: '/project/' + name });
   const doc = name => ({ uri: uri(name), getText: () => files[name], isDirty: dirty && name === 'compare.py' });
-  const picks = ['compare.py', undefined], names = ['короткое', 'длинное'];
+  const picks = ['compare.py', undefined], names = ['короткое', 'длинное', 'правка'];
   const vscode = {
     Uri: { joinPath: (_, name) => uri(name) }, StatusBarAlignment: { Left: 1 },
     workspace: { workspaceFolders: [{ uri: { fsPath: '/project' } }], asRelativePath: uri => uri.fsPath.slice(9),
@@ -127,7 +128,7 @@ test('analysis selects published results by name and retries the same job withou
   assert.deepEqual(errors, []);
   assert.equal(sent.length, 0);
   files['run.json'] = JSON.stringify(options);
-  picks.push('compare.py', first.title, 'Исполнение', 'Другие расчёты', second.title, 'Вариант 2', 'Запустить анализ');
+  picks.push('compare.py', first.title, 'Исполнение', 'Другие расчёты', second.title, 'Вариант 2', 'Проба', 'Запустить анализ');
   await analyze();
   assert.equal(errors.pop(), 'lost apply', JSON.stringify(labels));
   await analyze();
@@ -144,7 +145,10 @@ test('analysis selects published results by name and retries the same job withou
   assert.deepEqual(config.results, {
     короткое: { job_id: first.job_id, revision: first.revision, step: 'execute', variant: null },
     длинное: { job_id: second.job_id, revision: second.revision, step: 'optimize', variant: '/front/1' },
+    правка: { manual_schedule: 'f'.repeat(32), revision: 'head' },
   });
+  assert.equal(sent[0].body.base_revision, 'head');
+  assert.match(labels.join(), /Ручная правка расписания/);
   assert.equal(config.outputs.report.path, 'report.json');
   assert.equal(config.outputs.report.json_schema, true);
   assert.equal(sent[2].body.script_request, 'pinned');

@@ -10,7 +10,13 @@ def publish_run_evidence(store, project_id, directory, manifest, outputs, *, res
     if journal.is_file():
         reference = store.put_artifact_file(project_id, journal, role='msb-journal', media_type='application/json')
         manifest.journal_sha256 = reference.sha256
-        manifest.artifacts = [*manifest.artifacts, reference]
+        # A calendar replay can carry journals from earlier jobs among its inputs.
+        # Only the journal written here describes the current dispatch.
+        from planner.storage.local_project_store import artifact_reference
+        manifest.artifacts = [
+            artifact_reference(item.sha256, item.size_bytes, role='input-msb-journal', media_type=item.media_type)
+            if item.role == 'msb-journal' else item for item in manifest.artifacts
+        ] + [reference]
     from planner.domain import Entity
     items = {item.name: item for item in outputs}
     # Повторный запрос может вернуть уже существующий immutable результат.

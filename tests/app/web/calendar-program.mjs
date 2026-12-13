@@ -1,7 +1,10 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
-const [url,folder]=process.argv.slice(2),src=JSON.parse(await readFile(path.join(folder,'compiled-job.json'),'utf8'));
+import {insertRoute} from './calendar_route.mjs';
+await main();
+async function main(){
+const [url,folder,phase]=process.argv.slice(2),src=JSON.parse(await readFile(path.join(folder,'compiled-job.json'),'utf8'));
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1560,height:960}});
 const button=name=>page.getByRole('button',{name,exact:true});
@@ -11,7 +14,12 @@ try{
   await page.getByLabel('Найти проект').fill(src.project);await expect(page.locator('.project-list li')).toHaveCount(1);
   await page.getByLabel('Рабочая ветвь').fill(src.branch);await button('Открыть рабочую ветвь').click();await button('Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
-  await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(src.job_id);
+  const jobId=phase?.startsWith('verify-')?JSON.parse(await readFile(path.join(folder,phase.slice(7)+'-job.json'),'utf8')).job_id:src.job_id;
+  await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(jobId);
+  if(phase){
+    await insertRoute(page,dialog,folder,phase,true);
+    return;
+  }
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog).toContainText(src.name);
   await dialog.getByRole('combobox',{name:/^Действие/}).selectOption({label:'common-first'});
@@ -48,3 +56,4 @@ try{
   const job=await queued;if(!job.ok())throw Error(await job.text());
   await writeFile(path.join(folder,'compiled-return.json'),JSON.stringify({...await job.json(),name},null,2));
 } catch(e){await writeFile(path.join(folder,'compiled-browser-failure.txt'),await page.locator('body').innerText());throw e;}finally{await browser.close();}
+}

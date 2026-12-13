@@ -20,10 +20,10 @@ from planner.storage.local_project_store import ProjectStore, atomic_json, file_
 
 
 @pytest.fixture
-def attempt(tmp_path, database):
+def attempt(tmp_path, database, request):
     store = ProjectStore(tmp_path / 'server')
     project = store.create('offline')
-    ref = store.put_artifact(project.name, b'fixture input', role='input', media_type='text/plain')
+    ref = store.put_artifact(project.name, b'fixture input', role=getattr(request, 'param', 'input'), media_type='text/plain')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7, 'payload': ref.to_dict()}))
     project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
         steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
@@ -315,15 +315,22 @@ def test_owner_releases_only_published_staging_duplicates(attempt):
     assert scratch.read_text() == 'measurement from this attempt'
 
 
+@pytest.mark.parametrize('attempt', ['msb-journal'], indirect=True)
 def test_replay_previous_offline_layout_from_canonical_inputs(attempt):
     from planner.runtime.runs.replay import replay_run
 
     store, jobs, job, bundle, work, ref = attempt
     source = job['project_id']
+    # A previous run's journal can be an input, as in a calendar repair.
     store.upload(source, 'outside-the-snapshot.txt', b'not an input')
     run(attempt)
     collect(attempt, executor_stopped=True)
     directory = store.project_path(source)/'runs'/job['id']
+    from planner.storage.local_project_store import artifact_reference
+    artifacts = json.loads((directory/'manifest.json').read_bytes())['artifacts']
+    previous, = [a for a in artifacts if a['role'] == 'input-msb-journal']
+    assert previous == artifact_reference(ref.sha256, ref.size_bytes, role='input-msb-journal',
+                                          media_type=ref.media_type).to_dict()
     # Older local collectors published the journal as an ArtifactRef; the
     # complete output snapshot lived only in the generation's private run.
     (directory/'journal.json').unlink()

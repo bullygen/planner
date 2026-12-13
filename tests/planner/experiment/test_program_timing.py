@@ -40,6 +40,61 @@ def test_releasing_chosen_time_keeps_the_edited_duration_and_restores_allowed_wi
     assert [[w.start_s,w.end_s] for w in goal.windows] == [original.data['observations'][0]['window_s']]
 
 
+def test_insert_observation_rebuilds_rules_and_checks_all_scans():
+    from planner.plugins.experiment.composition import revise_program_times
+    from planner.plugins.experiment.experiment_system import system_product
+    from tests.planner.experiment.test_program_preferences import order, preference
+    from tests.planner.experiment.test_system_state_conditions import condition
+
+    planner, _, world = observing_system()
+    value = deepcopy(world.data)
+    first, second = 'common-first', 'common-second'
+    value['observations'][0].update(window_s=[60., 115.], priority=7.,
+        predicates={'urgency':['order'], 'science':['preferred']})
+    value['constraints'] = [order(first, second, min_gap_s=5.), preference(first, 'start >= 60')]
+    value['state_conditions'] = [condition('antenna-0', [first])]
+    original = system_product('wide-window', value)
+    before = original.to_dict()
+    addition = {'id':'repeat', 'request_id':first, 'start_s':85., 'duration_s':25.}
+    revised = revise_program_times(original, name='three-scans', timings={first:(60.,20.), second:(120.,30.)},
+                                   additions=[addition])
+    assert original.to_dict() == before
+    repeated = revised.data['observations'][-1]
+    assert repeated['window_s'] == [60.,115.] and repeated['instrument_ids'] == value['observations'][0]['instrument_ids']
+    saved = planner.configure(planner.project, entity=revised.to_dict())
+    program = compile_system_program(planner, bind_system(planner, saved))
+    validate_program_origin(program)
+    goal = program.goals.get('repeat')
+    assert goal.priority == 7. and [(w.start_s,w.end_s) for w in goal.windows] == [(85.,110.)]
+    rules = {rule['name']:rule['expression'] for rule in program.scenario.config['constraints']}
+    assert rules['preferred']['goal_ids'] == [first, 'repeat']
+    new_order, = goal.parameters['predicates']['urgency']
+    assert rules[new_order] == rules['order'] | {'before':'repeat'}
+    result = planner.evaluate(program, repair_limit=0)
+    assert result.feasible and result.twin.success
+    from planner.authoring import schedule_slots
+    slots = {row['goal_id']: row for row in schedule_slots(result.schedule, program=saved)}
+    assert slots['repeat']['windows'] == slots[first]['windows'] == [[60.,115.]]
+    assert len(result.twin.provenance['condition_assessment']['checks']) == 2
+    assert {a.goal_id:a.start_s for a in result.twin.executed_actions} == {first:60., 'repeat':85., second:120.}
+
+
+def test_insert_observation_only_accepts_new_ids_and_timing_in_the_source_window():
+    from planner.plugins.experiment.composition import revise_program_times
+
+    _, _, original = observing_system()
+    before = original.to_dict()
+    request = {'id':'repeat', 'request_id':'common-first', 'start_s':65., 'duration_s':20.}
+    for fields in ({'id':'common-second'}, {'request_id':'unknown'}, {'request_id':[]},
+                   {'window_s':[0.,170.]}, {'instrument_ids':[]}, {'start_s':75.},
+                   {'duration_s':True}, {'start_s':None}):
+        with pytest.raises(PlannerError):
+            revise_program_times(original, name='bad', timings={}, additions=[request | fields])
+    with pytest.raises(PlannerError):
+        revise_program_times(original, name='bad', timings={}, additions=[request, request])
+    assert original.to_dict() == before
+
+
 def test_common_chosen_time_reaches_both_spacecraft_and_the_coordinator():
     planner, _, original = spacecraft_pair_system()
     revised = revise_program_time(original, name='shared-time', request_id='common-exposure', start_s=3.)
@@ -98,6 +153,7 @@ def test_selected_time_never_widens_a_native_models_window():
 
 def test_transmission_time_is_shared_by_the_sender_and_receiver():
     from runpy import run_path
+    from planner.plugins.experiment.composition import revise_program_times
     planner,original=run_path('tutorials/scenarios/09_system_downlink.py')['make_experiment']()
     baseline=compile_system_program(planner,bind_system(planner,original))
     request=original.data['transfers'][0];duration=baseline.goals.get(request['id']).duration_s
@@ -113,6 +169,10 @@ def test_transmission_time_is_shared_by_the_sender_and_receiver():
         goal=native.goals.get(mapping[request['id']][0])
         assert [(w.start_s,w.end_s) for w in goal.windows]==[(start,start+duration)]
     assert count==2
+    for target, source in [('again', request['id']), (request['id'], request['observation_ids'][0])]:
+        with pytest.raises(PlannerError):
+            revise_program_times(original, name='duplicate', timings={}, additions=[
+                dict(id=target, request_id=source, start_s=0., duration_s=1.)])
 
 
 def test_observation_without_window_uses_the_whole_horizon_on_both_spacecraft():

@@ -946,23 +946,28 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         return self.read_job(project_id,job_id,actor,calendar='window',step=step,variant=variant,
                              start_s=start_s,end_s=end_s,offset=offset,limit=limit)
 
-    def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes, request_key,
-                         variant=None, expected_source=None, source_guard, movable=None):
-        if not isinstance(job, str) or step is not None and not isinstance(step, str):
+    def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes=None, request_key,
+                         variant=None, expected_source=None, source_guard, movable=None, content=None):
+        from aps_app.projects.calendar import imported_draft, program_input, revised_program
+        if not isinstance(job, str) or any(v is not None and not isinstance(v, str) for v in (step,variant)):
             raise PlannerError('INPUT_INVALID', 'Нужны ID задания и выбранный шаг')
         plan, source = self.read_job(project_id, job, actor, calendar=True, step=step, variant=variant)
         if expected_source is not None and source != expected_source:
             raise PlannerError('CALENDAR_SOURCE_INVALID', 'Результат не совпадает с выбранным входом')
-        program = bool(changes) and 'system_program' in plan.scenario.provenance
-        if program:
-            from aps_app.projects.calendar import revised_program
-            value = revised_program(self, project_id, branch_id, actor, plan, source, name, changes, movable).to_dict()
+        program = program_input(self, project_id, branch_id, actor, plan, source)
+        imported = {}
+        if content is not None:
+            imported = imported_draft(plan, program, content)
+            changes, movable = imported['changes'], imported['movable']
+        revise = bool(changes or movable) and 'system_program' in plan.scenario.provenance
+        if revise:
+            value = revised_program(plan, program, source, name, changes, movable).to_dict()
         else:
             value = {'type': 'ScheduleCandidate', 'name': name, 'from_run': source, 'changes': changes}
         source_guard(value)
         saved = self.configure(project_id, branch_id, actor, base_revision=base_revision, entity=value,
                                full_source_read=True, request_key=request_key)
-        return {**saved, 'kind': 'program' if program else 'schedule'}
+        return {**saved, 'kind': 'program' if revise else 'schedule', **imported}
 
     def submission_receipt(self, project_id, actor, request_key):
         with self.database.transaction() as connection:

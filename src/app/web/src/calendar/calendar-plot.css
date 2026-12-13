@@ -1,5 +1,9 @@
 /* The engine installs its registered rules into this same-origin stylesheet. */
 .aps-calendar-figure { min-width: 0; width: 100%; }
+.calendar-pane .slot-form { padding:.5rem .75rem; margin:.5rem 0; border:1px solid #7694aa; background:#f5f8fa; }
+.slot-form .calendar-controls label, .slot-form select { min-width:0; max-width:100%; }
+.slot-form > button { float:right; }
+.slot-form { display:flow-root; }
 
 .baseline-table-wrap { overflow-x: auto; }
 

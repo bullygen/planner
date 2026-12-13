@@ -354,41 +354,43 @@ class Evaluate(PlannerOperation):
     def _evaluate_experimentintent(self, obj, attributes):
         """Repair ограничен бюджетом; неудача не включается в feasible Pareto."""
         from planner.domain.mission.decision_changes import decision_changes
+        result = self._evaluate(obj, obj.seed, attributes.get('repair_limit', 3), fixed=False)
+        result.provenance['decision_changes'] = decision_changes(obj, result.schedule)
+        return self.keep(result)
 
-        def keep_evaluation(result):
-            result.provenance['decision_changes'] = decision_changes(obj, result.schedule)
-            return self.keep(result)
+    def _evaluate_schedulecandidate(self, obj, attributes):
+        """Проверить выбранные времена и заново выполнить L3 и доступный L4."""
+        return self.keep(self._evaluate(obj, obj.scenario.seed, 0, fixed=True))
 
+    def _evaluate(self, obj, seed, limit, *, fixed):
         units = objective_units(obj.scenario, script=False)
         engines = _science_engines(self.planner.registry, obj.scenario)
         _, science_engine = engines
-        limit = attributes.get('repair_limit', 3)
         if type(limit) is not int or not 0 <= limit <= 100:
             raise PlannerError('REPAIR_LIMIT_INVALID', 'Бюджет repair должен быть целым в [0,100]')
         if obj.scenario.config.get("robustness"):
             from planner.runtime.fidelity import validate_assessment
             validate_assessment(obj.scenario, self.planner.registry, obj.scenario.config["robustness"])
-        plan = self.planner.schedule(obj)
+        plan = self.planner.check(obj) if fixed else self.planner.schedule(obj)
         execution = None
         for iteration in range(limit + 1):
             if plan.status != "FEASIBLE":
                 break
-            execution = self.planner.simulate(plan, seed=obj.seed)
+            execution = self.planner.simulate(plan, seed=seed)
             if execution.success or iteration == limit:
                 break
             plan = self.planner.repair(plan, feedback=execution.feedback.to_dict())
         if plan.status != "FEASIBLE" or execution is None or not execution.success:
-            return keep_evaluation(PlanEvaluation(name="infeasible", schedule=plan, feasible=False, twin=execution))
+            return PlanEvaluation(name="infeasible", schedule=plan, feasible=False, twin=execution)
         science = None
         if science_engine is not None:
             # DAG и @references разрешает библиотека MSB; собственной реализации DAG нет.
             run = self.planner.pipeline({
-                "data": {"operation": "synthesize", "obj": execution, "seed": obj.seed},
+                "data": {"operation": "synthesize", "obj": execution, "seed": seed},
                 "science": {"operation": "infer", "obj": "@data"},
             })
             science = run.output
-        result = _score_execution(self.planner, obj.scenario, plan, execution, science, engines, units)
-        return keep_evaluation(result)
+        return _score_execution(self.planner, obj.scenario, plan, execution, science, engines, units)
 
 
 def optimize_repaired_plans(task, intent, options, repair, *, directory):

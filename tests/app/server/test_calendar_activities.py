@@ -1,6 +1,7 @@
 """Saved action actors, drive intervals and logical identity in the calendar API."""
 from types import SimpleNamespace as NS
 from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals
+from .test_project_http import clients as clients
 
 
 def action(name='a',kind='science_scan',resources=('spacecraft','station:A'),**parameters):
@@ -88,3 +89,56 @@ def test_unbound_downlink_uses_one_lane_per_native_channel():
     parts=projection.project(action('send','downlink',['brtk_a','brtk_b'],channel_ids=['a','b']))
     assert [(p['actor'],p['mode'],p['basis']) for p in parts]==[
         ('brtk_a','transmit','plan'),('brtk_b','transmit','plan')]
+
+
+def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(clients):
+    import json
+    from aps_app.jobs.worker import run_worker
+    from tests.fixtures.antenna import demo_intent
+
+    app, users = clients
+    owner = users['owner']
+    root = owner.post('/api/v1/projects', json={'title':'Calendar'}).json()
+    project = '/api/v1/projects/' + root['project_id']
+    work = project + '/branches/work'
+    assert owner.post(project+'/branches', json=dict(revision=root['revision'],branch_id='work')).status_code == 200
+    experiment = demo_intent(scan_count=2)
+    accepted = owner.post(work+'/configure', json=dict(base_revision=root['revision'],entity=experiment.to_dict()))
+    assert accepted.status_code == 200, accepted.text
+    revision = accepted.json()['revision']
+    submitted = owner.post(work+'/jobs', headers={'Idempotency-Key':'plan'}, json=dict(
+        revision=revision, operation='schedule', object_name=experiment.name, attributes={}))
+    assert submitted.status_code == 200, submitted.text
+    job = submitted.json()['job_id']
+    run_worker(app.state.store.root, once=True, job_id=job)
+    url = project+'/jobs/'+job+'/calendar'
+    page = owner.get(url+'?limit=1')
+    assert page.status_code == 200, page.text
+    first, = page.json()['actions']
+    request = dict(branch='work', step=None, changes=[dict(action_id=first['id'], patch={'locked':True})])
+    download = owner.post(url+'/file', json=request)
+    assert download.status_code == 200, download.text
+    content = download.json()['content']
+    file = json.loads(content)
+    assert len(file['actions']) == 2 and file['source']['revision'] == revision
+    assert first['id'] in owner.get(url+'/slots?branch=work').json()['used_ids']
+    assert users['stranger'].post(url+'/file', json=request).status_code == 404
+    assert owner.put(project+'/members/editor',json=dict(role='reader',read_paths=['/items/'+experiment.name])).status_code == 200
+    assert users['editor'].post(url+'/file',json=request).status_code == 403
+    upload = dict(content=content, base_revision=revision, name='imported', job=job, step=None)
+    headers = {'Idempotency-Key':'upload'}
+    assert users['editor'].post(work+'/calendar',json=upload,headers=headers).status_code == 403
+    file['actions'][0]['resources'] = []
+    rejected = owner.post(work+'/calendar',json=dict(upload,content=json.dumps(file)))
+    assert rejected.status_code == 400
+    assert owner.get(work).json()['revision'] == revision
+    saved = owner.post(work+'/calendar',json=upload,headers=headers)
+    assert saved.status_code == 200, saved.text
+    receipt = saved.json()
+    assert receipt['revision'] != revision and receipt['changes'][0]['patch']['duration_s'] == first['duration_s']
+    assert owner.post(work+'/calendar',json=upload,headers=headers).json()['revision'] == receipt['revision']
+    assert owner.post(work+'/calendar',json=dict(upload,name='stale')).status_code == 409
+    draft = owner.get(work).json()['project']['items']['imported']
+    assert draft['status'] == 'DRAFT' and not draft['checked_hash']
+    assert next(a for a in draft['actions'] if a['name']==first['id'])['locked']
+    assert not owner.get(url+'?limit=1').json()['actions'][0]['locked']

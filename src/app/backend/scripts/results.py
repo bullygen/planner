@@ -1,4 +1,4 @@
-"""Resolve named analysis inputs from immutable, published project jobs."""
+"""Resolve named analysis inputs from project revisions and published jobs."""
 
 import re
 from itertools import islice
@@ -81,10 +81,21 @@ def freeze_result(store, project, publications, result, operation, *, step, vari
         return result.artifacts[step], origin
     elif hasattr(value, 'to_dict'):
         value = value.to_dict()
+    return _freeze(store, project.name, value, origin)
+
+
+def _freeze(store, project, value, origin):
     origin['payloads'] = [ref.to_dict() for ref in artifact_references(list(_payloads(value)))]
     for ref in origin['payloads']:
-        store.artifact_path(project.name, reference(ref))
-    return store.put_artifact(project.name, json_bytes(value), role='analysis-input'), origin
+        store.artifact_path(project, reference(ref))
+    return store.put_artifact(project, json_bytes(value), role='analysis-input'), origin
+
+
+def _manual_schedules(projects, project, connection, revision):
+    snapshot = projects._snapshot(project, projects._revision(connection, project, revision))
+    return {key: item for key, item in snapshot.to_dict()['items'].items()
+            if (item['type'] == 'ScheduleCandidate' or item.get('format_id') == 'experiment-system-1.0')
+            and isinstance(item.get('provenance', {}).get('calendar_overlay'), dict)}
 
 
 def _runs(project):
@@ -105,9 +116,14 @@ def _output(projects, project, connection, job_id, revision=None):
     return snapshot, index, snapshot.get_item(row['result_name']), row['operation']
 
 
-def page(projects, project, connection, job_id, offset, limit):
+def page(projects, project, connection, job_id, offset, limit, branch):
     projects._page(limit, offset)
+    manual = []
     if job_id is None:
+        head = projects._branch(connection, project, branch)['head_revision']
+        schedules = _manual_schedules(projects, project, connection, head)
+        manual = [dict(manual_schedule=name, revision=head, title=label(name, f'Правка {i}'))
+                  for i, name in enumerate(islice(schedules, offset, offset+limit+1), offset+1)]
         query = _runs(project).order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit+1)
         rows = [dict(job_id=r.id, revision=r.revision, created_at=r.created_at,
                      title=label(r.object_name, _TITLES.get(r.operation, 'Расчёт'))) for r in connection.execute(query)]
@@ -115,7 +131,8 @@ def page(projects, project, connection, job_id, offset, limit):
     else:
         rows = list(islice(choices(*_output(projects, project, connection, job_id)), offset, offset+limit+1))
         key = 'outputs'
-    return {key: rows[:limit], 'next_offset': offset+limit if len(rows)>limit else None}
+    return {key: rows[:limit], 'manual_schedules': manual[:limit],
+            'next_offset': offset+limit if max(len(rows), len(manual))>limit else None}
 
 
 def file_selection(value):
@@ -128,7 +145,7 @@ def file_selection(value):
         return value['filename'], value['sha256']
 
 
-def resolve(projects, project, selected, inputs):
+def resolve(projects, project, selected, inputs, base_revision):
     if (not isinstance(inputs, dict) or not isinstance(selected, dict) or len(inputs)+len(selected)>64
             or inputs.keys() & selected.keys()):
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Задайте до 64 разных имён файлов и результатов')
@@ -145,9 +162,19 @@ def resolve(projects, project, selected, inputs):
                 if expected is not None and expected != ref['sha256']:
                     raise PlannerError('REVISION_CONFLICT', 'Входной файл изменён. Выберите его заново')
                 refs[key] = ref
+        manual = None
         for name, spec in selected.items():
-            if (not isinstance(name, str) or not name.strip() or not isinstance(spec, dict)
-                    or set(spec) - {'job_id', 'revision', 'step', 'variant'}
+            if not isinstance(name, str) or not name.strip() or not isinstance(spec, dict):
+                raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')
+            if set(spec) == {'manual_schedule', 'revision'}:
+                if manual is None:
+                    manual = _manual_schedules(projects, project, connection, base_revision)
+                key = spec['manual_schedule']
+                if spec['revision'] != base_revision or not isinstance(key, str) or key not in manual:
+                    raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Заново выберите правку расписания из текущей ветви')
+                refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key]}, spec.copy())
+                continue
+            if (set(spec) - {'job_id', 'revision', 'step', 'variant'}
                     or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))
                     or any(spec.get(key) is not None and not isinstance(spec[key], str) for key in ('step', 'variant'))):
                 raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')

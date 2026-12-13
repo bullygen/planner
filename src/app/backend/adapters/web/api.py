@@ -53,13 +53,13 @@ traceback/пути и не маскируется под ошибку польз
     raise PlannerError("OPERATION_FAILED", "Операция завершилась внутренней ошибкой; подробности сохранены в журнале")
 
 
-async def json_body(request, *required, optional=None, message=None, code='INPUT_INVALID'):
+async def json_body(request, *required, optional=None, message=None, code='INPUT_INVALID', max_bytes=MAX_JSON_BYTES):
     """Ограниченный body не позволяет занять память произвольным config upload."""
     data = bytearray()
     async for block in request.stream():
         data.extend(block)
-        if len(data) > MAX_JSON_BYTES:
-            raise PlannerError("REQUEST_TOO_LARGE", "JSON превышает 4 MiB; используйте artifact upload")
+        if len(data) > max_bytes:
+            raise PlannerError("REQUEST_TOO_LARGE", f"Размер JSON превышает {max_bytes // 1024**2} МиБ")
     try:
         value = json.loads(data)
     except (ValueError, UnicodeError) as error:

@@ -75,14 +75,37 @@ def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
     return revise_program_times(product, name=name, timings={request_id: (start_s, duration_s)})
 
 
-def revise_program_times(product, *, name, timings):
-    """Revise the source requests together, retaining their original allowed windows."""
+def _repeat_observations(value, additions):
+    """Копировать только наблюдения. Данные прежней передачи остаются прежними."""
+    if not isinstance(additions, (list, tuple)):
+        raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Укажите список повторных наблюдений')
+    sources = {row['id']: row for row in value['observations']}
+    from planner.domain.plans import repeat_constraints
+    for item in additions:
+        if (not isinstance(item, dict) or set(item) != {'id', 'request_id', 'start_s', 'duration_s'}
+                or not isinstance(item['id'], str) or not isinstance(item['request_id'], str)):
+            raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Укажите имя, исходное наблюдение, начало и длительность')
+        source, target = item['request_id'], item['id']
+        if source not in sources:
+            raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Выберите исходное наблюдение программы', request_id=source)
+        row = deepcopy(sources[source])
+        row.update(id=target, start_s=item['start_s'], duration_s=item['duration_s'])
+        value['observations'].append(row)
+        for condition in value.get('state_conditions', []):
+            if source in condition['goal_ids']:
+                condition['goal_ids'].append(target)
+        repeat_constraints(value.get('constraints', []), source, target, row.get('predicates', {}))
+
+
+def revise_program_times(product, *, name, timings, additions=()):
+    """Изменить времена и добавить повторы наблюдений в пределах исходных окон."""
     from planner.plugins.experiment.experiment_system import read_system
     from planner.storage.local_project_store import digest
     value = read_system(product)
     if not name or name == product.name:
         raise PlannerError('CONFIG_NAME_EXISTS', 'Изменению программы нужно новое имя')
     rows = {row['id']: row for row in [*value['observations'], *value['transfers']]}
+    _repeat_observations(value, additions)
     for request_id, (start_s, duration_s) in timings.items():
         if request_id not in rows:
             raise PlannerError('SYSTEM_REQUEST_UNKNOWN', 'Задание отсутствует в общей программе', request_id=request_id)

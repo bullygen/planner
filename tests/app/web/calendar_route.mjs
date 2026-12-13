@@ -2,6 +2,133 @@ import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
+export async function insertRoute(page,dialog,output,phase,program) {
+  const button = name=>dialog.getByRole('button',{name,exact:true});
+  const action = dialog.getByRole('combobox',{name:/^Действие/});
+  const preview = dialog.getByRole('region',{name:'Выбор времени'});
+  const start = dialog.getByLabel('Начало, с',{exact:true});
+  const posted = suffix=>page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith(suffix));
+  const name = (phase.startsWith('verify-')?'Проверка':'Повтор')+(phase.endsWith('gesture')?' со шкалы':' по кнопке');
+  async function download() {
+    const response=posted('/calendar/file');
+    const event=page.waitForEvent('download');
+    await button('Скачать расписание').click();
+    const saved=await response;
+    if(!saved.ok())throw Error(await saved.text());
+    const content=await readFile(await (await event).path(),'utf8');
+    expect(content).toBe((await saved.json()).content);
+    return content;
+  }
+  const before=JSON.parse(await download());
+  expect(before.time_unit).toBe('s');
+  expect(before.insertions).toEqual([]);
+  const fixed=before.actions.filter(a=>!program || a.goal_id!=='common-first')
+    .map(({name,start_s,duration_s})=>({name,start_s,duration_s}));
+  const verify=phase.startsWith('verify-');
+  expect(before.actions).toHaveLength(verify?3:2);
+  if(verify) {
+    await dialog.getByText('Правка и проверка',{exact:true}).click();
+    await expect(action.locator('option')).toHaveCount(3);
+    const [early,late,second]=before.actions.toSorted((a,b)=>a.start_s-b.start_s);
+    expect(early.start_s).toBeGreaterThanOrEqual(60);
+    expect(early.start_s+early.duration_s).toBeLessThanOrEqual(late.start_s);
+    expect(late.start_s+late.duration_s).toBeLessThanOrEqual(160);
+    expect(second.start_s).toBeGreaterThanOrEqual(180);
+    expect(second.start_s+second.duration_s).toBeLessThanOrEqual(240);
+    const previous=JSON.parse(await readFile(path.join(output,phase.slice(7)+'-job.json'),'utf8'));
+    for(const action of previous.fixed){
+      expect(before.actions.find(a=>a.name===action.name)).toMatchObject(action);
+    }
+  } else {
+    const template=program?'common-first':'scan-0';
+    const first=before.actions.find(a=>a.goal_id===template);
+    expect([60,120]).toContain(first.start_s);
+    const free=first.start_s===60?120:60;
+    const form=dialog.getByRole('region',{name:'Новый слот'});
+    const plot=dialog.locator('.aps-calendar-figure .nsewdrag').first();
+    await expect(plot).toBeVisible();
+    if(phase==='gesture'){
+      await plot.scrollIntoViewIfNeeded();
+      const box=await plot.boundingBox();
+      // The drive is still tracking at 60 s. Only the end of the session is empty.
+      const empty=250;
+      await page.mouse.click(box.x+box.width*empty/before.horizon_s,box.y+box.height/2);
+      await expect(form.getByLabel('Начало слота, с')).toHaveValue(String(empty));
+    }else{
+      await button('Добавить слот').click();
+      await form.getByLabel('Вид слота и цель').selectOption(template);
+      await form.getByLabel('Начало слота, с').fill(String(free));
+      await button('Вставить в черновик').click();
+      await expect(action.locator('option')).toHaveCount(3);
+      await button('Отменить вставку').click();
+      await expect(action.locator('option')).toHaveCount(2);
+      await button('Добавить слот').click();
+    }
+    await form.getByLabel('Вид слота и цель').selectOption(template);
+    await form.getByLabel('Начало слота, с').fill(String(free));
+    await expect(form.getByLabel('Длительность слота, с')).toHaveValue('25');
+    await button('Вставить в черновик').click();
+    await expect(action).toHaveValue('slot-1');
+    await expect(preview).toContainText('Новый слот');
+    await expect(dialog.locator('.shapelayer path[data-action-id="slot-1"]').first()).toBeVisible();
+    await start.fill(String(first.start_s));
+    await button('Применить к черновику').click();
+    await expect(preview).toContainText('Нарушений в плане');
+    if(program){
+      await preview.getByText(/Разрешить перенос соседних заявок/).click();
+      await preview.getByLabel(first.name,{exact:true}).check();
+    }
+    const content=await download(), data=JSON.parse(content);
+    expect(data.insertions).toEqual([{action_id:'slot-1',insert:{goal_id:template},patch:{start_s:first.start_s,duration_s:25}}]);
+    expect(data.movable).toEqual(program?[first.name]:[]);
+    await start.fill(String(free));
+    await button('Применить к черновику').click();
+    const chooseFile=()=>dialog.getByLabel('Файл расписания').setInputFiles({
+      name:'study.json',mimeType:'application/json',buffer:Buffer.from(content)});
+    await chooseFile();
+    await expect(dialog.getByText('Правки в этой вкладке будут заменены.')).toBeVisible();
+    await button('Отменить загрузку').click();
+    await expect(start).toHaveValue(String(free));
+    await chooseFile();
+    await dialog.getByLabel('Название нового плана').fill(name+'-import');
+    const importing=posted('/calendar');
+    await button('Сохранить из файла').click();
+    const imported=await importing;
+    if(!imported.ok())throw Error(await imported.text());
+    expect(imported.request().postDataJSON().content).toBe(content);
+    await expect(start).toHaveValue(String(first.start_s));
+    await expect(preview).toContainText('Нарушений в плане');
+    if(program)await expect(preview).toContainText('Разрешить перенос соседних заявок (1)');
+    else {
+      await dialog.getByText('Ремонт расписания',{exact:true}).click();
+      await dialog.getByLabel('Начало ремонта, с').fill('50');
+      await dialog.getByLabel('Конец ремонта, с').fill('165');
+    }
+  }
+  await dialog.getByLabel('Название плана',{exact:true}).fill(name);
+  const evaluate=phase==='verify-insert';
+  const send=button(evaluate?'Проверить и пересчитать':verify?'Проверить в очереди':program?'Пересобрать и проверить программу':'Ремонт в очереди');
+  await expect(send).toBeEnabled();
+  await send.scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(output,phase+'.png')});
+  const saving=posted('/calendar'), queuing=posted('/jobs');queuing.catch(()=>{});
+  await send.click();
+  const saved=await saving;
+  if(!saved.ok())throw Error(await saved.text());
+  expect((await saved.json()).kind).toBe(!verify && program?'program':'schedule');
+  const queued=await queuing;
+  if(!queued.ok())throw Error(await queued.text());
+  const request=queued.request().postDataJSON();
+  expect(request.operation).toBe(evaluate?'evaluate':verify?'check':program?'run_task':'repair');
+  if(!verify && !program){
+    expect(request.attributes.window_s).toEqual([50,165]);
+    expect(request.attributes.goal_ids).toEqual(['slot-1']);
+  }
+  await writeFile(path.join(output,phase+'-job.json'),JSON.stringify({...await queued.json(),name,fixed},null,2));
+}
+
+if(import.meta.main)await main();
+async function main(){
 const [phase,url,output,project,branch,original,source,repairStart]=process.argv.slice(2);
 const suffix=process.argv.includes('--suffix');
 const [first,second,last]=JSON.parse(source);
@@ -22,9 +149,15 @@ try {
   await expect(button('Сменить проект')).toBeVisible({timeout:22000});
   await button('Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
-  const job=phase==='edit'?original:JSON.parse(await readFile(path.join(output,(phase==='repair'?'check':'repair')+'-job.json'),'utf8')).job_id;
+  const phaseJob=phase.startsWith('verify-')?phase.slice(7):phase==='repair'?'check':'repair';
+  const job=['edit','insert','gesture'].includes(phase)?original:JSON.parse(await readFile(path.join(output,phaseJob+'-job.json'),'utf8')).job_id;
   await dialog.getByLabel('Задания всех ветвей').check();
   await dialog.getByLabel('Задание проекта').selectOption(job);
+  if(['insert','gesture','verify-insert','verify-gesture'].includes(phase)){
+    await insertRoute(page,dialog,output,phase,false);
+    if(errors.length)throw Error(errors.join('\n'));
+    return;
+  }
   if(phase==='edit') await dialog.getByLabel('Выход расписания').selectOption('check');
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue(first.id);
@@ -99,7 +232,7 @@ try {
     if(!job.ok()) throw Error('Job rejected '+job.status()+' '+await job.text());
     await writeFile(path.join(output,(phase==='edit'?'check':'repair')+'-job.json'),JSON.stringify(await job.json(),null,2));
   }else{
-    await expect(dialog.getByRole('status').filter({hasText:'Версия calendar-accepted сохранена'})).toBeVisible();
+    await expect(dialog.getByRole('status').filter({hasText:'План «calendar-accepted» сохранён.'})).toBeVisible();
     await page.screenshot({path:path.join(output,'accepted.png')});
   }
   if(errors.length) throw Error(errors.join('\n'));
@@ -108,3 +241,4 @@ try {
   await writeFile(path.join(output,phase+'-failure.txt'),await page.locator('body').innerText());
   await page.screenshot({path:path.join(output,phase+'-failure.png')});throw e;
 }finally{await browser.close();}
+}

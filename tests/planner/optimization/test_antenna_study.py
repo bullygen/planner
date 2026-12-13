@@ -35,6 +35,20 @@ def test_fixed_boundary(study, tmp_path):
         assert study['verify_boundary'](planner, result, limit)
         assert not study['verify_boundary'](planner, result, limit - 0.1)
 
+        # Rerun the measurements on the chosen times, even when GDS prefers other starts.
+        plan = result.schedule
+        first = plan.actions[0]
+        draft = planner.edit(plan, changes=[dict(action_id=first.name, patch={'start_s':first.start_s+5.})])
+        recalculated = planner.evaluate(draft)
+        assert recalculated.feasible and recalculated.twin.success
+        assert recalculated.science.metrics['noise'] == pytest.approx(.2)
+        assert recalculated.schedule.actions[0].start_s == first.start_s + 5.
+        assert recalculated.twin.executed_actions[0].start_s == first.start_s + 5.
+        assert planner.measurements.latest['intent_ref'] == draft.name
+        assert planner.measurements.latest['random_seed'] == draft.scenario.seed
+        rejected = planner.evaluate(draft, repair_limit=1, raise_on_error=False)
+        assert 'REPAIR_LIMIT_INVALID' in str(rejected.error)
+
 
 def test_resume_and_search(study, tmp_path, monkeypatch):
     cases = [dict(settle_s=.5), dict(settle_s=2, sefd_jy=2000)]

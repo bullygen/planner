@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
 import type { Branch, Job } from '../api.ts';
@@ -6,9 +6,11 @@ import { budgetErrors, environmentError } from '../workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from '../workflow/submission.ts';
 import type { RJSFSchema } from '@rjsf/utils';
 import { solverField } from '../../generated/validators.ts';
-import { readableName, when, shownJson, solverTitles } from '../presentation.ts';
+import { downloadText, inputFilename, readableName, when, shownJson, solverTitles } from '../presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
-import type { AxisTicks, CalendarAction, DensityBin, Interval, PickedActivity } from './calendar-figure.tsx';
+import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
+import { changesOf, editsOf, insertions, nextSlotId, type Patch, type Slot } from './calendar-draft.ts';
+import SlotForm from './calendar-slots.tsx';
 import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin,StartComparison} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
@@ -23,12 +25,11 @@ type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInte
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
   environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulerMethods?: Record<string,string[]>; options?: RunOptions; onRevision: () => void };
-type Mode = 'save' | 'check' | 'repair';
+type Mode = 'save' | 'check' | 'repair' | 'evaluate';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
-  movable?: string[]; changes: { action_id: string; patch: Patch }[] }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
-type Patch = Interval & { locked?: true };
+  movable?: string[]; changes?: ReturnType<typeof changesOf>; content?: string }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
 type Draft = { movable?:string[]; previous?:{id:string; patch?:Patch; movable?:string[]}; edits: Record<string, Patch>; name: string; base: string; pending?: Intent };
-const changesOf=(edits:Draft['edits'])=>Object.entries(edits).map(([action_id,patch])=>({action_id,patch}));
+const planName=()=> 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-');
 const stageLabels: Record<string,string> = {schedule:'После планирования', check:'После проверки', repair:'После ремонта'};
 const number = (value: string) => value.trim() === '' ? NaN : Number(value);
 
@@ -52,7 +53,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const storage = JSON.stringify(['aps-calendar', user, project, branch.branch_id, job, step, variant]);
   const [draft, setDraft] = useState<Draft>(() => {
     try { const raw = sessionStorage.getItem(storage); if (raw) return JSON.parse(raw); } catch { /* no saved draft */ }
-    return { name: 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-'), edits: {}, base: branch.revision };
+    return { name: planName(), edits: {}, base: branch.revision };
   });
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [selected, select] = useState(''), [zone, setZone] = useState('UTC');
@@ -64,6 +65,18 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const [method, setMethod] = useState('');
   const [scope, setScope] = useState('local'), [repairStart, setRepairStart] = useState(''), [repairEnd, setRepairEnd] = useState('');
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const [upload, setUpload] = useState<File|null>(null);
+  const [inserting, setInserting] = useState(false);
+  const [slotStart, setSlotStart] = useState<string|null>(null);
+  const hasInsertions = Object.values(draft.edits).some(edit => edit.insert);
+  const slots = useQuery({ queryKey:['calendar-slots',address,branch.branch_id,step,variant],
+    enabled:inserting || hasInsertions, retry:false, staleTime:Infinity, queryFn:()=>{
+      const params = new URLSearchParams({branch:branch.branch_id});
+      if(step!==null)params.set('step',step);
+      if(variant!==undefined)params.set('variant',variant);
+      return request<{slots:Slot[];used_ids:string[]}>(address+'/slots?'+params);
+    } });
   const query = useQuery({ queryKey: ['calendar', project, job, step, variant, range, offset], queryFn: () => {
     const params = new URLSearchParams({ offset: String(offset) });
     if (step !== null) params.set('step', step);
@@ -73,19 +86,21 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   }, placeholderData: previous => previous, staleTime: Infinity });
   function retain(next: Draft) { sessionStorage.setItem(storage, JSON.stringify(next)); setDraft(next); }
   const plan = query.data;
-  const action = plan?.actions.find(a => a.id === selected) ?? plan?.actions[0];
+  const actions = useMemo(() => [...(plan?.actions ?? []), ...insertions(draft.edits, slots.data?.slots ?? [])],
+    [plan,draft.edits,slots.data]);
+  const action = actions.find(a => a.id === selected) ?? actions[0];
   const id = action?.id ?? '', interval = draft.edits[id] ?? action;
   function pickTime(t:number){
     setCursor(t);
-    const matches=plan?.actions.filter(a=>{
+    const matches=actions.filter(a=>{
       const v=draft.edits[a.id] ?? a;
       return v.start_s<=t && t<v.start_s+v.duration_s;
-    }) ?? [];
+    });
     if(matches.length===1)select(matches[0].id);
   }
   function pickAction(key:string){
     setActivity(null);select(key);setDetailsOpen(true);
-    const placement=draft.edits[key] ?? plan?.actions.find(a=>a.id===key);
+    const placement=draft.edits[key] ?? actions.find(a=>a.id===key);
     if(placement) setCursor(placement.start_s);
   }
   const [start, setStart] = useState(''), [duration, setDuration] = useState('');
@@ -95,7 +110,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   useEffect(() => {
     const win = action?.windows.find(w => w[0] <= action.start_s && action.start_s < w[1]) ?? action?.windows[0];
     setRepairStart(String(win?.[0] ?? 0)); setRepairEnd(String(win?.[1] ?? plan?.horizon_s ?? ''));
-  }, [id, plan, action]);
+  }, [id, plan, action?.windows]);
   function edit(key: string, patch: Patch) {
     setActivity(null);
     if (!editable || busy || draft.pending) return;
@@ -105,6 +120,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     try {
       retain({ ...draft, previous:{id:key,patch:draft.edits[key],movable:draft.movable}, movable:draft.movable?.filter(k=>k!==key),
         edits:{...draft.edits,[key]:{...draft.edits[key],...patch}} });
+      setInserting(false);
       pickAction(key);setCursor(patch.start_s);setError('');setMessage('Черновик сохранён в этой вкладке.');
     }
     catch (reason) { setError(String(reason)); }
@@ -114,10 +130,19 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     const {id:key,patch}=draft.previous, edits={...draft.edits};
     if(patch)edits[key]=patch; else delete edits[key];
     retain({...draft,edits,movable:draft.previous.movable,previous:undefined});
-    select(key);setActivity(null);setCursor(patch?.start_s ?? plan?.actions.find(a=>a.id===key)?.start_s ?? null);
-    setMessage('Перенос отменён.');setError('');
+    const inserted = !patch && draft.edits[key]?.insert;
+    select(inserted?'':key);setActivity(null);setCursor(patch?.start_s ?? plan?.actions.find(a=>a.id===key)?.start_s ?? null);
+    setMessage(inserted?'Вставка отменена.':'Перенос отменён.');setError('');
   }
-  async function submit(mode: Mode) {
+  async function download() {
+    setBusy(true);setError('');setMessage('');
+    try {
+      const {content} = await request<{content:string}>(address+'/file', {
+        branch:branch.branch_id,step,variant,changes:changesOf(draft.edits),movable:draft.movable ?? []});
+      downloadText('Расписание.json',content,'application/json');
+    } catch (reason) {setError(String(reason));} finally {setBusy(false);}
+  }
+  async function submit(mode: Mode, file?: File) {
     if (!plan || busy) return;
     setBusy(true); setError(''); setMessage('');
     try {
@@ -131,12 +156,15 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
           attributes.window_s = [a,b];
           if (scope === 'local' && action) attributes.goal_ids = [action.goal];
         }
+        if(file && file.size>4*1024**2)throw Error('Выберите расписание JSON до 4 МиБ.');
         pending = { key: crypto.randomUUID(), mode, environment, attributes, body: { base_revision: draft.base,
-          job, step, ...(variant !== undefined ? { variant } : {}), name: draft.name, changes:changesOf(draft.edits),
-          ...(plan.program_source && Object.keys(draft.edits).length ? {movable:draft.movable ?? []} : {}) } };
+          job, step, ...(variant !== undefined ? { variant } : {}), name: draft.name,
+          ...(file ? {content:new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}
+            : {changes:changesOf(draft.edits), ...(plan.program_source && Object.keys(draft.edits).length ? {movable:draft.movable ?? []} : {})}) } };
         retain({ ...draft, pending });
       }
-      const version = await request<{ revision: string; kind: 'program' | 'schedule' }>(root + '/calendar', pending.body, pending.key);
+      const version = await request<{ revision: string; kind: 'program' | 'schedule';
+        changes:ReturnType<typeof changesOf>; movable?:string[] }>(root + '/calendar', pending.body, pending.key);
       if (pending.mode !== 'save') {
         const accepted = await request<{ job_id: string }>(root + '/jobs', { revision: version.revision, operation: version.kind === 'program' ? 'run_task' : pending.mode,
           object_name: pending.body.name, attributes: version.kind === 'program'
@@ -144,7 +172,12 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
           ...(pending.environment ? { environment: { id: pending.environment.id, revision: pending.environment.revision } } : {}) }, pending.key);
         onJob(accepted.job_id);
       }
-      retain({ base: version.revision, name: 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-'), edits: {} });
+      if (pending.body.content !== undefined) {
+        const edits = editsOf(version.changes);
+        retain({base:version.revision,name:planName()+' (правка)',edits,movable:version.movable ?? []});
+        setUpload(null);setActivity(null);setCursor(null);setDetailsOpen(true);
+        select(version.changes.find(row=>row.insert)?.action_id ?? version.changes[0]?.action_id ?? '');
+      } else retain({ base: version.revision, name: planName(), edits: {} });
       setMessage('План «'+draft.name+'» сохранён.'); props.onRevision();
     } catch (reason) {
       setError(String(reason));
@@ -156,12 +189,19 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   }
   if (query.isPending) return <p>Загрузка интервалов…</p>;
   if (!plan || query.error) return <p role="alert">{String(query.error)}</p>;
-  const canEdit = editable && !busy && !draft.pending && !query.isPlaceholderData, canRun = !!options && !!budget &&
+  const ready = editable && !busy && !draft.pending && !query.isPlaceholderData;
+  const canEdit = ready && !inserting && !upload, canRun = !!options && !!budget &&
     branch.access.capabilities.includes('run') && !budgetErrors(budget, options.budget.limits.worker).length && !environmentError(environment, options);
   const typed={start_s:number(start),duration_s:number(duration)};
   const unapplied=editable && !!interval && (typed.start_s!==interval.start_s || typed.duration_s!==interval.duration_s);
   const canSave=canEdit && !unapplied && !!draft.name.trim();
   const programEdit=!!plan.program_source && Object.keys(draft.edits).length>0;
+  const undoInsert=draft.previous && !draft.previous.patch && draft.edits[draft.previous.id]?.insert;
+  function beginSlot(time?:number) {
+    setSlotStart(time===undefined ? null : String(time));setInserting(true);
+    setError('');setMessage('');setActivity(null);
+    if(time!==undefined)setCursor(time);
+  }
   const methods = props.schedulerMethods?.[plan.scheduler_id ?? ''] ?? plan.diagnostics.solver_methods ?? [];
   const titles = solverTitles([...methods, ...plan.solver_origin.methods, ...(plan.diagnostics.solver_calls ?? [])], props.solverField ?? solverField);
   const visible: [number,number] = range ?? [0,plan.horizon_s];
@@ -189,11 +229,37 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
     <p className="calendar-key">
-      {[...new Set([...plan.actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
+      {[...new Set([...actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
         <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
       {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
+    <div className="calendar-controls" role="group" aria-label="Действия с расписанием">
+      {editable && <button aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}>Добавить слот</button>}
+      <button disabled={busy || !!draft.pending || unapplied || inserting} onClick={download}>Скачать расписание</button>
+      {editable && <><button disabled={!canEdit || unapplied} onClick={()=>chooser.current?.click()}>Загрузить расписание</button>
+        <input ref={chooser} hidden type="file" accept=".json,application/json" aria-label="Файл расписания"
+          onChange={event=>{setUpload(event.target.files?.[0] ?? null);event.target.value='';setError('');setMessage('');}}/></>}
+    </div>
+    {upload && !draft.pending && <section className="slot-form" aria-label="Загрузка расписания">
+      <p>{inputFilename(upload.name)}. Будет создан отдельный план.</p>
+      {!!Object.keys(draft.edits).length && <p><strong>Правки в этой вкладке будут заменены.</strong> Скачайте черновик, если хотите его сохранить.</p>}
+      <div className="calendar-controls">
+        <label>Название нового плана<input value={draft.name} disabled={!ready} onChange={e=>retain({...draft,name:e.target.value})}/></label>
+        <button disabled={!ready || !draft.name.trim()} onClick={()=>void submit('save',upload)}>Сохранить из файла</button>
+        <button disabled={busy} onClick={()=>setUpload(null)}>Отменить загрузку</button>
+      </div>
+    </section>}
+    {inserting && <section className="slot-form" aria-label="Новый слот">
+      <button onClick={()=>setInserting(false)}>Отменить добавление</button>
+      {slots.data && ready && <SlotForm quantum={plan.quantum_s} horizon={plan.horizon_s} labels={plan.resource_labels ?? {}}
+        start={slotStart} setStart={setSlotStart}
+        slots={slots.data.slots.filter(s=>s.repeat || !Object.values(draft.edits).some(edit=>edit.insert?.goal_id===s.goal_id))}
+        add={patch=>edit(nextSlotId(slots.data.used_ids,draft.edits),patch)}/>}
+      {slots.isPending && <p role="status">Загрузка целей…</p>}
+    </section>}
+    {slots.error && (inserting || hasInsertions) && <p role="alert">{String(slots.error)}
+      <button onClick={()=>void slots.refetch()}>Повторить загрузку целей</button></p>}
     <div className="calendar-controls" role="group" aria-label="Масштаб расписания">
-      <span id="calendar-gestures">Выберите действие и перетащите его с шагом {plan.quantum_s} с. Масштаб — колесо, выделение — Shift и мышь.</span>
+      <span id="calendar-gestures">{editable && <>Нажмите на свободное место для вставки или перетащите действие с шагом {plan.quantum_s} с. </>}Масштаб — колесо, выделение — Shift и мышь.</span>
     </div>
     {query.isPlaceholderData && <small role="status">Загрузка действий выбранного интервала…</small>}
     {activity && <p className="selected-activity" role="status" aria-label="Выбранная операция">
@@ -202,14 +268,14 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     <CalendarFigure address={address} step={step} variant={variant} preferences={storage} station={station} onStation={setStation} onScan={(key,t)=>{
         select(key);setCursor(t);if(!plan.actions.some(a=>a.id===key))visit([t,t+(visible[1]-visible[0])]);
       }} networkAvailable={plan.solver_origin.network_available} selectedGoal={action?.goal ?? ''}
-      actions={plan.actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density}
+      actions={actions} driveIntervals={plan.drive_intervals ?? []} resourceLabels={plan.resource_labels ?? {}} density={plan.density}
       edits={draft.edits} clockUtc={plan.clock_ticks_utc} ticks={plan.time_axis} clockTicks={plan.clock_ticks_s}
       range={visible} quantum={plan.quantum_s} horizon={plan.horizon_s} zone={zone} editable={canEdit} selected={id} cursor={cursor}
       onWindow={visit} onActivity={part=>{
         if(part.derived){select(part.parent);setCursor(part.start_s);setDetailsOpen(false);}
         else pickAction(part.parent);
         setActivity(part);
-      }} onEdit={edit} onPickTime={pickTime}/>
+      }} onEdit={edit} onPickTime={pickTime} onInsert={ready && !unapplied && !upload ? beginSlot : undefined}/>
     {(offset>0 || plan.next_offset !== null) && <p>Действия {offset+1}–{offset+plan.actions.length} из {plan.matched}. Выделите участок для подробностей. <button disabled={!offset} onClick={() => setOffset(Math.max(0,offset-100))}>Предыдущие действия</button>
       <button disabled={plan.next_offset === null} onClick={() => setOffset(plan.next_offset ?? offset)}>Следующие действия</button></p>}
     {plan.violation_count>0 && <section aria-label="Нарушения расписания"><h3>Нарушения ({plan.violation_count})</h3>
@@ -218,16 +284,16 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {action?.activities && <details><summary>Операции участников</summary><ul aria-label="Операции участников">{action.activities.map(part=>
       <li key={part.actor}><strong>{readableName(plan.resource_labels?.[part.actor] ?? part.actor,'Участник')}</strong>, {activityStyle(part.mode).label}, {basisLabels[draft.edits[action.id]?'draft':part.basis]}</li>)}</ul></details>}
     {action && <div className="calendar-controls"><label>Действие<select value={id} onChange={e => pickAction(e.target.value)}>
-      {actionTitles(plan.actions,draft.edits).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
+      {actionTitles(actions,draft.edits).map(a => <option key={a.id} value={a.id}>{a.title}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
       <label>Начало, с<input type="number" step={plan.quantum_s} disabled={!canEdit || action.locked} value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" disabled={!canEdit || action.locked} value={duration} onChange={e => setDuration(e.target.value)} /></label>
       <button disabled={!canEdit || action.locked} onClick={() => edit(id,typed)}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>
       {unapplied && interval && <button onClick={()=>{setStart(String(interval.start_s));setDuration(String(interval.duration_s));setCursor(interval.start_s);}}>Вернуть время</button>}
-      {draft.previous && <button disabled={!canEdit} onClick={undo}>Отменить перенос</button>}
+      {draft.previous && <button disabled={!canEdit} onClick={undo}>{undoInsert?'Отменить вставку':'Отменить перенос'}</button>}
       {!plan.program_source && !action.locked && interval && <label><input type="checkbox" disabled={!canEdit} checked={!!draft.edits[id]?.locked} onChange={e=>{
         if(e.target.checked) edit(id,{...typed,locked:true});
         else { const {locked: _, ...timing}=draft.edits[id]; const edits={...draft.edits};
-          if(timing.start_s===action.start_s && timing.duration_s===action.duration_s) delete edits[id]; else edits[id]=timing;
+          if(!timing.insert && timing.start_s===action.start_s && timing.duration_s===action.duration_s) delete edits[id]; else edits[id]=timing;
           retain({...draft,edits}); }
       }} />Закрепить в изменённом плане</label>}</div>}
     {detailsOpen && canEdit && action && !action.locked && Number.isFinite(typed.start_s) && Number.isFinite(typed.duration_s) && typed.duration_s>0 &&
@@ -242,7 +308,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         <button disabled={!canEdit} onClick={()=>{
           const edits={...draft.edits};delete edits[key];
           retain({...draft,edits,previous:undefined,movable:Object.keys(edits).length?draft.movable:[]});
-        }}>Вернуть исходное время</button></p>)}
+        }}>{v.insert?'Удалить слот':'Вернуть исходное время'}</button></p>)}
     </details>}
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
       <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{readableName(row.step,'Шаг')} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
@@ -260,7 +326,9 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {editable && <><div className="calendar-controls"><label>Название плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
       <button disabled={!canSave} onClick={() => void submit('save')}>Сохранить план</button>
-      <button disabled={!canSave || !canRun} onClick={() => void submit('check')}>{plan.program_source && Object.keys(draft.edits).length ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button></div>
+      <button disabled={!canSave || !canRun} onClick={() => void submit('check')}>{programEdit ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button>
+      {!programEdit && <button disabled={!canSave || !canRun} onClick={() => void submit('evaluate')}
+        title="Проверить выбранные времена, повторить исполнение L3 и доступные измерения L4">Проверить и пересчитать</button>}</div>
       {!programEdit && <details><summary>Ремонт расписания</summary><div className="calendar-controls">
         {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
           <option value="">Автоматически</option>{methods.map(key=><option value={key} key={key}>{titles.get(key)}</option>)}</select></label>}

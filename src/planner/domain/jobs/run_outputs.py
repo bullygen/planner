@@ -1,5 +1,6 @@
 """Resolve a recorded result without executing the source job or hydrating telemetry."""
 
+from planner.domain.plans import edit_schedule, validate_calendar_changes
 from planner.errors import PlannerError
 
 def recorded_output(project, publications, result, *, operation, step):
@@ -74,22 +75,7 @@ def selected_plan(project, publications, result, operation, step, variant=None):
     return value, {**source, 'plan': value.name, 'plan_fingerprint': value.fingerprint()}
 
 
-def validate_calendar_changes(name, changes):
-    from math import isfinite
-    if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(changes, list) or len(changes) > 100:
-        raise PlannerError('INPUT_INVALID', 'Укажите название расписания и до 100 календарных правок')
-    for change in changes:
-        if (not isinstance(change, dict) or set(change) != {'action_id', 'patch'}
-                or not isinstance(change['action_id'], str) or not isinstance(change['patch'], dict)
-                or not change['patch'] or set(change['patch']) - {'start_s', 'duration_s', 'locked'}
-                or ('locked' in change['patch'] and change['patch']['locked'] is not True)
-                or not all(type(v) in (float, int) and abs(v) <= 1.7976931348623157e308 and isfinite(v) for k, v in change['patch'].items() if k != 'locked')
-                or change['patch'].get('duration_s', 1) <= 0):
-            raise PlannerError('INPUT_INVALID', 'Правка содержит ID, начало или положительную длительность в секундах')
-
-
 def candidate(plan, *, source, name, changes):
-    from planner.domain.plans import edit_schedule
     validate_calendar_changes(name, changes)
     if changes:
         if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:

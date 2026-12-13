@@ -174,10 +174,10 @@ async function analysisScript(window, client, workspace, receive) {
     let offset = 0;
     for (;;) {
       const page = await client.scriptInputs(offset, job);
-      const rows = job ? page.outputs : page.runs;
+      const rows = job ? page.outputs : [...(page.manual_schedules ?? []), ...page.runs];
       const items = distinctTitles(rows, job ? 'Результат' : 'Расчёт').map(row => ({
         label: row.title, row, description: job ? readableName(row.description, '') :
-          (row.created_at ? new Date(row.created_at).toLocaleString() : ''),
+          row.manual_schedule ? 'Ручная правка расписания' : (row.created_at ? new Date(row.created_at).toLocaleString() : ''),
       }));
       if (page.next_offset != null) items.push({ label: job ? 'Другие результаты' : 'Другие расчёты', next: page.next_offset });
       if (offset > 0) items.push({ label: 'К началу списка', next: 0 });
@@ -215,15 +215,15 @@ async function analysisScript(window, client, workspace, receive) {
       sizes.set(row.filename, row.reference.size_bytes);
       continue;
     }
-    const { job_id, revision } = run.row;
-    const output = await pick(job_id);
+    const { job_id, revision, manual_schedule } = run.row;
+    const output = manual_schedule ? run : await pick(job_id);
     if (!output) return;
     const reader = output.row.description === 'Файл' ? 'input_path' : 'read_result';
-    const alias = await window.showInputBox({ title: run.label + ', ' + output.label, ignoreFocusOut: true,
+    const alias = await window.showInputBox({ title: manual_schedule ? run.label : run.label + ', ' + output.label, ignoreFocusOut: true,
       prompt: `Имя входа для ${reader} в Python`, value: 'опыт' + (Object.keys(results).length + 1), validateInput });
     if (!alias) return;
     const { step, variant } = output.row;
-    results[alias] = { job_id, revision, step, variant };
+    results[alias] = manual_schedule ? { manual_schedule, revision } : { job_id, revision, step, variant };
     sizes.set(alias, output.row.size_bytes ?? 0);
   }
   const inputBytes = [...sizes.values()].reduce((total, size) => total + size, 0);

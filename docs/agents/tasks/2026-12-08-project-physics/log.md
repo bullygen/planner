@@ -270,6 +270,23 @@
 
 На итоговой поставке повторить оба полных задания trainer в Docker. Для ARIADNA использовать короткий корень данных. Нативный API ограничивает длину пути к каталогам 255 байтами. Для сопоставления с Python выбрать тот же архив обучения.
 
+## Р9. Правка наблюдений и пересчёт
+
+Исходный коммит `98489a6`. При старте в рабочей копии оставались уточнение владельца в плане и изменение маршрута S08. [Входы и результат](research-science.md#р9-результат). В [И3](research-eda.md#и3-границы-l1) добавлена карта функций скрипта для L1.
+
+- **Воспроизведение.** Без изменений запрос слотов возвращал 404, SDK не поддерживал обмен и MSB отклонял готовое расписание на входе evaluate. Отдельно воспроизведены потеря исходного окна, повторный журнал, неверное имя его ссылки и отсутствие команды пересчёта. После исправления на том же входе проверены проект до и после правки, физические ограничения и фактически исполненные времена.
+- **Команды.** Через `python3 scripts/local_check.py --` выполнены `python3 scripts/planner/check_tests.py --mode installed -- tests/planner/experiment/test_calendar_slots.py tests/planner/experiment/test_schedule_exchange.py`, проверка `test_program_timing.py` с адресными случаями пригодности и `tests/planner/optimization/test_antenna_study.py`. Всего 31 случай planner. В приложении через `scripts/app/check_tests.py --mode installed` проверены `test_calendar_activities.py`, повтор `test_replay_previous_offline_layout_from_canonical_inputs`, `test_script_submission.py` и два варианта `antenna_series_inside_worker`. Всего 16 случаев. Прошли 12 проверок Node.js, сборка web и проверка структуры книг. Полный прогон отложен.
+- **Chromium и очередь.** Локальная установка с MSB 3.3.0, GDS 0.3.0 и SOAP 0.2.5. Команда `python -I tests/app/web/calendar_slots.py DIR KIND PHASE` выполняется с тем же ограничителем и установленными wheel. Для каждого KIND (`simple` и `program`) создаётся свой пустой DIR. После `seed` выполнить для каждого способа S (`insert` и `gesture`) фазы S, `worker-S`, `verify-S`, `worker-verify-S`. Завершить фазой `compare`. Для кнопки проверен пересчёт, для щелчка по шкале отдельный check. Расчёты выполнены в локальном процессе. Для скриптов использован тестовый транспорт контейнера. Снимки в `build/screenshots/R9-*`. Это локальная проверка до публикации.
+
+Контрольные записи от 13 декабря 2026 года для кнопки и пересчёта. В строке исходного задания указаны проект, редакция и задание. В строке пересчёта указаны новая редакция и задание того же проекта.
+
+```text
+simple compiled aps_59f5e6d1bcbc4a86ab5784a33ad7bfc7 9b1496ccbae249ae94df500a61e3083b 9fba2958f0f94af2b93358b16b5447ef
+simple verify-insert 7823e0234e4846498e9accbd95172e78 e224352bdafa43ce96fc302818982dca
+program compiled aps_b47fc6585fb74043beb447d1352c97b8 d5d1f3174d684335a74480ffc907ed77 bb373833e9954c7c86f336091b582ff3
+program verify-insert b99f3f7a68f64c70b302a2fda938b247 ff12037cbffc4d89ac873d8ea41c6f0e
+```
+
 ## Итоговая проверка
 
 По решению владельца полный прогон отложен до завершения изменений. Промежуточный набор дал 1147 успешных проверок planner, 188 на SQLite и 68 на PostgreSQL. В справке отсутствовал аргумент workflow_revision. При повторе нашли также пропуск solver_method в schedule и repair. Все три аргумента теперь описаны. Проверка test_application_operation_arguments_have_help_including_forwarded_signatures прошла.

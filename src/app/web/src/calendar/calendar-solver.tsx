@@ -112,7 +112,7 @@ export function SolverInspector({address,step,variant,selected,rules,table,netwo
 
 type Trial = {start_s:number; duration_s:number; suitability:number|null; rules:{name:string;value:number}[];
   conflict_count:number; conflicts:{message:string;actions:string[];interval_s:number[]}[]};
-type Comparison = {original:Trial; starts:Trial[]; windows:number[][]; quantum_s:number; movable:string[]};
+type Comparison = {original:Trial|null; starts:Trial[]; windows:number[][]; quantum_s:number; movable:string[]};
 const seconds=(v:number)=>v.toLocaleString('ru-RU',{maximumFractionDigits:9});
 const span=(t:Trial)=>seconds(t.start_s)+'–'+seconds(t.start_s+t.duration_s)+' с';
 const score=(t:Trial)=>t.suitability===null?'без предпочтений':'пригодность '+fmt(t.suitability);
@@ -135,7 +135,7 @@ export function StartComparison({address,body,start,choose,movable,allow}:{
   return <section className="start-comparison" aria-label="Выбор времени">
     <div><strong>Выбор времени</strong>　Шаг {seconds(data.quantum_s)} с
       {data.windows.map(([a,b],i)=><span key={i}>　Окно {seconds(a)}–{seconds(b)} с</span>)}</div>
-    <p>Исходное время {span(data.original)}, {score(data.original)}. Выбрано <b>{span(trial)}</b>, {score(trial)}.</p>
+    <p>{data.original ? <>Исходное время {span(data.original)}, {score(data.original)}.</> : 'Новый слот.'} Выбрано <b>{span(trial)}</b>, {score(trial)}.</p>
     <div className="start-options" role="group" aria-label="Начало в секундах">
       {data.starts.map(t=><button key={t.start_s} aria-label={'Начать в '+seconds(t.start_s)+' с'}
         aria-pressed={t===trial} className={t.conflict_count?'conflict':''}
@@ -146,7 +146,7 @@ export function StartComparison({address,body,start,choose,movable,allow}:{
     {trial.rules.length>0 && <details><summary>Вклад условий</summary>
       <table><thead><tr><th>Условие</th><th>В расчёте</th><th>После переноса</th></tr></thead>
         <tbody>{trial.rules.map((r,i)=><tr key={i}><th>{readableName(r.name,'Предпочтение')}</th>
-          <td>{fmt(data.original.rules[i]?.value)}</td><td>{fmt(r.value)}</td></tr>)}</tbody></table>
+          <td>{data.original ? fmt(data.original.rules[i]?.value) : '—'}</td><td>{fmt(r.value)}</td></tr>)}</tbody></table>
       <small>Пригодность — произведение оценок. Единица означает, что все предпочтения выполнены.</small>
     </details>}
     <div aria-live="polite">

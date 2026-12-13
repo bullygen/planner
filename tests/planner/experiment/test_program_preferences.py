@@ -160,3 +160,17 @@ def test_bad_rules_are_rejected_before_compilation_or_physics(damage):
     value["constraints"] = [rule]
     with pytest.raises(PlannerError):
         system_product("invalid-condition", value)
+
+
+def test_repeated_observation_previews_the_same_suitability_as_the_template():
+    from planner.authoring import preview_reschedule
+
+    planner, _, original = observing_system()
+    value = deepcopy(original.data)
+    value['constraints'] = [preference('common-first','1 / (1 + abs(start - 60))',suitability=True)]
+    value['observations'][0]['predicates'] = {'science':['preferred']}
+    world = system_product('preferred', value)
+    plan = planner.run_task(world,task='evaluate_experiment_system',repair_limit=0).schedule
+    slot = dict(action_id='repeat',insert={'goal_id':'common-first'},patch=dict(start_s=65.))
+    preview = preview_reschedule(plan,program=world,action_id='repeat',changes=[slot])
+    assert next(t['suitability'] for t in preview['starts'] if t['start_s']==65.) == pytest.approx(1/6)

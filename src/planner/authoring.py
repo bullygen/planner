@@ -9,6 +9,7 @@ from planner.plugins.experiment.world.measurements import mounted_receiver
 from planner.plugins.experiment.world.program import Exposure, MountedReceiver as MountedReceiver, WorldComponent
 
 from planner.errors import PlannerError
+from planner.domain.plans.exchange import export_schedule as export_schedule, import_schedule as import_schedule
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.parameters import FORMAT as PARAMETER_REGISTRY_FORMAT  # noqa: F401 - exported for the app catalogue
 
@@ -416,11 +417,58 @@ def _program_requests(plan, program):
     return raw, requests
 
 
+def _observation_templates(plan, raw, requests):
+    observations = {row['id']: row for row in raw['data']['observations']}
+    mapping = plan.scenario.provenance['system_program']['observation_goals']
+    return {key: observations[name] for key, names in requests.items() if len(names) == 1
+            for name in names if name in observations and len(mapping[name]) == 1}
+
+
+def schedule_slots(plan, *, program=None):
+    """Offer unplaced goals or repeatable observations from the selected world."""
+    from planner.domain.plans import available_goals
+    from planner.runtime.system.timing import request_windows
+    if program is None:
+        if 'system_program' in plan.scenario.provenance:
+            raise PlannerError('CALENDAR_PROGRAM_SOURCE_MISSING', 'Откройте исходную программу наблюдений')
+        goals = available_goals(plan)
+    else:
+        goals = _observation_templates(plan, *_program_requests(plan, program))
+
+    def windows(goal):
+        if program is not None and 'start_s' in goals[goal.name]:
+            return request_windows(goals[goal.name])
+        return goal.windows
+
+    placed = {a.goal_id for a in plan.actions}
+    return [dict(goal_id=g.name, kind=g.kind, target_id=g.target_id, resources=list(g.resources),
+                 repeat=program is not None or g.name in placed,
+                 duration_s=g.duration_s, windows=[[w.start_s,w.end_s] for w in windows(g)])
+            for g in plan.goals.get_items() if g.name in goals]
+
+
+def _add_observations(plan, raw, requests, changes):
+    templates = _observation_templates(plan, raw, requests)
+    used = {a.name for a in plan.actions} | set(plan.goals.get_all())
+    used.update(row['id'] for key in ('observations','transfers') for row in raw['data'][key])
+    for change in changes:
+        if 'insert' not in change:
+            continue
+        key, patch = change['action_id'], change['patch']
+        goal = change['insert']['goal_id']
+        if goal not in templates or key in used:
+            raise PlannerError('INPUT_INVALID', 'Выберите наблюдение и новое имя заявки')
+        if patch['start_s'] < plan.scenario.config.get('past_until_s', 0.):
+            raise PlannerError('LOCKED_PLAN', 'Прошедшее время закрыто для вставки')
+        yield dict(id=key,request_id=templates[goal]['id'],start_s=patch['start_s'],
+                   duration_s=patch.get('duration_s',plan.goals.get(goal).duration_s))
+
+
 def preview_reschedule(plan, *, action_id, changes, program=None):
     """Compare nearby starts on the full draft. Do not execute L3 or publish a plan."""
     import math
-    from planner.domain.jobs.run_outputs import validate_calendar_changes
-    from planner.domain.plans import edit_schedule, schedule_approximation
+    from planner.domain.plans import protected_actions, validate_calendar_changes
+    from planner.domain.plans import edit_schedule, repeat_constraints, schedule_approximation
     from planner.domain.preferences import soft_preferences
     from planner.plugins.scheduler.checker import inspect_structure
     from planner.runtime.system.timing import request_windows
@@ -428,23 +476,32 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
     validate_calendar_changes('preview', changes)
     base = schedule_approximation(plan)
     source = next((a for a in base.actions if a.name == action_id), None)
-    if source is None:
-        raise PlannerError('ACTION_NOT_FOUND', 'Действие не найдено')
     past = plan.scenario.config.get('past_until_s', 0.)
-    if source.locked or source.start_s < past:
+    locked = protected_actions(plan)
+    if source and action_id in locked:
         raise PlannerError('LOCKED_PLAN', 'Закреплённое действие или прошлое менять нельзя')
-    draft = edit_schedule(base, changes, name='preview')
-    target = next(a for a in draft.actions if a.name == action_id)
+    draft = edit_schedule(base, changes if program is None else [c for c in changes if 'insert' not in c], name='preview')
     step = draft.scenario.time_quantum_s
     movable, grid_errors = [], []
     if program is not None:
         raw, requests = _program_requests(plan, program)
         rows = {r['id']:r for r in [*raw['data']['observations'], *raw['data']['transfers']]}
+        from planner.domain import Action
+        for addition in _add_observations(plan, raw, requests, changes):
+            key, request = addition['id'], addition['request_id']
+            goal = draft.goals.get(plan.scenario.provenance['system_program']['observation_goals'][request][0]).clone()
+            repeat_constraints(draft.scenario.config.get('constraints', []), goal.name, key,
+                               goal.parameters.get('predicates', {}))
+            goal.name = key
+            draft.goals.add(goal)
+            requests[key] = [request]
+            draft.actions.append(Action(name=key, goal_id=key, kind=goal.kind, target_id=goal.target_id,
+                resources=goal.resources, parameters=goal.parameters, start_s=addition['start_s'], duration_s=addition['duration_s']))
         changed = {c['action_id'] for c in changes} | {action_id}
         for action in draft.actions:
             names = requests.get(action.goal_id, [])
             if action.name not in changed:
-                if len(names) == 1 and not action.locked and action.start_s >= past:
+                if len(names) == 1 and action.name not in locked:
                     movable.append(action.name)
                 continue
             if len(names) != 1:
@@ -457,6 +514,9 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
             if abs(action.duration_s/step - round(action.duration_s/step)) > 1e-8:
                 grid_errors.append({'message':'Длительность заявки не совпадает с сеткой времени',
                                     'actions':[action.name], 'interval_s':[]})
+    target = next((a for a in draft.actions if a.name == action_id), None)
+    if target is None:
+        raise PlannerError('ACTION_NOT_FOUND', 'Действие не найдено')
     goal = draft.goals.get(target.goal_id)
     preferences = soft_preferences(draft.scenario, draft.goals.get_items(), draft.blocks)
     related = {r.reference:r for r in preferences if target.goal_id in r.goal_ids}
@@ -482,7 +542,9 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
         raise PlannerError('HORIZON', 'Укажите начало внутри горизонта')
     # Always include the requested instant, even between grid points. Never round the edit.
     index = round(center / step)
-    times = {center, source.start_s}
+    times = {center}
+    if source:
+        times.add(source.start_s)
     times.update(round((index + n) * step, 12) for n in range(-5, 6))
     for window in sorted(goal.windows, key=lambda w:abs(w.start_s-center))[:2]:
         times.update((math.ceil(window.start_s/step)*step, math.floor((window.end_s-target.duration_s)/step)*step))
@@ -491,27 +553,31 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
         if past <= t <= draft.scenario.horizon_s:
             target.start_s = t
             starts.append(evaluate(draft, target))
-    return {'original':evaluate(base, source), 'starts':starts, 'movable':movable,
+    return {'original':evaluate(base, source) if source else None, 'starts':starts, 'movable':movable,
             'windows':[[w.start_s,w.end_s] for w in goal.windows], 'quantum_s':step}
 
 
 def revise_observations(plan, program, *, name, changes, movable=None):
     """Set requested times. With a movable list, preserve all other scheduled requests."""
     from planner.domain import DataProduct
-    from planner.domain.jobs.run_outputs import validate_calendar_changes
+    from planner.domain.plans import protected_actions, validate_calendar_changes
     from planner.plugins.experiment.composition import revise_program_times
 
     validate_calendar_changes(name, changes)
     raw, requests = _program_requests(plan, program)
     actions = {a.name:a for a in plan.actions}
     past = plan.scenario.config.get('past_until_s', 0)
+    locked = protected_actions(plan)
     timings = {}
+    additions = list(_add_observations(plan, raw, requests, changes))
     for change in changes:
+        if 'insert' in change:
+            continue
         action = actions.get(change['action_id'])
         matches = requests.get(action.goal_id, []) if action else []
         if len(matches) != 1:
             raise PlannerError('CALENDAR_REQUEST_AMBIGUOUS', 'Действию должно соответствовать одно исходное задание')
-        if action.locked or action.start_s < past:
+        if action.name in locked:
             raise PlannerError('LOCKED_PLAN', 'Зафиксированное действие или прошлое менять нельзя')
         patch = change['patch']
         timing = (patch.get('start_s', action.start_s), patch.get('duration_s', action.duration_s))
@@ -527,14 +593,14 @@ def revise_observations(plan, program, *, name, changes, movable=None):
         for action in plan.actions:
             matches = requests.get(action.goal_id, [])
             if action.name in free:
-                if action.locked or action.start_s < past:
+                if action.name in locked:
                     raise PlannerError('LOCKED_PLAN', 'Закреплённое действие или прошлое менять нельзя')
                 if len(matches) != 1 or matches[0] in timings:
                     raise PlannerError('CALENDAR_REQUEST_AMBIGUOUS', 'Нельзя одновременно задать время и разрешить его подбор')
                 timings[matches[0]] = (None, action.duration_s)
             elif len(matches) == 1:
                 timings.setdefault(matches[0], (action.start_s, action.duration_s))
-    return revise_program_times(DataProduct.from_dict(raw), name=name, timings=timings)
+    return revise_program_times(DataProduct.from_dict(raw), name=name, timings=timings, additions=additions)
 
 
 def spacecraft_parameter_fields(product):

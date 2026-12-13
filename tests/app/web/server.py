@@ -55,7 +55,7 @@ def main():
     if not args.resume:
         app.state.auth.create_user('route-owner', 'bounded-browser-route-password', 'admin', bootstrap=True)
         app.state.auth.create_user('route-other', 'bounded-browser-route-password', 'viewer')
-    if args.script_environment and (not args.resume or args.resume_hosted and not (args.output / 'script-environment.json').exists()):
+    if args.script_environment and not (args.output / 'script-environment.json').exists():
         from aps_app.projects.catalogue.manifest import export_environment
         from aps_app.projects.catalogue.store import EnvironmentStore
 

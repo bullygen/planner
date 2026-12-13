@@ -1,5 +1,6 @@
 import {dragInterval,calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
+import {slotTime} from './calendar-draft.ts';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type {ReactNode} from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,6 +29,7 @@ type Props = {
   resourceLabels:Record<string,string>; driveIntervals:DriveInterval[]; actions:CalendarAction[]; density:DensityBin[]; edits:Record<string,Interval>; selected:string;
   quantum:number; range:Range; ticks:AxisTicks; clockTicks:number[]; clockUtc:string[]; horizon:number; cursor:number|null; editable:boolean;
   onWindow:(r:Range)=>void; onActivity:(activity:PickedActivity)=>void; onEdit:(id:string,patch:Interval)=>void; onPickTime:(t:number)=>void;
+  onInsert?:(time:number)=>void;
 };
 const palette = ['#176595','#b33d23','#397246','#764ba0','#936214','#086e77','#993672'];
 const escape = (s:string) => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -159,7 +161,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
       const resource=part.actor,y=assigned.get(resource)!.get(part.key)!;
       const title=escape([resourceLabel(resource),activityStyle(part.mode).label,target,
         basisLabels[p.edits[action.id]?'draft':part.basis] ?? part.basis,
-        interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
+        action.start_utc && interval.start_s===action.start_s ? timeLabel(action.start_utc) : interval.start_s+' с от эпохи',String(interval.duration_s)+' с'].join(', '));
       const activity={start_s:interval.start_s,duration_s:interval.duration_s,parent:action.id,actor:resource,mode:part.mode,basis:p.edits[action.id]?'draft':part.basis,
         target,derived:false};
       activityInfo.push(activity);
@@ -258,7 +260,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         line:{width:1,color:'#ab641b',dash:'dot'}});
     }
   }
-  return {data,layout,editable,traceResources};
+  return {data,layout,editable,traceResources,bars};
 }
 
 type Engine = Awaited<ReturnType<typeof plotEngine>>;
@@ -285,13 +287,19 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
     }
     // Plotly handles dragging the editable rectangle itself. A tap on that same
     // rectangle should inspect the operation beneath it, just like a tap on a bar.
-    let press:{pointer:number;x:number;y:number;activity:PickedActivity}|null=null;
+    let press:{pointer:number;x:number;y:number;activity?:PickedActivity;time?:number}|null=null;
     function shapeDown(event:PointerEvent){
       press=null;
-      if(event.button!==0 || !event.isPrimary || !(event.target instanceof Element))return;
+      if(event.button!==0 || !event.isPrimary || event.shiftKey || !(event.target instanceof Element))return;
       const shape=event.target.closest<SVGElement>('.shapelayer path[data-index]');
       const record=shape && drawn.editable.get(Number(shape.dataset.index));
-      if(record)press={pointer:event.pointerId,x:event.clientX,y:event.clientY,activity:record.activity};
+      const start={pointer:event.pointerId,x:event.clientX,y:event.clientY};
+      if(record)press={...start,activity:record.activity};
+      else if(latest.current.props.onInsert && el._fullLayout && event.target.closest('.nsewdrag')){
+        const box=el.getBoundingClientRect(), p=latest.current.props;
+        const time=slotTime(el._fullLayout,start.x-box.left,start.y-box.top,p.quantum,drawn.bars,!!p.density.length);
+        if(time!==null)press={...start,time};
+      }
     }
     function shapeMove(event:PointerEvent){
       if(press?.pointer===event.pointerId && Math.hypot(event.clientX-press.x,event.clientY-press.y)>3)press=null;
@@ -299,9 +307,10 @@ function Figure({props,curves,toolbar}:{props:Props;curves:Curve[];toolbar:React
     function shapeUp(event:PointerEvent){
       shapeMove(event);
       if(press?.pointer!==event.pointerId)return;
-      const {activity}=press;
+      const {activity,time}=press;
       press=null;
-      selectActivity(activity);
+      if(activity)selectActivity(activity);
+      else if(time!==undefined)latest.current.props.onInsert?.(time);
     }
     function shapeCancel(){press=null;}
     el.addEventListener('pointerdown',shapeDown,true);

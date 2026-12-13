@@ -416,6 +416,7 @@ function activate(context) {
         const script = await require('./project.cjs').analysisScript(vscode.window, client, expected, receive);
         if (!script) return;
         config = script.configuration;
+        expected.base_revision = expected.current_project_revision;
         name = 'Анализ ' + script.title + ' ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
       } else {
         await saveDocument();
@@ -423,7 +424,7 @@ function activate(context) {
         expected = state;
       }
       const current = await filesMatch(config.files);
-      if (current.version !== expected.version || (generatorObject && expected.base_revision !== current.current_project_revision))
+      if (current.version !== expected.version || ((generatorObject || analysis) && expected.base_revision !== current.current_project_revision))
         throw new Error('Файлы или ветвь изменились во время выбора. Повторите команду.');
       if (!name) name = await vscode.window.showInputBox({ prompt: 'Название программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
       if (!name) return;

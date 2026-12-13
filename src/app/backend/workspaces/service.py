@@ -591,8 +591,8 @@ class Workspaces(SourceMerges, PreparedInputs):
     def script_inputs(self, project, actor, workspace, *, job_id=None, offset=0, limit=20):
         from aps_app.scripts.results import page
         with self.database.transaction() as connection:
-            self._access(connection, project, actor, workspace)
-            return page(self.projects, project, connection, job_id, offset, limit)
+            row = self._access(connection, project, actor, workspace)
+            return page(self.projects, project, connection, job_id, offset, limit, row['branch_id'])
 
     def apply_script(self, project, actor, workspace, *, version, base_revision, name, configuration, request_key):
         from aps_app.scripts.bundle import declaration
@@ -611,7 +611,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     or any(not isinstance(path, str) for path in selected) or len(set(selected)) != len(selected)):
                 raise PlannerError('SCRIPT_BUNDLE_INVALID', 'Укажите явный список файлов программы')
             files = {path: repository.content(row['head_commit'], path) for path in selected}
-            inputs, results = resolve(self.projects, project, configuration.get('results', {}), configuration['inputs'])
+            inputs, results = resolve(self.projects, project, configuration.get('results', {}), configuration['inputs'], base_revision)
             entity = declaration(self.projects.store, project, name=name, files=files, inputs=inputs,
                 **{key: value for key, value in configuration.items() if key not in {'network', 'files', 'inputs', 'results'}})
             context = {'workspace_id': workspace, 'code_commit': row['head_commit'], 'kind': 'script-bundle',

@@ -17,7 +17,7 @@ from uuid import uuid4
 
 from msb_arch import Response
 
-from planner.domain import ArtifactRef, ExperimentIntent, PlanEvaluation, RunManifest
+from planner.domain import ArtifactRef, ExperimentIntent, PlanEvaluation, RunManifest, ScheduleCandidate
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.execution.measurements import measure_engine_calls
@@ -50,7 +50,7 @@ class EvaluationMeasurements:
 
     def __call__(self, request, call_next):
         obj = request.get('obj')
-        if request.get('operation') != 'evaluate' or not isinstance(obj, ExperimentIntent):
+        if request.get('operation') != 'evaluate' or not isinstance(obj, (ExperimentIntent, ScheduleCandidate)):
             return call_next(request)
         supported, engines = {}, {}
         for stage, (kind, method) in METHODS.items():
@@ -86,7 +86,7 @@ class EvaluationMeasurements:
                     'intent_ref': obj.name, 'evaluation_ref': evaluation.name if evaluation else None,
                     'schedule_hash': schedule_hash(evaluation.schedule) if evaluation else None,
                     'started_at': started_at, 'finished_at': finished_at, 'request_completed': evaluation is not None,
-                    'error_type': error_type, 'random_seed': obj.seed, 'engines': engines,
+                    'error_type': error_type, 'random_seed': obj.seed if isinstance(obj, ExperimentIntent) else obj.scenario.seed, 'engines': engines,
                     'scope': 'one_evaluate_request_including_repair_and_nested_assessment',
                     'planning_wall_time_s': elapsed,
                     **{stage: int(calls[stage]['attempts']) if supported[stage] else None for stage in METHODS},

@@ -137,19 +137,61 @@ def program_input(service, project_id, branch_id, actor, plan, source):
     return snapshot.get('items', {}).get(stamp.get('system_name'))
 
 
-def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):
-    from planner.authoring import preview_reschedule
-    if not all(isinstance(v, str) for v in (branch, action_id)) or any(
-            v is not None and not isinstance(v, str) for v in (step, variant)):
+def _selection(service, project_id, job_id, actor, branch, step, variant):
+    if not isinstance(branch, str) or any(v is not None and not isinstance(v, str) for v in (step, variant)):
         raise PlannerError('INPUT_INVALID', 'Выберите расчёт и действие')
     plan, source = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
-    program = program_input(service, project_id, branch, actor, plan, source)
+    return plan, source, program_input(service, project_id, branch, actor, plan, source)
+
+
+def slots(service, project_id, job_id, actor, branch, step, variant):
+    from planner.authoring import schedule_slots
+    plan, _, program = _selection(service, project_id, job_id, actor, branch, step, variant)
+    used = set(plan.goals.items).union(a.name for a in plan.actions)
+    if program:
+        used.update(row['id'] for key in ('observations', 'transfers') for row in program['data'][key])
+    return dict(slots=schedule_slots(plan, program=program), used_ids=sorted(used))
+
+
+def download(service, project_id, job_id, actor, *, branch, step, changes, movable=None, variant=None):
+    from planner.authoring import export_schedule
+    plan, source, program = _selection(service, project_id, job_id, actor, branch, step, variant)
+    if not isinstance(changes, list):
+        raise PlannerError('INPUT_INVALID', 'Укажите список правок')
+    data = export_schedule(plan, program=program, source=source, changes=changes, movable=movable)
+    return dict(content=data.decode('utf-8'), source=source)
+
+
+def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):
+    from planner.authoring import preview_reschedule
+    if not isinstance(action_id, str):
+        raise PlannerError('INPUT_INVALID', 'Выберите действие')
+    plan, _, program = _selection(service, project_id, job_id, actor, branch, step, variant)
     return preview_reschedule(plan, program=program, action_id=action_id, changes=changes)
 
 
-def revised_program(service, project_id, branch_id, actor, plan, source, name, changes, movable=None):
+def revised_program(plan, program, source, name, changes, movable=None):
     from planner.authoring import revise_observations
-    program = program_input(service, project_id, branch_id, actor, plan, source)
     revised = revise_observations(plan, program, name=name, changes=changes, movable=movable)
-    revised.provenance['calendar_overlay'] = {'source': source, 'changes': changes}
+    revised.provenance['calendar_overlay'] = {'source': source, 'changes': changes, 'movable': movable}
     return revised
+
+
+def imported_draft(plan, program, content):
+    from planner.authoring import import_schedule
+    try:
+        imported = import_schedule(plan, content.encode('utf-8'), program=program)
+    except UnicodeError as error:
+        raise PlannerError('INPUT_INVALID', 'Нужен файл расписания в UTF-8') from error
+    # The editor may only have one page. Give it complete intervals even for a lock-only change.
+    by_id = {a.name:a for a in plan.actions}
+    for row in imported['changes']:
+        if 'insert' in row:
+            row['patch'].setdefault('duration_s', plan.goals.get(row['insert']['goal_id']).duration_s)
+        else:
+            action = by_id[row['action_id']]
+            row['patch'].setdefault('start_s', action.start_s)
+            row['patch'].setdefault('duration_s', action.duration_s)
+    if program and imported['movable'] is None:
+        imported['movable'] = []
+    return imported

@@ -64,15 +64,27 @@ def test_explicitly_restricted_project_catalogue_is_not_expanded_by_queue(rig):
     assert projects.jobs.list() == []
 
 
+def save_manual_program(projects, project, revision):
+    change = {'action_id': 'scan', 'patch': {'start_s': 65.}}
+    item = {'type':'DataProduct', 'name':'Проба', 'format_id':'experiment-system-1.0',
+            'data':{'observations':[{'id':'scan', 'start_s':65.}]},
+            'provenance':{'calendar_overlay':{'source':{'plan':'original'}, 'changes':[change]}}}
+    saved = projects.configure(project, 'work', 'owner', base_revision=revision, entity=item)
+    assert saved['status'] == 'accepted', saved
+    return saved['revision']
+
+
 def test_analysis_pins_two_project_runs_across_edits_and_replays(preparation):
     import json
     from planner.domain import ArtifactRef
-    service, project, _, produce = preparation
-    first, a = produce(extra="entities[0]['data'].update(width_m=1.25, payload_refs={'notes':'author'})")
+    service, project, initial, produce = preparation
+    head = save_manual_program(service.projects, project, initial['base_revision'])
+    first, a = produce(extra="entities[0]['data'].update(width_m=1.25, payload_refs={'notes':'author'})", base_revision=head)
     ws, b = produce(extra="entities[0]['data']['width_m'] = 1.75")
     assert first['base_revision'] != ws['base_revision']
     selected = {name: dict(job_id=job, revision=state['base_revision'], step='project', variant=None)
                 for name, state, job in [('small', first, a), ('wide', ws, b)]}
+    selected['draft'] = dict(manual_schedule='Проба', revision=ws['base_revision'])
     code = '''import json
 from pathlib import Path
 from planner.client.script import read_result
@@ -81,7 +93,9 @@ def width(name):
     if name == 'small':
         assert data['payload_refs']['notes'] == 'author'
     return data['width_m']
-Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('small')}))
+draft = read_result('draft')['manual_schedule']
+Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('small'),
+    'start_s':draft['data']['observations'][0]['start_s']}))
 '''
     updated = service.save(project, 'owner', ws['id'], version=ws['version'], changes={'compare.py':code},
                            request_key='save-analysis')
@@ -130,8 +144,9 @@ Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('s
     service.projects.set_member(project, 'owner', 'analyst', **permit)
     service.projects.fork(project, accepted['revision'], 'analysis', 'analyst')
     personal = service.create(project, 'analysis', 'analyst', revision=accepted['revision'], graph_name='')
+    selections = selected | {'draft':dict(manual_schedule='Проба', revision=accepted['revision'])}
     copy = service.apply_script(project, 'analyst', personal['id'], version=1, base_revision=accepted['revision'],
-        name='copy', configuration=config | {'files':['main.py'], 'entrypoint':'main.py'}, request_key='copy')
+        name='copy', configuration=config | {'files':['main.py'], 'entrypoint':'main.py', 'results':selections}, request_key='copy')
     assert copy['status'] == 'accepted', copy
     service.projects.set_member(project, 'owner', 'analyst', read_paths=['/items/copy'], write_paths=['/items/copy'], **permit)
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
@@ -142,7 +157,42 @@ Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('s
     assert len(jobs.list()) == 3
     produce.execute(receipt['job_id'])
     answer = service.job(project, 'owner', ws['id'], receipt['job_id'], result=True)
-    assert answer['analysis_report'] == {'difference_m': .5}
+    assert answer['analysis_report'] == {'difference_m': .5, 'start_s':65.}
+
+
+def test_analysis_reads_manual_program_before_check_only_from_selected_branch(rig):
+    import json
+    from planner.domain import ArtifactRef
+    projects, service, project, ws, config = rig
+    head = save_manual_program(projects, project, ws['base_revision'])
+    page = service.script_inputs(project, 'owner', ws['id'])
+    assert page['runs'] == []
+    draft, = page['manual_schedules']
+    selected = {'manual_schedule':'Проба', 'revision':head}
+    assert draft['title'] == 'Проба' and selected.items() <= draft.items()
+    def apply(actor, workspace, version, selection, key):
+        return service.apply_script(project, actor, workspace, version=version, base_revision=head,
+            name='comparison', configuration=config | {'results':{'draft':selection}}, request_key=key)
+    for key, invalid in [('stale', {'revision':ws['base_revision']}), ('unknown', {'manual_schedule':'other'})]:
+        with pytest.raises(PlannerError, match='SCRIPT_INPUT_FORBIDDEN'):
+            apply('owner', ws['id'], ws['version'], selected | invalid, key)
+    projects.set_member(project, 'owner', 'analyst', role='editor')
+    projects.fork(project, head, 'trial', 'analyst')
+    other = service.create(project, 'trial', 'analyst', revision=head, graph_name='')
+    projects.set_member(project, 'owner', 'analyst', role='editor',
+                        read_paths=['/items/comparison'], write_paths=['/items/comparison'])
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        service.script_inputs(project, 'analyst', other['id'])
+    with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
+        apply('analyst', other['id'], other['version'], selected, 'limited')
+    accepted = apply('owner', ws['id'], ws['version'], selected, 'apply')
+    assert accepted['status'] == 'accepted', accepted
+    items = projects.read(project, 'work', 'owner')['project']['items']
+    program = items['comparison']
+    assert program['provenance']['results']['draft'] == dict(selected, payloads=[])
+    ref = ArtifactRef.from_dict(program['data']['inputs']['draft'])
+    assert json.loads(projects.store.read_artifact(project, ref)) == {'manual_schedule':items['Проба']}
+    assert service.script_inputs(project, 'owner', ws['id'])['runs'] == []
 
 
 def test_binary_files_pinned_at_apply_and_reusable_from_worker(preparation, tmp_path, monkeypatch):

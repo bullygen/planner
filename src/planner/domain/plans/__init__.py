@@ -78,18 +78,117 @@ def clone_search_intent(intent):
     return lean.clone()
 
 
+def validate_calendar_changes(name, changes):
+    from math import isfinite
+    if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(changes, list) or len(changes) > 10000:
+        raise PlannerError('INPUT_INVALID', 'Укажите название расписания и до 10 000 календарных правок')
+    seen = set()
+    for change in changes:
+        if (not isinstance(change, dict) or set(change) - {'insert'} != {'action_id', 'patch'}
+                or not isinstance(change['action_id'], str) or change['action_id'] in seen or not isinstance(change['patch'], dict)
+                or not change['patch'] or set(change['patch']) - {'start_s', 'duration_s', 'locked'}
+                or ('locked' in change['patch'] and change['patch']['locked'] is not True)
+                or not all(type(v) in (float, int) and abs(v) <= 1.7976931348623157e308 and isfinite(v) for k, v in change['patch'].items() if k != 'locked')
+                or change['patch'].get('duration_s', 1) <= 0):
+            raise PlannerError('INPUT_INVALID', 'Правка содержит ID, начало или положительную длительность в секундах')
+        seen.add(change['action_id'])
+        if 'insert' in change:
+            slot = change['insert']
+            if (not isinstance(slot, dict) or set(slot) != {'goal_id'} or not isinstance(slot['goal_id'], str)
+                    or not change['action_id'].strip() or len(change['action_id']) > 200 or 'start_s' not in change['patch']):
+                raise PlannerError('INPUT_INVALID', 'Укажите цель, имя нового действия и начальное время')
+
+
+def repeat_constraints(rules, source, target, predicates):
+    """Extend per-goal rules, preserving each original precedence pair."""
+    for index, rule in enumerate(list(rules)):
+        if hasattr(rule, 'to_dict'):
+            rules[index] = rule = rule.to_dict()
+        expression = rule['expression']
+        if source in expression.get('goal_ids', []):
+            expression['goal_ids'].append(target)
+        if expression['kind'] != 'precedence' or source not in (expression['before'], expression['after']):
+            continue
+        copy = deepcopy(rule)
+        copy['name'] = f"{rule.get('name', index)} ({target})"
+        copy['expression']['before' if expression['before'] == source else 'after'] = target
+        rules.append(copy)
+        for names in predicates.values():
+            if rule.get('name') in names:
+                names[names.index(rule['name'])] = copy['name']
+
+
+def protected_actions(schedule):
+    config = schedule.scenario.config
+    fixed = config.get('locked_actions', [])
+    locked = {row.get('name') for row in fixed}
+    goals = {row.get('goal_id') for row in fixed}
+    return locked | {a.name for a in schedule.actions if a.locked or a.goal_id in goals
+                     or a.start_s < config.get('past_until_s', 0.)}
+
+
+def available_goals(schedule):
+    """Offer unplaced goals and ordinary scientific scans that can be repeated independently."""
+    if 'system_program' in schedule.scenario.provenance or 'system_program' in schedule.provenance:
+        return {}
+    config = schedule.scenario.config
+    occupied = {a.goal_id for a in schedule.actions}
+    protected = {key for block in schedule.blocks for key in block.goal_map.values()}
+    protected.update(row.get('goal_id') for row in config.get('locked_actions', []))
+    locked = protected_actions(schedule)
+    protected.update(a.goal_id for a in schedule.actions if a.name in locked or a.block_id is not None
+                     or a.parameters.get('generated_transition') or a.parameters.get('generated_idle_hold'))
+    for rule in config.get('constraints', []):
+        expression = (rule.to_dict() if hasattr(rule, 'to_dict') else rule)['expression']
+        if expression['kind'] not in ('formula', 'suitability', 'precedence', 'antenna_visit'):
+            protected.update(occupied.intersection(expression.get('goal_ids', occupied)))
+    return {g.name: g for g in schedule.goals.get_items() if g.name not in protected
+            and not g.parameters.get('generated_transition') and not g.parameters.get('generated_idle_hold')
+            and (g.name not in occupied or g.kind == 'science_scan')}
+
+
 def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str) -> ScheduleCandidate:
     """Создать новую версию; locked/past нельзя изменять даже через JSON редактор."""
     edited = schedule.clone()
     by_id = {action.name: action for action in edited.actions}
     past = schedule.scenario.config.get("past_until_s", 0.0)
+    locked = protected_actions(schedule)
+    available = {}
+    if any('insert' in c for c in changes):
+        validate_calendar_changes(name, changes)
+        available = available_goals(edited)
+        occupied = {a.goal_id for a in edited.actions}
     for change in changes:
         action = by_id.get(change["action_id"])
+        patch = change["patch"]
+        if 'insert' in change:
+            goal = available.get(change['insert']['goal_id'])
+            key = change['action_id']
+            if action is not None or not goal or (key in edited.goals.items and key != goal.name):
+                raise PlannerError('INPUT_INVALID', 'Выберите доступную цель и новое имя действия')
+            if patch['start_s'] < past or key in locked:
+                raise PlannerError('LOCKED_PLAN', 'Прошедшее время закрыто для вставки')
+            if goal.name in occupied:
+                if key == goal.name:
+                    raise PlannerError('INPUT_INVALID', 'Повторному наблюдению нужно новое имя')
+                source = goal.name
+                goal = goal.clone()
+                goal.name = key
+                goal.parameters = rebind_goal_parameters(goal.parameters, {source:key}, edited.scenario)
+                repeat_constraints(edited.scenario.config.get('constraints', []), source, key,
+                                   goal.parameters.get('predicates', {}))
+                edited.goals.add(goal)
+            else:
+                del available[goal.name]
+            action = Action(name=change['action_id'], goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
+                            resources=goal.resources, parameters=deepcopy(goal.parameters), start_s=patch['start_s'],
+                            duration_s=patch.get('duration_s', goal.duration_s), locked=patch.get('locked', False))
+            by_id[action.name] = action
+            continue
         if action is None:
             raise PlannerError("ACTION_NOT_FOUND", "Действие не найдено")
-        if action.locked or action.start_s < past:
+        if action.name in locked:
             raise PlannerError("LOCKED_PLAN", "Зафиксированное действие или прошлое менять нельзя")
-        patch = change["patch"]
         allowed = {"start_s", "duration_s", "target_id", "resources", "parameters", "kind"}
         if patch.get('locked') is True:
             allowed.add('locked')

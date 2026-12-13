@@ -162,11 +162,30 @@ class JobHandle:
         params = {'step': step, 'variant': variant, 'start_s': start_s, 'end_s': end_s, 'offset': offset, 'limit': limit}
         page = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/calendar',
                                     params={k:v for k,v in params.items() if v is not None})
+        self._verify_source(page,step,variant)
+        return page
+
+    def _verify_source(self, page, step, variant):
         source = page.get('source', {})
         if (source.get('revision') != self.revision or source.get('job') != self.job_id
                 or source.get('step') != step or source.get('variant') != variant):
             raise RemoteError('REMOTE_REVISION_MISMATCH', 'Расписание не совпадает с выбранным выходом')
-        return page
+
+    def export_schedule(self, branch_id, *, step=None, variant=None, changes=(), movable=None) -> bytes:
+        """Return the whole selected schedule as JSON, including any supplied draft edits."""
+        reply = self.client._request('POST', '/jobs/' + _identifier(self.job_id) + '/calendar/file',
+            body=dict(branch=branch_id, step=step, variant=variant, changes=list(changes), movable=movable))
+        self._verify_source(reply,step,variant)
+        return reply['content'].encode('utf-8')
+
+    def import_schedule(self, branch_id, base_revision, name, content: bytes, *, step=None, variant=None, request_key=None):
+        """Create a branch revision based on this job. The server verifies the schedule against its own inputs."""
+        from planner.domain.plans.exchange import MAX_SCHEDULE_BYTES
+        if not isinstance(content, bytes) or len(content) > MAX_SCHEDULE_BYTES:
+            raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен файл расписания JSON до 4 МиБ')
+        return self.client._request('POST', '/branches/' + _identifier(branch_id) + '/calendar',
+            body=dict(base_revision=base_revision, job=self.job_id, step=step, variant=variant,
+                      name=name, content=content.decode('utf-8')), request_key=_request_key(request_key))
 
     def read_value(self, path, *, step=None):
         """Read one recorded scalar and its publication identity without rerunning the model."""
