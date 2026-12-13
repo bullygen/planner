@@ -60,8 +60,11 @@ def calibration(material, name, values, *, limits=None, choices=None, assumption
 
 
 def _quantity(number, unit):
-    if unit == "1" or number is None:
+    # Astropy would turn an integer count with a physical unit into a float.
+    if unit == "1" and type(number) in (int, float):
         return repr(number)
+    if type(number) is not float:
+        raise TypeError("Keep the original numeric type in the full record")
     parsed = u.Unit(unit)
     symbol = "u." + unit if unit.isidentifier() and getattr(u, unit, None) == parsed else f"u.Unit({unit!r})"
     return f"{number!r} * {symbol}"
@@ -81,39 +84,26 @@ def calibration_source(registry, material, indent):
     }
     if not isinstance(identity, str) or not isinstance(rows, list) or not rows:
         return None
-    if not all(
-        isinstance(row, dict)
-        and physical <= row.keys()
-        and isinstance(row.get("unit"), str)
-        and isinstance(row["model_assumptions"], list)
-        for row in rows
-    ):
-        return None
-    keys = [r["parameter_id"] for r in rows]
-    if not all(isinstance(key, str) for key in keys) or len(set(keys)) != len(keys):
-        return None
-    if any(row["value"] is not None and type(row["value"]) not in (int, float) for row in rows):
-        return None
-    if any(
-        row["parameter_bounds"] is not None
-        and (
-            not isinstance(row["parameter_bounds"], list)
-            or any(
-                type(v) not in (int, float) or type(v) is int and row["unit"] != "1"
-                for v in row["parameter_bounds"]
-            )
-        )
-        for row in rows
-    ):
-        return None
-    try:
-        expressions = [_quantity(row["value"], row["unit"]) for row in rows]
-    except (ValueError, TypeError):
-        return None
-    # Preserve the numeric type of a stored count. Counts without a unit keep their native literal.
-    if any(type(r["value"]) is int and r["unit"] != "1" for r in rows):
-        return None
-    headers = [{k: v for k, v in row.items() if k not in physical} for row in rows]
+    values, limits, headers = {}, {}, []
+    for row in rows:
+        if not isinstance(row, dict) or not physical <= row.keys():
+            return None
+        key, unit = row["parameter_id"], row.get("unit")
+        if not isinstance(key, str) or key in values or not isinstance(unit, str):
+            return None
+        if not isinstance(row["model_assumptions"], list):
+            return None
+        value, bounds = row["value"], row["parameter_bounds"]
+        try:
+            values[key] = "None" if value is None else _quantity(value, unit)
+            if bounds is not None:
+                if not isinstance(bounds, list):
+                    return None
+                limits[key] = "[" + ", ".join(_quantity(v, unit) for v in bounds) + "]"
+        except (ValueError, TypeError):
+            return None
+        headers.append({k: v for k, v in row.items() if k not in physical})
+    keys = values.keys()
     qualifiers = {}
     if all(isinstance(header.get("calibration_status"), str) for header in headers):
         statuses = [header.pop("calibration_status") for header in headers]
@@ -137,18 +127,11 @@ def calibration_source(registry, material, indent):
     tab = " " * (indent + 4)
     lines = ["world.calibration(", tab + f"name={name!r},"]
     lines.extend(tab + f"{key}={value!r}," for key, value in qualifiers.items())
-    lines.append(tab + "values={")
-    lines.extend(tab + "    " + f"{key!r}: {expression}," for key, expression in zip(keys, expressions))
-    lines.append(tab + "},")
-    limits = {
-        r["parameter_id"]: "[" + ", ".join(_quantity(v, r["unit"]) for v in r["parameter_bounds"]) + "]"
-        for r in rows
-        if r["parameter_bounds"] is not None
-    }
-    if limits:
-        lines.extend(
-            [tab + "limits={", *(tab + "    " + f"{k!r}: {v}," for k, v in limits.items()), tab + "},"]
-        )
+    for argument, entries in (("values", values), ("limits", limits)):
+        if entries:
+            lines.append(tab + argument + "={")
+            lines.extend(tab + "    " + f"{k!r}: {v}," for k, v in entries.items())
+            lines.append(tab + "},")
     for arg, key in (("choices", "allowed_values"), ("unknown", "unknown_reason")):
         fields = {r["parameter_id"]: r[key] for r in rows if r[key] is not None}
         if fields:
@@ -166,8 +149,7 @@ def _screen_faces(config):
     return config.get('soap_payload', {}).get('geometry', {}).get('polygons', {}).get('parameters', [])
 
 
-def screen(state, configuration, *, authored):
-    """Use each screen section's dimensions for its geometric area unless the face has its own area."""
+def _screen_geometry(state, configuration):
     if not isinstance(state, dict) or not {'width_m', 'height_m', 'right_polygon_index'} <= state.keys():
         return None
     faces = _screen_faces(configuration)
@@ -182,8 +164,16 @@ def screen(state, configuration, *, authored):
         if type(value) not in (int, float) or not isfinite(value) or value <= 0:
             return None
         dimensions[key] = value
-    area = dimensions['width_m'] * dimensions['height_m']
-    for i in (0, right):
+    return dimensions, dimensions['width_m'] * dimensions['height_m'], faces
+
+
+def screen(state, configuration, *, authored):
+    """Use each screen section's dimensions for its geometric area unless the face has its own area."""
+    geometry = _screen_geometry(state, configuration)
+    if geometry is None:
+        return None
+    dimensions, area, faces = geometry
+    for i in (0, state['right_polygon_index']):
         face = faces[i]
         if authored:
             face.setdefault('area', area)
@@ -202,16 +192,14 @@ def apply_screen_dimensions(original, edited):
     keys = ('width_m', 'height_m')
     if not all(key in before for key in keys) or all(before[key] == after.get(key) for key in keys):
         return edited
-    old_config = original.get('scenario', {}).get('config', {})
-    old_faces = _screen_faces(old_config)
-    old = screen(before, deepcopy(old_config), authored=False)
+    old = _screen_geometry(before, original.get('scenario', {}).get('config', {}))
     if old is None:
         return edited
     result = deepcopy(edited)
     config = result['scenario']['config']
     faces = _screen_faces(config)
-    area = old['width_m'] * old['height_m']
-    for index in (0, old['right_polygon_index']):
+    _, area, old_faces = old
+    for index in (0, before['right_polygon_index']):
         if index < len(faces) and old_faces[index].get('area') == area and faces[index].get('area') == area:
             del faces[index]['area']
     if screen(after, config, authored=True) is None:

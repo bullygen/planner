@@ -48,6 +48,24 @@ def test_world_program_can_be_run_and_edited(tmp_path, dish):
     assert executed.project.get_item(model.name).goals['later'].duration_s == 5
 
 
+def test_calibration_limits_preserve_unfinished_measurements(tmp_path, dish):
+    model = dish.get_item('spacecraft-demo').to_dict()
+    world = dish.get_item('radiometer-world').to_dict()
+    models = {model['name']: model}
+    registry = model['scenario']['config']['science']['radiometer']['parameter_registry']
+    sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
+    sefd.update(value=None, unknown_reason='Pending', parameter_bounds=[0.1, 0.2])
+    for unit in ('unrecognizedunit', 'Jy'):
+        sefd['unit'] = unit
+        rendered = render_world(world, models, explicit_models=True)
+        code, inputs = rendered['source_text'], rendered['physical_inputs']
+        assert ('world.calibration(' in code) == (unit == 'Jy')
+        assert bool(inputs.get('calibrations')) == (unit == 'Jy')
+        assert read_world_source(code, world, models, physical_inputs=inputs)['models'] == {}
+        live = execute_world(tmp_path, code, inputs)
+        assert live.project.get_item(model['name']).to_dict() == model
+
+
 def test_series_keeps_individual_exposures_and_selects_one_model():
     from tests.fixtures.antenna import demo_intent
 
@@ -199,6 +217,9 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
 
 def test_changed_screen_dimensions_recalculate_only_geometric_areas():
     from planner.world_source import apply_screen_dimensions
+    from planner.plugins.experiment.world.measurements import screen
+
+    assert screen(None, {'soap_payload': None}, authored=False) is None
 
     original = {
         'provenance': {'screen': {'width_m': 1.6, 'height_m': 2.0, 'right_polygon_index': 1}},
@@ -208,7 +229,10 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
     }
     edited = deepcopy(original)
     edited['provenance']['screen']['width_m'] = 1.75
-    result = apply_screen_dimensions(original, edited)
+    with patch('planner.plugins.experiment.world.measurements.deepcopy', wraps=deepcopy) as copy:
+        result = apply_screen_dimensions(original, edited)
+        assert all(call.args[0] is not original['scenario']['config'] for call in copy.call_args_list)
+    assert original['scenario'] == edited['scenario']
     geometry = result['scenario']['config']['soap_payload']['geometry']
     assert [face['area'] for face in geometry['polygons']['parameters']] == [3.5, 3.1, 6.0]
     edited['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] = 3.0

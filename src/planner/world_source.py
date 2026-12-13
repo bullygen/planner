@@ -163,10 +163,10 @@ class _SharedFields:
 def _model_fields(item, *, legacy=False):
     """Keep editable measurements in Python and bind their supporting records to the named model."""
     fields = deepcopy(item)
-    _entity_defaults(fields)
     groups = fields.pop('goals', {})
     goals = groups.pop('items', {})
     if fields.get('type') != 'ExperimentIntent':
+        _entity_defaults(fields)
         fields['goals'] = {**groups, 'items':{}}
         return fields, goals, {}
     scenario = fields.pop('scenario')
