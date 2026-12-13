@@ -192,7 +192,7 @@ def test_dataset_restore_rechecks_nested_contract_and_applies_l1_block_start(inp
     from planner.domain.block_decisions import prepare_block_starts
     from planner.plugins.training.core.storage import publish_json
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
     planner, make = input_factory
     intent, _ = make()
     if moved: block_move(intent, 4.)
@@ -214,7 +214,7 @@ def test_dataset_restore_rechecks_nested_contract_and_applies_l1_block_start(inp
 def test_invalid_l1_block_placement_survives_restoration_as_negative_example(input_factory):
     from planner.plugins.training.core.storage import publish_json
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
     planner, make = input_factory
     intent, _ = make()
     block_move(intent, 20.)
@@ -247,7 +247,7 @@ def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, m
     from planner.domain.block_decisions import prepare_block_starts
     from planner.plugins.training.core.storage import by_role, iter_records, read_json
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
     from planner.plugins.training.graph_transformer.workflow import aggregation
     data = teacher_fixture
     block_move(data.intent, 4.)

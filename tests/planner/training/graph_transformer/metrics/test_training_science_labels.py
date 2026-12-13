@@ -8,7 +8,7 @@ from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError
 from planner.plugins.science.label_sources import declare
 from planner.plugins.training.core.storage import read_json
-from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
 from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
 from planner.plugins.training.graph_transformer.metrics.science_labels import metadata, summarize
 from planner.storage.payloads import hydrate

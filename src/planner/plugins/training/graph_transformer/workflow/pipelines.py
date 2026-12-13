@@ -29,7 +29,7 @@ def stage_options(section, value):
         raise PlannerError("TRAINING_PIPELINE_CONFIG_INVALID",
                            f"{section}: неизвестные поля {sorted(unknown)}, отсутствуют {sorted(missing)}")
     if section == 'selection':
-        from planner.plugins.training.graph_transformer.data.sampling import validate_mix
+        from planner.plugins.training.graph_transformer.data.batches.sampling import validate_mix
         validate_mix(value.get('sampling_mix'))
     if section == 'generation':
         from planner.plugins.training.graph_transformer.data.version_policy import validate_policy

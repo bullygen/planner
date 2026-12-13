@@ -34,7 +34,7 @@ def test_volume_is_exact_configuration_arithmetic_without_enumerating_instances(
 @pytest.mark.parametrize('field', ['max_instances', 'instances', 'seed'])
 @pytest.mark.parametrize('value', [True, 1.5, '2', None, -1])
 def test_noninteger_or_negative_counts_are_rejected_before_generator(input_factory, monkeypatch, field, value):
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     planner, _ = input_factory
     config = configuration()
     if field == 'max_instances': config[field] = value

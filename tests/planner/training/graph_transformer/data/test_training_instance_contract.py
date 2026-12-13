@@ -315,7 +315,7 @@ def test_duplicate_or_missing_training_provider_is_explicit():
 
 
 def test_generator_uses_explicit_prototype_without_example_factory(input_factory, monkeypatch):
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     planner, make = input_factory
     intent, _ = make()
     original = intent.to_dict()
@@ -334,7 +334,7 @@ def test_generator_uses_explicit_prototype_without_example_factory(input_factory
 def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(input_factory, monkeypatch):
     from copy import deepcopy
 
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     planner, make = input_factory
     intent, _ = make()
     intent.scenario.config['fixture_parameter'] = 0.

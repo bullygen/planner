@@ -7,7 +7,7 @@ import pytest
 from planner.domain import ScheduleCandidate, TeacherPlans
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records, publish_json, publish_records
-from planner.plugins.training.graph_transformer.data import production as dataset
+from planner.plugins.training.graph_transformer.data.batches import production as dataset
 from planner.plugins.training.graph_transformer.inference import engine as inference
 from planner.plugins.training.graph_transformer.learning import optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning

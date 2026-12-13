@@ -15,6 +15,7 @@ import numpy as np
 
 from planner.domain import DatasetManifest
 from planner.errors import PlannerError
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
@@ -23,7 +24,7 @@ from planner.plugins.training.core.storage import (
     read_json,
     require_storage,
 )
-from planner.plugins.training.graph_transformer.data.production import control_progress, restore_plan
+from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
 from planner.plugins.training.graph_transformer.environment.masks import hard_mask
 from planner.plugins.training.graph_transformer.model.graph import (
     FEATURE_SCHEMA,

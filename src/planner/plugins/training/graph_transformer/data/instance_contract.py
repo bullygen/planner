@@ -206,3 +206,27 @@ def restore_intent(instance):
     value = deepcopy(instance['intent'])
     value['goals']['items'] = {goal['name']: deepcopy(goal) for goal in instance['goals']}
     return ExperimentIntent.from_dict(value)
+
+
+def restore_plan(planner, record):
+    """Собрать plan из одного общего instance; status не удостоверяется сохранённым JSON."""
+    from planner.domain import Action, ObservationGoal, ScheduleCandidate
+    from planner.plugins.training.graph_transformer.environment.teachers import check_plan
+    instance = read_instance(planner, record['instance_ref'])
+    intent = restore_intent(instance)
+    from planner.domain.block_decisions import prepare_block_candidate
+    intent, rejected = prepare_block_candidate(intent)
+    goals = type(intent.goals).from_dict(intent.goals.to_dict())
+    for data in record.get("extra_goals", []):
+        goals.add(ObservationGoal.from_dict(data))
+    plan = ScheduleCandidate(name="dataset-" + record["plan_id"][:20], scenario=intent.scenario.clone(), goals=goals,
+                             blocks=[block.clone() for block in intent.blocks],
+                             actions=[Action.from_dict(a) for a in record["actions"]], diagnostics=record.get("diagnostics", {}))
+    checked = check_plan(planner, plan)
+    if rejected is not None:
+        # Отрицательный teacher record остаётся записью с исходными действиями;
+        # невозможное решение L1 не исчезает при последующем структурном check.
+        checked.status, checked.checked_hash = 'INFEASIBLE', None
+        checked.violations.extend(v.clone() for v in rejected.violations)
+        checked.diagnostics.update(rejected.diagnostics)
+    return instance, intent, checked

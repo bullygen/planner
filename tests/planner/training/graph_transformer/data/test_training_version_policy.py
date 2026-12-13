@@ -7,7 +7,7 @@ import pytest
 from planner.domain import ScenarioGeneratorConfig
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
-from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
 
 from planner.plugins.training.graph_transformer.data.version_policy import VersionGate, capture_policy
@@ -79,7 +79,7 @@ def test_saved_l3_from_other_version_is_rejected_before_l4(ready_evaluation):
 
 def test_policy_and_mix_reach_actual_episode_builder_and_keep_negative_label(ready_evaluation, monkeypatch):
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data.production import select_simulation_batch
+    from planner.plugins.training.graph_transformer.data.batches.production import select_simulation_batch
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', episode_record)
     policy = fixture_policy(data)
@@ -102,7 +102,7 @@ def test_policy_and_mix_reach_actual_episode_builder_and_keep_negative_label(rea
 
 
 def test_nested_rollout_gate_stops_unpinned_engine_before_invocation(ready_evaluation):
-    from planner.plugins.training.graph_transformer.data.production import restore_plan
+    from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
     from planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
     data = ready_evaluation
     policy = fixture_policy(data)

@@ -15,9 +15,9 @@ from planner.plugins.training.core.storage import (
     publish_records,
     read_json,
 )
-from planner.plugins.training.graph_transformer.data.production import (
+from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
+from planner.plugins.training.graph_transformer.data.batches.production import (
     perturb_plans,
-    restore_plan,
     solve_teacher,
 )
 
@@ -51,7 +51,7 @@ class ReadyTeacher:
 
 @pytest.fixture
 def teacher_fixture(input_factory, monkeypatch):
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     planner, make = input_factory
     intent, record = make()
     engine = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)

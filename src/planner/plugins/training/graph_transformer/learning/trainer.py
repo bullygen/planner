@@ -16,9 +16,9 @@ from torch.nn import functional as F
 from planner.runtime.provenance import software_manifest
 from planner.domain import TrainingRun
 from planner.errors import PlannerError
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, publish_json, read_json, require_storage
 from planner.plugins.training.graph_transformer.data.episodes import unpack_masks
-from planner.plugins.training.graph_transformer.data.production import control_progress
 from planner.plugins.training.graph_transformer.learning import checkpoints
 from planner.plugins.training.graph_transformer.learning.optimization import (
     GradientBatch,

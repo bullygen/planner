@@ -1,9 +1,9 @@
 """Training §30: явные критерии отбора, без предметной физики и научных labels."""
 
-import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.plugins.training.graph_transformer.workflow.selection.criteria import finite, validate_criteria
 
 
 def comparable_heads(entries):
@@ -50,16 +50,14 @@ def selection_configuration(configuration, entries):
     sources, excluded = comparable_heads(entries)
     thresholds = config.get('variance_thresholds', {})
     if (not isinstance(thresholds, dict) or any(head not in sources for head in thresholds)
-            or any(type(value) not in (int, float) or value < 0 or not math.isfinite(value) for value in thresholds.values())):
+            or any(not finite(value, minimum=0) for value in thresholds.values())):
         raise PlannerError('AGGREGATION_CONFIG_INVALID', 'Variance thresholds требуют сравнимые обученные heads и конечные неотрицательные числа')
     if 'high_uncertainty' in priorities and (len(entries) < 2 or not thresholds):
         raise PlannerError('ENSEMBLE_REQUIRED', 'Ensemble variance требует минимум две модели и явные thresholds')
     if 'model_disagreement' in priorities and len(entries) < 2:
         raise PlannerError('ENSEMBLE_REQUIRED', 'Межмодельное расхождение требует минимум две модели')
     boundary = config.get('window_boundary_s')
-    if ('window_boundary_s' in config or 'window_boundary' in priorities) and (
-            type(boundary) not in (int, float) or boundary < 0 or not math.isfinite(boundary)):
+    if ('window_boundary_s' in config or 'window_boundary' in priorities) and not finite(boundary, minimum=0):
         raise PlannerError('AGGREGATION_CONFIG_INVALID', 'Задайте конечный window_boundary_s ≥ 0')
-    from planner.plugins.training.graph_transformer.workflow.active_criteria import validate_criteria
     validate_criteria(config, sources)
     return config, sources, excluded

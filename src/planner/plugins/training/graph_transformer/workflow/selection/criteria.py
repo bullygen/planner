@@ -8,15 +8,12 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter
+from planner.ports.schema import finite_number
 
 
 def finite(value, *, minimum=None, positive=False):
     """Конечный JSON scalar без boolean, переполнений и скрытого округления."""
-    try:
-        return (type(value) in (int, float) and math.isfinite(value)
-                and (minimum is None or value >= minimum) and (not positive or value > 0))
-    except OverflowError:
-        return False
+    return finite_number(value) and (minimum is None or value >= minimum) and (not positive or value > 0)
 
 
 def invalid(message):

@@ -7,7 +7,7 @@ from planner.domain import ScenarioGeneratorConfig
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data.episodes import unpack_masks
-from planner.plugins.training.graph_transformer.data.production import generate_instances
+from planner.plugins.training.graph_transformer.data.batches.production import generate_instances
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -105,7 +105,7 @@ def test_seed_changes_cannot_hide_family_split_leakage(tmp_path):
 
 def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     from planner.domain import DatasetManifest
-    from planner.plugins.training.graph_transformer.data.production import physical_identity
+    from planner.plugins.training.graph_transformer.data.batches.production import physical_identity
     from planner.plugins.training.graph_transformer.workflow.aggregation import (
         validate_aggregation_inputs,
     )

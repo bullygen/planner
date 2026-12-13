@@ -15,7 +15,7 @@ class GenerateTrainingInstances(PlannerOperation):
     OPERATION = "generate_training_instances"
 
     def _generate_training_instances_scenariogeneratorconfig(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.production import generate_instances
+        from planner.plugins.training.graph_transformer.data.batches.production import generate_instances
         return self.keep(generate_instances(self.planner, obj.config["generation"]))
 
 
@@ -24,7 +24,7 @@ class SolveTeacher(PlannerOperation):
     OPERATION = "solve_teacher"
 
     def _solve_teacher_traininginstances(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.production import solve_teacher
+        from planner.plugins.training.graph_transformer.data.batches.production import solve_teacher
         return self.keep(solve_teacher(self.planner, obj, restarts=attributes["restarts"],
                                        physical_checks=attributes.get("physical_checks", False)))
 
@@ -34,7 +34,7 @@ class PerturbPlans(PlannerOperation):
     OPERATION = "perturb_plans"
 
     def _perturb_plans_teacherplans(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.production import perturb_plans
+        from planner.plugins.training.graph_transformer.data.batches.production import perturb_plans
         return self.keep(perturb_plans(self.planner, obj, **attributes))
 
 
@@ -43,7 +43,7 @@ class SelectSimulationBatch(PlannerOperation):
     OPERATION = "select_simulation_batch"
 
     def _select_simulation_batch_teacherplans(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.production import select_simulation_batch
+        from planner.plugins.training.graph_transformer.data.batches.production import select_simulation_batch
         return self.keep(select_simulation_batch(self.planner, obj, **attributes))
 
 
@@ -52,7 +52,7 @@ class SimulateTraining(PlannerOperation):
     OPERATION = "simulate_training"
 
     def _simulate_training_teacherplans(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.rollouts import simulate_batch
+        from planner.plugins.training.graph_transformer.data.batches.rollouts import simulate_batch
         return self.keep(simulate_batch(self.planner, obj, **attributes))
 
 
@@ -61,7 +61,7 @@ class RunScienceGenerator(PlannerOperation):
     OPERATION = 'run_science_generator'
 
     def _run_science_generator_teacherplans(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.data.rollouts import run_science_batch
+        from planner.plugins.training.graph_transformer.data.batches.rollouts import run_science_batch
         return self.keep(run_science_batch(self.planner, obj, **attributes))
 
 

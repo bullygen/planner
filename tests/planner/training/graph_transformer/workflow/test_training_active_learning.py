@@ -56,7 +56,8 @@ def test_invalid_budget_fails_before_weights_teacher_or_publication(tmp_path, mo
     {'selection_priority': ['pareto_improvement']}, {'search': None}, {'variance_thresholds': []},
     {'variance_thresholds': {'duration_s': True}}, {'variance_thresholds': {'duration_s': float('nan')}},
     {'variance_thresholds': {'duration_s': -1.}}, {'variance_thresholds': {'unknown': 1.}},
-    {'window_boundary_s': True}, {'window_boundary_s': float('inf')},
+    {'variance_thresholds': {'duration_s': 10**400}},
+    {'window_boundary_s': True}, {'window_boundary_s': float('inf')}, {'window_boundary_s': 10**400},
     {'selection_priority': ['window_boundary']}])
 def test_invalid_criteria_fail_before_model_load(tmp_path, monkeypatch, change):
     def forbidden(*args, **kwargs): pytest.fail('Invalid criteria reached model loading')

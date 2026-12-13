@@ -178,7 +178,7 @@ def test_sources_survive_manifest_model_and_cannot_merge_different_producers(rea
 
 
 def test_public_stage_rejects_missing_producer_without_negative_training_checkpoint(ready_evaluation, monkeypatch):
-    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
     original = evaluation.invoke
     def invoke(*args, **kwargs):
         result = original(*args, **kwargs)

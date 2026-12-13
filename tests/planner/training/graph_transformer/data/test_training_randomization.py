@@ -10,7 +10,7 @@ from planner.domain import ScheduleCandidate
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import iter_records, publish_json, read_json
-from planner.plugins.training.graph_transformer.data.rollouts import BatchControl
+from planner.plugins.training.graph_transformer.data.batches.rollouts import BatchControl
 from planner.plugins.training.graph_transformer.metrics.rollout_records import RolloutRecorder
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from planner.plugins.twin.uncertainty import assess_ensemble

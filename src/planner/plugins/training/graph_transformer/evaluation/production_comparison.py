@@ -13,6 +13,7 @@ from copy import deepcopy
 from planner.domain import BenchmarkRun, DatasetManifest, ModelRegistryEntry
 from planner.errors import PlannerError
 from planner.runtime.provenance import software_manifest
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json, require_storage
 from planner.storage.local_project_store import atomic_json, digest, safe_path
 
@@ -94,7 +95,6 @@ def run_previous(planner, previous, dataset, records, configuration, directory):
     """Один прогретый прежний bundle; отдельные method checkpoints и raw artifacts."""
     if previous is None:
         return {"status": "not_available", "reason": "no_previous_production_for_role_and_scenario"}
-    from planner.plugins.training.graph_transformer.data.production import control_progress
     from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
     verify_holdouts(planner, previous, dataset, records)
     from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
@@ -152,7 +152,6 @@ def regression_metrics(records, ranking, definitions, configuration, report):
 def _compare_pairs(planner, entry, bundle, dataset, config, limits, directory):
     """Одни входы и порядок запуска для обоих методов каждой роли."""
     from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-    from planner.plugins.training.graph_transformer.data.production import control_progress
     from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
 
     outer = config.get("role") == "l1"

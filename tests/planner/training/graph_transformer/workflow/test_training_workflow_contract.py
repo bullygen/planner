@@ -28,8 +28,8 @@ def configuration():
 @pytest.fixture
 def workflow(tmp_path, monkeypatch):
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data import production as dataset
-    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
     store = ProjectStore(tmp_path / "data")
     project = store.create("workflow")
     source = ScenarioGeneratorConfig(name="fixture-source", config=configuration())
@@ -115,7 +115,7 @@ def test_invalid_late_configuration_fails_before_generation(workflow, section, v
     ('simulate_batch', 'simulate_training', ['simulated', 'evaluated', 'dataset'], 4),
     ('run_science_batch', 'run_science_generator', ['evaluated', 'dataset'], 5)])
 def test_stage_failure_skips_dependents_and_preserves_completed_results(workflow, monkeypatch, function, operation, failed, completed):
-    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
     planner, source, calls = workflow
     def fail(*args, **kwargs):
         raise RuntimeError("fixture simulation failure")

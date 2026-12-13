@@ -14,6 +14,7 @@ import numpy as np
 
 from planner.domain import DatasetManifest, ScheduleCandidate, TeacherPlans
 from planner.errors import PlannerError
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
@@ -22,7 +23,6 @@ from planner.plugins.training.core.storage import (
     read_json,
     require_storage,
 )
-from planner.plugins.training.graph_transformer.data.production import control_progress
 from planner.plugins.training.graph_transformer.environment.teachers import (
     check_plan,
     prepare_teacher,
@@ -56,7 +56,7 @@ def collect_model_plans(planner, instances, entries, configuration):
     supervised = ['gds_imitation_pretrain', 'simulator_value_training', 'pairwise_ranking']
     if any(entry.contract['trained_stages'] != supervised or entry.state in ('RETIRED', 'REJECTED') for entry in entries):
         raise PlannerError('TRAINING_STAGE_ORDER', 'До dataset aggregation нужны последовательно завершённые imitation, value и ranking')
-    from planner.plugins.training.graph_transformer.workflow.active_learning import (
+    from planner.plugins.training.graph_transformer.workflow.selection.learning import (
         selection_configuration,
     )
     config, variance_sources, variance_excluded = selection_configuration(configuration, entries)
@@ -144,7 +144,7 @@ def collect_model_plans(planner, instances, entries, configuration):
                          "window_boundary": margin is not None and boundary is not None and margin <= boundary}
                 criteria = {}
                 if config.get('physical_boundary'):
-                    from planner.plugins.training.graph_transformer.workflow.active_criteria import (
+                    from planner.plugins.training.graph_transformer.workflow.selection.criteria import (
                         boundary_result,
                     )
                     criteria['physical_boundary'] = boundary_result(predictions, config['physical_boundary'], variance_sources)
@@ -184,7 +184,7 @@ def collect_model_plans(planner, instances, entries, configuration):
             control_progress(planner, stage="collect_model_plans", completed=count, total=config["max_instances"])
 
     try:
-        from planner.plugins.training.graph_transformer.workflow.active_evidence import ActiveEvidence
+        from planner.plugins.training.graph_transformer.workflow.selection.evidence import ActiveEvidence
         evidence = ActiveEvidence(planner, database, config, variance_sources)
         bundles = [ModelBundle(planner, entry) for entry in entries]
         original, total = publish_records(planner, "plans-index", records())

@@ -21,7 +21,7 @@ from planner.plugins.training.core.storage import (
     iter_records,
     read_json,
 )
-from planner.plugins.training.graph_transformer.data.production import restore_plan
+from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
 from planner.plugins.training.graph_transformer.environment.runtime import (
     native_calls,
     runtime_scheduler,

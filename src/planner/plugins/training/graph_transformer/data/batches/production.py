@@ -11,8 +11,9 @@ from copy import deepcopy
 import numpy as np
 
 from planner.runtime.provenance import software_manifest
-from planner.domain import ExperimentIntent, ScheduleCandidate, TeacherPlans, TrainingInstances
+from planner.domain import ExperimentIntent, TeacherPlans, TrainingInstances
 from planner.errors import PlannerError
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
@@ -21,7 +22,9 @@ from planner.plugins.training.core.storage import (
     read_json,
     require_storage,
 )
-from planner.plugins.training.graph_transformer.data.instance_contract import physical_identity
+from planner.plugins.training.graph_transformer.data.instance_contract import (
+    build_instance, physical_identity, read_instance, restore_intent, restore_plan,
+)
 from planner.plugins.training.graph_transformer.environment.teachers import (
     check_plan,
     perturbation_generator,
@@ -29,14 +32,6 @@ from planner.plugins.training.graph_transformer.environment.teachers import (
     run_teacher,
 )
 from planner.storage.local_project_store import atomic_json, digest
-
-
-def control_progress(planner, **progress):
-    """Cooperative cancellation и обновление durable job progress между записями."""
-    if planner.control:
-        planner.control()
-    if planner.progress:
-        planner.progress(progress)
 
 
 def generate_instances(planner, configuration):
@@ -84,9 +79,6 @@ def generate_instances(planner, configuration):
                     raise PlannerError("TRAINING_INSTANCE_DUPLICATE", "Повтор instance_id")
                 seen.add(instance_id)
                 intent.name = "instance-" + instance_id[:20]
-                from planner.plugins.training.graph_transformer.data.instance_contract import (
-                    build_instance,
-                )
                 from planner.plugins.training.graph_transformer.environment.registry import (
                     training_domain,
                 )
@@ -126,10 +118,6 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
         """Result cache находится внутри данного run и зависит от software manifest."""
         nonlocal count
         for row in iter_records(planner, reference):
-            from planner.plugins.training.graph_transformer.data.instance_contract import (
-                read_instance,
-                restore_intent,
-            )
             instance = read_instance(planner, row['reference'])
             original = restore_intent(instance)
             gate.adapter(original.scenario.scenario, training_domain(original.scenario.scenario, plugins=planner.registry.application_plugins()))
@@ -175,33 +163,6 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
     return TeacherPlans(name="teacher-plans", instances_ref=reference, artifacts=[plans_ref],
                         configuration={"teacher_restarts": restarts, "physical_checks": physical_checks, 'version_policy': gate.policy},
                         provenance={"plan_count": count})
-
-
-def restore_plan(planner, record):
-    """Собрать plan из одного общего instance; status не удостоверяется сохранённым JSON."""
-    from planner.domain import Action, ObservationGoal
-    from planner.plugins.training.graph_transformer.data.instance_contract import (
-        read_instance,
-        restore_intent,
-    )
-    instance = read_instance(planner, record['instance_ref'])
-    intent = restore_intent(instance)
-    from planner.domain.block_decisions import prepare_block_candidate
-    intent, rejected = prepare_block_candidate(intent)
-    goals = type(intent.goals).from_dict(intent.goals.to_dict())
-    for data in record.get("extra_goals", []):
-        goals.add(ObservationGoal.from_dict(data))
-    plan = ScheduleCandidate(name="dataset-" + record["plan_id"][:20], scenario=intent.scenario.clone(), goals=goals,
-                             blocks=[block.clone() for block in intent.blocks],
-                             actions=[Action.from_dict(a) for a in record["actions"]], diagnostics=record.get("diagnostics", {}))
-    checked = check_plan(planner, plan)
-    if rejected is not None:
-        # Отрицательный teacher record остаётся записью с исходными действиями;
-        # невозможное решение L1 не исчезает при последующем структурном check.
-        checked.status, checked.checked_hash = 'INFEASIBLE', None
-        checked.violations.extend(v.clone() for v in rejected.violations)
-        checked.diagnostics.update(rejected.diagnostics)
-    return instance, intent, checked
 
 
 def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
@@ -269,7 +230,7 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
 
 def select_simulation_batch(planner, teachers, *, max_rollouts, per_instance, sampling_mix=None):
     """Отбор episodes и L3 по источникам; без mix все планы остаются в dataset."""
-    from planner.plugins.training.graph_transformer.data.sampling import (
+    from planner.plugins.training.graph_transformer.data.batches.sampling import (
         choose,
         counters,
         validate_mix,

@@ -8,8 +8,8 @@ import numpy as np
 from pymoo.operators.survival.rank_and_crowding.metrics import calc_crowding_distance
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
+from planner.plugins.training.core import control_progress
 from planner.errors import PlannerError
-from planner.plugins.training.graph_transformer.data.production import control_progress
 from planner.plugins.training.graph_transformer.environment.teachers import (
     prepare_teacher,
     run_teacher,

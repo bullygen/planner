@@ -313,9 +313,9 @@ assert scaling['scale'] == [5., 1.]
 | `1526_TRAINING_EPISODE_SOURCE_MISMATCH` | Соответствие входа, плана, seed и физических меток |
 | `0246_DATASET_MANIFEST_MISMATCH` | Неизменность сохранённого паспорта |
 
-Исходные определения: [производство задач и планов](../../../src/planner/plugins/training/graph_transformer/data/production.py),
+Исходные определения: [производство задач и планов](../../../src/planner/plugins/training/graph_transformer/data/batches/production.py),
 [эпизоды и сравнения](../../../src/planner/plugins/training/graph_transformer/data/episodes.py),
-[расчёты L3/L4](../../../src/planner/plugins/training/graph_transformer/data/rollouts.py),
+[расчёты L3/L4](../../../src/planner/plugins/training/graph_transformer/data/batches/rollouts.py),
 [паспорт набора](../../../src/planner/plugins/training/graph_transformer/data/manifests.py)
 и [последовательности операций](../../../src/planner/plugins/training/graph_transformer/workflow/pipelines.py).
 

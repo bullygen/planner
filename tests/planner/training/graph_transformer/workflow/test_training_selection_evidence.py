@@ -23,7 +23,8 @@ from planner.plugins.training.graph_transformer.metrics.label_sources import (
     episode_sources,
     label_groups,
 )
-from planner.plugins.training.graph_transformer.workflow import active_evidence, aggregation
+from planner.plugins.training.graph_transformer.workflow import aggregation
+from planner.plugins.training.graph_transformer.workflow.selection import evidence as active_evidence
 from tests.fixtures.dataset import fixture_registry
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 from tests.planner.training.graph_transformer.workflow.test_training_active_learning import model_entries, selection

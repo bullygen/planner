@@ -24,10 +24,10 @@ from planner.plugins.training.core.storage import (
     publish_records,
     read_json,
 )
-from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
 from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-from planner.plugins.training.graph_transformer.data.production import (
+from planner.plugins.training.graph_transformer.data.batches.production import (
     select_simulation_batch,
     solve_teacher,
 )
@@ -130,7 +130,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
         training_domains={'laboratory': LaboratoryDomain()}),)
     planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)
     monkeypatch.setattr(evaluation, 'software_manifest', lambda **kwargs: {'fixture_version': data.version})
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': 'ready'})
     ref = publish_json(planner, 'training-instance', record)
     index, _ = publish_records(planner, 'instances-index', [{'instance_id': 'input', 'family_id': 'family',

@@ -236,7 +236,7 @@ def test_empty_or_ragged_masks_are_rejected(rows):
 def test_teacher_records_capture_actual_generator_configuration(ready_episode, monkeypatch):
     from planner.domain import TrainingInstances
     from planner.plugins.training.core.storage import publish_records
-    from planner.plugins.training.graph_transformer.data import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
     data = ready_episode
     source = data.record
     index, _ = publish_records(data.planner, 'instances-index', [{

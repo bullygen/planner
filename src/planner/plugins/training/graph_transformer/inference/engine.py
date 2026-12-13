@@ -15,8 +15,8 @@ import torch
 from planner.domain import DynamicConstraintFeedback, ScheduleCandidate
 from planner.errors import PlannerError, error_name
 from planner.plugins.scheduler.optimization.statistics import measured_search
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, read_json
-from planner.plugins.training.graph_transformer.data.production import control_progress
 from planner.plugins.training.graph_transformer.environment.runtime import runtime_scheduler
 from planner.plugins.training.graph_transformer.environment.teachers import (
     prepare_teacher,

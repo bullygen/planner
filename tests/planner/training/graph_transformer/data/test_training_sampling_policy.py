@@ -13,7 +13,7 @@ from planner.plugins.training.core.storage import (
     publish_records,
     read_json,
 )
-from planner.plugins.training.graph_transformer.data.production import select_simulation_batch
+from planner.plugins.training.graph_transformer.data.batches.production import select_simulation_batch
 from tests.planner.training.graph_transformer.workflow.test_training_workflow_contract import workflow
 
 

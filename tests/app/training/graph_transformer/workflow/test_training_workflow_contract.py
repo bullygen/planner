@@ -27,8 +27,8 @@ def configuration():
 @pytest.fixture
 def workflow(tmp_path, monkeypatch):
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data import production as dataset
-    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.batches import production as dataset
+    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
     store = ProjectStore(tmp_path / "data")
     project = store.create("workflow")
     source = ScenarioGeneratorConfig(name="fixture-source", config=configuration())

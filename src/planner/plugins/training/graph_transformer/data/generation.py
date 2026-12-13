@@ -4,11 +4,11 @@
 Расчёт по семействам не перебирает задачи и не выделяет массив их размера.
 """
 
-import math
 from collections import Counter
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def _parameter_slot(root, path):
@@ -23,7 +23,7 @@ def _parameter_slot(root, path):
             else:
                 raise KeyError(key)
             if index == len(path) - 1:
-                if type(value) not in (int, float) or not math.isfinite(value):
+                if not finite_number(value):
                     raise ValueError('target is not a finite number')
                 return current, key
             current = value
@@ -48,15 +48,11 @@ def validate_parameters(family):
                 or any(type(key) not in (int, str) or key == '' or type(key) is int and key < 0 for key in path)
                 or not isinstance(bounds, list) or len(bounds) != 2):
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Нужны target, distribution, непустой path и две bounds')
-        try:
-            valid = all(type(value) in (int, float) and math.isfinite(value) for value in bounds)
-            valid = valid and bounds[0] <= bounds[1]
-            if distribution == 'uniform_integer':
-                valid = valid and all(type(value) is int and -(2**63) <= value < 2**63 for value in bounds)
-            else:
-                valid = valid and math.isfinite(bounds[1] - bounds[0])
-        except (ValueError, TypeError, OverflowError):
-            valid = False
+        valid = all(map(finite_number, bounds)) and bounds[0] <= bounds[1]
+        if distribution == 'uniform_integer':
+            valid = valid and all(type(value) is int and -(2**63) <= value < 2**63 for value in bounds)
+        else:
+            valid = valid and finite_number(bounds[1] - bounds[0])
         if not valid:
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Неверные границы выбранного распределения')
         key = (target, *path)

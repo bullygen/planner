@@ -11,7 +11,7 @@ from planner.runtime.fidelity import assess_fidelity
 from planner.domain import ScheduleCandidate, TwinRunResult
 from planner.domain.plans import schedule_hash
 from planner.plugins.training.core.storage import iter_records, publish_json, read_json
-from planner.plugins.training.graph_transformer.data.rollouts import BatchControl
+from planner.plugins.training.graph_transformer.data.batches.rollouts import BatchControl
 from planner.plugins.training.graph_transformer.metrics.rollout_records import (
     RolloutRecorder,
     reusable_rollouts,
@@ -233,7 +233,7 @@ def assessment_pipeline(manifest_factory, monkeypatch):
 
     from planner.domain import ExperimentIntent, TeacherPlans
     from planner.plugins.training.core.storage import publish_records
-    from planner.plugins.training.graph_transformer.data import rollouts as evaluation
+    from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     planner, _ = manifest_factory
     plan, registry = laboratory()

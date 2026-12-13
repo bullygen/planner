@@ -14,8 +14,9 @@ import numpy as np
 from scipy.stats import spearmanr
 
 from planner.errors import PlannerError
+from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, iter_records, publish_records, read_json
-from planner.plugins.training.graph_transformer.data.production import control_progress, restore_plan
+from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
 from planner.storage.local_project_store import digest
 
 PROBABILITIES = {"p_structural_feasible": "structural_feasible", "p_simulation_success": "simulation_success"}
