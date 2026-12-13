@@ -75,6 +75,8 @@ class AriadnaArrayProgram:
     def from_system(cls, planner, execution, *, input_refs, configuration, observation_ids=None, ground_participants=None):
         """Подготовить космос–космос по сохранённым исполнениям одного общего опыта.
 
+        input_refs задаёт список бортовых входов или словарь имён участников
+        с именами входов в качестве значений.
         configuration задаёт общие файлы, шаги и параметры CFX. Наземные
         антенны перечисляются в ground_participants с именем нативного входа и station_id.
         Используются координаты антенны, которая исполнила те же сканы.
@@ -128,6 +130,12 @@ class AriadnaArrayProgram:
                         if ground_sources.setdefault(action.target_id,coords)!=coords:
                             raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT','Не совпадают направления станционных фазовых центров')
         programs = {}
+        aliases = {}
+        if isinstance(input_refs, dict):
+            if any(not isinstance(ref, str) for ref in input_refs.values()):
+                raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Укажите имена входов аппаратов')
+            aliases = {ref:key for key, ref in input_refs.items()}
+            input_refs = list(input_refs.values())
         for name,native,mapping in iter_system_executions(planner,common,input_refs=input_refs):
             catalogue = {row['source_id']:row for row in native.schedule.scenario.config.get('sources',[])}
             actions,sources = [],{}
@@ -147,13 +155,13 @@ class AriadnaArrayProgram:
                 local = matches[0].clone()
                 local.name,local.target_id = action.name,action.target_id
                 actions.append(local)
-            programs[name] = AriadnaSpaceProgram(native,actions,configuration=configuration,sources=sources,
+            programs[aliases.get(name, name)] = AriadnaSpaceProgram(native,actions,configuration=configuration,sources=sources,
                                                   station_members={action.name:list(ground_stations) for action in actions},
                                                   ground_stations=ground_stations,
                                                   artifact_store=planner.artifact_store, project_id=planner.project.name)
         result = cls(programs)
         result.system_execution = {'name':common.name,'identity':science_identity(common),
-            'input_refs':list(programs),'ground_participants':deepcopy(ground_participants),'observation_ids':[action.goal_id for action in selected],
+            'input_refs':list(input_refs),'ground_participants':deepcopy(ground_participants),'observation_ids':[action.goal_id for action in selected],
             'record_availability_checked':False}
         return result
 

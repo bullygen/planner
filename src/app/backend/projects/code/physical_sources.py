@@ -10,7 +10,7 @@ from aps_app.projects.code.project_source import analysis_script, bind_inputs, f
 from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
 from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
-                                  selected_files, shared_telescope)
+                                  rename_references, selected_files, shared_telescope)
 
 IMPORT = "from planner.world_source import project_worlds\n"
 WORLD_INPUT_ERRORS = (ValueError, TypeError, SyntaxError, KeyError, IndexError, AttributeError, RecursionError)
@@ -120,19 +120,6 @@ def model_rows(entity, get, *, partial=False):
         return {name: item for name in names if name and (item := get(name)) is not None}
     names = dict.fromkeys(row["input_ref"] for row in rows)
     return {name: get(name) for name in names}
-
-
-def rename_references(data, renamed):
-    """Update model references in observations, bindings, joint physics and optimizer targets."""
-    if isinstance(data, dict):
-        for key, value in data.items():
-            if key == "input_ref" and isinstance(value, str) and value in renamed:
-                data[key] = renamed[value]
-            else:
-                rename_references(value, renamed)
-    elif isinstance(data, list):
-        for row in data:
-            rename_references(row, renamed)
 
 
 def project_inputs(bindings, worlds, get):
@@ -485,7 +472,42 @@ def rename_inputs(source, old_world, new_world, models):
     import libcst as cst
     from aps_app.projects.code.managed import patch_literal
 
+    def fields(node):
+        if not isinstance(node, cst.Dict):
+            return {}
+        return {entry.key.evaluated_value: entry.value for entry in node.elements
+                if isinstance(entry, cst.DictElement) and isinstance(entry.key, cst.SimpleString)}
+
+    implicit = {}
+
     class Rename(cst.CSTTransformer):
+        def visit_Call(self, node):
+            if cst.helpers.get_full_name_for_node(node.func) != 'world.settings':
+                return
+            for arg in node.args:
+                if not arg.keyword or arg.keyword.value != 'joint_science':
+                    continue
+                joint = fields(arg.value)
+                observation = joint.get('observation')
+                if not isinstance(observation, cst.SimpleString) or observation.evaluated_value != 'array_visibility':
+                    continue
+                participants = fields(fields(joint.get('config')).get('participants'))
+                for name, spec in participants.items():
+                    if (models.get(name, name) != name and isinstance(spec, cst.Dict)
+                            and not {'station_id', 'input_ref'}.intersection(fields(spec))):
+                        implicit[spec] = models[name]
+
+        def leave_Dict(self, original, changed):
+            if original not in implicit:
+                return changed
+            # Keep the existing units and comments, including ones inside the participant.
+            spacing = original.lbrace.whitespace_after
+            comma = cst.Comma()
+            if isinstance(spacing, cst.ParenthesizedWhitespace):
+                comma = cst.Comma(whitespace_after=cst.ParenthesizedWhitespace(last_line=spacing.last_line))
+            entry = cst.DictElement(cst.SimpleString("'input_ref'"), cst.SimpleString(repr(implicit[original])), comma=comma)
+            return changed.with_changes(elements=[entry, *changed.elements])
+
         def leave_DictElement(self, original, changed):
             if (isinstance(original.key, cst.SimpleString) and original.key.evaluated_value=="input_ref"
                     and isinstance(original.value,cst.SimpleString) and original.value.evaluated_value in models):

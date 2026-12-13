@@ -8,7 +8,7 @@ from typing import ClassVar
 from planner.runtime.engines.optimization import run_optimizer
 from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product, system_schema
+from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, rename_references, system_product, system_schema
 from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system
 from planner.plugins.experiment.design.variables import DESIGN_KEY
 from planner.plugins.experiment.design.search import SystemDesignEvaluator, checked_candidate
@@ -197,10 +197,7 @@ class SelectExperimentDesign(ScenarioTask):
         definition = deepcopy(payload["system"])
         if workflow is not None:
             definition['workflow_ref'] = self.keep(workflow).name
-        for section in ("model_bindings", "components", "connections"):
-            for row in definition.get(section, []):
-                if row.get("input_ref") in renames:
-                    row["input_ref"] = renames[row["input_ref"]]
+        rename_references(definition, renames)
         product = system_product("selected-design", definition)
         product.provenance[DESIGN_KEY] = deepcopy(payload["evaluation"]["provenance"][DESIGN_KEY])
         return self.keep(product)

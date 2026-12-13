@@ -386,6 +386,17 @@ export function replaceWorldInputs(world: World, names: ReadonlyMap<string,strin
     }
   }
   replace(updated.data);
+  const joint = updated.data.joint_science;
+  if (joint?.observation === 'array_visibility') {
+    const participants = joint.config?.participants ?? {};
+    for (const [name, copy] of names) {
+      const station = participants[name];
+      if (copy !== name && station && typeof station === 'object' && !Array.isArray(station) &&
+          !Object.hasOwn(station, 'station_id') && !Object.hasOwn(station, 'input_ref')) {
+        station.input_ref = copy;
+      }
+    }
+  }
   return updated;
 }
 

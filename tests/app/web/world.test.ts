@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection, instrumentBinding, receiverMode } from '../../../src/app/web/src/world/world.ts';
+import { replaceWorldInputs, addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection, instrumentBinding, receiverMode } from '../../../src/app/web/src/world/world.ts';
 import { newPipeline, projection } from '../../../src/app/web/src/workflow/graph.ts';
 import {inputModel} from '../../../src/app/web/src/forms/input-model.js';
 import {inputFilename} from '../../../src/app/web/src/presentation.ts';
@@ -247,4 +247,22 @@ test('keep the selected reference world when code changes a two-world comparison
   assert.equal(linkedWorld(items, {world:'trial-old',reference:'reference-old'}, pinned, 'reference-old'), reference);
   assert.equal(linkedWorld(items, {}, pinned), trial);
   assert.equal(linkedWorld(items, {}, pinned, undefined, reference.name), reference);
+});
+
+test('model copies retain baseline labels and address the new physical inputs', () => {
+  const draft = structuredClone(world);
+  draft.data.joint_science = {observation:'array_visibility', config:{participants:{
+    ship:{instrument:'feed'}, other:{input_ref:'ship'}, station:{station_id:'station',input_ref:'network'},
+  }}};
+  draft.data.optimization = {variables:[{targets:[{input_ref:'ship',path:['ship']}]}]};
+  const names = new Map([['ship','copy'],['network','network_copy'],['other','untouched']]);
+  const changed = replaceWorldInputs(draft, names);
+  assert.deepEqual(changed.data.joint_science.config.participants, {
+    ship:{instrument:'feed',input_ref:'copy'}, other:{input_ref:'copy'},
+    station:{station_id:'station',input_ref:'network_copy'},
+  });
+  assert.deepEqual(changed.data.optimization.variables[0].targets, [{input_ref:'copy',path:['ship']}]);
+  assert.deepEqual(draft.data.joint_science.config.participants.ship,{instrument:'feed'});
+  draft.data.joint_science.observation='third-party';
+  assert.deepEqual(replaceWorldInputs(draft,names).data.joint_science.config.participants.ship,{instrument:'feed'});
 });

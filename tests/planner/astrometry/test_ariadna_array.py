@@ -147,3 +147,51 @@ def test_two_spacecraft_example_offers_every_start_with_complete_delay_samples()
     available = [t for t in starts if not goal.windows or any(
         w.start_s <= t and t + goal.duration_s <= w.end_s for w in goal.windows)]
     assert len(expected) > 1 and available == expected
+
+
+def test_array_visibility_uses_copied_orbits_and_losses_but_stable_baselines(monkeypatch):
+    from types import SimpleNamespace
+    from planner.plugins.science.astrometry.flux import array_visibility as visibility
+    from planner.runtime import system_science
+
+    left, right = inputs(ground=False)
+    common = left.clone()
+    scene = common.schedule.scenario
+    scene.scenario = 'composed-system'
+    scan = next(row for row in common.executed_actions if row.kind == 'science_scan')
+    scan.kind = common.schedule.goals.get(scan.goal_id).kind = 'system_observation'
+    stations = {key: dict(instrument='feed', band='GP3', log_gain_std=.01, phase_std_rad=.02,
+                          clock_std_s=0., orbit_std_m=0.) for key in ('A', 'B')}
+    scene.config['science'] = dict(
+        data_location='ground', participants=stations, observation_ids=[scan.goal_id],
+        point_sources={scan.target_id: {'role':'science', 'flux_jy':12.}}, receiver_id='centre',
+        as_of_s=scene.horizon_s, efficiency=.9, delay_model=scene.config['science']['delay_model'])
+    context = SimpleNamespace(materialize=lambda value:value, artifact_store=None, project=SimpleNamespace(name='array'))
+    engine = visibility.ArrayVisibilityEngine(context)
+    models = {'A': left, 'B': right}
+
+    def executions(planner, execution, *, input_refs):
+        for name in input_refs:
+            yield name, models[name], {scan.goal_id: [scan.goal_id]}
+
+    # Synthetic recorder receipts isolate the actual masks, native delays and seeded visibility calculation.
+    monkeypatch.setattr(visibility, 'iter_system_executions', executions)
+    monkeypatch.setattr(system_science, 'iter_system_executions', executions)
+    monkeypatch.setattr(visibility, 'recording', lambda *_: dict(
+        band='GP3', frequency_hz=1e11, bandwidth_hz=400., sefd_jy=100., polarization='R'))
+    monkeypatch.setattr(visibility, 'delivery_receipt', lambda *args, **kwargs: dict(
+        status='DELIVERED', received_at_s=scan.get_end_s()))
+    common.provenance['model_results'] = {key: {} for key in models}
+    original = engine.generate(common)
+    assert len(original.records) == 1
+    stations['A']['input_ref'] = 'Z'
+    models['Z'] = models.pop('A')
+    common.provenance['model_results'] = {key: {} for key in models}
+    copied = engine.generate(common)
+    assert copied.records == original.records
+    delay = copied.provenance['delay_model']
+    assert list(delay['native_calls']) == ['A', 'B']
+    assert delay['system_execution']['input_refs'] == ['Z', 'B']
+    left.final_state['resources'] = {'data_loss_intervals': [dict(
+        action_id=scan.name, band='GP3', start_s=scan.start_s, end_s=scan.get_end_s())]}
+    assert engine.generate(common).provenance['rejected'][0]['reason'] == 'no_joint_usable_exposure'

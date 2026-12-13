@@ -378,3 +378,26 @@ def test_child_design_keeps_native_workspace_and_pinned_model_inputs(tmp_path,mo
     assert context.model_inputs['soap'] is not planner.engine_context.model_inputs['soap']
     assert context.cancelled()
     assert not planner.engine_context.cancelled()
+
+
+def test_selected_design_rebinds_joint_inputs_without_rewriting_external_station_keys(tmp_path):
+    from tests.fixtures.coordinated_cases import coordinated_system
+
+    planner, system = coordinated_system()
+    planner.run_directory = tmp_path
+    participants = {'network-a': {'input_ref': 'network-b'}, 'network-b': {'label': 'network-b'}}
+    system.data['joint_science'] = {
+        'observation': 'workflow_observation', 'science': 'workflow_science',
+        'config': {'participants': deepcopy(participants)},
+    }
+    result = planner.run_task(system, task='optimize_experiment_system', variables=[duration_variable(20., 25.)],
+                              parameters={'generations': 1, 'population': 4}, repair_limit=0)
+    selected = planner.run_task(result, task='select_experiment_design')
+    refs = {row['input_ref'] for row in selected.data['model_bindings']}
+    rebound = selected.data['joint_science']['config']['participants']
+    assert rebound.keys() == participants.keys()
+    assert rebound['network-b'] == participants['network-b']
+    target = rebound['network-a']['input_ref']
+    assert target in refs
+    assert planner.project.get_item(target).provenance['system_design_input']['input_ref'] == 'network-b'
+    assert system.data['joint_science']['config']['participants'] == participants

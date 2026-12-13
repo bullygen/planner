@@ -119,3 +119,11 @@ def test_thermal_flux_fit_agrees_with_independent_inverse_variance_estimator_acr
         result=ArrayFluxEngine().infer(data)
         assert result.metrics['flux_jy']['target']==pytest.approx(np.mean(sample),abs=1e-6)
         assert result.metrics['flux_std_jy']['target']==pytest.approx(2/np.sqrt(3),abs=1e-6)
+
+
+@pytest.mark.parametrize('bad_ref', ['B', '', []])
+def test_spacecraft_requires_distinct_execution_input_refs(bad_ref):
+    data = sky_data()
+    data.scenario.config['science']['participants']['A']['input_ref'] = bad_ref
+    with pytest.raises(PlannerError, match='ARRAY_STATION_CONFIG'):
+        ArrayFluxEngine().infer(data)

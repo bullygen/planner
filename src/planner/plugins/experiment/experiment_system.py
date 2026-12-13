@@ -22,6 +22,32 @@ SYSTEM_FORMAT = 'experiment-system-1.0'
 ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')
 
 
+def rename_references(data, renamed):
+    """Rebind a world's model inputs in place without changing scientific identities."""
+    def replace(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == 'input_ref' and isinstance(value, str) and value in renamed:
+                    node[key] = renamed[value]
+                else:
+                    replace(value)
+        elif isinstance(node, list):
+            for row in node:
+                replace(row)
+
+    replace(data)
+    # Older array projects used the spacecraft name as an implicit model reference.
+    joint = data.get('joint_science')
+    if not isinstance(joint, dict) or joint.get('observation') != 'array_visibility':
+        return
+    config = joint.get('config')
+    participants = config.get('participants') if isinstance(config, dict) else None
+    if isinstance(participants, dict):
+        for name, spec in participants.items():
+            if isinstance(spec, dict) and 'station_id' not in spec and renamed.get(name, name) != name:
+                spec.setdefault('input_ref', renamed[name])
+
+
 def _object(title, properties, required):
     return {'type': 'object', 'title': title, 'properties': properties,
             'required': list(required), 'additionalProperties': False}

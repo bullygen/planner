@@ -62,7 +62,11 @@ def configuration(scene, *, generating=True):
                 or any(not number(processing[k]) for k in ('correlation_latency_s','fit_latency_s'))):
             raise PlannerError('ARRAY_PROCESSING_CLOCK','Явно укажите обе задержки обработки и их происхождение')
     ground = [s for s in stations.values() if 'station_id' in s]
-    if (len(stations)-len(ground)<2 or any(not isinstance(s.get(k),str) or not s[k] for s in ground for k in ('station_id','input_ref'))
+    space = [s.get('input_ref', key) for key, s in stations.items() if 'station_id' not in s]
+    if (len(space)<2 or any(not isinstance(ref, str) or not ref.strip() for ref in space)
+            or len(set(space))!=len(space)
+            or any(not isinstance(s.get(k),str) or not s[k] for s in ground for k in ('station_id','input_ref'))
+            or any(s['input_ref'] in space for s in ground)
             or len({(s['input_ref'],s['station_id']) for s in ground})!=len(ground)):
         raise PlannerError('ARRAY_STATION_CONFIG','Нужны два разных борта и однозначные физические станции')
     return cfg
@@ -140,11 +144,11 @@ class ArrayVisibilityEngine:
         measurements = {key:{} for key in requested}
         directions, rejected = {}, []
         ground = {key:cfg['participants'][key] for key in refs if 'station_id' in cfg['participants'][key]}
-        space = [key for key in refs if key not in ground]
-        owners = {key:ground[key]['input_ref'] if key in ground else key for key in refs}
+        owners = {key:cfg['participants'][key].get('input_ref', key) for key in refs}
+        space = {key:owners[key] for key in refs if key not in ground}
         for owner, native, mapping in iter_system_executions(self.context, execution, input_refs=sorted(set(owners.values()))):
             observed = {a.goal_id:a for a in native.executed_actions}
-            losses = masks.execution_losses(native) if owner in space else []
+            losses = masks.execution_losses(native) if owner in space.values() else []
             catalogue = {s['source_id']:s for s in native.schedule.scenario.config['sources']}
             for key in requested:
                 ids = mapping.get(key, ())

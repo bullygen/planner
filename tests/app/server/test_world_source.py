@@ -756,3 +756,39 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     orientation, _ = c04_orientation(scenario['epoch_utc'], copied_path, file_refs=copied_delay['file_refs'])
     assert orientation == measured
     record_testsuite_property('copied_dut1_s', orientation['dut1_s'])
+
+
+def test_copy_spacecraft_keeps_array_names_in_world_python_and_rebinds_optimization_targets():
+    from copy import deepcopy
+    from aps_app.projects.code.physical_sources import rename_inputs, rename_references
+    from aps_app.projects.inputs.scenarios import load
+    from planner.world_source import render_world, read_world_source
+
+    _, snapshot, source = load('S09')
+    items = snapshot['project']['items']
+    original = items[source['bindings']['world']]
+    world = deepcopy(original)
+    data = world['data']
+    participants = data['joint_science']['config']['participants']
+    # Previous worlds used the spacecraft input name itself as the station key.
+    name = 'second-spacecraft'
+    participants[name].pop('input_ref', None)
+    models = {r['input_ref']: items[r['input_ref']] for r in data['model_bindings']}
+    package = render_world(world, models, explicit_models=True)
+    comment = '# Keep the station identity second-spacecraft'
+    text = package['source_text'] + '\n' + comment + '\n'
+    copy_name = name + '_copy'
+    aliases = {name: copy_name}
+    rename_references(data, aliases)
+    assert participants[name]['input_ref'] == copy_name
+    assert {t['input_ref'] for t in data['optimization']['variables'][0]['targets']} == {
+        copy_name, 'transmitting-spacecraft'}
+    updated = rename_inputs(text, world['name'], world['name'], aliases)
+    assert comment in updated
+    models[copy_name] = {**models.pop(name), 'name': copy_name}
+    side = package['physical_inputs']
+    if 'model_headers' in side:
+        side['model_headers'][copy_name] = side['model_headers'].pop(name)
+    parsed = read_world_source(updated, world, models, physical_inputs=side)
+    assert parsed['world'] == world and parsed['models'] == {}
+    assert participants.keys() == original['data']['joint_science']['config']['participants'].keys()
