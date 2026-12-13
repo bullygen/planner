@@ -3,27 +3,9 @@
 from copy import deepcopy
 
 import pytest
-from tests.fixtures.observing_system import observing_system
+from tests.fixtures.observing_system import observing_system, saved_definition
 
 from planner.plugins.experiment.system_search_tasks import design_candidate
-
-
-def saved_definition(system):
-    value = system.to_dict()
-    value["name"] = "search-from-form"
-    value["data"]["optimization"] = {
-        "variables": [
-            {
-                "name": "Длительность",
-                "bounds": [20.0, 25.0],
-                "step": 5.0,
-                "targets": [{"path": ["observations", 0, "duration_s"]}],
-            }
-        ],
-        "parameters": {"generations": 1, "population": 4},
-        "repair_limit": 0,
-    }
-    return value
 
 
 def test_saved_search_runs_without_operation_attributes_and_preserves_settings(tmp_path):

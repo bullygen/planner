@@ -3,19 +3,8 @@
 import pytest
 
 from planner.domain import EnsembleResult
-from planner.plugins.twin.failures.comparison import group, report
 
-SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
-         {'name':'completion','metric':'completion','direction':'max','unit':'1'}]
-
-
-def snapshot(identity='fixture'):
-    rows = [dict(success=index==0,execution_success=True,observation_success=index==0,
-        failure_modes=[] if index==0 else ['DATA_LOSS','DATA_LOSS'], science_degradation={
-            'delay': {'reference':10.,'realized':12.+index,'signed_loss':2.+index},
-            'completion':{'reference':1.,'realized':.5,'signed_loss':.5}}) for index in range(2)]
-    return report(identity,'stratified_monte_carlo',SPECS,
-        [group('nominal / outage',.25,rows,SPECS,interval=[.1,.9])])
+from tests.fixtures.saved_evaluations import failure_snapshot as snapshot
 
 
 def test_http_reader_and_externalized_samples_never_load_blobs_or_start_engines(tmp_path,monkeypatch):

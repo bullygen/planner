@@ -3,7 +3,7 @@
 import json
 import subprocess
 
-from tests.fixtures.observing_system import observing_system
+from tests.fixtures.observing_system import observing_system, saved_definition
 
 from planner.plugins.experiment.forms.design import design_schema
 
@@ -32,7 +32,6 @@ def test_parameter_choices_units_variants_and_external_algorithm_schema(tmp_path
 
 def test_http_context_validation_reports_an_invalid_parameter_without_creating_a_job(tmp_path):
     from fastapi.testclient import TestClient
-    from tests.app.optimization.test_system_design_form import saved_definition
 
     from aps_app.adapters.web.api import create_app
 

@@ -2,8 +2,7 @@
 
 import json
 
-from tests.app.data_transport.test_receiver_collection import delivery
-from tests.app.data_transport.test_receiver_collection import merge
+from tests.fixtures.saved_evaluations import delivery, merge
 
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner

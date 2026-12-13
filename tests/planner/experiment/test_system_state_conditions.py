@@ -48,7 +48,9 @@ def test_state_condition_is_bound_to_one_native_station_and_measured_at_action_e
     row = report["checks"][0]
     assert row["samples"] == 1 and row["first_s"] == row["last_s"]
     assert row["units"] == {"value": "rad"}
-    assert 0 < row["ranges"]["value"][0] < 2.0
+    low, high = row["ranges"]["value"]
+    assert 0 < low <= high < 2.0
+    assert row["violated"] is False
     assert physical.to_dict() == before
 
 

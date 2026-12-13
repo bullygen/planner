@@ -7,20 +7,11 @@ import pytest
 from planner.domain import EnsembleResult, MissionProject
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.twin.failures.comparison import group, report
+from planner.plugins.twin.failures.comparison import group
 from planner.plugins.twin.failures.comparison_task import comparison_view, FailureComparison
 
-SPECS = [{'name':'delay','metric':'duration','direction':'min','unit':'s'},
-         {'name':'completion','metric':'completion','direction':'max','unit':'1'}]
-
-
-def snapshot(identity='fixture'):
-    rows = [dict(success=index==0,execution_success=True,observation_success=index==0,
-        failure_modes=[] if index==0 else ['DATA_LOSS','DATA_LOSS'], science_degradation={
-            'delay': {'reference':10.,'realized':12.+index,'signed_loss':2.+index},
-            'completion':{'reference':1.,'realized':.5,'signed_loss':.5}}) for index in range(2)]
-    return report(identity,'stratified_monte_carlo',SPECS,
-        [group('nominal / outage',.25,rows,SPECS,interval=[.1,.9])])
+from tests.fixtures.saved_evaluations import failure_snapshot as snapshot
+from tests.fixtures.saved_evaluations import FAILURE_METRICS as SPECS
 
 
 def test_compact_projection_counts_each_failure_once_and_preserves_units_and_directions():
