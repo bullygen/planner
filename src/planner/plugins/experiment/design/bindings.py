@@ -9,9 +9,9 @@ from datetime import datetime
 from planner.runtime.system.inputs import (
     adapter_identity,
     adapters,
-    describe_system_input,
+    describe_input,
     describe_with_adapter,
-    validated_description,
+    checked_objects,
 )
 from planner.domain import DataProduct
 from planner.errors import PlannerError
@@ -22,18 +22,22 @@ from planner.storage.local_project_store import digest
 BINDINGS_FORMAT = 'experiment-bindings-1.0'
 
 
-def _inventory(system, inputs):
+def _inventory(system, inputs, *, stored):
     """Вывести назначения и неполноту заново, не доверяя сохранённому флагу успеха."""
-    components = {item['id']: item for item in system['components']}
+    roles = {item['id']: set(item['roles']) for item in system['components']}
     bindings = system.get('model_bindings', [])
     if set(inputs) != {row['input_ref'] for row in bindings}:
         raise PlannerError('SYSTEM_BINDING_INVALID', 'Набор входов не совпадает с привязками')
     expected_clock = (datetime.fromisoformat(system['epoch_utc']), system['horizon_s'])
+    objects = {}
     for name, record in inputs.items():
-        if record['input_hash'] != digest(record['snapshot']):
+        if stored and record['input_hash'] != digest(record['snapshot']):
             raise PlannerError('SYSTEM_BINDING_CHANGED', 'Снимок входа не соответствует закреплённой версии')
         description = record['description']
-        validated_description({key: description[key] for key in ('clock', 'objects')})
+        if stored:
+            objects[name] = checked_objects({key: description[key] for key in ('clock', 'objects')})
+        else:
+            objects[name] = {item['id']: item for item in description['objects']}
         clock = description['clock']
         if clock is not None and (datetime.fromisoformat(clock['epoch_utc']), clock['horizon_s']) != expected_clock:
             raise PlannerError('SYSTEM_BINDING_CLOCK_MISMATCH', 'У модели и эксперимента должны совпадать эпоха и горизонт', input_ref=name)
@@ -44,42 +48,39 @@ def _inventory(system, inputs):
         if binding.get('adapter') not in (None, description['adapter']):
             raise PlannerError('SYSTEM_BINDING_ADAPTER_CONFLICT', 'Один вход не может использовать разные описатели')
         object_id = binding['object_id']
-        model_object = next((item for item in description['objects'] if item['id'] == object_id), None)
+        model_object = objects[name].get(object_id)
         if model_object is None:
             raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', 'Объект не объявлен входом модели', input_ref=name, object_id=object_id)
         key = (name, object_id)
-        if key in inverse and inverse[key] != component_id:
+        if inverse.setdefault(key, component_id) != component_id:
             raise PlannerError('SYSTEM_BINDING_IDENTITY_CONFLICT', 'Один объект модели назначен разным объектам эксперимента')
-        inverse[key] = component_id
-        declared_roles, actual_roles = set(components[component_id]['roles']), set(model_object['roles'])
-        if not declared_roles & actual_roles:
+        provided = roles[component_id].intersection(model_object['roles'])
+        if not provided:
             raise PlannerError('SYSTEM_BINDING_ROLE_MISMATCH', 'Модель не предоставляет ни одной роли объекта', component_id=component_id)
-        previous = owners.get(component_id)
         dependent = 'state_owner_id' in model_object
-        execution_bound = model_object['stateful'] or dependent
-        if previous is not None:
-            if execution_bound or previous['execution_bound']:
-                if previous['key'] != key:
-                    raise PlannerError('SYSTEM_BINDING_MULTIPLE_STATES', 'Нельзя создать два независимых состояния одного физического объекта', component_id=component_id)
-            elif previous['identity'] != digest(model_object['identity']):
-                raise PlannerError('SYSTEM_BINDING_IDENTITY_CONFLICT', 'Общие данные объекта расходятся между входами', component_id=component_id)
-        else:
-            owners[component_id] = {'key': key, 'execution_bound': execution_bound, 'identity': digest(model_object['identity'])}
-        if execution_bound:
+        # A state has one model owner. Only static objects can share an identity across inputs.
+        owner = key if model_object['stateful'] or dependent else None
+        identity = None if owner else digest(model_object['identity'])
+        previous, expected = owners.setdefault(component_id, (owner, identity))
+        if previous != owner:
+            raise PlannerError('SYSTEM_BINDING_MULTIPLE_STATES', 'Нельзя создать два независимых состояния одного физического объекта', component_id=component_id)
+        if expected != identity:
+            raise PlannerError('SYSTEM_BINDING_IDENTITY_CONFLICT', 'Общие данные объекта расходятся между входами', component_id=component_id)
+        if owner:
             active.add(name)
-        supplied.setdefault(component_id, set()).update(actual_roles & declared_roles)
+        supplied.setdefault(component_id, set()).update(provided)
         assignments.append({**deepcopy(binding), 'adapter': description['adapter'],
-                            'provided_roles': sorted(actual_roles & declared_roles), 'stateful': model_object['stateful'],
+                            'provided_roles': sorted(provided), 'stateful': model_object['stateful'],
                             **({'state_owner_id': model_object['state_owner_id']} if dependent else {})})
     # Назначение носителя может стоять после прибора. Не создавать новую
     # историю состояния только потому, что прибор имеет отдельный ID.
     for assignment in assignments:
         if 'state_owner_id' in assignment:
             assignment['state_owner_component_id'] = inverse.get((assignment['input_ref'], assignment['state_owner_id']))
-    missing = {identity: sorted(set(item['roles']) - supplied.get(identity, set()))
-               for identity, item in components.items() if set(item['roles']) - supplied.get(identity, set())}
-    unclaimed = {name: [item['id'] for item in inputs[name]['description']['objects']
-                       if item['stateful'] and (name, item['id']) not in inverse] for name in sorted(active)}
+    missing = {key: sorted(rest) for key, required in roles.items()
+               if (rest := required - supplied.get(key, set()))}
+    unclaimed = {name: [key for key, item in objects[name].items()
+                        if item['stateful'] and (name, key) not in inverse] for name in sorted(active)}
     unclaimed = {name: values for name, values in unclaimed.items() if values}
     return {'assignments': assignments, 'missing_roles': missing, 'unclaimed_model_objects': unclaimed,
             'stateful_inputs': sorted(active), 'reference_inputs': sorted(set(inputs) - active),
@@ -95,25 +96,27 @@ def bind_system(planner, product):
     станций. Неполные назначения возвращаются явно, без допуска к исполнению.
     """
     system = read_system(planner.materialize(product))
-    items = planner.project.get_all()
-    plugins = planner.registry.application_plugins()
+    available = adapters(planner.registry.application_plugins())
+    bindings = system.get('model_bindings', [])
     selected = {}
-    for binding in system.get('model_bindings', []):
+    for binding in bindings:
         if binding.get('adapter') is not None:
             if selected.setdefault(binding['input_ref'], binding['adapter']) != binding['adapter']:
                 raise PlannerError('SYSTEM_BINDING_ADAPTER_CONFLICT', 'Для одного входа выбраны разные описатели')
     inputs = {}
-    for binding in system.get('model_bindings', []):
+    for binding in bindings:
         check_budget()
         name = binding['input_ref']
-        if name not in items:
+        if name in inputs:
+            continue
+        item = planner.project.get_item(name)
+        if item is None:
             raise PlannerError('SYSTEM_BINDING_INPUT_MISSING', 'Подготовленный вход отсутствует', input_ref=name)
-        if name not in inputs:
-            source = planner.materialize(items[name])
-            description = describe_system_input(plugins, source, adapter_id=selected.get(name))
-            snapshot = source.to_dict()
-            inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
-    inventory = _inventory(system, inputs)
+        source = planner.materialize(item)
+        description = describe_input(available, source, selected.get(name))
+        snapshot = source.to_dict()
+        inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
+    inventory = _inventory(system, inputs, stored=False)
     from planner.runtime.system.workflow import snapshot_workflow
     workflow = snapshot_workflow(planner, system)
     data = {'schema_version': BINDINGS_FORMAT, 'content_fields': ['inputs'], 'system': system,
@@ -135,7 +138,7 @@ def read_bound_system(product, *, require_complete=False):
         raise PlannerError('SYSTEM_BINDING_CHANGED', 'Состав или привязки изменились после закрепления')
     try:
         validate_system(value['system'])
-        expected = _inventory(value['system'], value['inputs'])
+        expected = _inventory(value['system'], value['inputs'], stored=True)
         if any(value.get(key) != item for key, item in expected.items()):
             raise PlannerError('SYSTEM_BINDING_CHANGED', 'Сохранённая полнота не соответствует составу привязок')
     except (KeyError, TypeError, AttributeError) as error:

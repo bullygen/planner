@@ -1,5 +1,4 @@
 """Представление общего состава через существующий MSB run_task."""
-from copy import deepcopy
 from typing import ClassVar
 
 from planner.runtime.system.inputs import describe_system_input
@@ -29,25 +28,20 @@ class InspectExperimentSystem(ScenarioTask):
             raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Просмотр использует сохранённый состав без новых параметров')
         value = read_system(self.planner.materialize(obj))
         report = system_view(value)
-        items = {item.name: item for item in self.planner.project.get_items()}
-        references = []
-        for section in ('components', 'connections'):
-            for item in value[section]:
-                name = item.get('input_ref')
-                if name is not None:
-                    references.append({'section': section, 'id': item['id'], 'name': name,
-                                       'present': name in items,
-                                       'type': type(items[name]).__name__ if name in items else None})
-        for binding in value.get('model_bindings', []):
-            name = binding['input_ref']
-            references.append({'section': 'model_bindings', 'id': binding['component_id'],
-                               'object_id': binding['object_id'], 'name': name, 'present': name in items,
-                               'type': type(items[name]).__name__ if name in items else None})
-        name = value.get('workflow_ref')
-        if name is not None:
-            references.append({'section': 'workflow', 'name': name,
-                'present': isinstance(items.get(name), PipelineDefinition),
-                'type': type(items[name]).__name__ if name in items else None})
+
+        def reference(section, name, **fields):
+            item = self.planner.project.get_item(name)
+            present = isinstance(item, PipelineDefinition) if section == 'workflow' else item is not None
+            return {'section': section, **fields, 'name': name, 'present': present,
+                    'type': type(item).__name__ if item is not None else None}
+
+        references = [reference(section, item['input_ref'], id=item['id'])
+                      for section in ('components', 'connections') for item in value[section]
+                      if item.get('input_ref') is not None]
+        references.extend(reference('model_bindings', row['input_ref'], id=row['component_id'],
+                                    object_id=row['object_id']) for row in value.get('model_bindings', []))
+        if value.get('workflow_ref') is not None:
+            references.append(reference('workflow', value['workflow_ref']))
         report['project_references'] = references
         report['model_inputs_checked'] = False
         return report
@@ -61,17 +55,13 @@ class InspectSystemInput(ScenarioTask):
     RESULT_TYPES = (dict,)
     READ_ONLY = True
 
-    def _describe(self, obj, attributes):
+    def run_experimentintent(self, obj, attributes):
         if set(attributes) - {'adapter'}:
             raise PlannerError('SYSTEM_BINDING_INVALID', 'Допустим только явный выбор описателя')
         return describe_system_input(self.planner.registry.application_plugins(),
             self.planner.materialize(obj), adapter_id=attributes.get('adapter'))
 
-    def run_experimentintent(self, obj, attributes):
-        return self._describe(obj, attributes)
-
-    def run_dataproduct(self, obj, attributes):
-        return self._describe(obj, attributes)
+    run_dataproduct = run_experimentintent
 
 
 class BindExperimentSystem(ScenarioTask):
@@ -100,7 +90,7 @@ class InspectSystemBindings(ScenarioTask):
         if attributes:
             raise PlannerError('SYSTEM_BINDING_INVALID', 'Просмотр использует сохранённую привязку')
         value = read_bound_system(self.planner.materialize(obj))
-        return {key: deepcopy(value[key]) for key in
+        return {key: value[key] for key in
                 ('system_name', 'assignments', 'missing_roles', 'bindings_complete',
                  'unclaimed_model_objects', 'stateful_inputs', 'reference_inputs',
                  'physical_inputs_checked', 'execution_checked')}

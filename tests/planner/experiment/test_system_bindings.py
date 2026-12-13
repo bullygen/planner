@@ -23,6 +23,11 @@ def test_one_model_input_is_stored_once_for_all_stations_and_target():
     assert data['stateful_inputs'] == [source.name] and not data['reference_inputs']
     assert not data['physical_inputs_checked'] and not data['execution_checked']
     assert source.to_dict() == before
+    objects = bound.data['inputs'][source.name]['description']['objects']
+    objects.append(deepcopy(objects[0]))
+    bound.provenance['binding_hash'] = digest(bound.data)
+    with pytest.raises(PlannerError, match='SYSTEM_INPUT_DESCRIPTION_INVALID'):
+        read_bound_system(bound)
 
 
 def test_restore_uses_frozen_input_after_current_project_input_changes():
