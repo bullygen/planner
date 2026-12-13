@@ -62,13 +62,10 @@ def solve(intent, context):
     old = {action.goal_id: action for action in baseline.actions} if baseline is not None else {}
     if baseline is not None and (baseline.blocks or len(old) != len(baseline.actions)):
         raise PlannerError('ASSIGNMENT_UNSUPPORTED', 'Нужно не более одного простого действия на цель')
-    fixed = {action.goal_id: action for action in old.values() if action.locked or action.start_s < past}
-    for saved in config.get('locked_actions', []):
-        action = Action.from_dict(saved)
-        previous = fixed.get(action.goal_id)
-        if previous is not None and previous.to_dict() != action.to_dict():
-            raise PlannerError('ASSIGNMENT_INPUT', 'Противоречащие закрепления')
-        fixed[action.goal_id] = action
+    protected = context.fixed_actions
+    fixed = {action.goal_id: action for action in protected}
+    if len(fixed) != len(protected):
+        raise PlannerError('ASSIGNMENT_INPUT', 'Противоречащие закрепления')
     if set(fixed) - {goal.name for goal in goals}:
         raise PlannerError('ASSIGNMENT_INPUT', 'Защищённое действие ссылается на неизвестную цель')
     matrix = np.full((len(goals), len(slots)), np.inf)

@@ -70,12 +70,14 @@ def test_check_cannot_silently_move_actions_even_with_new_certificate(revalidate
     assert plan.to_dict() == before
 
 
-@pytest.mark.parametrize('protected', ['locked', 'past'])
+@pytest.mark.parametrize('protected', ['locked', 'past', 'record'])
 def test_repair_cannot_change_protected_action(protected):
     planner, intent, _, engine = context()
     plan = planner.schedule(intent).clone()
     if protected == 'locked':
         plan.actions[0].locked = True
+    elif protected == 'record':
+        plan.scenario.config['locked_actions'] = [plan.actions[0].to_dict()]
     else:
         plan.scenario.config['past_until_s'] = 1.
     before = plan.to_dict()
@@ -87,6 +89,62 @@ def test_repair_cannot_change_protected_action(protected):
     response = planner.repair(plan, raise_on_error=False)
     assert not response.ok and '1133_SCHEDULER_PROTECTED_CHANGED' in response.error
     assert plan.to_dict() == before
+
+
+def test_changed_input_cannot_be_certified_by_an_external_class():
+    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+    from planner.runtime.engines.scheduling import run_scheduler
+    from tests.fixtures.antenna import demo_intent
+
+    class Modified(GdsScheduler):
+        def plan(self, intent):
+            intent.goals.get('scan-0').priority = 17.
+            return super().plan(intent)
+
+    intent = demo_intent(scan_count=1)
+    with pytest.raises(PlannerError, match='SCHEDULER_GOALS_CHANGED'):
+        run_scheduler(Modified(physical_checks=False), 'plan', intent)
+    planner, intent, _, engine = context()
+    plan = planner.schedule(intent)
+    def change(source, feedback):
+        source.scenario.horizon_s += 5.
+        return check_schedule(source)
+    engine.repair = change
+    response = planner.repair(plan, raise_on_error=False)
+    assert not response.ok and 'SCHEDULER_CONTEXT_CHANGED' in response.error
+    engine.spec.capabilities['hierarchical_session'] = True
+    intent.initial_schedule = plan.clone()
+    def rewrite(source):
+        candidate = source.initial_schedule
+        candidate.scenario.config['past_until_s'] = 1.
+        candidate.diagnostics['session_windows'] = {'status':'REFINED'}
+        return check_schedule(candidate)
+    engine.plan = rewrite
+    response = planner.schedule(intent, raise_on_error=False)
+    assert not response.ok and 'SCHEDULER_CONTEXT_CHANGED' in response.error
+    plan = plan.clone()
+    plan.scenario.config['locked_actions'] = [plan.actions[0].to_dict()]
+    def strip_locks(source, feedback):
+        source.scenario.config.pop('locked_actions')
+        return check_schedule(source)
+    engine.repair = strip_locks
+    response = planner.repair(plan, raise_on_error=False)
+    assert not response.ok and 'SCHEDULER_PROTECTED_CHANGED' in response.error
+    def tamper(source, feedback):
+        source.scenario.config['locked_actions'][0]['start_s'] += 1.
+        source.checked_hash = schedule_hash(source)
+        return source
+    engine.repair = tamper
+    response = planner.repair(plan, raise_on_error=False)
+    assert not response.ok and 'SCHEDULER_PROTECTED_CHANGED' in response.error
+    def omit(source):
+        candidate = source.initial_schedule
+        candidate.actions = []
+        candidate.checked_hash = schedule_hash(candidate)
+        return candidate
+    engine.plan = omit
+    response = planner.schedule(intent, raise_on_error=False)
+    assert not response.ok and 'SCHEDULER_RESULT_INVALID' in response.error
 
 
 def test_public_structural_check_works_without_installed_twin():

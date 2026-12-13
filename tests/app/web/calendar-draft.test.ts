@@ -28,6 +28,8 @@ test('a project block keeps its members and fixed length when moved or reloaded'
 test('repair scopes follow the selected action and the scheduling capability', () => {
   assert.deepEqual(repairScopes({local_window:true}), ['local','window','suffix','global']);
   assert.deepEqual(repairScopes({local_window:true},'slot-1'), ['window','suffix','global']);
+  assert.deepEqual(repairScopes({local_window:true,global_repair:false}), ['local','window','suffix']);
+  assert.deepEqual(repairScopes({local_window:false,global_repair:false}), []);
   assert.deepEqual(repairScopes({local_window:false}), ['global']);
   assert.deepEqual(repairScopes({local_window:false,program_source:'world'}), []);
 });

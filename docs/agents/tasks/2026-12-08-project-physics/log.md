@@ -302,6 +302,14 @@ block evaluate cb88f0a5402b495e847dba41121dc11c 3b8876ee3e0c48ecbca65984136636bd
 scipy evaluate aps_58db7a408df34437bccbcb4ddf8639f9 427d80b377d646588caf0b1cf15e13fe bd2f5a41844446caacce8856280c9614
 ```
 
+## Р6. Внешний планировщик
+
+13 декабря 2026 года, bullygen-IdeaPad-Slim-5-14IRH10R. Исходный коммит `fd0ded1`. В [главе L2](../../../planner/L2_scheduler/external.md) проверены все пять самостоятельных примеров. Очередь назначила приоритетный скан на 30–55 с, следующий на 55–80 с. При нулевом времени успокоения L3 подтвердил касание границ. При 2 с модель отклонила план. Необязательный скан пропускается, обязательный в тех же условиях приводит к частичному ответу.
+
+- Воспроизведены и устранены [подмена приоритета и горизонта](research-science.md#р6-подключение-l2), удаление и изменение записи закрепления и подтверждение без обязательного действия. Проверены отмена, тайм-аут, ошибочная и неполная попытки. Полный ремонт скрыт для планировщиков, требующих окно. Для SciPy доступен только полный ремонт.
+- Через `python3 scripts/local_check.py --` и `scripts/planner/check_tests.py` прошли 94 адресных проверки из исходников, на установленной сборке 36 проверок `test_external_scheduler.py`, `test_scheduler_contract.py` и `test_scheduler_twin_binding.py`. Через `scripts/app/check_tests.py --mode installed` прошли 9 проверок `test_calendar_activities.py`. В дополнительных пробах GDS проверены калибровка и разгрузка с тестовым исполнителем КА. Отдельно проверен S05 с SOAP 0.2.5.
+- После сборки расширений из глав выполнены `scripts/planner/check_documentation.py --examples planner/L2_scheduler/external.md`, `scripts/planner/check_provider_install.py L2` и `scripts/app/check_provider_worker.py L2`. Прежняя проверка ожидала штраф 30 с без пожеланий. В Python и worker совпали две цели, назначения на 30 и 60 с и штраф 0 с. Проверка допускает другие равнозначные назначения. В Chromium через `tests/app/web/calendar-provider-route.py` для SciPy проверены обе экспозиции, измерения азимута и ограничения. Проект `aps_87bf44a60cbe493e86fe49c7cb499b97`, редакция `6cf8c997f6fe4a6c93da1a4a814fbfc1`, задание `4d939c082a3649929ac8eeb3054b8869`. Снимки `build/screenshots/R6-*.png`.
+
 ## Итоговая проверка
 
 По решению владельца полный прогон отложен до завершения изменений. Промежуточный набор дал 1147 успешных проверок planner, 188 на SQLite и 68 на PostgreSQL. В справке отсутствовал аргумент workflow_revision. При повторе нашли также пропуск solver_method в schedule и repair. Все три аргумента теперь описаны. Проверка test_application_operation_arguments_have_help_including_forwarded_signatures прошла.

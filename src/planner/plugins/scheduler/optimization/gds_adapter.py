@@ -111,6 +111,21 @@ class GdsScheduler:
                                     if physical_checks else [],
                                 gds_version=gds.__version__, gds_api_version=gds.API_VERSION)
 
+    @staticmethod
+    def derived_goals(source):
+        """Only automatic controls and the selected calibrator pair can be replaced."""
+        from planner.plugins.scheduler.spacecraft.dynamics.controls import generated_control
+        derived = set()
+        for goal in source.goals.get_items():
+            params = goal.parameters
+            if generated_control(goal) or params.get('generated_momentum_dump') or params.get('calibrates_goal_id'):
+                derived.add(goal.name)
+            if goal.kind == 'calibration_scan' and params.get('calibration_request'):
+                derived.add(goal.name)
+                if params.get('service_goal_id'):
+                    derived.add(params['service_goal_id'])
+        return derived
+
     def with_solver_method(self, method):
         from copy import copy
         if method not in self.spec.capabilities['solver_methods']:

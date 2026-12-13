@@ -91,7 +91,9 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
                 diagnostics['physical_checks'] = plan.diagnostics['physical_checks']
     displayed = {part['actor'] for row in rows for part in row['activities']}
     displayed.update(move['actor'] for move in movements)
-    return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed}, 'local_window':capabilities.get('local_window') is True,
+    return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed},
+            'local_window':capabilities.get('local_window') is True,
+            'global_repair':capabilities.get('global_repair') is not False,
             'drive_intervals':movements, 'solver_origin':origins(plan),
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),

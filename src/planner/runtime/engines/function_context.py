@@ -73,11 +73,8 @@ class Context:
     @property
     def fixed_actions(self):
         """Копии прошлого и закреплений для ограничений внешнего L2."""
-        baseline = getattr(self.source, 'initial_schedule', None)
-        if baseline is None:
-            return []
-        past = self.scenario.config.get('past_until_s', 0.)
-        return [action.clone() for action in baseline.actions if action.locked or action.start_s < past]
+        from planner.domain.plans.scheduling import fixed_actions
+        return [Action.from_dict(row) for row in fixed_actions(self.source).values()]
 
     def schedule(self, actions, *, goals=None, horizon_s=None, include_fixed=True, **fields):
         """Оформить действия; физические параметры и исходная эпоха берутся из входа."""

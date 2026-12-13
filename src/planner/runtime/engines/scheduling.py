@@ -10,7 +10,7 @@ def scheduler_contract(engine):
     capabilities = engine.spec.capabilities
     calls = {'plan': ((None,), {}), 'repair': ((None, None), {}),
              'check': ((None,), {'twin': None, 'revalidate_block_configuration': False})}
-    for flag in ('physical_checks', 'local_window', 'local_quantum', 'block_configuration_revalidation'):
+    for flag in ('physical_checks', 'global_repair', 'local_window', 'local_quantum', 'block_configuration_revalidation'):
         if flag in capabilities and type(capabilities[flag]) is not bool:
             raise PlannerError('SCHEDULER_CONTRACT_INVALID', 'Возможность должна быть bool', capability=flag)
     if capabilities.get('physical_checks'):
@@ -43,8 +43,14 @@ def run_scheduler(engine, operation, source, *args, **options):
     from planner.domain.mission.program_origin import validate_program_origin
     validate_program_origin(source)
     scheduler_contract(engine)
-    result = getattr(engine, operation)(source.clone(), *args, **options)
-    return checked_schedule_result(result, source, operation=operation,
+    task = source.clone()
+    derived = getattr(engine, 'derived_goals', None)
+    replaceable = derived(task) if callable(derived) and operation != 'check' else set()
+    durations = dict(args[0].realized_durations) if operation == 'repair' else {}
+    result = getattr(engine, operation)(task, *args, **options)
+    windows = getattr(engine, 'planning_windows', ()) if operation == 'plan' else ()
+    return checked_schedule_result(result, source, operation=operation, windows=windows,
+        derived=replaceable, durations=durations,
         revalidate_block_configuration=options.get('revalidate_block_configuration', False))
 
 

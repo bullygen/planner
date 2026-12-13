@@ -69,11 +69,20 @@ def main(worker=None):
                 receipt['reference'] = 'declared exposure bounds; no global optimum claim'
             elif args.level == 'L2':
                 assert result.status == 'FEASIBLE' and result.checked_hash
-                slots = intent.scenario.config['module_parameters'][engine_id]['slots_s']
-                assert [action.start_s for action in result.actions] == slots[:2]
-                assert result.diagnostics['assignment']['cost_unit'] == 's'
-                assert result.diagnostics['assignment']['cost_s'] == slots[1] - slots[0]
-                receipt['reference'] = 'declared slot assignment and independent antenna dynamics'
+                options = intent.scenario.config['module_parameters'][engine_id]
+                goals = intent.goals.get_all()
+                starts = {a.goal_id: a.start_s for a in result.actions}
+                assert len(result.actions) == len(set(starts.values())) == len(goals) == 2
+                assert starts.keys() == goals.keys() and set(starts.values()) <= set(options['slots_s'])
+                for action in result.actions:
+                    goal = goals[action.goal_id]
+                    assert action.duration_s == goal.duration_s <= options['slot_duration_s']
+                    assert not goal.windows or any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s
+                                                   for w in goal.windows)
+                assignment = result.diagnostics['assignment']
+                assert assignment['assignment_feasible'] and assignment['cost_unit'] == 's'
+                assert not options.get('preferred_start_s') and assignment['cost_s'] == 0.
+                receipt['reference'] = {'starts_s': starts, 'cost_s': assignment['cost_s']}
             elif args.level == 'L3':
                 assert result.success and len(result.executed_actions) == 2
                 assert abs(result.final_state['time_s'] - 1.) < 1e-10

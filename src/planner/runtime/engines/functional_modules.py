@@ -164,24 +164,7 @@ class FunctionScheduler(FunctionEngine):
             candidate = context.schedule(candidate)
         if not isinstance(candidate, ScheduleCandidate):
             raise PlannerError('SCHEDULER_RESULT_INVALID', 'Функция L2 возвращает действия или ScheduleCandidate')
-        proposed, original = candidate.scenario.to_dict(), intent.scenario.to_dict()
-        for scene in (proposed, original):
-            scene['config'] = {key: value for key, value in scene['config'].items() if key != 'locked_actions'}
-        if proposed != original:
-            raise PlannerError('SCHEDULER_CONTEXT_CHANGED', 'L2 должен решать исходную физическую задачу')
-        fixed = {item['name']: deepcopy(item) for item in intent.scenario.config.get('locked_actions', [])}
-        for action in context.fixed_actions:
-            if action.name in fixed and fixed[action.name] != action.to_dict():
-                raise PlannerError('LOCKED_PLAN', 'Противоречащие записи защищённого действия')
-            fixed[action.name] = action.to_dict()
-        candidate.scenario.config['locked_actions'] = list(fixed.values())
-        given = candidate.goals.get_items()
-        by_name = {item.name: item for item in given}
-        if len(by_name) != len(given):
-            raise PlannerError('SCHEDULER_GOALS_CHANGED', 'Цели не должны повторяться')
-        for goal in intent.goals.get_items():
-            if goal.name not in by_name or by_name[goal.name].to_dict() != goal.to_dict():
-                raise PlannerError('SCHEDULER_GOALS_CHANGED', 'L2 не должен удалять или менять исходные цели')
+        candidate.scenario.config['locked_actions'] = [a.to_dict() for a in context.fixed_actions]
         if candidate.status in {'TIMEOUT', 'PARTIAL', 'INFEASIBLE'}:
             checked = candidate.clone()
             checked.checked_hash = None

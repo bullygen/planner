@@ -51,12 +51,13 @@ class WindowScheduler:
 
     SCENARIOS = GdsScheduler.SCENARIOS
     PLUGIN_ID = "windowed_gds"
+    derived_goals = staticmethod(GdsScheduler.derived_goals)
 
     def __init__(self, spacecraft_twin=None):
         self.local = GdsScheduler(spacecraft_twin=spacecraft_twin)
         self.spec = engine_spec(type(self), "scheduler", self.PLUGIN_ID, repair=True,
             local_window=True, local_quantum=True, block_configuration_revalidation=True,
-            physical_checks=True, external_durations=True, hierarchical_session=True)
+            physical_checks=True, external_durations=True, hierarchical_session=True, global_repair=False)
 
     @property
     def twin(self):
@@ -85,6 +86,8 @@ class WindowScheduler:
 
     def _refine_windows(self, intent, allocation, field, state_mode):
         from planner.plugins.twin import checking_twin
+        # Only the bound scheduler knows the validated windows, including automatic antenna windows.
+        self.planning_windows = allocation.windows
         selected = self.local.twin_for(intent.scenario)
         progress = None
         with checking_twin(intent.scenario, selected) as twin:

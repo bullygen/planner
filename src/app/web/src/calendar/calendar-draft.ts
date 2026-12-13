@@ -9,9 +9,10 @@ export type Slot = {duration_s:number; resources:string[]; windows:number[][]} &
 type Change = { action_id:string; patch:Interval & { locked?:true }; insert?:Insert };
 export type Patch = Change['patch'] & Pick<Change,'insert'>;
 
-export function repairScopes(plan:{local_window:boolean; program_source?:string}, block?:string|null) {
-  if (plan.local_window === false) return plan.program_source ? [] : ['global'];
-  return block ? ['window','suffix','global'] : ['local','window','suffix','global'];
+export function repairScopes(plan:{local_window:boolean; global_repair?:boolean; program_source?:string}, block?:string|null) {
+  const modes = plan.local_window ? (block ? ['window','suffix'] : ['local','window','suffix']) : [];
+  if (plan.global_repair !== false && (plan.local_window || !plan.program_source)) modes.push('global');
+  return modes;
 }
 
 export function slotKey(slot: Insert) {

@@ -175,6 +175,10 @@ def test_calendar_blocks_resolve_in_the_selected_branch_and_survive_exchange(cli
     stored = client.get(project+'/jobs/'+job+'/result').raise_for_status().json()['result']
     stored['diagnostics']['engine']['capabilities'] = {'local_window':False}
     assert not window(ScheduleCandidate.from_dict(stored), {})['local_window']
+    from planner.plugins.scheduler.windows import WindowScheduler
+    stored['diagnostics']['engine'] = WindowScheduler().spec.to_dict()
+    limited = window(ScheduleCandidate.from_dict(stored), {})
+    assert limited['local_window'] and not limited['global_repair']
 
     # The block was added after the original calculation.
     head = save(scan_pair(task), revision)

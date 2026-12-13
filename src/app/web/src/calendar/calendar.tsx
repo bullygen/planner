@@ -17,14 +17,14 @@ import type {SolverOrigin} from './calendar-solver.tsx';
 import BenchmarkResult from '../workflow/benchmark-result.tsx';
 
 type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
-  time_scale: string; scheduler_id?:string; program_source?: string; local_window:boolean; horizon_s: number; quantum_s:number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
+  time_scale: string; scheduler_id?:string; program_source?: string; local_window:boolean; global_repair:boolean; horizon_s: number; quantum_s:number; density:DensityBin[]; matched:number; status: string; actions: CalendarAction[]; next_offset: number | null;
   diagnostics: {engine?:{name:string};gds_grid_cells?:number;planning_quantum_s?:number;search_window_s?:number[];
     stop_reason?:string;solver_methods?:string[];solver_calls?:string[];gds_counters?:Record<string,unknown>;
     physical_checks?:number;last_candidate_violation_count?:number;
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
 type Props = { project: string; branch: Branch; user: string; editable: boolean; budget: Budget | null;
-  environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulers?: Record<string,{solver_methods?:string[];local_window?:boolean}>; options?: RunOptions; onRevision: () => void };
+  environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulers?: Record<string,{solver_methods?:string[];local_window?:boolean;global_repair?:boolean}>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair' | 'evaluate';
 type Intent = { key: string; mode: Mode; body: { base_revision: string; job: string; step: string | null; variant?: string; name: string;
   movable?: string[]; changes?: ReturnType<typeof changesOf>; content?: string }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
@@ -93,6 +93,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
   const action = actions.find(a => a.id === selected) ?? actions[0];
   const scheduler = props.schedulers?.[plan?.scheduler_id ?? ''];
   const scopes = plan ? repairScopes({program_source:plan.program_source,
+    global_repair:scheduler?.global_repair ?? plan.global_repair,
     local_window:scheduler ? scheduler.local_window === true : plan.local_window}, action?.block_id) : [];
   const scope = scopes.includes(requestedScope) ? requestedScope : scopes[0];
   const id = action?.id ?? '', interval = draft.edits[id] ?? action;
@@ -342,7 +343,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       <button disabled={!canSave || !canRun} onClick={() => void submit('check')}>{programEdit ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button>
       {!programEdit && <button disabled={!canSave || !canRun} onClick={() => void submit('evaluate')}
         title="Проверить выбранные времена, повторить исполнение L3 и доступные измерения L4">Проверить и пересчитать</button>}</div>
-      {!programEdit && !scopes.length && <p>Для изменения программы выберите заявку, укажите её начало и примените правку к черновику.</p>}
+      {!programEdit && plan.program_source && !scopes.length && <p>Для изменения программы выберите заявку, укажите её начало и примените правку к черновику.</p>}
       {!programEdit && !!scopes.length && <details><summary>Ремонт расписания</summary><div className="calendar-controls">
         {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
           <option value="">Автоматически</option>{methods.map(key=><option value={key} key={key}>{titles.get(key)}</option>)}</select></label>}

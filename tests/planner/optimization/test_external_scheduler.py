@@ -1,6 +1,7 @@
 """Реальный SciPy L2 и антенная динамика, без подмены алгоритма или модели."""
 import importlib.util
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -57,6 +58,47 @@ def test_assignment_resolves_competing_preferences(module):
     assert plan.status == 'FEASIBLE'
     assert [a.start_s for a in plan.actions] == [60., 180.]
     assert plan.diagnostics['assignment']['cost_s'] == 120.
+
+
+def test_module_cannot_redefine_the_requested_problem_in_place(module):
+    planner, intent = module.example_planner()
+    engine = planner.registry.get('scheduler', module.WORKFLOW)
+    original = planner.schedule(intent)
+    for field, code in [('priority', 'SCHEDULER_GOALS_CHANGED'), ('horizon', 'SCHEDULER_CONTEXT_CHANGED')]:
+        def rewrite(source, context):
+            if field == 'priority':
+                source.goals.get('scan-0').priority = 17.
+            else:
+                source.scenario.horizon_s = 365.
+            return module.solve(source, context)
+        engine.module = replace(engine.module, run=rewrite)
+        for operation, source in [(planner.schedule, intent), (planner.repair, original)]:
+            before = source.to_dict()
+            response = operation(source, raise_on_error=False)
+            assert not response.ok and code in response.error
+            assert source.to_dict() == before
+
+
+def test_incomplete_answers_and_separate_locks(module):
+    planner, intent = module.example_planner()
+    engine = planner.registry.get('scheduler', module.WORKFLOW)
+    first, second = planner.schedule(intent).actions
+    for status in ('PARTIAL', 'TIMEOUT', 'INFEASIBLE', None):
+        def partial(source, context):
+            if status is None:
+                return [first]
+            return context.schedule([first], status=status, checked_hash='stale')
+        engine.module = replace(engine.module, run=partial)
+        result = planner.schedule(intent)
+        assert result.status == (status or 'INFEASIBLE') and result.checked_hash is None
+    intent.scenario.config['locked_actions'] = [first.to_dict()]
+    def finish(source, context):
+        assert [a.to_dict() for a in context.fixed_actions] == [first.to_dict()]
+        return [second]
+    engine.module = replace(engine.module, run=finish)
+    result = planner.schedule(intent)
+    require_checked(result)
+    assert {a.name:a.to_dict() for a in result.actions} == {a.name:a.to_dict() for a in (first, second)}
 
 
 def test_no_complete_assignment_reports_restricted_infeasibility(module):
