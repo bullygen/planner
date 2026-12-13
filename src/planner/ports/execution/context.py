@@ -79,16 +79,11 @@ class EngineContext:
     def evaluation_inputs(self, intent):
         """Read the external inputs declared by this project's providers."""
         self.check()
-        from planner.runtime.provenance import evaluation_input_manifest
-        return evaluation_input_manifest(intent, plugins=self.registry.plugins)
+        return self.registry.evaluation_inputs(intent)
 
     def software_manifest(self):
         self.check()
-        from planner.runtime.provenance import software_manifest
-        if self.routines is None:
-            from planner.runtime.engines.routines import default_routine_registry
-            self.routines = default_routine_registry(self.registry.application_plugins())
-        return software_manifest(planner=self)
+        return self.registry.software_manifest()
 
     @property
     def has_dispatch(self):

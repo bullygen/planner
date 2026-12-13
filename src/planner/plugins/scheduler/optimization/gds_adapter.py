@@ -7,12 +7,13 @@
 
 import math
 from decimal import Decimal
-from copy import deepcopy
+from copy import copy, deepcopy
 from typing import ClassVar
 
 import gds
 
-from planner.domain import Action, ExperimentIntent, ScheduleCandidate
+from planner.domain import Action, ExperimentIntent, ScheduleCandidate, TimeWindow, Violation
+from planner.domain.plans import schedule_approximation, schedule_hash
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
@@ -127,7 +128,6 @@ class GdsScheduler:
         return derived
 
     def with_solver_method(self, method):
-        from copy import copy
         if method not in self.spec.capabilities['solver_methods']:
             raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод не поддерживает выдачу одного расписания', method=method)
         bound = copy(self)
@@ -136,7 +136,6 @@ class GdsScheduler:
 
     def with_twin(self, twin):
         """Привязать модель только к этому запросу; реестр и другие проекты сохраняются."""
-        from copy import copy
         bound = copy(self)
         bound.spacecraft_twin = bound._selected_twin = twin
         return bound
@@ -388,7 +387,6 @@ class GdsScheduler:
                 fixed_slot = round((saved["start_s"] - origin) / quantum)
                 action.windows = [gds.Window(fixed_slot, fixed_slot + gds.duration_slots(saved["duration_s"], quantum))]
             else:
-                from planner.domain import TimeWindow
                 windows = goal.windows or [TimeWindow(name="horizon", start_s=0., end_s=scenario.horizon_s)]
                 lower, upper = limits.get(goal.name, (0., end))
                 if goal.name in bounds:
@@ -544,7 +542,6 @@ class GdsScheduler:
         try:
             compiled = audit.compile(problem)
         except gds.EmptyDomainError as error:
-            from planner.domain import Violation
             return ScheduleCandidate(name=f"infeasible-{intent.name}", scenario=intent.scenario.clone(),
                 goals=intent.goals.clone(), blocks=[b.clone() for b in intent.blocks],
                 actions=[a.clone() for a in window.preserved] if window else [],
@@ -765,11 +762,9 @@ class GdsScheduler:
         scenario = schedule.scenario.clone()
         scenario.config = dict(scenario.config, locked_actions=[a.to_dict() for a in fixed])
         # Locked windows становятся hard domains; immutable past тоже фиксируется.
-        from planner.domain import TimeWindow
         for action in fixed:
             goal = goals.get(action.goal_id)
             goal.windows = [TimeWindow(name="locked", start_s=action.start_s, end_s=action.get_end_s())]
-        from planner.domain.plans import schedule_approximation
         # A goal-order policy predicts a permutation. Its decoder timestamps only
         # describe the structural prefix. Use the twin to place that permutation.
         order = [action.goal_id for action in schedule.actions]
@@ -785,7 +780,6 @@ class GdsScheduler:
                                   decisions=schedule.repaired_decisions, seed=scenario.seed,
                                   initial_schedule=None if predicted_order else schedule_approximation(schedule),
                                   blocks=[b.clone() for b in schedule.blocks])
-        from copy import copy
         repair_solver = copy(self)
         repair_solver._repairing = True
         result = repair_solver.plan(intent, window=window, revalidate_block_configuration=revalidate_block_configuration,
@@ -793,7 +787,6 @@ class GdsScheduler:
         if order_only and result.status != 'FEASIBLE':
             result = repair_solver.plan(intent, window=window, revalidate_block_configuration=revalidate_block_configuration)
         result.parent_ref = schedule.name
-        from planner.domain.plans import schedule_hash
         result.diagnostics['repair_receipt'] = {'operation': 'repair',
             'input_schedule_hash': schedule_hash(schedule), 'result_schedule_hash': schedule_hash(result)}
         return result

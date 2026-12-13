@@ -1,6 +1,6 @@
 """APS для научных экспериментов; Python API поверх MSB и численных движков."""
 
-__version__ = "0.1.1"
+from planner.runtime import __version__
 
 __all__ = ["World", "MissionPlanner", "__version__"]
 

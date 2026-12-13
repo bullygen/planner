@@ -3,7 +3,11 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from planner.domain import ExperimentIntent, MissionProject, ObservationGoal
+from planner.domain import Action, DataProduct, ExperimentIntent, MissionProject, ObservationGoal
+from planner.domain.plans import (
+    available_goals, calendar_block, edit_schedule, move_block, protected_actions,
+    repeat_constraints, schedule_approximation, validate_calendar_changes,
+)
 from planner.plugins.experiment.world.files import input_file
 from planner.plugins.experiment.world.measurements import mounted_receiver
 from planner.plugins.experiment.world.program import Exposure, MountedReceiver as MountedReceiver, WorldComponent
@@ -370,7 +374,6 @@ class WorldSketch:
     def build(self):
         product = World.compose(self.name, **{k:v for k,v in self.definition.items() if k!='schema_version'})
         if self._world_metadata:
-            from planner.domain import DataProduct
             return DataProduct.from_dict({**product.to_dict(), **self._world_metadata, 'name':self.name, 'data':product.data})
         return product
 
@@ -399,7 +402,6 @@ def point_receiver(world, model, receiver, *, quaternion_wxyz, title, measuremen
 
 
 def _program_requests(plan, program):
-    from planner.domain import DataProduct
     from planner.domain.content import digest
     from planner.domain.mission.program_origin import validate_program_origin
 
@@ -423,7 +425,6 @@ def _requests_by_goal(stamp):
 
 def calendar_locked_actions(plan):
     """Return the names of actions that the operator cannot move individually."""
-    from planner.domain.plans import protected_actions
 
     stamp = plan.scenario.provenance.get('system_program')
     requests = _requests_by_goal(stamp) if stamp is not None else None
@@ -442,7 +443,6 @@ def _observation_templates(plan, raw, requests):
 
 def schedule_slots(plan, *, program=None, blocks=None):
     """Offer unplaced goals or repeatable observations from the selected world."""
-    from planner.domain.plans import available_goals, calendar_block
     from planner.runtime.system.timing import request_windows
     if program is None:
         if 'system_program' in plan.scenario.provenance:
@@ -491,8 +491,6 @@ def _add_observations(plan, raw, requests, changes):
 def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
     """Compare nearby starts on the full draft. Do not execute L3 or publish a plan."""
     import math
-    from planner.domain.plans import protected_actions, validate_calendar_changes
-    from planner.domain.plans import calendar_block, edit_schedule, move_block, repeat_constraints, schedule_approximation
     from planner.domain.preferences import soft_preferences
     from planner.plugins.scheduler.checker import inspect_structure
     from planner.runtime.system.timing import request_windows
@@ -513,7 +511,6 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
     if program is not None:
         raw, requests = _program_requests(plan, program)
         rows = {r['id']:r for r in [*raw['data']['observations'], *raw['data']['transfers']]}
-        from planner.domain import Action
         for addition in _add_observations(plan, raw, requests, changes):
             key, request = addition['id'], addition['request_id']
             goal = draft.goals.get(plan.scenario.provenance['system_program']['observation_goals'][request][0]).clone()
@@ -600,8 +597,6 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
 
 def revise_observations(plan, program, *, name, changes, movable=None):
     """Set requested times. With a movable list, preserve all other scheduled requests."""
-    from planner.domain import DataProduct
-    from planner.domain.plans import protected_actions, validate_calendar_changes
     from planner.plugins.experiment.composition import revise_program_times
 
     validate_calendar_changes(name, changes)

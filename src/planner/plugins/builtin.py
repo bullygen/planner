@@ -89,7 +89,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
 
 def application_plugin():
     """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
-    from planner import __version__
+    from planner.runtime import __version__
     from planner.ports import ApplicationPlugin, AssessmentMode, SystemInputAdapter
     from planner.runtime.engines.dependencies import builtin_availability
     availability = builtin_availability()

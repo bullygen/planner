@@ -8,7 +8,6 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from planner import MissionPlanner
 from planner.runtime.provenance import evaluation_input_manifest
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import (
@@ -161,16 +160,10 @@ class SystemDesignEvaluator:
             project.add_item(type(self.sources[name]).from_dict(snapshot))
         if self.workflow is not None:
             project.add_item(self.workflow.clone())
-        child = MissionPlanner(
-            project,
-            registry=self.planner.registry,
-            artifact_store=self.planner.artifact_store,
+        child = self.planner.child_planner(
+            project, self.directory / candidate_id,
             model_inputs=deepcopy(self.planner.engine_context.model_inputs),
             simulator_work_directory=self.planner.engine_context.simulator_work_directory,
-            payload_threshold_bytes=self.planner.payload_threshold_bytes,
-            run_directory=self.directory / candidate_id,
-            control=self.planner.control,
-            progress=self.planner.progress,
             routine_registry=self.planner.routines,
         )
         bound = None

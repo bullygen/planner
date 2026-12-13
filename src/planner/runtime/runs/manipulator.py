@@ -7,6 +7,8 @@ from typing import get_type_hints
 
 from msb_arch import Manipulator, RequestJournal, RequestMetrics, Super
 
+from planner.errors import PlannerError
+from planner.domain.jobs.publications import validate_publications
 from planner.runtime.registry import default_registry
 from planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
 from planner.storage.local_project_store import atomic_json, digest
@@ -54,7 +56,6 @@ class Snapshot(Super):
     def _snapshot_missionproject(self, obj, attributes):
         """Имя зависит от содержания; прежние snapshots не перезаписываются."""
         if obj is not self.planner.project:
-            from planner.errors import PlannerError
             raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
         data = dict(attributes["scenario"])
         data["name"] = "scenario-" + digest(data)[:20]
@@ -76,7 +77,6 @@ class MissionPlanner(Manipulator):
         super().__init__(managing_object=project, base_classes=DOMAIN_TYPES)
         self.project = project
         self.job_reader = job_reader
-        from planner.domain.jobs.publications import validate_publications
         self._publication_baseline = validate_publications(project)
         from planner.runtime.engines.routines import default_routine_registry
         self.run_directory, self.progress = run_directory, progress
@@ -108,7 +108,6 @@ class MissionPlanner(Manipulator):
                 self.register_operation(operation(self))
             supported = self.get_supported_operations()
             if set(supported) != catalogue.operation_names():
-                from planner.errors import PlannerError
                 raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
             self.operation_catalogue = catalogue
             self.add_interceptor(OperationBoundary(self, catalogue))
@@ -117,7 +116,6 @@ class MissionPlanner(Manipulator):
             def invoke(operation, obj, attributes):
                 target = owner()
                 if target is None:
-                    from planner.errors import PlannerError
                     raise PlannerError('ENGINE_CONTEXT_CLOSED', 'Исполнитель этого контекста больше не существует')
                 return getattr(target, operation)(obj, **attributes)
             self.engine_context.bind_operations(invoke, supported)
@@ -133,6 +131,14 @@ class MissionPlanner(Manipulator):
     @control.setter
     def control(self, value):
         self.engine_context.control = value
+
+    def child_planner(self, project, run_directory, *, model_inputs=None, simulator_work_directory=None,
+                      routine_registry=None):
+        """Create isolated engines for a nested run under the same run control."""
+        return MissionPlanner(project, registry=self.registry, artifact_store=self.artifact_store,
+                              payload_threshold_bytes=self.payload_threshold_bytes, run_directory=run_directory,
+                              control=self.control, progress=self.progress, model_inputs=model_inputs,
+                              simulator_work_directory=simulator_work_directory, routine_registry=routine_registry)
 
     def close(self):
         """Release project/run-local engine resources without altering saved data."""
@@ -162,7 +168,6 @@ class MissionPlanner(Manipulator):
         """Register an installed extension through MSB, with the same mandatory public contract."""
         catalogue = self.__dict__.get('operation_catalogue')
         if catalogue is not None:
-            from planner.errors import PlannerError
             if descriptor is None:
                 raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Дополнительной операции нужен OperationDescriptor')
             name = operation or super_instance.OPERATION
@@ -176,7 +181,6 @@ class MissionPlanner(Manipulator):
 
     def validate_request(self, operation, obj=None, attributes=None, *, contract_version=None):
         """Dry-run the same contract used by dispatch and worker admission; run no algorithms."""
-        from planner.domain.jobs.publications import validate_publications
         validate_publications(self.project, expected=self._publication_baseline)
         return self.operation_catalogue.normalize(operation, self.project if obj is None else obj,
             {} if attributes is None else attributes, context=self, contract_version=contract_version)
@@ -225,15 +229,11 @@ class MissionPlanner(Manipulator):
                                   for plugin in plugins},
                     "public_operations": contracts,
                     "tasks": self.registry.describe_tasks(contracts),
-                    "examples": self.registry.describe_examples(), "default_example": self.registry.default_example(),
-                    "input_forms": self.registry.describe_input_forms(),
-                    "system_inputs": self.registry.describe_system_inputs(),
-                    "scenario_labels": self.registry.scenario_labels(),
+                    **self.registry.describe_inputs(plugins),
                     "data_views": deepcopy({key: value for plugin in plugins for key, value in plugin.data_views.items()}),
                     "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": deepcopy(model_field_descriptions()),
                     "configuration_help": configuration_help(plugins),
                     "configuration_types": list(configurable_types()),
-                    "operation_defaults": self.registry.operation_defaults(),
                     "engines": self.registry.describe(), "routine_compilers": self.routines.provenance()}
 
     def materialize(self, entity):

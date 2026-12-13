@@ -144,7 +144,6 @@ def validate_configuration(configuration, definitions=None):
 
 def run_method(planner, entry, bundle, intent, variables, configuration, directory, method):
     """Полный public L2–L4; отдельный cache для каждого метода, без обмена оценками."""
-    from planner import MissionPlanner
     directory.mkdir(parents=True, exist_ok=True)
     saved_result = directory / "method-result.json"
     if saved_result.exists():
@@ -154,9 +153,7 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
     timing = directory / "timing-started.json"
     cost_complete = not timing.exists()
     atomic_json(timing, {"started": True, "cost_complete": cost_complete})
-    child = MissionPlanner(planner.project, registry=planner.registry, artifact_store=planner.artifact_store,
-                           run_directory=directory, control=planner.control, progress=planner.progress,
-                           payload_threshold_bytes=planner.payload_threshold_bytes)
+    child = planner.child_planner(planner.project, directory)
     try:
         counted = CountingTwin(child.registry.resolve("twin", intent.scenario))
         child.registry.engines[("twin", counted.spec.plugin_id)] = counted

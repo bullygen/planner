@@ -64,7 +64,7 @@ def test_preparation_is_isolated_and_domain_validation_sees_derived_fields():
                       'count':{'type':'integer','minimum':0}}}, {}, validate=validate, prepare=prepare)
     plugins = (ApplicationPlugin(name='test', input_forms={'form':form}),)
     value = {'name':'input', 'type':'DataProduct', 'components':[1.,2.]}
-    assert prepare_input(plugins, 'form', value) == {**value, 'count':2}
+    assert prepare_input(iter(plugins), 'form', value) == {**value, 'count':2}
     assert value == {'name':'input','type':'DataProduct','components':[1.,2.]}
     assert calls == [2]
 

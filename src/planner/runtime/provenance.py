@@ -1,56 +1,10 @@
-"""Внешние зависимости MSB replay: source digest, версии, seeds и входные hashes."""
+"""Сведения о расчёте для воспроизведения в MSB."""
 
-import json
-import platform
-from importlib import metadata
-from importlib.resources import files
-from pathlib import Path
+from importlib import metadata as metadata
 
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
-
-from planner.domain.content import digest
-from planner.runtime.engines.implementation import content_hash, implementation_manifest
-
-
-def dependency_versions(root='asc-mission-planner'):
-    """Installed versions of declared dependencies, including root optional extras.
-
-    Follow local distribution metadata and applicable environment markers only;
-    never resolve/download packages. Missing optional/required distributions stay
-    explicit nulls. Unrelated packages in the environment do not enter the hash.
-    """
-    extras = metadata.metadata(root).get_all('Provides-Extra') or []
-    pending = [(root, frozenset(extras))]
-    visited, versions = set(), {}
-    while pending:
-        name, requested_extras = pending.pop()
-        name = canonicalize_name(name)
-        identity = name, requested_extras
-        if identity in visited:
-            continue
-        visited.add(identity)
-        key = 'msb_arch' if name == 'msb-arch' else name  # Preserve the public v3 key.
-        try:
-            versions[key] = metadata.version(name)
-            requirements = metadata.requires(name) or []
-        except metadata.PackageNotFoundError:
-            versions[key] = None
-            continue
-        for text in requirements:
-            requirement = Requirement(text)
-            if requirement.marker is None or any(requirement.marker.evaluate({'extra': extra})
-                                                  for extra in ('', *sorted(requested_extras))):
-                pending.append((requirement.name, frozenset(requirement.extras)))
-    return dict(sorted(versions.items()))
-
-
-def evaluation_input_manifest(intent, *, plugins=None):
-    """Content identities supplied by installed domains for this evaluation."""
-    from planner.runtime.extensions import installed_plugins, validate_plugins
-    selected = installed_plugins() if plugins is None else validate_plugins(plugins)
-    return {plugin.name: plugin.evaluation_inputs(intent) for plugin in selected
-            if plugin.evaluation_inputs is not None}
+from planner.runtime.engines.implementation import content_hash as content_hash
+from planner.runtime.extensions import evaluation_input_manifest as evaluation_input_manifest
+from planner.runtime.source_version import dependency_versions as dependency_versions, registry_manifest
 
 
 def software_manifest(*, data_root=None, registry=None, planner=None, include_project_inputs=True):
@@ -58,39 +12,7 @@ def software_manifest(*, data_root=None, registry=None, planner=None, include_pr
     if planner is not None:
         data_root = data_root if data_root is not None else getattr(planner.artifact_store, "root", None)
         registry = registry if registry is not None else planner.registry
-    root = Path(__file__).resolve().parents[1]
-    sources = {str(path.relative_to(root)): content_hash(path) for path in sorted(root.rglob("*"))
-               if path.is_file() and path.suffix in (".py", ".cpp", ".so")}
-    versions = dependency_versions()
-    checkout_lock = Path(__file__).resolve().parents[3] / "external" / "dependency_manifests" / "sources.lock.json"
-    source_lock = (json.loads(checkout_lock.read_text()) if checkout_lock.is_file()
-                   else json.loads(files("planner").joinpath("sources.lock.json").read_text()))
-    from inspect import signature
     from planner.runtime.registry import registry_scope
     with registry_scope(registry) as active:
-        inputs = {}
-        plugins = active.application_plugins()
-        for plugin in plugins:
-            callback = plugin.provenance_inputs
-            if callback is not None:
-                parameters = signature(callback).parameters
-                options = {'context': getattr(active, 'context', None)} if 'context' in parameters else {}
-                if not include_project_inputs and 'include_project_inputs' in parameters:
-                    options['include_project_inputs'] = False
-                inputs[plugin.name] = callback(data_root=data_root, **options)
-        providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
-            'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
-            'operations': {descriptor.id: implementation_manifest(implementation)
-                           for implementation, descriptor in plugin.operations}}
-            for plugin in plugins}
-        engines = active.provenance() if include_project_inputs else active.provenance(include_project_inputs=False)
-    from planner.runtime.source_version import source_version
-    return {"schema": "software-manifest-3.0", **({} if include_project_inputs else {'input_scope':'runtime'}),
-            "python": platform.python_version(),
-            "application_source": source_version(),
-            "packages": versions, "source_sha256": digest(sources),
-            "source_lock": source_lock, "source_lock_sha256": digest(source_lock),
-            "plugin_inputs": inputs,
-            "providers": providers,
-            "engines": engines,
-            "routine_compilers": planner.routines.provenance() if planner is not None else None}
+        return registry_manifest(active, data_root=data_root, planner=planner,
+                                 include_project_inputs=include_project_inputs)

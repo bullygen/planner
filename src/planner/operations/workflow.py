@@ -1,8 +1,14 @@
 """Операции доменного workflow, исполняемые и журналируемые самим MSB."""
 
+from copy import deepcopy
+
 from msb_arch import Super
 
 from planner.domain import (
+    BlockContract,
+    ExperimentIntent,
+    configurable_types,
+    PlanNode,
     DynamicConstraintFeedback,
     EnsembleResult,
     OptimizationResult,
@@ -10,6 +16,7 @@ from planner.domain import (
 )
 from planner.domain.plans import edit_schedule, require_checked, schedule_hash
 from planner.domain.mission.objectives import objective_units
+from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, converted_values
 
@@ -49,8 +56,6 @@ class Configure(PlannerOperation):
         """JSON восстанавливает только перечисленные доменные типы, без загрузки кода."""
         if obj is not self.planner.project:
             raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
-        from planner.domain import PlanNode
-        from planner.domain import configurable_types
         allowed = configurable_types()
         data = attributes["entity"]
         if not isinstance(data, dict) or not isinstance(data.get('provenance', {}), dict):
@@ -67,9 +72,7 @@ class Configure(PlannerOperation):
             entity = configure_recorded_schedule(self.planner, data)
         else:
             entity = allowed[data["type"]].from_dict(data)
-        from planner.domain import ExperimentIntent
         if isinstance(entity, ExperimentIntent):
-            from planner.domain.mission.program_origin import validate_program_origin
             validate_program_origin(entity)
         workflow_revision = attributes.get('workflow_revision', False)
         if not entity.name or (obj.get_item(entity.name) is not None and not workflow_revision):
@@ -92,7 +95,6 @@ class Freeze(PlannerOperation):
 
     def _freeze_schedulecandidate(self, obj, attributes):
         """Контракт сохраняет config hash; заявленные envelopes видны в инспекторе блока."""
-        from planner.domain import BlockContract
         from planner.domain.plans import freeze_selection
         contract = BlockContract.from_dict(attributes["contract"])
         from planner.domain.hierarchy import configuration_hash
@@ -129,7 +131,6 @@ class Check(PlannerOperation):
         result = check_candidate(self.planner.registry, obj, inputs,
             revalidate_block_configuration=attributes.get("revalidate_block_configuration", False))
         if 'calendar_overlay' in obj.provenance:
-            from copy import deepcopy
             result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])
         return self.keep(result)
 
@@ -174,16 +175,13 @@ class Repair(PlannerOperation):
             raise PlannerError("PLANNING_WINDOW_INVALID", "Для выбора целей задайте window_s")
         result = run_scheduler(engine, 'repair', obj, feedback.clone(), **options)
         if 'external_model' in obj.provenance:
-            from copy import deepcopy
             result.provenance['model_proposal_origin'] = {
                 'plan':obj.name,'schedule_hash':schedule_hash(obj),'status':obj.status,
                 'external_model':deepcopy(obj.provenance['external_model']),
                 'decision':deepcopy(obj.provenance.get('decision_proposal',{}))}
         elif 'model_proposal_origin' in obj.provenance:
-            from copy import deepcopy
             result.provenance['model_proposal_origin']=deepcopy(obj.provenance['model_proposal_origin'])
         if 'calendar_overlay' in obj.provenance:
-            from copy import deepcopy
             result.provenance['calendar_overlay'] = deepcopy(obj.provenance['calendar_overlay'])
         return self.keep(result)
 
@@ -195,7 +193,6 @@ class Simulate(PlannerOperation):
     def _simulate_schedulecandidate(self, obj, attributes):
         """Seed передаётся явно и остаётся в журнале MSB."""
         obj = self.planner.materialize(obj)
-        from planner.domain.mission.program_origin import validate_program_origin
         validate_program_origin(obj)
         require_checked(obj)
         from planner.domain.simulation.dynamics import checked_twin_result

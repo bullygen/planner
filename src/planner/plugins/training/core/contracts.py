@@ -4,7 +4,7 @@ Algorithms remain in their providers. The shared MSB catalogue consumes the
 same signatures for dataset generation, training, inference and admission.
 """
 
-from planner import __version__
+from planner.runtime import __version__
 from planner.domain import (
     BenchmarkRun,
     DataProduct,

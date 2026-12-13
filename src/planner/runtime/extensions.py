@@ -6,7 +6,7 @@ JSON проекта выбирает зарегистрированные име
 """
 
 import re
-from importlib.metadata import entry_points
+from importlib.metadata import EntryPoint, distribution, entry_points
 from pathlib import Path
 
 from planner.errors import PlannerError
@@ -57,26 +57,47 @@ def plot_view(entity, kind, plugins=None):
     return matches[0] if matches else None
 
 
-def installed_plugins():
-    """Read both entry-point generations; reject conflicting provider identities."""
-    from planner.plugins.builtin import application_plugin
-    providers = [application_plugin()]
-    seen = {'aps.builtin': (providers[0].version, 'builtin')}
+def _plugin_entries():
+    """Load the project declaration first, even with an older wheel beside the checkout."""
+    group, name = 'planner.plugins', 'aps.builtin'
+    source = Path(__file__).resolve().parents[2]
+    if source.name == 'src' and (source.parent / 'pyproject.toml').is_file():
+        import tomllib
+        project = tomllib.loads((source.parent / 'pyproject.toml').read_text(encoding='utf-8'))['project']
+        yield EntryPoint(name=name, value=project['entry-points'][group][name], group=group)
+    else:
+        builtin, = distribution('asc-mission-planner').entry_points.select(group=group, name=name)
+        yield builtin
     for group in ('planner.plugins', 'mission_planner.plugins'):
         for point in sorted(entry_points(group=group), key=lambda item: (item.name, item.value)):
-            provider = point.load()
-            provider = provider if isinstance(provider, ApplicationPlugin) else provider()
-            if not isinstance(provider, ApplicationPlugin):
-                raise PlannerError('PLUGIN_INVALID', 'Entry point должен возвращать ApplicationPlugin')
-            identity = (provider.version, point.value)
-            if provider.name in seen:
-                if seen[provider.name] != identity:
-                    raise PlannerError('PLUGIN_PROVIDER_CONFLICT', 'Противоречивые объявления одного провайдера',
-                                       provider=provider.name)
+            if point.name == name and point.dist and point.dist.name == 'asc-mission-planner':
                 continue
-            providers.append(provider)
-            seen[provider.name] = identity
-    return validate_plugins(tuple(providers))
+            yield point
+
+
+def installed_plugins():
+    """Read both entry-point generations; reject conflicting provider identities."""
+    providers, seen = [], {}
+    for point in _plugin_entries():
+        provider = point.load()()
+        if not isinstance(provider, ApplicationPlugin):
+            raise PlannerError('PLUGIN_INVALID', 'Entry point должен возвращать ApplicationPlugin')
+        identity = (provider.version, point.value)
+        if provider.name in seen:
+            if seen[provider.name] != identity:
+                raise PlannerError('PLUGIN_PROVIDER_CONFLICT', 'Противоречивые объявления одного провайдера',
+                                   provider=provider.name)
+            continue
+        providers.append(provider)
+        seen[provider.name] = identity
+    return validate_plugins(providers)
+
+
+def evaluation_input_manifest(intent, *, plugins=None):
+    """Content identities supplied by installed domains for this evaluation."""
+    selected = installed_plugins() if plugins is None else validate_plugins(plugins)
+    return {plugin.name: plugin.evaluation_inputs(intent) for plugin in selected
+            if plugin.evaluation_inputs is not None}
 
 
 def planning_metric_values(schedule, plugins=None):
@@ -117,7 +138,7 @@ def validate_plugins(plugins):
         names.add(plugin.name)
         from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-        from planner import __version__
+        from planner.runtime import __version__
         try:
             if not isinstance(plugin.requires_core, str) or not plugin.requires_core.strip():
                 raise InvalidSpecifier('Empty core requirement')

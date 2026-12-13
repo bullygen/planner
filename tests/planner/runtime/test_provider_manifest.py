@@ -33,8 +33,23 @@ def test_compatible_provider_needs_no_ui_or_http_registration():
 
 
 def test_entry_point_generations_deduplicate_same_provider(monkeypatch):
+    import tomllib
+    from importlib.metadata import distribution
+    from pathlib import Path
     from types import SimpleNamespace
+    import planner
     from planner.runtime import extensions
+    from planner.plugins.builtin import application_plugin
+
+    project = tomllib.loads(Path('pyproject.toml').read_text())['project']
+    assert planner.__version__ == project['version']
+    declared = project.get('entry-points', {}).get('planner.plugins', {})
+    assert declared.get('aps.builtin') == 'planner.plugins.builtin:application_plugin'
+    if not Path(planner.__file__).resolve().is_relative_to(Path('src').resolve()):
+        package = distribution(project['name'])
+        builtin, = package.entry_points.select(group='planner.plugins', name='aps.builtin')
+        assert builtin.load() is application_plugin
+        assert package.version == planner.__version__
     plugin = ApplicationPlugin(name='test.provider')
     entry = SimpleNamespace(name='provider', value='test_provider:plugin', load=lambda: plugin)
     requested = []
@@ -45,7 +60,7 @@ def test_entry_point_generations_deduplicate_same_provider(monkeypatch):
 
     monkeypatch.setattr(extensions, 'entry_points', discover)
     found = extensions.installed_plugins()
-    assert [item.name for item in found].count('test.provider') == 1
+    assert [item.name for item in found] == ['aps.builtin', 'test.provider']
     assert requested == ['planner.plugins', 'mission_planner.plugins']
 
 

@@ -360,20 +360,21 @@ def test_child_design_keeps_native_workspace_and_pinned_model_inputs(tmp_path,mo
     planner, _, _, search = evaluator(tmp_path)
     planner.engine_context.simulator_work_directory = tmp_path/'job'
     planner.engine_context.model_inputs = {'soap':{'test':{'sha256':'a'*64}}}
-    import planner.plugins.experiment.design.search as module
-    original = module.MissionPlanner
+    original = planner.child_planner
     children = []
 
-    def capture(project, **options):
-        assert options['run_directory'].parent == tmp_path
-        assert options['simulator_work_directory'] == tmp_path / 'job'
-        assert options['model_inputs'] == planner.engine_context.model_inputs
-        assert options['model_inputs'] is not planner.engine_context.model_inputs
-        child = original(project, **options)
+    def capture(*args, **options):
+        child = original(*args, **options)
         children.append(child)
         return child
 
-    monkeypatch.setattr(module, 'MissionPlanner', capture)
+    monkeypatch.setattr(planner, 'child_planner', capture)
     search(search.intent)
-    assert len(children) == 1 and children[0].engine_context.cancelled()
+    child, = children
+    context = child.engine_context
+    assert context.run_directory.parent == tmp_path
+    assert context.simulator_work_directory == tmp_path / 'job'
+    assert context.model_inputs == planner.engine_context.model_inputs
+    assert context.model_inputs['soap'] is not planner.engine_context.model_inputs['soap']
+    assert context.cancelled()
     assert not planner.engine_context.cancelled()

@@ -5,7 +5,7 @@ describe control parameters and reuse their preflight checks; they do not infer
 parameters from MSB's informational ``accepts`` catalogue.
 """
 
-from planner import __version__
+from planner.runtime import __version__
 from planner.domain import (
     ConstraintCoverageReport,
     DataProduct,

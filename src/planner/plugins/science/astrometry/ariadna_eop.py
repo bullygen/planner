@@ -12,7 +12,6 @@ from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, 
 
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna import compute_polynomials
-from planner.plugins.science.astrometry.ariadna import file_identity
 from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
 
 

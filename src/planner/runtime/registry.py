@@ -3,8 +3,10 @@
 import inspect
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.ports.execution.context import EngineContext, EngineFactory, claim_engine, copy_engine
 from planner.runtime.engines.implementation import engine_spec as engine_spec, implementation_manifest
 
 _plugin_scope = ContextVar("planner_plugin_scope", default=None)
@@ -14,7 +16,6 @@ class EngineRegistry:
     """Выбор по kind/id с проверкой версии, а не динамический импорт кода проекта."""
 
     def __init__(self, *, plugins=None, context=None):
-        from planner.ports.execution.context import EngineContext
         self.engines = {}
         self.plugins = plugins
         self.context = context or EngineContext()
@@ -26,7 +27,6 @@ class EngineRegistry:
 
     def register_factory(self, factory, *, _instance=None):
         """Construct one instance with this registry's project/run context."""
-        from planner.ports.execution.context import EngineFactory
         if not isinstance(factory, EngineFactory):
             raise PlannerError('ENGINE_FACTORY_INVALID', 'Нужна декларация EngineFactory')
         key = (factory.kind, factory.plugin_id)
@@ -34,7 +34,6 @@ class EngineRegistry:
             raise PlannerError('ENGINE_DUPLICATE', 'Движок уже зарегистрирован')
         instance = factory.construct(self.context) if _instance is None else _instance
         if _instance is not None:
-            from planner.ports.execution.context import claim_engine
             if (instance.spec.kind, instance.spec.plugin_id) != key:
                 raise PlannerError('ENGINE_FACTORY_RESULT_INVALID', 'Фабрика и экземпляр имеют разные ID')
             claim_engine(instance, self.context)
@@ -50,7 +49,6 @@ class EngineRegistry:
 
     def for_context(self, context):
         """Factory declarations may be reused; mutable engine instances may not."""
-        from planner.ports.execution.context import copy_engine
         bound = EngineRegistry(plugins=self.application_plugins(), context=context)
         memo = {id(self): bound, id(self.context): context}
         try:
@@ -113,7 +111,6 @@ class EngineRegistry:
 
     def describe_tasks(self, contracts=None):
         """Show the task contracts bound to this planner, or inspect a standalone registry."""
-        from copy import deepcopy
         rows = (task.operation_descriptor(plugin.name, plugin.version).describe()
                 for plugin in self.application_plugins() for task in plugin.tasks) if contracts is None else (
                     deepcopy(row) for row in contracts.values() if row['task'] is not None)
@@ -121,58 +118,48 @@ class EngineRegistry:
                 'input_formats': {key.lower(): formats for key, formats in row['input_format_variants'].items()},
                 'inputs': [name.lower() for name in row['input_types']]} for row in rows}
 
-    def example_templates(self):
-        """Имена предоставляют установленные модели; ядро не перечисляет приборы."""
-        return {key: value for plugin in self.application_plugins() for key, value in plugin.examples.items()}
-
-    def default_example(self):
-        templates = self.example_templates()
-        return next((key for key, value in templates.items() if value.default), None)
-
-    def describe_examples(self):
-        return {key: {"title": value.title, "instruction": value.instruction}
-                for key, value in self.example_templates().items()}
-
-    def describe_input_forms(self):
-        """Поля нового входа и неполный черновик, без синтетических данных."""
-        from planner.runtime.catalogue.input_forms import describe_forms
-        return describe_forms(self.application_plugins())
-
-    def describe_system_inputs(self):
-        """Типы подготовленных входов, для которых можно выбрать физические объекты."""
-        from planner.runtime.system.inputs import adapters
-        return {name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
-                      'formats': list(item.formats), 'prepare_program': item.prepare is not None}
-                for name, item in adapters(self.application_plugins()).items()}
-
-    def scenario_labels(self):
-        result = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
-        for plugin in self.application_plugins():
-            result.update(plugin.scenario_labels)
-        return result
+    @staticmethod
+    def _examples(plugins):
+        """Имена и выбор по умолчанию принадлежат установленным моделям."""
+        templates = {key: value for plugin in plugins for key, value in plugin.examples.items()}
+        return templates, next((key for key, value in templates.items() if value.default), None)
 
     def make_example(self, name=None, *, seed=42, options=None):
         """Конфигурация создаётся выбранной фабрикой, без исполнения плана."""
-        name = self.default_example() if name is None else name
-        template = self.example_templates().get(name)
+        templates, default = self._examples(self.application_plugins())
+        name = default if name is None else name
+        template = templates.get(name)
         if template is None:
             raise PlannerError("SCENARIO_UNAVAILABLE", "Выберите установленный пример", example=name)
         if type(seed) is not int or options is not None and not isinstance(options, dict):
             raise PlannerError("SCENARIO_INPUT", "Нужны целый seed и словарь options")
         return template.factory(seed=seed, **(options or {}))
 
-    def operation_defaults(self):
-        """Декларации установленных расширений, с явным отказом при конфликте имён."""
-        from copy import deepcopy
-        result = {}
-        for plugin in self.application_plugins():
+    def describe_inputs(self, plugins):
+        """Описать все входы по одному набору расширений, без запуска фабрик примеров."""
+        from planner.runtime.catalogue.input_forms import describe_forms
+        from planner.runtime.system.inputs import adapters
+        examples, default = self._examples(plugins)
+        labels = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
+        defaults = {}
+        for plugin in plugins:
+            labels.update(plugin.scenario_labels)
             if plugin.operation_defaults is None:
                 continue
             for key, value in plugin.operation_defaults().items():
-                if key in result:
+                if key in defaults:
                     raise PlannerError("PLUGIN_DEFAULT_DUPLICATE", "Повтор параметров операции", operation=key)
-                result[key] = deepcopy(value)
-        return result
+                defaults[key] = deepcopy(value)
+        return {
+            'examples': {key: {'title': item.title, 'instruction': item.instruction} for key, item in examples.items()},
+            'default_example': default,
+            'input_forms': describe_forms(plugins),
+            'system_inputs': {name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
+                                     'formats': list(item.formats), 'prepare_program': item.prepare is not None}
+                              for name, item in adapters(plugins).items()},
+            'scenario_labels': labels,
+            'operation_defaults': defaults,
+        }
 
     def bind_run_control(self, control):
         """Привязать управление всем поддерживающим его движкам без выбора прибора."""
@@ -232,6 +219,18 @@ class EngineRegistry:
         """Сериализуемый каталог для UI и engine-lock.json."""
         return [engine.spec.to_dict() for engine in self.engines.values()]
 
+    def evaluation_inputs(self, intent):
+        from planner.runtime.extensions import evaluation_input_manifest
+        return evaluation_input_manifest(intent, plugins=self.plugins)
+
+    def software_manifest(self):
+        from planner.runtime.source_version import registry_manifest
+        if self.context.routines is None:
+            from planner.runtime.engines.routines import default_routine_registry
+            self.context.routines = default_routine_registry(self.application_plugins())
+        return registry_manifest(self, data_root=getattr(self.context.artifact_store, 'root', None),
+                                 planner=self.context)
+
     def provenance(self, *, include_project_inputs=True) -> list[dict]:
         """Состав registry, config и содержимое файлов на момент начала вычисления."""
         result = []
@@ -259,7 +258,6 @@ class EngineRegistry:
 
 def default_registry(*, artifact_store=None, project_id=None, plugins=None, context=None):
     """Собрать явно выбранные установленные расширения без знания их сценариев."""
-    from planner.ports.execution.context import EngineContext
     context = context or EngineContext(artifact_store=artifact_store, project_id=project_id)
     registry = EngineRegistry(plugins=plugins, context=context)
     try:

@@ -1,10 +1,16 @@
 """Общее происхождение установленного приложения; без знания сценариев."""
 
 import json
+import platform
+from importlib import metadata
 from importlib.resources import files
+from inspect import signature
 from pathlib import Path
 import re
 import subprocess
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from planner.errors import PlannerError
 
@@ -41,3 +47,74 @@ def source_version():
             or value.get('git_dirty') is not None and type(value['git_dirty']) is not bool):
         raise PlannerError('SOURCE_VERSION_INVALID', 'Паспорт происхождения сборки повреждён')
     return value
+
+
+def dependency_versions(root='asc-mission-planner'):
+    """Installed versions of declared dependencies, including root optional extras.
+
+    Follow local distribution metadata and applicable environment markers only;
+    never resolve/download packages. Missing optional/required distributions stay
+    explicit nulls. Unrelated packages in the environment do not enter the hash.
+    """
+    extras = metadata.metadata(root).get_all('Provides-Extra') or []
+    pending = [(root, frozenset(extras))]
+    visited, versions = set(), {}
+    while pending:
+        name, requested_extras = pending.pop()
+        name = canonicalize_name(name)
+        identity = name, requested_extras
+        if identity in visited:
+            continue
+        visited.add(identity)
+        key = 'msb_arch' if name == 'msb-arch' else name  # Preserve the public v3 key.
+        try:
+            versions[key] = metadata.version(name)
+            requirements = metadata.requires(name) or []
+        except metadata.PackageNotFoundError:
+            versions[key] = None
+            continue
+        for text in requirements:
+            requirement = Requirement(text)
+            if requirement.marker is None or any(requirement.marker.evaluate({'extra': extra})
+                                                  for extra in ('', *sorted(requested_extras))):
+                pending.append((requirement.name, frozenset(requirement.extras)))
+    return dict(sorted(versions.items()))
+
+
+def registry_manifest(active, *, data_root=None, planner=None, include_project_inputs=True):
+    """Describe the supplied registry without discovering or owning another one."""
+    from planner.domain.content import digest
+    from planner.runtime.engines.implementation import content_hash, implementation_manifest
+
+    root = Path(__file__).resolve().parents[1]
+    sources = {str(path.relative_to(root)): content_hash(path) for path in sorted(root.rglob("*"))
+               if path.is_file() and path.suffix in (".py", ".cpp", ".so")}
+    versions = dependency_versions()
+    checkout_lock = Path(__file__).resolve().parents[3] / "external" / "dependency_manifests" / "sources.lock.json"
+    source_lock = (json.loads(checkout_lock.read_text()) if checkout_lock.is_file()
+                   else json.loads(files("planner").joinpath("sources.lock.json").read_text()))
+    inputs = {}
+    plugins = active.application_plugins()
+    for plugin in plugins:
+        callback = plugin.provenance_inputs
+        if callback is not None:
+            parameters = signature(callback).parameters
+            options = {'context': getattr(active, 'context', None)} if 'context' in parameters else {}
+            if not include_project_inputs and 'include_project_inputs' in parameters:
+                options['include_project_inputs'] = False
+            inputs[plugin.name] = callback(data_root=data_root, **options)
+    providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
+        'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
+        'operations': {descriptor.id: implementation_manifest(implementation)
+                       for implementation, descriptor in plugin.operations}}
+        for plugin in plugins}
+    engines = active.provenance() if include_project_inputs else active.provenance(include_project_inputs=False)
+    return {"schema": "software-manifest-3.0", **({} if include_project_inputs else {'input_scope':'runtime'}),
+            "python": platform.python_version(),
+            "application_source": source_version(),
+            "packages": versions, "source_sha256": digest(sources),
+            "source_lock": source_lock, "source_lock_sha256": digest(source_lock),
+            "plugin_inputs": inputs,
+            "providers": providers,
+            "engines": engines,
+            "routine_compilers": planner.routines.provenance() if planner is not None else None}

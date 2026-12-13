@@ -25,6 +25,9 @@ test = ["pytest==8.4.2", "httpx==0.28.1", "hypothesis>=6.100", "ruff>=0.12"]
 training = ["torch==2.8.0"]
 publication = ["pyarrow==21.0.0"]
 
+[project.entry-points."planner.plugins"]
+"aps.builtin" = "planner.plugins.builtin:application_plugin"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["planner*"]
