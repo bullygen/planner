@@ -22,6 +22,25 @@ from planner.plugins.scheduler.optimization.statistics import ProblemAudit, meas
 from planner.runtime.engines.implementation import engine_spec, implementation_manifest
 
 
+def _prepare_controls(original, prepared, window):
+    if window is not None and prepared is not original:
+        raise PlannerError('BLOCK_MOVE_WINDOW_INVALID', 'Перенос блока выполняйте отдельным L1 поиском; локальный repair сохраняет protected действия')
+    from planner.plugins.scheduler.spacecraft.dynamics.controls import prepare_controls
+    return prepare_controls(prepared, window)
+
+
+def _preserved_actions(config, window, local):
+    fixed = {item["goal_id"]: item for item in config.get("locked_actions", [])}
+    outside = []
+    if window:
+        for action in window.preserved:
+            if action.goal_id in local:
+                fixed[action.goal_id] = action.to_dict()
+            else:
+                outside.append(action)
+    return fixed, outside
+
+
 class GdsScheduler:
     """Поиск GDS и независимое подтверждение результата после декодирования."""
 
@@ -184,12 +203,12 @@ class GdsScheduler:
     def compile(self, intent, *, window=None, revalidate_block_configuration=False, _callback_report=None, _execution_order=False):
         """Компилировать кандидатов в сетку GDS; domain physics остаётся за callback."""
         from planner.domain.block_decisions import prepare_block_starts
-        original = intent
-        intent = prepare_block_starts(intent)
-        if window is not None and intent is not original:
-            raise PlannerError('BLOCK_MOVE_WINDOW_INVALID', 'Перенос блока выполняйте отдельным L1 поиском; локальный repair сохраняет protected действия')
-        from planner.plugins.scheduler.spacecraft.dynamics.controls import prepare_controls
-        intent = prepare_controls(intent, window)
+        prepared = _prepare_controls(intent, prepare_block_starts(intent), window)
+        problem, goals, _, _ = self._compile_prepared(
+            prepared, window, revalidate_block_configuration, _callback_report, _execution_order)
+        return problem, goals
+
+    def _compile_prepared(self, intent, window, revalidate_block_configuration, report, execution_order):
         scenario, config = intent.scenario, intent.scenario.config
         if self.physical_checks and self.dynamics_adapter is None and scenario.scenario == 'antennaarray':
             from inspect import unwrap
@@ -239,9 +258,9 @@ class GdsScheduler:
         selected_goals = window.local_goals() if window else None
         horizon = math.floor((end - origin) / quantum)
         from planner.plugins.scheduler.constraints.preferences import SuitabilityTrace
-        trace = SuitabilityTrace(horizon, origin, quantum) if _callback_report is not None else None
+        trace = SuitabilityTrace(horizon, origin, quantum) if report is not None else None
         if trace is not None:
-            _callback_report['suitability_trace'] = trace
+            report['suitability_trace'] = trace
         goals = [goal.clone() for goal in source_goals if selected_goals is None or goal.name in selected_goals]
         cells = horizon * len(goals)
         if cells > config.get("max_gds_grid_cells", 2_000_000):
@@ -251,13 +270,11 @@ class GdsScheduler:
         resource.name = ("Сеть антенн" if scenario.scenario == "antennaarray" else
                          "Космический аппарат" if astronomical else "Последовательные действия")
         resource.sequence = True
-        fixed = {item["goal_id"]: item for item in config.get("locked_actions", [])}
         forced_omit = set(intent.decisions.get("omit_goal_ids", []))
         all_ids = intent.goals.get_all().keys()
         if forced_omit - all_ids:
             raise PlannerError("GOAL_UNKNOWN", "omit_goal_ids содержит неизвестную цель")
-        if window:
-            fixed.update({a.goal_id: a.to_dict() for a in window.preserved if a.goal_id in selected_goals})
+        fixed, outside = _preserved_actions(config, window, selected_goals)
         for goal in goals:
             if goal.name in fixed:
                 saved = fixed[goal.name]
@@ -270,7 +287,7 @@ class GdsScheduler:
             sources = resolved_sources(scenario)
         else:
             sources = {s["source_id"]: s for s in source_rows}
-        if _execution_order and window is None:
+        if execution_order and window is None:
             declared = intent.provenance.get('system_program', {}).get('goal_declaration_order', ())
             positions = {key: i for i, key in enumerate(declared)}
             if positions:
@@ -377,12 +394,10 @@ class GdsScheduler:
                 action.pointing = unit_direction(*source_coordinates(source)).tolist()
             mode = gds.Mode()
             saved = fixed.get(goal.name)
-            mode.duration, mode.resource = saved["duration_s"] if saved else goal.duration_s, 0
-            if goal_index in auxiliaries:
-                mode.resource = auxiliary_resource
+            mode.duration = saved["duration_s"] if saved else goal.duration_s
+            mode.resource = auxiliary_resource if goal_index in auxiliaries else 0
             concurrency.apply_mode(mode, goal, 'spacecraft' if primary_names and goal_index not in auxiliaries else None)
             action.modes = [mode]
-            empty_domain = False
             if saved:
                 fixed_slot = round((saved["start_s"] - origin) / quantum)
                 action.windows = [gds.Window(fixed_slot, fixed_slot + gds.duration_slots(saved["duration_s"], quantum))]
@@ -412,10 +427,8 @@ class GdsScheduler:
                     # горизонт. Optional omission задаётся нулевой suitability.
                     if not action.optional:
                         raise PlannerError("GOAL_WINDOW_EMPTY", "Обязательная цель не помещается в окна и граничные ограничения", goal=goal.name)
-                    empty_domain = True
                     action.windows = [gds.Window(0, horizon)]
-            if empty_domain:
-                action.suitability = [0.] * horizon
+                    action.suitability = [0.] * horizon
             if goal.name in forced_omit:
                 if not action.optional or saved:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
@@ -442,7 +455,7 @@ class GdsScheduler:
         from planner.plugins.scheduler.antenna.tracking.visits import install_visit_validator
         install_visit_validator(problem, scenario, goals, origin_s=origin, quantum_s=quantum, window=window)
         wrapper = None
-        physical_callbacks = None
+        physical_callbacks = dynamics_context
         if any(goal.parameters.get("routine_preconditions") for goal in goals):
             from planner.plugins.scheduler.constraints.routine_callbacks import duration_guard, nominal_duration
             wrapper = lambda provider: duration_guard(provider, goals, scenario, origin_s=origin)
@@ -450,15 +463,14 @@ class GdsScheduler:
                 problem.set_duration_provider(wrapper(nominal_duration), "routine-time-1.0")
         if dynamics_context is not None:
             dynamics_context.install(problem, operation_wrapper=wrapper)
-            physical_callbacks = dynamics_context
-            if _callback_report is not None:
-                _callback_report['external_dynamics'] = dynamics_context
-                _callback_report['counters'] = getattr(dynamics_context, 'counters', {})
+            if report is not None:
+                report['external_dynamics'] = dynamics_context
+                report['counters'] = getattr(dynamics_context, 'counters', {})
         elif self.physical_checks and scenario.scenario == "antennaarray":
             from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
-            visibility_trace = SuitabilityTrace(horizon,origin,quantum) if _callback_report is not None else None
+            visibility_trace = SuitabilityTrace(horizon,origin,quantum) if report is not None else None
             if visibility_trace is not None:
-                _callback_report['visibility_trace']=visibility_trace
+                report['visibility_trace']=visibility_trace
             if window is None and type(antenna_twin) is AntennaTwin and not antenna_twin.trajectories:
                 from planner.plugins.scheduler.antenna.tracking.axis_limits import install_axis_limits
                 from planner.physics.astrometry.geometry import eop_values
@@ -467,47 +479,39 @@ class GdsScheduler:
                                     max_pair_cells=config.get("max_gds_grid_cells", 2_000_000))
             counters = install_callbacks(problem, scenario, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
                                          visibility_trace=visibility_trace, twin=antenna_twin)
-            if _callback_report is not None:
-                _callback_report["antenna_twin"] = antenna_twin
-                _callback_report["counters"] = counters
+            if report is not None:
+                report.update(antenna_twin=antenna_twin, counters=counters)
         elif self.physical_checks and scenario.scenario in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.dynamics.callbacks import install_callbacks
             callback_scenario = scenario
             if window:
                 callback_scenario = scenario.clone()
                 callback_scenario.config["locked_actions"] = list(fixed.values())
-            callbacks = install_callbacks(problem, callback_scenario, goals, self.spacecraft_twin, origin_s=origin, prefix=prefix,
+            physical_callbacks = install_callbacks(problem, callback_scenario, goals, self.spacecraft_twin, origin_s=origin, prefix=prefix,
                               revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=quantum,
                               operation_wrapper=wrapper, constraint_goals=source_goals,
                               parallel=bool(auxiliaries), forecast_end_s=end)
-            physical_callbacks = callbacks
-            if _callback_report is not None:
-                _callback_report["spacecraft"] = callbacks
-                _callback_report["counters"] = callbacks.counters
+            if report is not None:
+                report.update(spacecraft=physical_callbacks, counters=physical_callbacks.counters)
         elif self.physical_checks:
             raise PlannerError('DYNAMICS_ADAPTER_REQUIRED', 'Для нового сценария нужен адаптер физики к GDS')
         from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
         provider = self.network_weight_provider(intent=intent, goals=tuple(goals), window=window,
             origin_s=origin, quantum_s=quantum, physical_callbacks=physical_callbacks)
         install_network_weights(problem, provider, version=self.spec.implementation_digest)
-        if _callback_report is not None:
-            _callback_report['network_preferences'] = provider
-            _callback_report['has_preferences'] = bool(preferences)
-        return problem, goals
+        if report is not None:
+            report.update(network_preferences=provider, has_preferences=bool(preferences))
+        return problem, goals, fixed, outside
 
     @measured_search
     def plan(self, intent, *, window=None, revalidate_block_configuration=False, _calibration_choices_bound=False,
              _momentum_choices_bound=False, _model_order=()):
         """GDS ищет допустимый фенотип; исчерпание бюджета не доказывает infeasibility задачи."""
         from planner.domain.block_decisions import prepare_block_candidate
-        original = intent
-        intent, rejected = prepare_block_candidate(intent)
+        prepared, rejected = prepare_block_candidate(intent)
         if rejected is not None:
             return rejected
-        if window is not None and intent is not original:
-            raise PlannerError('BLOCK_MOVE_WINDOW_INVALID', 'Перенос блока выполняйте отдельным L1 поиском; локальный repair сохраняет protected действия')
-        from planner.plugins.scheduler.spacecraft.dynamics.controls import prepare_controls
-        intent = prepare_controls(intent, window)
+        intent = _prepare_controls(intent, prepared, window)
         if intent.scenario.scenario == "spacecraft" and not _calibration_choices_bound:
             from planner.plugins.scheduler.spacecraft.calibrations.planning import (
                 calibration_targets,
@@ -532,12 +536,28 @@ class GdsScheduler:
                 calibration_choices_bound=True)
         origin = window.start_s if window else 0.
         report = {}
-        problem, goals = self.compile(intent, window=window, revalidate_block_configuration=revalidate_block_configuration,
-                                      _callback_report=report, _execution_order=True)
+        if getattr(self.compile, '__func__', None) is GdsScheduler.compile:
+            problem, goals, fixed, outside = self._compile_prepared(
+                intent, window, revalidate_block_configuration, report, True)
+        else:
+            problem, goals = self.compile(intent, window=window, revalidate_block_configuration=revalidate_block_configuration,
+                                          _callback_report=report, _execution_order=True)
+            fixed, outside = _preserved_actions(intent.scenario.config, window, window.local_goals() if window else None)
         if _model_order:
             indices = {goal.name:i for i,goal in enumerate(goals)}
             for previous, following in zip(_model_order, _model_order[1:]):
                 problem.add_precedence(gds.Precedence(indices[previous], indices[following], 0, -1))
+
+        def diagnostics(feasible):
+            result = {"engine": self.spec.to_dict(), "gds_feasible": feasible,
+                      "gds_grid_cells": problem.horizon * len(goals), "planning_quantum_s": problem.slot_seconds,
+                      "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s]}
+            if "suitability_trace" in report:
+                result["gds_suitability"] = report["suitability_trace"].report()
+            if "visibility_trace" in report:
+                result["gds_visibility"] = {**report["visibility_trace"].report(), "unit": "°", "limit": 0.0}
+            return result
+
         audit = ProblemAudit()
         try:
             compiled = audit.compile(problem)
@@ -547,14 +567,9 @@ class GdsScheduler:
                 actions=[a.clone() for a in window.preserved] if window else [],
                 status="INFEASIBLE", violations=[Violation(name="empty-domain", code="0469_GDS_DOMAIN_EMPTY",
                     message=str(error))],
-                diagnostics={"engine": self.spec.to_dict(), "gds_feasible": False,
-                    **({"gds_suitability": report["suitability_trace"].report()} if "suitability_trace" in report else {}),
-                    **({"gds_visibility": {**report["visibility_trace"].report(),"unit":"°","limit":0.0}} if "visibility_trace" in report else {}),
+                diagnostics={**diagnostics(False), "stop_reason": "empty_required_domain",
                     "empty_domain": {"code": error.code, "reason": error.reason,
-                                     "action_indices": error.action_indices, "action_ids": error.action_ids},
-                    "stop_reason": "empty_required_domain", "gds_grid_cells": problem.horizon * len(goals),
-                    "planning_quantum_s": problem.slot_seconds,
-                    "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s]})
+                                     "action_indices": error.action_indices, "action_ids": error.action_ids}})
         options = gds.SolverOptions()
         options.detailed_traces = False
         options.seed = intent.seed
@@ -608,15 +623,7 @@ class GdsScheduler:
         spacecraft = report.get('spacecraft')
         if not solved.feasible and spacecraft is not None and spacecraft.budget_error is not None:
             raise spacecraft.budget_error
-        actions = []
-        fixed = {item["goal_id"]: item for item in intent.scenario.config.get("locked_actions", [])}
-        if window:
-            local = window.local_goals()
-            for action in window.preserved:
-                if action.goal_id in local:
-                    fixed[action.goal_id] = action.to_dict()
-                else:
-                    actions.append(action.clone())
+        actions = [action.clone() for action in outside]
         member_ids = {placement.goal_map[source.goal_id]: (placement.action_map[source.name], placement.name)
                       for placement in intent.blocks
                       for source in flatten_node(placement.node)}
@@ -637,7 +644,7 @@ class GdsScheduler:
                                   start_s=origin + placement.start * problem.slot_seconds, duration_s=goal.duration_s,
                                   resources=goal.resources, parameters=goal.parameters,
                                   locked=False, block_id=block_id))
-        candidate_goals = type(intent.goals).from_dict(intent.goals.to_dict())
+        candidate_goals = intent.goals.clone()
         if 'external_dynamics' in report:
             context = report['external_dynamics']
             for segment in solved.segments:
@@ -673,30 +680,24 @@ class GdsScheduler:
         candidate = ScheduleCandidate(name=f"plan-{intent.name}", scenario=intent.scenario.clone(), goals=candidate_goals,
                                       blocks=[b.clone() for b in intent.blocks],
                                       actions=actions, repaired_decisions=deepcopy(intent.decisions),
-                                      diagnostics={"engine": self.spec.to_dict(), "gds_feasible": solved.feasible, "solver_calls": calls,
+                                      diagnostics={**diagnostics(solved.feasible), "solver_calls": calls,
                                                    "gds_search_view": recorded,
-                                                   **({"gds_visibility": {**report["visibility_trace"].report(),"unit":"°","limit":0.0}} if "visibility_trace" in report else {}),
-                                                   **({"gds_suitability": report["suitability_trace"].report()} if "suitability_trace" in report else {}),
                                                    "stop_reason": search_result.stop_reason, "iterations": search_result.iterations,
                                                    **({'contiguous_actions':[a.name for a in group_problem.actions]} if grouped is not None else {}),
-                                                   "search_window_s": [origin, window.end_s if window else intent.scenario.horizon_s],
-                                                   "planning_quantum_s": problem.slot_seconds,
-                                                   "gds_grid_cells": problem.horizon * len(goals),
                                                    "segments": [{"kind": s.kind, "start_s": origin + s.begin, "end_s": origin + s.end,
                                                                  "certificate": s.metadata.certificate,
                                                                  **({"physical_duration_s": s.metadata.seconds,
                                                                      "reserved_duration_s": math.ceil(s.metadata.seconds / problem.slot_seconds) * problem.slot_seconds,
                                                                      "duration_basis": "confirmed_grid_deadline"} if s.kind == "transition" else {})}
                                                                 for s in solved.segments]})
-        if "spacecraft" in report:
+        if spacecraft is not None:
             for segment in candidate.diagnostics["segments"]:
-                measurement = report["spacecraft"].transition_measurements.get(segment["certificate"])
+                measurement = spacecraft.transition_measurements.get(segment["certificate"])
                 if segment["kind"] == "transition" and measurement is not None:
                     segment.update(physical_duration_s=measurement["native_reported_duration_s"],
                                    duration_basis=measurement["measurement_source"],
                                    native_duration=measurement)
-        if "spacecraft" in report:
-            report["spacecraft"].assert_model_unchanged()
+            spacecraft.assert_model_unchanged()
         if 'external_dynamics' in report:
             guard = getattr(report['external_dynamics'], 'assert_model_unchanged', None)
             if callable(guard):
@@ -704,14 +705,13 @@ class GdsScheduler:
         checked = check_schedule(candidate, dynamics=self.physical_checks,
                                  twin=report.get("antenna_twin", self.twin_for(candidate.scenario)),
                                  revalidate_block_configuration=revalidate_block_configuration)
-        if "spacecraft" in report:
-            probes = report["spacecraft"]
+        if spacecraft is not None:
             # Это предложения следующего поиска, не сертификат нового плана:
             # разные prefix могут иметь разные Δv. Финальный L3 обязателен.
-            checked.diagnostics.update(physical_probe_violation_codes=sorted(probes.violation_codes),
-                physical_duration_hints=dict(probes.duration_hints),
-                unconfirmed_probe_statuses=sorted(probes.unconfirmed_statuses),
-                native_prefix_evaluations=probes.native_evaluations)
+            checked.diagnostics.update(physical_probe_violation_codes=sorted(spacecraft.violation_codes),
+                physical_duration_hints=dict(spacecraft.duration_hints),
+                unconfirmed_probe_statuses=sorted(spacecraft.unconfirmed_statuses),
+                native_prefix_evaluations=spacecraft.native_evaluations)
         if 'external_dynamics' in report:
             describe = getattr(report['external_dynamics'], 'diagnostics', None)
             if callable(describe):
@@ -773,8 +773,7 @@ class GdsScheduler:
                       and len(order) == len(goals.items) and set(order) == set(goals.items))
         if order_only:
             ordered_goals = type(goals)(name=goals.name)
-            for name in order:
-                ordered_goals.add(goals.get(name))
+            ordered_goals.add([goals.get(name) for name in order], copy_items=False)
             goals = ordered_goals
         intent = ExperimentIntent(name=f"repair-{schedule.name}", scenario=scenario, goals=goals,
                                   decisions=schedule.repaired_decisions, seed=scenario.seed,

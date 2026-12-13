@@ -16,8 +16,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, insert, select, update
 
-from aps_app.projects.code import board_workflow
-from aps_app.projects.code.physical_sources import preserve_json_numbers
+from aps_app.projects.code import board_workflow, managed, physical_sources, project_source, storage
 from aps_app.db.schema import (
     accounts,
     auth_tokens,
@@ -185,8 +184,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         project = self.store.create(project_id, title)
         if source is not None:
             populate(self.store, project, snapshot, source, inputs)
-            from aps_app.projects.code.physical_sources import canonical_program
-            source = canonical_program(source,lambda name:project.get_item(name).to_dict())
+            source = physical_sources.canonical_program(source,lambda name:project.get_item(name).to_dict())
             project.get_item('metadata').provenance.update(scenario=scenario,
                 scenario_world=source['bindings']['world'], scenario_graph=source['entity']['name'])
             self.store.save(project_id, project)
@@ -445,10 +443,9 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             planner = MissionPlanner(project, plugins=self.plugins, artifact_store=self.store, journal_path=journal_path)
 
             def configure_physics(inputs):
-                from aps_app.projects.code.physical_sources import configure_inputs
                 for name in inputs:
                     require(access, 'edit', path=encode(('items', name)))
-                configure_inputs(planner, inputs)
+                physical_sources.configure_inputs(planner, inputs)
 
             source_document = None
             try:
@@ -457,7 +454,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if library_profile is not None:
                     from aps_app.projects.inputs.authoring_library import profile_inputs
                     original_input, library_files = profile_inputs(library_profile,entity)
-                    entity = preserve_json_numbers(original_input, entity)
+                    entity = physical_sources.preserve_json_numbers(original_input, entity)
                 physical = getattr(publication, 'physical_inputs', {})
                 if physical:
                     configure_physics(physical)
@@ -466,36 +463,33 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     origin = before.get('items',{}).get(json_origin)
                     if origin is None or origin.get('type')!=entity.get('type'):
                         raise PlannerError('CONFIG_SOURCE_INVALID','Исходная версия должна иметь тот же тип в выбранной ревизии')
-                    entity = preserve_json_numbers(origin,entity)
+                    entity = physical_sources.preserve_json_numbers(origin,entity)
                     original_input = origin
                 if original_input is not None and entity.get('type') == 'ExperimentIntent':
                     from planner.world_source import apply_screen_dimensions
                     entity = apply_screen_dimensions(original_input, entity)
                 old_world = before.get('items', {}).get(json_origin) if json_origin else None
                 if entity.get('format_id')=='experiment-system-1.0' and (old_world or library_profile is not None):
-                    from aps_app.projects.code.physical_sources import align_board_models
                     def model_input(name):
                         require(access, 'read', path=encode(('items',name)))
                         return before['items'][name]
-                    entity, native_inputs = align_board_models(old_world,entity,project,model_input)
+                    entity, native_inputs = physical_sources.align_board_models(old_world,entity,project,model_input)
                     if native_inputs:
                         configure_physics(native_inputs)
 
-                parent = None
+                parent = program = None
                 if code_edit:
-                    from aps_app.projects.code.storage import parse_submission
-                    parsed = parse_submission(entity['name'], source_text, source_project, bindings)
+                    parsed = storage.parse_submission(entity['name'], source_text, source_project, bindings)
                     entity = parsed.entity
                     if source_guard is not None:
                         source_guard(entity)
                     source_document = parsed.document()
                 if board_workflow(entity):
-                    from aps_app.projects.code.storage import source_for_revision
                     origin = source_origin or (entity['name'] if entity['name'] in before.get('items', {}) else None)
                     if origin:
-                        parent, hidden = source_for_revision(self, project_id, row, project, access, origin, connection=connection)
+                        parent, hidden, program = storage.source_for_revision(self, project_id, row, project, access, origin, connection=connection)
                     if not code_edit:
-                        source_document = self._graph_source(connection, project_id, project, access, parent, entity, bindings)
+                        source_document = self._graph_source(connection, project_id, project, access, parent, program, entity, bindings)
                 elif code_edit:
                     raise PlannerError('SOURCE_ENTITY_INVALID', 'Сохраните обработку результата в форме опыта')
                 if source_document is not None and self._active_workflow(connection, row, before) not in (None, entity['name']):
@@ -516,8 +510,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
                                         source_document['files'], source_document['bindings'], connection=connection)
                 if source_document is not None and parent is not None:
-                    from aps_app.projects.code.storage import inherit_source
-                    inherit_source(source_document, parent, hidden, base_revision, origin, bindings)
+                    storage.inherit_source(source_document, parent, hidden, base_revision, origin, bindings)
                 revised_workflow = (entity['name'] if source_document is not None
                                     and before['items'].get(entity['name'], {}).get('type') == 'PipelineDefinition' else None)
                 if code_edit:
@@ -568,19 +561,17 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             bindings = {}
             if raw is not None:
                 source = json.loads(self.store.read_artifact(project_id, ArtifactRef.from_dict(raw)))
-                from aps_app.projects.code.storage import pinned_bindings
-                saved = pinned_bindings(connection, project_id, row, object_name, raw, source)
+                saved = storage.pinned_bindings(connection, project_id, row, object_name, raw, source)
                 bindings = {key: target for key, target in saved.items()
                             if contains(access['read_paths'], encode(('items', target)))}
             else:
-                item = self._snapshot(project_id, row).to_dict().get('items', {}).get(object_name)
-                if item is None or not board_workflow(item):
+                item = self._snapshot(project_id, row).get_item(object_name)
+                if item is None or not board_workflow(item.to_dict()):
                     raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Вычислительный граф не найден')
             return {'revision': row['id'], 'object_name': object_name, 'bindings': bindings,
                     'pinned_inputs': raw is not None and source.get('format_id') == 'aps-project-source-2.0'}
 
-    def _graph_source(self, connection, project_id, project, access, source, entity, bindings, *, preview=False):
-        from aps_app.projects.code.managed import generate, patch
+    def _graph_source(self, connection, project_id, project, access, source, program, entity, bindings, *, preview=False):
         from aps_app.projects.inputs.uploads import registered_files
         def file_names():
             return registered_files(connection, project_id) if contains(access['read_paths'], '') else {}
@@ -591,36 +582,34 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 raise PlannerError('SOURCE_BINDINGS_INVALID', 'Вход отсутствует в выбранной ревизии')
             return item.to_dict()
 
+        if program is not None:
+            before = source['bindings']
+            changed = bindings != before
+            if isinstance(bindings, dict) and bindings.keys() == before.keys() and (changed or not preview):
+                from aps_app.projects.code.preparation.input_versions import export
+                document = physical_sources.attach(source, read_input) if changed else source
+                manifest = document['manifest']
+                worlds = manifest.get('physical_worlds', {})
+                versioned = {key: old if key in worlds else bindings[key] for key, old in before.items()}
+                files = export(manifest, document['files'], before, versioned, read_input)
+                if document is not source or files is not source['files']:
+                    program = project_source.parse(manifest, files)
+                if changed and worlds:
+                    if digest(entity) != digest(program.entity):
+                        program = project_source.patch_parsed(program, entity, bindings=bindings)
+                    return physical_sources.refresh(program, before, bindings, read_input, registered_files=file_names()).document()
+            return project_source.patch_parsed(program, entity, bindings=bindings).document()
         if source is not None:
-            if source.get('format_id') == 'aps-project-source-2.0':
-                from aps_app.projects.code.project_source import patch as patch_project
-                if isinstance(bindings,dict) and set(bindings)==set(source['bindings']) and bindings!=source['bindings']:
-                    from aps_app.projects.code.physical_sources import attach
-                    source = attach(source, read_input)
-                files = source['files']
-                if isinstance(bindings, dict) and set(bindings) == set(source['bindings']) and (not preview or bindings != source['bindings']):
-                    from aps_app.projects.code.preparation.input_versions import export
-                    # Authored world files carry these values directly.
-                    versioned = {alias:old if alias in source['manifest'].get('physical_worlds',{}) else bindings[alias]
-                                 for alias,old in source['bindings'].items()}
-                    files = export(source['manifest'], files, source['bindings'], versioned, read_input)
-                parsed = patch_project(source['manifest'], files, entity, bindings=bindings)
-                if bindings and bindings != source['bindings'] and parsed.manifest.get('physical_worlds'):
-                    from aps_app.projects.code.physical_sources import refresh
-                    parsed = refresh(parsed, source['bindings'], bindings, read_input, registered_files=file_names())
-                return parsed.document()
-            else:
-                return patch(source['source_text'], entity).document()
+            return managed.patch(source['source_text'], entity).document()
         if bindings and contains(access['read_paths'], ''):
-            from aps_app.projects.code.physical_sources import board_program
             require(access, 'read', path='')
             try:
-                return board_program(entity, bindings, read_input=None if preview else read_input, input_files=None if preview else file_names()).document()
+                return physical_sources.board_program(entity, bindings, read_input=None if preview else read_input, input_files=None if preview else file_names()).document()
             except PlannerError as error:
                 # A non-sequential graph retains the literal PipelineDefinition representation.
                 if error.code not in {'1287_SOURCE_ORDER_UNSUPPORTED', '1296_SOURCE_REFERENCE_UNSUPPORTED', '1298_SOURCE_ROUNDTRIP', '0947_PROJECT_SOURCE_INVALID'}:
                     raise
-        return generate(entity).document()
+        return managed.generate(entity).document()
 
     def preview_world(self, project_id, branch_id, actor, *, revision, entity, source_text=None, previous_source=None, file_selection=None):
         from planner.world_source import (file_roles, read_world_source, refresh_world_source, render_world,
@@ -678,18 +667,18 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             require(access, 'read', path='')
             row = self._revision(connection, project_id, revision)
             project = self._snapshot(project_id, row) if source_origin else None
-            from aps_app.projects.code.storage import read_source
-            parent = read_source(self, project_id, row, project, access, source_origin, connection=connection) if source_origin else None
-            source = self._graph_source(connection, project_id, project, access, parent, entity, bindings, preview=True)
+            parent = program = None
+            if source_origin:
+                parent, _, program = storage.source_for_revision(self, project_id, row, project, access, source_origin, connection=connection)
+            source = self._graph_source(connection, project_id, project, access, parent, program, entity, bindings, preview=True)
             return {key: source[key] for key in ('source_text', 'source_map', 'source_path') if key in source}
 
     def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
-        from aps_app.projects.code.storage import read_source
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             branch = self._branch(connection, project_id, branch_id)
             row = self._revision(connection, project_id, revision or branch['head_revision'])
-            source = read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name, connection=connection)
+            source = storage.read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name, connection=connection)
             # Lineage is service metadata. A graph-scoped reader must not learn
             # names of other configurations through a source sidecar.
             source.pop('source_parent', None)
@@ -816,8 +805,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if isinstance(item, PipelineDefinition) and not board_workflow(item.to_dict()):
                     raise PlannerError('SOURCE_ENTITY_INVALID', 'Запустите обработку вместе с опытом')
             if source_ref and operation in PIPELINE_OPERATIONS:
-                from aps_app.projects.code.storage import read_source
-                source = read_source(self, project_id, row, snapshot, access, object_name, connection=connection)
+                source = storage.read_source(self, project_id, row, snapshot, access, object_name, connection=connection)
                 if source.get('format_id') == 'aps-project-source-2.0':
                     if attributes.get('bindings') != source['bindings']:
                         raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы запуска должны совпадать с сохранённой программой')

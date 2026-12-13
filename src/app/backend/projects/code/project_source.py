@@ -365,19 +365,27 @@ def generate_program(entity, bindings, inputs):
 
 def rebind(parsed, bindings):
     """Change the bound object for a declared input, preserving its Python variable and trivia."""
+    desc, files = deepcopy(parsed.manifest), dict(parsed.files)
+    bind_inputs(parsed, bindings, desc, files)
+    return finish(desc, files)
+
+
+def bind_inputs(parsed, bindings, desc, files):
+    if bindings == parsed.bindings:
+        return
     if not isinstance(bindings, dict) or set(bindings) != set(parsed.bindings):
         fail('Состав именованных входов изменяется совместно с region', '1253_SOURCE_BINDINGS_MISMATCH')
     if any(not isinstance(name, str) or not name for name in bindings.values()):
         fail('Для каждого входа требуется имя объекта', '1252_SOURCE_BINDINGS_INVALID')
-    desc = deepcopy(parsed.manifest)
-    files = dict(parsed.files)
-
     rewrite_inputs(parsed, bindings, desc, files)
     target = desc['sections'].get('goals', {}).get('target')
     if target:
         destinations = {bindings[alias] for alias, old in parsed.bindings.items() if old == target['entity']}
         if len(destinations) == 1:
             target['entity'], = destinations
+
+
+def finish(desc, files):
     entry = symbol(desc['entrypoint'])[0]
     files[entry] = replace(files[entry], desc)
     return parse(desc, files)
@@ -402,7 +410,10 @@ def rewrite_inputs(parsed, bindings, desc, files):
 
 
 def patch(value, files, entity, *, bindings=None):
-    parsed = parse(value, files)
+    return patch_parsed(parse(value, files), entity, bindings=bindings)
+
+
+def patch_parsed(parsed, entity, *, bindings=None):
     if bindings is not None and parsed.bindings != bindings:
         parsed = rebind(parsed, bindings)
     try: desired = PipelineDefinition.from_dict(entity).to_dict()
@@ -498,9 +509,7 @@ def patch(value, files, entity, *, bindings=None):
     for key in ('isactive', 'provenance', 'payload_refs'):
         if desired.get(key) != parsed.entity.get(key):
             program.setdefault('graph_metadata', {})[key] = desired[key]
-    entry=symbol(changed_manifest['entrypoint'])[0]
-    changed_files[entry]=replace(changed_files[entry],changed_manifest)
-    result = parse(changed_manifest, changed_files)
+    result = finish(changed_manifest, changed_files)
     for step in desired['steps'].values():
         if isinstance(step.get('after'), str): step['after'] = [step['after']]
     if result.entity != desired: fail('Правка изменила смысл проекции', '1298_SOURCE_ROUNDTRIP')

@@ -100,7 +100,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
     bindings = parsed.bindings
     if 'bindings' in board:
         bindings = merge_fields(base_bindings, bindings, board['bindings'])
-    desired = project_source.patch(parsed.manifest, parsed.files, graph, bindings=bindings)
+    desired = project_source.patch_parsed(parsed, graph, bindings=bindings)
     overrides = board.get('worlds', {})
     roles = desired.manifest.get('physical_worlds', {})
     if not isinstance(overrides, dict) or set(overrides) - roles.keys():

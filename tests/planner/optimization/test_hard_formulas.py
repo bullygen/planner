@@ -8,9 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.window import PlanningWindow
-from tests.planner.optimization.test_soft_preferences import intent
-from tests.planner.optimization.test_soft_preferences import plan
-from tests.planner.optimization.test_soft_preferences import rule as soft_rule
+from tests.fixtures.gds_inputs import intent, plan, rule as soft_rule
 
 
 def hard(source, *, goals=None, kind='hard'):

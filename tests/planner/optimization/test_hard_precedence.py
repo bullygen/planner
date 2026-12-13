@@ -9,9 +9,7 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.window import PlanningWindow
-from tests.planner.optimization.test_soft_preferences import at
-from tests.planner.optimization.test_soft_preferences import intent
-from tests.planner.optimization.test_soft_preferences import plan
+from tests.fixtures.gds_inputs import at, intent, plan
 
 
 def rule(before='scan-0', after='scan-1', **gap):

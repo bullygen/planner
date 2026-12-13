@@ -239,7 +239,7 @@ def test_space_ground_scan_waits_for_the_ground_station_to_acquire_a_source():
 
 def test_requested_l1_observation_time_is_soft_and_the_primary_plan_has_no_unrequested_starts():
     from planner.plugins.outer.optimization.nsga import DecisionCodec
-    from tests.planner.optimization.test_soft_preferences import intent
+    from tests.fixtures.gds_inputs import intent
 
     base = intent()
     scheduler = GdsScheduler(physical_checks=False)
@@ -253,7 +253,7 @@ def test_requested_l1_observation_time_is_soft_and_the_primary_plan_has_no_unreq
 
 
 def test_goal_declaration_survives_storage_and_permits_both_chronological_orders():
-    from tests.planner.optimization.test_soft_preferences import at, intent
+    from tests.fixtures.gds_inputs import at, intent
     proposal = intent(2)
     declared = ['scan-1', 'scan-0']
     proposal.provenance['system_program'] = {'goal_declaration_order': declared}
@@ -315,7 +315,7 @@ def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_
 
 def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_budget(monkeypatch):
     from planner.presets.tracking import make_pair_experiment
-    from soap_adapter.adapter import SoapAdapter
+    from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
     from soap_adapter.simulator import SoapSimulator
     from soap_adapter.cache import CachedSoapSimulator
 

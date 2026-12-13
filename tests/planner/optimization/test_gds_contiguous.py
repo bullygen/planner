@@ -1,9 +1,9 @@
 """Eliminating a fixed relative start must preserve every feasible assignment."""
 from itertools import product
-import gds
 import pytest
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from tests.planner.optimization.test_hard_precedence import intent, rule
+from tests.fixtures.gds_inputs import intent, rule as preference
+from tests.planner.optimization.test_hard_precedence import rule
 
 
 def test_exactly_adjacent_required_actions_have_the_same_feasible_set():
@@ -108,7 +108,6 @@ def test_explicit_native_greedy_places_only_free_starts_of_adjacent_goals():
 
 def test_adjacent_actions_keep_the_nested_blocks_local_preference():
     from tests.planner.optimization.test_hard_precedence import nested
-    from tests.planner.optimization.test_soft_preferences import rule as preference
 
     source = intent(2)
     nested(source, preference(goal_ids=['local0'], source='1 / (1 + abs(start - 2))'))

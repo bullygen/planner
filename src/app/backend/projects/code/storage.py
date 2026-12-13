@@ -2,7 +2,7 @@
 
 import json
 
-from aps_app.projects.code import board_workflow
+from aps_app.projects.code import board_workflow, project_source
 from aps_app.projects.code.managed import generate, parse, source_hash
 from aps_app.projects.access import contains, encode, require
 from planner.domain import ArtifactRef
@@ -44,30 +44,30 @@ def pinned_bindings(connection, project_id, row, name, ref, document):
 
 
 def read_source(service, project_id, row, project, access, object_name, *, connection=None):
-    source, _ = source_for_revision(service, project_id, row, project, access, object_name, connection=connection)
-    return source
+    return source_for_revision(service, project_id, row, project, access, object_name, connection=connection)[0]
 
 
 def source_for_revision(service, project_id, row, project, access, object_name, *, connection):
     """Separate private bindings from the source visible to the editor."""
     require(access, 'read', path=encode(('items', object_name)))
-    entity = project.to_dict().get('items', {}).get(object_name)
+    item = project.get_item(object_name)
+    entity = item.to_dict() if item is not None else None
     if entity is None or not board_workflow(entity):
         raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Граф не найден или недоступен')
     reference = json.loads(row['source_refs']).get(object_name)
     if reference is None:
-        return generate(entity).document() | {'generated': True}, {}
+        return generate(entity).document() | {'generated': True}, {}, None
     document = json.loads(service.store.read_artifact(project_id, ArtifactRef.from_dict(reference)))
-    if document.get('format_id') == 'aps-project-source-2.0':
+    program = document.get('format_id') == 'aps-project-source-2.0'
+    if program:
         # Opaque builders may contain input data from other parts of the project;
         # partial graph access cannot safely reveal their complete Python text.
         require(access, 'read', path='')
     if (document.get('source_hash') != source_hash(document['source_text'])
             or document.get('entity_hash') != digest(entity)):
         raise PlannerError('SOURCE_INTEGRITY', 'Исходник не соответствует сохранённому графу')
-    if document.get('format_id') == 'aps-project-source-2.0':
-        from aps_app.projects.code.project_source import parse as parse_project
-        parsed = parse_project(document['manifest'], document['files'])
+    if program:
+        parsed = project_source.parse(document['manifest'], document['files'])
         if parsed.text != document['source_text'] or parsed.bundle_hash != document.get('bundle_hash') or parsed.bindings != document.get('bindings'):
             raise PlannerError('SOURCE_INTEGRITY', 'Повреждён исходный проект')
     elif document.get('format_id') == 'aps-workflow-source-1.0':
@@ -81,7 +81,7 @@ def source_for_revision(service, project_id, row, project, access, object_name, 
     for key, target in bindings.items():
         group = visible if contains(access['read_paths'], encode(('items', target))) else hidden
         group[key] = target
-    return document | {'generated': False, 'bindings': visible}, hidden
+    return document | {'generated': False, 'bindings': visible}, hidden, parsed if program else None
 
 
 def inherit_source(document, parent, hidden, revision, name, bindings):
@@ -98,10 +98,9 @@ def parse_submission(name, source_text, source_project, bindings):
     if source_project is None:
         parsed = parse(source_text)
     else:
-        from aps_app.projects.code.project_source import parse as parse_project
         from aps_app.projects.code.embedded import check
         check(source_project['manifest'], source_project['files'])
-        parsed = parse_project(source_project['manifest'], source_project['files'], graph_name=name)
+        parsed = project_source.parse(source_project['manifest'], source_project['files'], graph_name=name)
         if parsed.text != source_text or bindings != parsed.bindings:
             raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Исходник и inputs должны совпадать с manifest')
     if parsed.entity['name'] != name:

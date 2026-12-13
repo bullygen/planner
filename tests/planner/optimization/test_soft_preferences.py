@@ -6,42 +6,13 @@ from types import SimpleNamespace
 import gds
 import pytest
 
-from planner.domain import Action, BlockPlacement, ConstraintSpec, PlanNode, ScheduleCandidate, TimeWindow
+from planner.domain import Action, BlockPlacement, ConstraintSpec, PlanNode
 from planner.domain.preferences import bind_preference, preference_report, soft_preferences
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.window import PlanningWindow
-from tests.fixtures.antenna import demo_intent
-
-
-def rule(kind='suitability', **fields):
-    return {'name': 'prefer', 'kind': 'soft', 'approval_state': 'released', 'units': {'suitability': '1'},
-            'expression': {'kind': kind, **fields}}
-
-
-def intent(count=1):
-    value = demo_intent(scan_count=count)
-    value.decisions = {}
-    value.scenario.horizon_s = 10.
-    value.scenario.time_quantum_s = 1.
-    value.scenario.config['scan_duration_range_s'] = [1., 10.]
-    value.scenario.config['gds'] = {'iterations': 10, 'restarts': 3, 'repair_steps': 5}
-    for goal in value.goals.get_items():
-        goal.duration_s = 2.
-        goal.windows = [TimeWindow(name='tiny', start_s=0., end_s=10.)]
-    return value
-
-
-def plan(value, starts):
-    actions = [Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                      resources=goal.resources, duration_s=goal.duration_s, start_s=start, parameters=goal.parameters)
-               for goal, start in zip(value.goals.get_items(), starts)]
-    return ScheduleCandidate(name='tiny-plan', scenario=value.scenario, goals=value.goals, blocks=value.blocks, actions=actions)
-
-
-def at(domain, start):
-    return next(i for i, p in enumerate(domain) if not p.omitted and p.start == start)
+from tests.fixtures.gds_inputs import at, intent, plan, rule
 
 
 def test_native_placement_preference_is_not_averaged_over_duration():

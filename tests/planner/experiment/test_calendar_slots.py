@@ -7,7 +7,7 @@ from planner.domain.jobs.run_outputs import candidate
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from tests.fixtures.observing_system import observing_system
-from tests.planner.optimization.test_soft_preferences import intent, plan, rule
+from tests.fixtures.gds_inputs import intent, plan, rule
 
 
 def test_saved_block_preview_moves_the_whole_group_and_keeps_members_fixed():

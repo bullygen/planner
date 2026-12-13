@@ -48,11 +48,14 @@ def test_unselected_action_inside_window_keeps_its_full_record():
     solver = GdsScheduler()
     plan = solver.plan(demo_intent(scan_count=4))
     plan.actions[2].name = "manual-distinct-id"
-    original = plan.actions[2].to_dict()
+    original = [a.to_dict() for a in plan.actions if a.goal_id != "scan-1"]
     repaired = solver.repair(plan, DynamicConstraintFeedback(name="feedback"), window_s=[120., 420.], goal_ids=["scan-1"])
     assert repaired.status == "FEASIBLE", repaired.to_dict()
-    assert next(a for a in repaired.actions if a.goal_id == "scan-2").to_dict() == original
-    assert not next(a for a in repaired.actions if a.goal_id == "scan-2").locked
+    protected = [a for a in repaired.actions if a.goal_id != "scan-1"]
+    assert [a.to_dict() for a in protected] == original
+    for action in protected:
+        action.parameters["edit"] = True
+    assert [a.to_dict() for a in plan.actions if a.goal_id != "scan-1"] == original
 
 
 def test_window_rejects_cut_actions_and_cannot_change_locked_selection():

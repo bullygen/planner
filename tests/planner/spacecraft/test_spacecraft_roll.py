@@ -88,7 +88,7 @@ def test_roll_rejects_protected_goals(protection):
             goals=intent.goals.clone(), actions=[action(goal)])
         intent.scenario.config['past_until_s'] = 3.
     else:
-        from tests.planner.optimization.test_block_search import fixture
+        from tests.fixtures.gds_inputs import fixture
         intent = fixture()
         intent.scenario.scenario = 'spacecraft'
         goal = intent.goals.get('B:scan-0')

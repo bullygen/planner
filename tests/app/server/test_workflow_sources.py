@@ -1,8 +1,10 @@
 """Accepted code and graph share immutable revisions, ACL and the MSB journal."""
 
 import json
+from unittest.mock import patch
 
 import pytest
+from aps_app.projects.code import project_source
 from aps_app.projects.code.managed import generate
 from aps_app.db.schema import revisions
 from aps_app.projects.service import ProjectService
@@ -25,6 +27,36 @@ def workspace(database, tmp_path):
 def graph(name='graph'):
     return PipelineDefinition(name=name, profile=EngineProfile(name='explicit'), steps={
         'stable': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
+
+
+def test_world_change_parses_only_saved_and_resulting_programs(database, tmp_path):
+    service = ProjectService(database, ProjectStore(tmp_path / 'data'))
+    created = service.create('owner', scenario='S02')
+    branch = created['project_id'], 'work', 'owner'
+    name = created['graph']
+    items = service.read(*branch)['project']['items']
+    world = items[created['world']]
+    world['name'] = world['data']['system_id'] = 'another-observatory'
+    revision = service.configure(*branch, base_revision=created['revision'], entity=world,
+                                 json_origin=created['world'])['revision']
+    edit = dict(entity=items[name], source_origin=name, bindings={'world': world['name']})
+    with patch.object(project_source, 'replace', return_value='unfinished('):
+        invalid = service.configure(*branch, base_revision=revision, **edit)
+        assert invalid['status'] == 'invalid' and invalid['code'].endswith('_SOURCE_SYNTAX'), invalid
+        assert service.read(*branch)['revision'] == revision
+    with (patch.object(project_source, 'parse', wraps=project_source.parse) as parse,
+          patch('aps_app.projects.code.physical_sources.parse', parse)):
+        preview = service.preview_graph(*branch, revision=revision, **edit)
+        preview_count = parse.call_count
+        parse.reset_mock()
+        saved = service.configure(*branch, base_revision=revision, **edit)
+        assert saved['status'] == 'accepted', saved
+        assert (preview_count, parse.call_count) == (2, 2)
+    original = service.read_source(*branch, object_name=name, revision=revision)
+    current = service.read_source(*branch, object_name=name, revision=saved['revision'])
+    assert preview == {key: current[key] for key in ('source_text', 'source_path', 'source_map')}
+    assert current['bindings'] == edit['bindings'] and original['bindings']['world'] == created['world']
+    assert world['name'] in current['files']['world.py'] and world['name'] not in original['files']['world.py']
 
 
 def test_hosted_write_cannot_add_a_second_workflow(workspace):
@@ -184,6 +216,9 @@ def test_invalid_source_and_contract_keep_draft_without_advancing_revision(works
 
 def test_conflict_and_acl_do_not_expose_source_or_drop_draft(workspace):
     service, project, revision = workspace
+    for read in (service.read_source, service.read_bindings):
+        with pytest.raises(PlannerError, match='PROJECT_OBJECT_NOT_FOUND'):
+            read(project, 'work', 'owner', object_name='missing')
     accepted = service.configure(project, 'work', 'owner', base_revision=revision, entity=graph())
     text = '# private comment\n' + generate(graph('other')).text
     conflict = service.configure(project, 'work', 'owner', base_revision=revision,

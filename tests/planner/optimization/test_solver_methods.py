@@ -5,7 +5,7 @@ import pytest
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-from tests.planner.optimization.test_soft_preferences import intent, rule
+from tests.fixtures.gds_inputs import intent, plan, rule
 
 
 @pytest.mark.parametrize('method', ['greedy', 'min_conflicts', 'solve_gds'])
@@ -37,7 +37,6 @@ def test_population_algorithms_are_not_l2_operations():
 def test_global_repair_uses_the_supplied_placements_and_respects_local_or_explicit_search(monkeypatch):
     import gds
     from planner.domain import DynamicConstraintFeedback
-    from tests.planner.optimization.test_soft_preferences import plan
 
     calls = []
     network, local = gds.solve_gds, gds.min_conflicts

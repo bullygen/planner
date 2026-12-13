@@ -2,12 +2,10 @@
 
 import ast
 from copy import deepcopy
-import dataclasses
 from functools import cache
 import json
 
-from aps_app.projects.code.embedded import replace
-from aps_app.projects.code.project_source import analysis_script, fail, generate_program, parse, rebind, symbol
+from aps_app.projects.code.project_source import analysis_script, bind_inputs, fail, finish, generate_program, parse, symbol
 from planner.errors import PlannerError
 from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
                                   selected_files, shared_telescope)
@@ -173,9 +171,7 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
         return {**source, "manifest": desc, "files": files}
     path, name = symbol(role["symbol"])
     files[path] = bind_builder(files[path], name, worlds.values())
-    entry = symbol(desc["entrypoint"])[0]
-    files[entry] = replace(files[entry], desc)
-    return {**source, **parse(desc, files).document()}
+    return {**source, **finish(desc, files).document()}
 
 
 def updates(parsed, project):
@@ -287,7 +283,8 @@ def updates(parsed, project):
     selected = project_inputs(bindings, worlds, lambda name: entities[name] if name in entities else get(name))
     if selected != additional:
         bind_additional(files, worlds, selected)
-    return rebind(dataclasses.replace(parsed, manifest=desc, files=files), bindings), entities
+    bind_inputs(parsed, bindings, desc, files)
+    return finish(desc, files), entities
 
 
 def _selected_files(text):
@@ -372,10 +369,8 @@ def fork_file_choices(source, available):
 
 def refresh(parsed, before, bindings, get, *, registered_files=None, partial=False):
     """Update changed board inputs in the files covered by ordinary three-way merging."""
-    if not parsed.manifest.get("physical_worlds"):
-        return parsed
-    files = dict(parsed.files)
-    desc = deepcopy(parsed.manifest)
+    desc, files = deepcopy(parsed.manifest), dict(parsed.files)
+    bind_inputs(parsed, bindings, desc, files)
     worlds=desc["physical_worlds"]
     changed={alias for alias in worlds if before[alias]!=bindings[alias]}
     shared=files.get('telescope.py') if changed and 'telescope.py' in desc.get('dependencies',[]) else None
@@ -411,9 +406,7 @@ def refresh(parsed, before, bindings, get, *, registered_files=None, partial=Fal
         files[path]=refresh_world_source(files[path],compact.get(path,new['source_text']))
         files[datafile]=json.dumps(new['physical_inputs'],ensure_ascii=False,indent=2)+'\n'
     bind_additional(files, worlds, project_inputs(bindings, worlds, get))
-    entry = symbol(desc["entrypoint"])[0]
-    files[entry] = replace(files[entry], desc)
-    return parse(desc, files)
+    return finish(desc, files)
 
 
 def verify_worlds(description, files, bindings, snapshot):

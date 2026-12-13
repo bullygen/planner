@@ -12,7 +12,7 @@ from planner.plugins.scheduler.optimization.statistics import ProblemAudit
 from planner.plugins.scheduler.optimization.statistics import measure_gds
 from tests.planner.fixtures.network import problem
 from tests.planner.fixtures.network import weights
-from tests.planner.optimization.test_soft_preferences import intent
+from tests.fixtures.gds_inputs import intent
 
 
 @pytest.mark.parametrize(('biases', 'expected_start'), [([-2., 2.], 1), ([2., -2.], 0)])
