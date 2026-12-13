@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection } from '../../../src/app/web/src/world/world.ts';
+import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection, instrumentBinding, receiverMode } from '../../../src/app/web/src/world/world.ts';
 import { newPipeline, projection } from '../../../src/app/web/src/workflow/graph.ts';
 import type { World } from '../../../src/app/web/src/world/world.ts';
 
@@ -68,6 +68,40 @@ test('instrument model nodes are distinct from a shared carrier model and do not
   assert.equal(graph.edges.filter(edge => edge.className === 'world-edge-measurement').length, 1);
   assert.equal(JSON.stringify(value), before);
   assert.equal(worldProjection(value, newPipeline('graph'), {}, {}, {}).nodes.filter(node => node.data.kind === 'instrument_model').length, 0);
+});
+
+test('receiver mode uses provider choices and only exposures of its component, preserving the original model', () => {
+  const scene = structuredClone(world);
+  scene.data.model_bindings = [{component_id:'sensor', input_ref:'physical', object_id:'instrument:a'}];
+  const hash = 'deadbeef'.repeat(8);
+  scene.data.observations = ['line', 'blank', hash, 'foreign'].map(id =>
+    ({id, instrument_ids: id === 'foreign' ? ['a'] : ['sensor']}));
+  const parameters = {mode:'total', on:['line'], reference:'blank', scale:2};
+  const physical = {type:'ExperimentIntent', name:'physical', scenario:{config:{system_instruments:{
+    a:{measurement_model:{observation:'my-detector', parameters}}, b:{measurement_model:null}}}}};
+  const bound = instrumentBinding(scene, 'sensor', {physical})!;
+  const schema = {properties:{mode:{enum:['total','difference'], 'x-enum-labels':{difference:'Разность'}},
+    on:{type:'array'}, reference:{type:'string'}}, required:['mode','on','reference']};
+  const editor = receiverMode(scene, 'sensor', bound, schema)!;
+  assert.deepEqual(editor.modes[1], {value:'difference', title:'Разность'});
+  assert.deepEqual(editor.scans.map(scan=>scan.value), ['line','blank',hash]);
+  assert.ok(!editor.scans.some(scan=>scan.title.includes(hash)));
+  assert.throws(()=>editor.apply('unknown',['line'],'blank'));
+  assert.throws(()=>editor.apply('difference',['line'],'foreign'));
+  assert.throws(()=>editor.apply('difference',['line'],'line'));
+  assert.throws(()=>editor.apply('difference',[],'blank'));
+  const changed = editor.apply('difference',['line'],hash);
+  const next = instrumentBinding(scene, 'sensor', {physical:changed})!;
+  assert.deepEqual(next.model.parameters, {mode:'difference',on:['line'],reference:hash,scale:2});
+  assert.deepEqual(parameters, {mode:'total',on:['line'],reference:'blank',scale:2});
+  assert.equal(receiverMode(scene, 'sensor', {...bound, model:{parameters:{}}}, {}), null);
+  const optional = receiverMode(scene, 'sensor', {...bound, model:{parameters:{}}}, {
+    properties:{...schema.properties,mode:{...schema.properties.mode,default:'total'}},
+    if:{properties:{mode:{const:'difference'}}}, then:{required:['on','reference']}})!;
+  assert.equal(optional.mode, 'total');
+  assert.throws(()=>optional.apply('difference',['line'],''));
+  assert.throws(()=>optional.apply('difference',[],'blank'));
+  assert.doesNotThrow(()=>optional.apply('total',[],''));
 });
 
 test('saved step key order cannot put L3 before L2; branches share a display level and user positions survive', () => {

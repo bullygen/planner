@@ -255,3 +255,40 @@ def configuration_records(config):
             continue
         identity = [*(row[key] for key in fields), origin['source_url'], origin['line']]
         yield 'direction/' + json.dumps(identity, ensure_ascii=False), origin, 'source_sha256'
+
+
+def mounted_receiver(name, native, model, world, role):
+    """Use the declared instrument model in preference to a shared single-dish profile."""
+    from .program import MountedReceiver
+    config = model.scenario.config
+    entry = config.get('system_instruments', {}).get(native, {})
+    if not entry.get('measurement_model') and 'radiometer' in config.get('science', {}):
+        from planner.plugins.science.spacecraft.radiometer_model import MountedRadiometer
+        return MountedRadiometer(name, native, model, world, role)
+    return MountedReceiver(name, native, model, world, role)
+
+
+def receiver_modes(world, configurations, *, extract):
+    """Emit a single configure call only for modes with resolved exposure names."""
+    from .program import check_mode
+    modes = {}
+    for binding in world.get('model_bindings', []):
+        native = binding.get('object_id', '')
+        config = configurations.get(binding.get('input_ref'))
+        if not native.startswith('instrument:') or not config:
+            continue
+        name = binding['component_id']
+        instruments = config.get('system_instruments', {})
+        entry = instruments.get(native.removeprefix('instrument:'), {})
+        parameters = (entry.get('measurement_model') or {}).get('parameters', {})
+        if 'mode' not in parameters:
+            continue
+        try:
+            check_mode(name, world.get('observations', []), parameters)
+        except PlannerError:
+            continue  # Keep unresolved links and other providers' data in the model.
+        modes[name] = {key: parameters[key] for key in ('mode', 'on', 'reference') if key in parameters}
+        if extract:
+            for key in modes[name]:
+                del parameters[key]
+    return modes

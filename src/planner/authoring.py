@@ -1,78 +1,16 @@
 """Build the observing world from the physical inputs selected by the author."""
 from copy import deepcopy
-from dataclasses import dataclass
 import json
 from pathlib import Path
 
 from planner.domain import ExperimentIntent, MissionProject, ObservationGoal
 from planner.plugins.experiment.world.files import input_file
+from planner.plugins.experiment.world.measurements import mounted_receiver
+from planner.plugins.experiment.world.program import Exposure, MountedReceiver as MountedReceiver, WorldComponent
 
 from planner.errors import PlannerError
 from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.parameters import FORMAT as PARAMETER_REGISTRY_FORMAT  # noqa: F401 - exported for the app catalogue
-
-
-@dataclass(frozen=True)
-class WorldComponent:
-    """A component of one world and its corresponding object in a physical model."""
-    name: str
-    native: str
-    model: object
-    world: object
-    role: str
-
-
-@dataclass(frozen=True)
-class Exposure:
-    """A named observation with its participants and target."""
-    name: str
-    target: WorldComponent
-    receivers: tuple
-
-
-class MountedReceiver(WorldComponent):
-    """Edit a receiver in the physical model selected for this installation."""
-
-    def _radiometer(self):
-        config = self.model.scenario.config
-        profile = config.get('science', {}).get('radiometer', {})
-        entry = config.get('system_instruments', {}).get(self.native, {})
-        bands = entry.get('observation_contract', {}).get('instrument', {}).get('bands', [])
-        if len(bands) != 1 or bands[0] not in profile.get('receivers', {}):
-            raise PlannerError('RECEIVER_CONFIGURATION_INVALID', f'Для прибора «{self.name}» требуется радиометр с одной известной полосой')
-        return profile, bands[0]
-
-    @property
-    def sefd(self):
-        from astropy import units as u
-        from planner.plugins.parameters import ParameterRegistry
-        profile, band = self._radiometer()
-        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
-        return registry.get(profile['receivers'][band]['sefd']).require_value('Jy') * u.Jy
-
-    @sefd.setter
-    def sefd(self, value):
-        from astropy import units as u
-        from dataclasses import replace
-        from planner.plugins.parameters import ParameterRegistry
-        profile, band = self._radiometer()
-        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
-        record = registry.get(profile['receivers'][band]['sefd'])
-        measured = value if isinstance(value, u.Quantity) else u.Quantity(value, u.Jy)
-        if measured <= 0 * u.Jy:
-            raise PlannerError('RADIOMETER_INPUT_INVALID', f'Для прибора «{self.name}» нужна положительная SEFD в Ян')
-        changed = replace(record, value=float(measured.to_value(record.unit, equivalencies=None)))
-        records = tuple(changed if row.parameter_id == record.parameter_id else row for row in registry.parameters)
-        profile['parameter_registry'] = replace(registry, parameters=records).to_dict()
-
-    def spectrum(self, *, on, reference):
-        """Use one measured reference for each selected science exposure."""
-        from planner.plugins.science.spacecraft.radiometer_model import assign_reference
-        profile, band = self._radiometer()
-        for scan in (*on, reference):
-            if not isinstance(scan, Exposure) or not any(receiver is self for receiver in scan.receivers):
-                raise PlannerError('SYSTEM_INSTRUMENT_CARRIER_MISMATCH', f'Выберите экспозиции прибора «{self.name}»')
-        assign_reference(profile, band=band, on=on, reference=reference)
 
 
 class World:
@@ -105,7 +43,7 @@ class World:
             raise PlannerError('WORLD_OBJECT_DUPLICATE', f'В мире уже есть объект «{name}»')
         self._components[name] = dict(id=name, kind=kind, roles=[role], title=title)
         self._bindings.append(dict(component_id=name, input_ref=model.name, object_id=binding))
-        component_type = MountedReceiver if role == 'instrument' else WorldComponent
+        component_type = mounted_receiver if role == 'instrument' else WorldComponent
         return component_type(name, native, model, self, role)
 
     def station(self, station_id, *, model=None, name=None, title=None):
@@ -414,6 +352,10 @@ class WorldSketch:
     def constraint(self, **fields):
         self.definition.setdefault('constraints', []).append(fields)
 
+    @property
+    def observations(self):
+        return deepcopy(self.definition['observations'])
+
     def receiver(self, name):
         """Use the receiver on the physical input selected by its component binding."""
         binding, = [b for b in self.definition.get('model_bindings', []) if b.get('component_id') == name
@@ -422,7 +364,7 @@ class WorldSketch:
         model = self.project.get_item(binding['input_ref'])
         if model is None:
             raise PlannerError('SYSTEM_INSTRUMENT_INVALID', f'Требуется исходная модель для прибора «{name}»')
-        return MountedReceiver(name, native, model, self, 'instrument')
+        return mounted_receiver(name, native, model, self, 'instrument')
 
     def build(self):
         product = World.compose(self.name, **{k:v for k,v in self.definition.items() if k!='schema_version'})

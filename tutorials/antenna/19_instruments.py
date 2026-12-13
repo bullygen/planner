@@ -26,12 +26,17 @@ from planner.plugins.experiment.antenna.instruments import attach_observing_inst
 from planner.plugins.experiment.composition import compose_experiment
 
 PARAMETERS = {'type': 'object', 'properties': {
+    'mode': {'type': 'string', 'enum': ['total', 'difference'], 'default': 'total',
+             'x-enum-labels': {'total': 'Полный поток', 'difference': 'Разность с опорой'}},
+    'on': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': {'type': 'string'}},
+    'reference': {'type': 'string', 'minLength': 1},
     'true_flux_jy': {'type': ['number', 'null'], 'minimum': 0, 'x-unit': 'Jy'},
     'sefd_jy': {'type': ['number', 'null'], 'exclusiveMinimum': 0, 'x-unit': 'Jy'},
     'bandwidth_hz': {'type': ['number', 'null'], 'exclusiveMinimum': 0, 'x-unit': 'Hz'},
     'polarizations': {'type': ['integer', 'null'], 'enum': [1, 2, None]},
     'efficiency': {'type': ['number', 'null'], 'exclusiveMinimum': 0, 'maximum': 1},
-}, 'required': ['true_flux_jy', 'sefd_jy', 'bandwidth_hz', 'polarizations', 'efficiency'], 'additionalProperties': False}
+}, 'if': {'required': ['mode'], 'properties': {'mode': {'const': 'difference'}}}, 'then': {'required': ['on', 'reference']},
+    'required': ['true_flux_jy', 'sefd_jy', 'bandwidth_hz', 'polarizations', 'efficiency'], 'additionalProperties': False}
 DATA_SCHEMA = {'type': 'object', 'required': ['records', 'arrays'], 'properties': {
     'records': {'type': 'array', 'items': {'type': 'object', 'required': [
         'instrument_id', 'action_id', 'start_s', 'exposure_s', 'flux_jy', 'sigma_jy'], 'properties': {
@@ -53,6 +58,16 @@ def generate(execution, context):
     missing = [name for name, value in config.items() if value is None]
     rows, excluded = [], []
     eligible = set(context.exposure_actions())
+    comparison = {}
+    if config.get('mode') == 'difference':
+        # Каждой заявке должна соответствовать одна фактически исполненная экспозиция.
+        requested = [*config['on'], config['reference']]
+        selected = [a for a in execution.executed_actions if a.name in eligible and a.goal_id in requested]
+        if (config['reference'] in config['on'] or len(selected) != len(requested)
+                or {a.goal_id for a in selected} != set(requested)):
+            raise PlannerError('INSTRUMENT_EXECUTION_SCOPE', 'Требуются рабочие экспозиции и отдельная исполненная опора')
+        eligible = {a.name for a in selected}
+        comparison['reference_action'] = next(a.name for a in selected if a.goal_id == config['reference'])
     for action in execution.executed_actions:
         context.check()
         if action.name not in eligible:
@@ -68,7 +83,7 @@ def generate(execution, context):
         rng = np.random.default_rng(local_seed)
         rows.append({'instrument_id': identity, 'action_id': action.name, 'start_s': action.start_s,
             'exposure_s': action.duration_s, 'flux_jy': float(rng.normal(config['true_flux_jy'], sigma)), 'sigma_jy': sigma})
-    return context.dataset(records=rows, arrays={'format': 'tutorial-instrument-radiometry-1.0',
+    return context.dataset(records=rows, arrays={**comparison, 'format': 'tutorial-instrument-radiometry-1.0',
         'units': {'start_s': 's', 'exposure_s': 's', 'flux_jy': 'Jy', 'sigma_jy': 'Jy'}, 'excluded': excluded},
         fidelity='synthetic_radiometer', provenance={'synthetic': True, 'hardware_certified': False,
             'assumptions': 'constant flux; known baseline; independent receiver noise; no gain drift'})
@@ -77,14 +92,21 @@ def generate(execution, context):
 def infer(dataset, context):
     """Оценить постоянный поток по данным, не читая true_flux_jy генератора."""
     context.check()
-    rows = dataset.records
+    reference = dataset.arrays.get('reference_action')
+    rows = [r for r in dataset.records if r['action_id'] != reference]
     if rows:
         weights = np.array([1. / row['sigma_jy'] ** 2 for row in rows])
         flux = float(np.average([row['flux_jy'] for row in rows], weights=weights))
         sigma = float(1. / np.sqrt(weights.sum()))
+        if reference is not None:
+            # Вычесть общую опору один раз. Её шум не уменьшается с числом рабочих экспозиций.
+            off, = [r for r in dataset.records if r['action_id'] == reference]
+            flux -= off['flux_jy']
+            sigma = math.hypot(sigma, off['sigma_jy'])
     else:
         flux = sigma = None
-    return context.science(metrics={'flux': flux, 'flux_sigma': sigma}, units={'flux': 'Jy', 'flux_sigma': 'Jy'},
+    metric = 'flux_difference' if reference is not None else 'flux'
+    return context.science(metrics={metric: flux, metric + '_sigma': sigma}, units={metric: 'Jy', metric + '_sigma': 'Jy'},
         inference={'status': 'ESTIMATED' if rows else 'NO_DATA', 'observations': len(rows)},
         fidelity='synthetic_radiometer', provenance={'hardware_certified': False},
         applicability=['Known independent Gaussian variance and constant source; no empirical validation'])

@@ -360,6 +360,11 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     shared = None
     if explicit_models:
         declared = {name:_model_fields(model, legacy=_legacy_fields) for name,model in models.items()}
+        configs = {name: fields.get('config') for name, (fields, _, _) in declared.items()}
+    else:
+        configs = {name: model.get('scenario', {}).get('config') for name, model in models.items()}
+    modes = measurements.receiver_modes(data, configs, extract=explicit_models)
+    if explicit_models:
         shared = _SharedFields({name:{**fields, 'goals':goals} for name,(fields, goals, _) in declared.items()},
                                None if _legacy_fields else (input_files or {}))
         for model_name, (fields, goals, _) in declared.items():
@@ -394,6 +399,8 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
             if value or key in WorldSketch.collections:
                 continue
         body.append(_call('settings', {key:value}, stored, shared))
+    for name, fields in modes.items():
+        body.append(_call(f'receiver({_expression(name, stored)}).configure', fields, stored))
     physical_inputs = {'type':'MissionProject', 'name':'experiment', 'items':models,
                        'world_fields':stored, 'world_name':entity['name']}
     if not explicit_models:
@@ -508,14 +515,23 @@ def read_world_source(text, entity, models, *, physical_inputs=None, partial=Fal
     for stmt in statements:
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
             call = stmt.value
-            if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id == 'world' and call.func.attr in (*_ROWS, 'settings', 'model', 'goal', 'goal_series', 'observe_goals', 'place', 'observe_series', 'transfer_series') and not call.args:
+            if isinstance(call.func, ast.Attribute) and not call.args:
+                obj = call.func.value
+                if isinstance(obj, ast.Name) and obj.id == 'world' and call.func.attr in (
+                        *_ROWS, 'settings', 'model', 'goal', 'goal_series', 'observe_goals', 'place', 'observe_series', 'transfer_series'):
+                    method = getattr(sketch, call.func.attr)
+                elif (call.func.attr == 'configure' and isinstance(obj, ast.Call) and
+                      ast.unparse(obj.func) == 'world.receiver' and len(obj.args) == 1 and not obj.keywords):
+                    method = sketch.receiver(_value(obj.args[0], sketch, names)).configure
+                else:
+                    raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите действие мира или приёмника')
                 fields = {}
                 for key in call.keywords:
                     if key.arg is None:
                         fields.update(_value(key.value, sketch, names))
                     else:
                         fields[key.arg] = _value(key.value, sketch, names)
-                getattr(sketch, call.func.attr)(**fields)
+                method(**fields)
                 continue
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
             target = stmt.targets[0]

@@ -2,6 +2,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
 import type { Entity } from '../api.ts';
+import { distinctTitles } from '../presentation.ts';
 import { catalogueTarget } from './goals.ts';
 import { formatLabel } from '../workflow/typed-graph.ts';
 
@@ -43,6 +44,47 @@ export function instrumentBinding(world: World, componentId: string, items: Reco
   const definition = input?.scenario?.config?.system_instruments?.[id];
   if (!definition || !Object.hasOwn(definition, 'measurement_model')) return null;
   return { input, id, definition, model: definition.measurement_model };
+}
+
+/** A provider may expose a mode alone or link it to specific observations of this receiver. */
+export function receiverMode(world: World, component: string, bound: NonNullable<ReturnType<typeof instrumentBinding>>,
+  schema: Record<string, any> = {}) {
+  const parameters = bound.model?.parameters, fields = schema.properties ?? {};
+  if (!parameters || !(fields.mode || typeof parameters.mode === 'string')) return null;
+  const field = fields.mode ?? {};
+  const choices: Record<string,any>[] = field.oneOf ?? (field.enum ?? []).map((value: string) => ({const:value}));
+  const modes = distinctTitles(choices.flatMap(choice => typeof choice.const === 'string'
+    ? [{value:choice.const, title:choice.title ?? field['x-enum-labels']?.[choice.const] ?? choice.const}] : []), 'Режим');
+  const observations: Record<string,any>[] = world.data.observations ?? [];
+  const scans = distinctTitles(observations.flatMap(row =>
+    typeof row?.id === 'string' && row.id && Array.isArray(row.instrument_ids) && row.instrument_ids.includes(component)
+      ? [{value:row.id, title:row.title ?? row.id}] : []), 'Экспозиция');
+  const hasOn = !!fields.on || Array.isArray(parameters.on);
+  const hasReference = !!fields.reference || typeof parameters.reference === 'string';
+  function apply(mode: string, on: string[], reference: string) {
+    if (!mode.trim() || modes.length && !modes.some(item => item.value === mode))
+      throw Error('Выберите режим работы прибора.');
+    const required = (key: string) => schema.required?.includes(key) ||
+      schema.if?.properties?.mode?.const === mode && schema.then?.required?.includes(key);
+    if (required('on') && !on.length || required('reference') && !reference)
+      throw Error('Выберите обязательные экспозиции.');
+    const selected = reference ? [...on, reference] : on;
+    if (new Set(selected).size !== selected.length || selected.some(id => !scans.some(scan => scan.value === id)))
+      throw Error('Выберите разные экспозиции этого прибора.');
+    const input = structuredClone(bound.input);
+    const next = input.scenario.config.system_instruments[bound.id].measurement_model.parameters;
+    next.mode = mode;
+    if (hasOn) {
+      if (on.length) next.on = on;
+      else delete next.on;
+    }
+    if (hasReference) {
+      if (reference) next.reference = reference;
+      else delete next.reference;
+    }
+    return input;
+  }
+  return {modes, scans, hasOn, hasReference, mode:parameters.mode ?? field.default ?? '', parameters, apply};
 }
 
 /** Show the declared measurement profile of the common world or its single native input. */

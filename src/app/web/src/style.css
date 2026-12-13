@@ -27,8 +27,9 @@ small, .subtle { display: block; color: #54677a; font-size: .8rem; }
 .project-history pre { max-height: 24rem; overflow: auto; background: white; padding: .75rem; }
 .project-members li { margin: .4rem 0; }
 .project-members button + button, .project-members li button { margin-left: .5rem; }
-.project-members fieldset label:has(input[type=checkbox]) { display: flex; align-items: center; gap: .4rem; }
-.project-members input[type=checkbox] { width: auto; }
+.project-members fieldset label:has(input[type=checkbox]), .receiver-scans label { display: flex; align-items: center; gap: .4rem; }
+.project-members input[type=checkbox], .receiver-scans input[type=checkbox] { width: auto; }
+.receiver-scans { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
 .project-list { list-style: none; padding: 0; }
 .project-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; background: white; padding: 1rem; border: 2px solid #b8c7d3; border-radius: 8px; margin: .75rem 0; }
 .project-list li div { flex: 1; min-width: 180px; }

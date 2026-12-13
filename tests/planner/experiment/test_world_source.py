@@ -229,3 +229,30 @@ def test_catalogue_proof_stays_with_its_measured_direction():
     config['sources'].append(deepcopy(first))
     ambiguous, _, _ = _model_fields(model)
     assert ambiguous['config']['sources'][0] == ambiguous['config']['sources'][2] == first
+
+
+def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
+    from planner.world_source import render_world, read_world_source
+    from tests.planner.antenna.test_instruments import instrument_system
+
+    parameters = dict(mode='difference', on=['shared-exposure'], reference='off', gain=2.)
+    source, system, _ = instrument_system(models={'rx_a': dict(observation='contrast', parameters=parameters)})
+    world = system.to_dict()
+    scans = world['data']['observations']
+    scans.extend(dict(scans[0], id=name) for name in ['off', 'another'])
+    inputs = {source.name: source.to_dict()}
+    preview = render_world(world, inputs)['source_text']
+    assert "world.receiver('rx_a').configure(" in preview
+    updated = read_world_source(preview.replace("reference='off'", "reference='another'"), world, inputs)
+    result = render_world(world, inputs, explicit_models=True)
+    code = result['source_text']
+    assert "world.receiver('rx_a').configure(" in code and code.count("'difference'") == 1
+    assert not read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models']
+    code = code.replace("reference='off'", "reference='another'")
+    (tmp_path / 'world.py').write_text(code)
+    (tmp_path / 'physical_inputs.json').write_text(json.dumps(result['physical_inputs']))
+    executed = run_path(str(tmp_path / 'world.py'))['make_world']()
+    changed = read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models'][source.name]
+    assert changed == executed.project.get_item(source.name).to_dict() == updated["models"][source.name]
+    model = changed['scenario']['config']['system_instruments']['rx_a']['measurement_model']
+    assert model['parameters'] == dict(parameters, reference='another')

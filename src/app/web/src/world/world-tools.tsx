@@ -7,7 +7,7 @@ import type { DomainContext } from '../forms/domain-fields.tsx';
 import type { Entity } from '../api.ts';
 import { compatibleTargets, connectionSources, modelFormFor } from './world-composition.ts';
 import type { Component, World, WorldSelection } from './world.ts';
-import { instrumentBinding, soapSurfaces, worldScienceProfile } from './world.ts';
+import { instrumentBinding, receiverMode, soapSurfaces, worldScienceProfile } from './world.ts';
 import { inputContract } from '../forms/input-contracts.ts';
 import { readableName } from '../presentation.ts';
 import { twinConnection } from './twin-connection.ts';
@@ -114,6 +114,47 @@ function SurfaceInspector({model}:{model?:Entity}){
   </section>;
 }
 
+function ReceiverSettings({actions, editor}: {actions: WorldActions; editor: NonNullable<ReturnType<typeof receiverMode>>}) {
+  const {modes, scans, parameters, hasOn, hasReference} = editor;
+  const [mode,setMode] = useState<string>(editor.mode);
+  const [on,setOn] = useState<string[]>(Array.isArray(parameters.on) ? parameters.on : []);
+  const [reference,setReference] = useState<string>(parameters.reference ?? '');
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState('');
+  const revision = actions.context?.revision;
+  async function apply() {
+    if (!actions.world || !revision || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const input = editor.apply(mode, on, reference);
+      await actions.applyPhysical({world:actions.world, models:{[input.name]:input}}, revision);
+    } catch (reason) { setError(String(reason)); }
+    finally { setSaving(false); }
+  }
+  return <fieldset disabled={!actions.editable || actions.privatePreview || saving}><legend>Измерение</legend>
+    <label>Режим работы{modes.length ? <select value={mode} onChange={event=>setMode(event.target.value)}>
+      {!modes.some(item=>item.value===mode) && <option value={mode}>Выберите режим</option>}
+      {modes.map(item=><option key={item.value} value={item.value}>{item.title}</option>)}
+    </select> : <input defaultValue={readableName(editor.mode,'')} onChange={event=>setMode(event.target.value)}/>}</label>
+    {hasOn && <fieldset className="receiver-scans"><legend>Рабочие экспозиции</legend>
+      {scans.map(scan=><label key={scan.value}><input type="checkbox" checked={on.includes(scan.value)}
+        disabled={reference===scan.value} onChange={event=>setOn(event.target.checked ?
+          [...on,scan.value] : on.filter(id=>id!==scan.value))}/>{scan.title}</label>)}
+      {on.some(id=>!scans.some(scan=>scan.value===id)) && <button type="button"
+        onClick={()=>setOn(on.filter(id=>scans.some(scan=>scan.value===id)))}>Убрать недоступные экспозиции</button>}
+    </fieldset>}
+    {hasReference && <label>Опорная экспозиция<select value={reference} onChange={event=>setReference(event.target.value)}>
+      <option value="">Без опоры</option>
+      {reference && !scans.some(scan=>scan.value===reference) && <option value={reference} disabled>Опора недоступна</option>}
+      {scans.map(scan=><option key={scan.value} value={scan.value} disabled={on.includes(scan.value)}>{scan.title}</option>)}
+    </select></label>}
+    {(hasOn || hasReference) && !scans.length && <p>Добавьте наблюдения с этим прибором в программу.</p>}
+    <button type="button" onClick={()=>void apply()}>Применить режим</button>
+    {error && <p role="alert">{readableName(error,'Проверьте параметры прибора.')}</p>}
+  </fieldset>;
+}
+
 export function WorldInspector({ actions }: { actions: WorldActions }) {
   const { world, selection, context } = actions;
   if (!world || !selection || !context) return <section className="panel-content"><p>Выберите объект или связь мира на доске.</p></section>;
@@ -133,10 +174,13 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'instrument_model') {
     const bound = instrumentBinding(world, selection.id, context.project.items ?? {});
+    const observation = bound?.model?.observation;
+    const editor = bound && receiverMode(world,selection.id,bound,context.forms['engine:observation:'+observation]?.schema);
     return <section className="panel-content"><h2>Модель измерения прибора</h2>
-      <p>{bound?.definition.title ?? selection.id}</p><p>{bound?.model?.observation ?? 'Модель не задана или недоступна'}</p>
-      {bound && <p>Прибор: <code>{bound.id}</code>, Вход: <code>{readableName(bound.input.name,'Модель')}</code></p>}
-      {bound?.model?.science && <p>Обработка: {bound.model.science}</p>}
+      <p>{readableName(bound?.definition.title,'Прибор')}</p><p>{readableName(observation,observation ? 'Модель измерения' : 'Модель не задана или недоступна')}</p>
+      {bound && <p>Физический вход «{readableName(bound.input.name,'Модель')}»</p>}
+      {bound?.model?.science && <p>Обработка «{readableName(bound.model.science,'Модель обработки')}»</p>}
+      {editor && <ReceiverSettings key={JSON.stringify([selection.id,context.revision,editor.parameters])} actions={actions} editor={editor}/>}
       <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
       <button disabled={!actions.editable || !bound?.input} onClick={() => bound && actions.copyModel(bound.input)}>Изменить параметры прибора</button>
     </section>;

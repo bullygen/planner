@@ -80,9 +80,34 @@ def test_mounted_radiometer_edits_sefd_and_assigns_separate_reference_exposures(
     off = world.observe(reference, with_instrument=receiver, exposure=4 * u.s, name='point-2')
     independent = world.observe(reference, with_instrument=receiver, exposure=4 * u.s, name='second-off')
     receiver.spectrum(on=[first, second], reference=off)
-    receiver.spectrum(on=[second], reference=independent)
+    receiver.configure(mode='spectrum', on=[second], reference=independent)
     model = source.scenario.config['science']['radiometer']
     assert [row['off_goal'] for row in model['on_off_pairs']] == ['point-2', 'second-off']
     assert receiver.sefd.to_value(u.Jy) == pytest.approx(2000)
     assert next(row['value'] for row in model['parameter_registry']['parameters']
                 if row['parameter_id'] == 'sefd') == pytest.approx(2000)
+
+
+def test_external_receiver_uses_its_own_mode_and_rejects_another_instruments_reference():
+    from planner import World
+    from planner.errors import PlannerError
+    from tests.planner.antenna.test_instruments import instrument_system
+
+    source, _, _ = instrument_system(models={'rx_a': {'observation': 'contrast', 'parameters': {'gain': 2.}}})
+    config = source.scenario.config
+    world = World('comparison', title='Сравнение', model=source)
+    station = world.station(config['stations'][0]['station_id'])
+    target = world.source(config['sources'][0]['source_id'])
+    receiver = world.mount('rx_a', on=station, name='feed')
+    other = world.mount('rx_b', on=station)
+    first, second, off, foreign = (
+        world.observe(target, with_instrument=instrument, exposure=4 * u.s, name=name)
+        for name, instrument in [('first', receiver), ('second', receiver), ('off', receiver), ('foreign', other)])
+    receiver.configure(mode='difference', on=[first, second], reference=off)
+    model = config['system_instruments']['rx_a']['measurement_model']
+    expected = dict(mode='difference', on=['first', 'second'], reference='off', gain=2.)
+    assert model == dict(observation='contrast', parameters=expected)
+    for wrong in [foreign, first, 'absent']:
+        with pytest.raises(PlannerError):
+            receiver.configure(mode='difference', on=[first], reference=wrong)
+    assert model['parameters'] == expected

@@ -5,6 +5,7 @@ from copy import deepcopy
 import numpy as np
 
 from planner.errors import PlannerError
+from planner.plugins.experiment.world.program import MountedReceiver
 from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.units import convert_value
@@ -71,9 +72,57 @@ def receiver_values(registry, definition):
 def assign_reference(model, *, band, on, reference):
     """Associate each science exposure with its actual reference, preserving the other pairs."""
     names = [goal.name for goal in on]
-    if not names or len(set(names)) != len(names) or reference.name in names:
+    _pair(model, band, names, reference.name)
+
+
+def _pair(model, band, names, off):
+    if not names or len(set(names)) != len(names) or off in names:
         raise ValueError('Укажите разные научные экспозиции и отдельную опорную экспозицию')
     pairs = {(row['band'], row['on_goal']): row for row in model.get('on_off_pairs', [])}
     for name in names:
-        pairs[band, name] = {'on_goal': name, 'off_goal': reference.name, 'band': band}
+        pairs[band, name] = {'on_goal': name, 'off_goal': off, 'band': band}
     model['on_off_pairs'] = list(pairs.values())
+
+
+class MountedRadiometer(MountedReceiver):
+    """Set the sensitivity and reference scans of a single-band radiometer."""
+
+    def _radiometer(self):
+        config = self.model.scenario.config
+        profile = config.get('science', {}).get('radiometer', {})
+        entry = config.get('system_instruments', {}).get(self.native, {})
+        bands = entry.get('observation_contract', {}).get('instrument', {}).get('bands', [])
+        if len(bands) != 1 or bands[0] not in profile.get('receivers', {}):
+            raise PlannerError('RECEIVER_CONFIGURATION_INVALID', f'Для прибора «{self.name}» требуется радиометр с одной известной полосой')
+        return profile, bands[0]
+
+    @property
+    def sefd(self):
+        from astropy import units as u
+        profile, band = self._radiometer()
+        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
+        return registry.get(profile['receivers'][band]['sefd']).require_value('Jy') * u.Jy
+
+    @sefd.setter
+    def sefd(self, value):
+        from astropy import units as u
+        from dataclasses import replace
+        profile, band = self._radiometer()
+        registry = ParameterRegistry.from_dict(profile['parameter_registry'])
+        record = registry.get(profile['receivers'][band]['sefd'])
+        measured = value if isinstance(value, u.Quantity) else u.Quantity(value, u.Jy)
+        if measured <= 0 * u.Jy:
+            raise PlannerError('RADIOMETER_INPUT_INVALID', f'Для прибора «{self.name}» нужна положительная SEFD в Ян')
+        changed = replace(record, value=float(measured.to_value(record.unit, equivalencies=None)))
+        records = tuple(changed if row.parameter_id == record.parameter_id else row for row in registry.parameters)
+        profile['parameter_registry'] = replace(registry, parameters=records).to_dict()
+
+    def _configure(self, mode, parameters):
+        if mode not in ('spectrum', 'on_off') or parameters.keys() != {'on', 'reference'}:
+            raise PlannerError('RECEIVER_CONFIGURATION_INVALID', 'Выберите парный режим, рабочие и опорную экспозиции')
+        profile, band = self._radiometer()
+        _pair(profile, band, parameters['on'], parameters['reference'])
+
+    def spectrum(self, *, on, reference):
+        """Keep earlier single-dish programs readable."""
+        self.configure(mode='spectrum', on=on, reference=reference)

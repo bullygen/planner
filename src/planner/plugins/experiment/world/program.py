@@ -1,11 +1,75 @@
 """Recognize and express structural relationships in observation programs."""
 
 from copy import deepcopy
+from dataclasses import dataclass
 from itertools import groupby
 
 from astropy import units as u
 
 from planner.errors import PlannerError
+
+
+@dataclass(frozen=True)
+class WorldComponent:
+    """A component of one world and its corresponding object in a physical model."""
+    name: str
+    native: str
+    model: object
+    world: object
+    role: str
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """A named observation with its participants and target."""
+    name: str
+    target: WorldComponent
+    receivers: tuple
+
+
+def check_mode(name, observations, settings):
+    """Check links in a named mode before applying it or emitting its Python call."""
+    mode = settings.get('mode')
+    if not isinstance(mode, str) or not mode.strip():
+        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Укажите режим измерений')
+    on = settings.get('on', [])
+    if not isinstance(on, list) or 'on' in settings and not on:
+        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Выберите рабочие экспозиции')
+    scans = [*on, settings['reference']] if 'reference' in settings else on
+    available = {row.get('id') for row in observations if name in row.get('instrument_ids', [])}
+    if any(not isinstance(scan, str) or scan not in available for scan in scans):
+        raise PlannerError('SYSTEM_INSTRUMENT_CARRIER_MISMATCH', f'Выберите экспозиции прибора «{name}»')
+    if len(set(scans)) != len(scans):
+        raise PlannerError('INSTRUMENT_MODEL_INVALID', 'Выберите разные рабочие экспозиции и отдельную опору')
+
+
+@dataclass(frozen=True)
+class MountedReceiver(WorldComponent):
+    """Edit a receiver in the physical model selected for this installation."""
+
+    def configure(self, *, mode, on=None, reference=None, **parameters):
+        """Set a measurement mode. Use exposures from this world or their declared names."""
+        def exposure(scan):
+            if isinstance(scan, Exposure) and any(receiver is self for receiver in scan.receivers):
+                return scan.name
+            return scan
+
+        if on is not None:
+            parameters['on'] = [exposure(scan) for scan in on] if isinstance(on, (tuple, list)) else on
+        if reference is not None:
+            parameters['reference'] = exposure(reference)
+        check_mode(self.name, self.world.observations, dict(mode=mode, **parameters))
+        self._configure(mode, parameters)
+
+    def _configure(self, mode, parameters):
+        from planner.domain.simulation.science import validate_measurement_model
+        entry = self.model.scenario.config.get('system_instruments', {}).get(self.native, {})
+        model = entry.get('measurement_model')
+        if not model:
+            raise PlannerError('INSTRUMENT_MODEL_REQUIRED', 'Для прибора не задана модель измерения')
+        values = {k:v for k,v in model['parameters'].items() if k not in ('on', 'reference')}
+        values.update(mode=mode, **parameters)
+        entry['measurement_model'] = validate_measurement_model({**model, 'parameters': values})
 
 
 def model_bindings(rows):
