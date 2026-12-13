@@ -7,7 +7,7 @@ from msb_arch.errors import HandlerError
 
 from planner import MissionPlanner
 from planner.domain import MissionProject
-from tests.planner.spacecraft.input_form_cases import physical_inputs
+from tests.fixtures.spacecraft_input import physical_inputs
 
 
 def test_physical_form_draft_contains_no_orbit_or_power_values():

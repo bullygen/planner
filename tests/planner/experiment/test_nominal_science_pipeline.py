@@ -35,7 +35,7 @@ def test_evaluate_passes_through_nominal_ariadna_without_delay_calculation(monke
 
 
 def test_common_system_pipeline_repeats_channels_and_reopens_without_extra_l3(tmp_path, monkeypatch):
-    from tests.planner.experiment.coordinated_cases import coordinated_system
+    from tests.fixtures.coordinated_cases import coordinated_system
     base, system = coordinated_system()
     store = ProjectStore(tmp_path)
     store.create(base.project.name)

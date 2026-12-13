@@ -23,7 +23,7 @@ def attach_workflow(planner, system):
 
 
 def test_constructor_executes_saved_processing_and_preserves_physical_evaluation():
-    from tests.planner.experiment.coordinated_cases import coordinated_system
+    from tests.fixtures.coordinated_cases import coordinated_system
     planner, system = coordinated_system()
     configured, definition = attach_workflow(planner, system)
     original = definition.to_dict()
@@ -83,7 +83,7 @@ def test_search_variant_uses_bound_workflow_in_its_own_project(tmp_path):
 
 
 def test_incompatible_channel_is_rejected_during_preparation(monkeypatch):
-    from tests.planner.experiment.coordinated_cases import coordinated_system
+    from tests.fixtures.coordinated_cases import coordinated_system
     from planner.runtime.system.programs import compile_system_program
     planner, system = coordinated_system()
     configured, definition = attach_workflow(planner, system)

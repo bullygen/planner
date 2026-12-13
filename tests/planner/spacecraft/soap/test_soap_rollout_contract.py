@@ -16,7 +16,7 @@ from soap_adapter.simulator import SoapSimulator
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from planner.storage.local_project_store import ProjectStore, file_digest
 from tests.planner.spacecraft.soap.test_simulator_history import FakeLifecycle
-from tests.planner.interferometry.test_svlbi_sequence import plan
+from tests.fixtures.svlbi_cases import sequence_plan as plan
 
 
 @pytest.mark.parametrize('failed_flag', [False, True])

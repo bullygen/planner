@@ -16,7 +16,7 @@ def scientific_intent(scan_count=1):
     pytest.importorskip('ariadna')
     data = pytest.importorskip('ariadna_data')
     ephemeris = Path(os.environ.get('ARIADNA_EPHEMERIS',
-        Path(__file__).resolve().parents[3] / 'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t'))
+        Path(__file__).resolve().parents[2] / 'build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t'))
     if not ephemeris.is_file():
         pytest.skip('Full native control requires the JPL DE440t data file')
     intent = demo_intent(scan_count=scan_count)

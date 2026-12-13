@@ -134,11 +134,10 @@ class _SharedFields:
         if not key or not isinstance(value, (dict, list)):
             return None
         encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
-        if key == 'filenames':
-            # The six SOAP tables belong to one installation, even with short paths.
-            paths = {'egm_path', 'eop_path', 'tls_path', 'eph_path', 'gm_path', 'igrf_path'}
-            if isinstance(value, dict) and value.keys() == paths and all(isinstance(v, str) for v in value.values()):
-                return key, encoded
+        # A common setup stays editable in Python even when its values are short.
+        setup = ('filenames', 'forces', 'simulation', 'transition', 'observation_contract')
+        if key in setup and isinstance(value, dict) and len(value) >= 3:
+            return key, encoded
         return (key, encoded) if len(encoded) >= 180 else None
 
     def declare(self, key, value, stored):

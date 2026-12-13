@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.planner.astrometry.ariadna_cases import scientific_intent
+from tests.fixtures.ariadna_cases import scientific_intent
 
 from planner import MissionPlanner
 from planner.storage import ProjectStore, read_item

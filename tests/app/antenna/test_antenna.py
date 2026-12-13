@@ -9,7 +9,7 @@ from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 @pytest.fixture(scope="module")
 def evaluated():
     """Единый настоящий короткий прогон GDS, twin, synthetic delays, inference."""
-    from tests.app.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=8)
     plan = GdsScheduler().plan(intent)
     assert plan.status == "FEASIBLE", [v.to_dict() for v in plan.violations]

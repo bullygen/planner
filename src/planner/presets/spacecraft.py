@@ -121,30 +121,18 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
     }
 
 
-def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
-    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
-
-    Цели этого короткого опыта используют одно выбранное направление.
-    Параметры аппарата, источника и длительности заданы ниже явно.
-    """
+def example_direction(epoch_utc, position_km, *, max_angle_deg):
+    """Найти учебное направление в пределах угла от направлений против Земли, Солнца и Луны."""
     import math
     import numpy as np
-    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal
-    from planner.errors import PlannerError
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
-    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
     from planner.physics.astrometry.geometry import times
-    from planner.physics.spacecraft.orientation import attitude_for_target
     from planner.physics.spacecraft.orientation import normalized
+    from planner.errors import PlannerError
 
-    if scan_count < 1 or exposure_s < 2:
-        raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
-    payload = soap_configuration()
-    epoch = payload["simulation"]["start_time"] + "Z"
-    instant = times(epoch, 0.0, 0.0)
-    position = np.array(payload["spacecraft"]["state_vector"][:3]) * 1000.0
+    instant = times(epoch_utc, 0.0, 0.0)
+    position = np.array(position_km) * 1000.0
     earth = get_body_barycentric("earth", instant)
     anti = [normalized(position)]
     for body in ("sun", "moon"):
@@ -161,10 +149,35 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         options={"ftol": 1e-12, "maxiter": 100},
     )
     direction = normalized(center.x[:3])
-    if not center.success or np.min(anti @ direction) < math.cos(math.radians(79.95)):
+    if not center.success or np.min(anti @ direction) < math.cos(math.radians(max_angle_deg)):
         raise PlannerError(
             "DEMO_GEOMETRY_UNAVAILABLE", "Учебная эпоха не даёт общего допустимого направления"
         )
+    return direction
+
+
+def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
+    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
+
+    Цели этого короткого опыта используют одно выбранное направление.
+    Параметры аппарата, источника и длительности заданы ниже явно.
+    """
+    import math
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+    from planner.domain import Goals, ObservationGoal
+    from planner.errors import PlannerError
+    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.physics.spacecraft.orientation import attitude_for_target
+
+    if scan_count < 1 or exposure_s < 2:
+        raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
+    payload = soap_configuration()
+    epoch = payload["simulation"]["start_time"] + "Z"
+    direction = example_direction(
+        epoch,
+        payload["spacecraft"]["state_vector"][:3],
+        max_angle_deg=79.95,
+    )
     quaternion = attitude_for_target(direction, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0)
     payload["spacecraft"]["quaternion"] = quaternion
     payload["simulation"]["step"] = 0.5

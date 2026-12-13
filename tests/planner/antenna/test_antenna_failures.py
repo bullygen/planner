@@ -27,7 +27,7 @@ def fixture(monkeypatch=None, *, science=False):
     """Настоящие три baseline; при запросе механика имеет аналитический az/el."""
     intent = demo_intent(scan_count=1)
     if science:
-        from tests.planner.astrometry.ariadna_cases import scientific_intent
+        from tests.fixtures.ariadna_cases import scientific_intent
         intent = scientific_intent()
     else:
         intent.scenario.profile.observation, intent.scenario.profile.science = 'eop', 'fisher'

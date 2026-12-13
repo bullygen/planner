@@ -113,7 +113,7 @@ def test_invalid_or_old_target_cannot_silently_select_a_different_observation(co
 def test_unreached_selected_time_objective_excludes_candidate_without_fake_penalty(tmp_path, externalized):
     from planner import MissionPlanner
     from planner.domain import MissionProject
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=3)
     intent.scenario.config["science"]["eop_sigma_thresholds"] = {
         "sigma_xp_rad": 1e-30, "sigma_yp_rad": 1e-30, "sigma_ut1_s": 1e-30}

@@ -192,7 +192,7 @@ def test_manual_edits_and_repaired_vector_recheck_physical_mode(change):
 
 def test_selected_band_reaches_full_ariadna_visibility_and_noise():
     import numpy as np
-    from tests.planner.interferometry.svlbi_cases import scientific_execution
+    from tests.fixtures.svlbi_cases import scientific_execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     execution = scientific_execution(station_count=1, scan_count=1)
     source = configured(ExperimentIntent(name='scientific-modes', scenario=execution.schedule.scenario,

@@ -36,7 +36,7 @@ class TwinFixture:
 def planned(*, scientific=False):
     intent = catalogue_demo_intent()
     if scientific:
-        from tests.planner.interferometry.svlbi_cases import scientific_execution
+        from tests.fixtures.svlbi_cases import scientific_execution
         reference = scientific_execution(station_count=3)
         intent.scenario.profile.observation, intent.scenario.profile.science = 'visibility', 'image'
         intent.scenario.config['science'] = deepcopy(reference.schedule.scenario.config['science'])
@@ -109,7 +109,7 @@ def test_physical_oracle_rejection_continues_to_next_catalogue_source():
     ("coordinates", "0194_CALIBRATION_SOURCE_CONFLICT"),
 ])
 def test_manual_recheck_and_l4_cannot_bypass_calibration_requirements(mutation, code):
-    from tests.planner.interferometry.svlbi_cases import visibility_settings
+    from tests.fixtures.svlbi_cases import visibility_settings
     result = planned()
     result.scenario.profile.observation, result.scenario.profile.science = 'visibility', 'image'
     # Complete instrument/sky settings reach the sequence gate. There is no

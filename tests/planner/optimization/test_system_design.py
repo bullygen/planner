@@ -245,7 +245,7 @@ def choose_lower_bound(intent, context):
 
 
 def test_external_functional_l1_preserves_two_identical_but_distinct_model_inputs(tmp_path):
-    from tests.planner.experiment.coordinated_cases import coordinated_system
+    from tests.fixtures.coordinated_cases import coordinated_system
 
     from planner import MissionPlanner
     from planner.domain import MissionProject

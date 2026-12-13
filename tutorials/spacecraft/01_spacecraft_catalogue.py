@@ -143,43 +143,22 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
     Параметры аппарата, источника и длительности заданы ниже явно.
     """
     import math
-    import numpy as np
+    from planner.presets.spacecraft import example_direction
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
-    from astropy.coordinates import get_body_barycentric
-    from scipy.optimize import minimize
     from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from planner.physics.astrometry.geometry import times
     from planner.physics.spacecraft.orientation import attitude_for_target
-    from planner.physics.spacecraft.orientation import normalized
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
     payload = soap_configuration()
     epoch = payload["simulation"]["start_time"] + "Z"
-    instant = times(epoch, 0.0, 0.0)
-    position = np.array(payload["spacecraft"]["state_vector"][:3]) * 1000.0
-    earth = get_body_barycentric("earth", instant)
-    anti = [normalized(position)]
-    for body in ("sun", "moon"):
-        anti.append(-normalized((get_body_barycentric(body, instant) - earth).xyz.to_value("m") - position))
-    anti = np.asarray(anti)
-    center = minimize(
-        lambda x: -x[3],
-        [*normalized(anti.sum(axis=0)), 0.0],
-        method="SLSQP",
-        constraints=[
-            {"type": "ineq", "fun": lambda x: 1.0 - x[:3] @ x[:3]},
-            {"type": "ineq", "fun": lambda x: anti @ x[:3] - x[3]},
-        ],
-        options={"ftol": 1e-12, "maxiter": 100},
+    direction = example_direction(
+        epoch,
+        payload["spacecraft"]["state_vector"][:3],
+        max_angle_deg=79.95,
     )
-    direction = normalized(center.x[:3])
-    if not center.success or np.min(anti @ direction) < math.cos(math.radians(79.95)):
-        raise PlannerError(
-            "DEMO_GEOMETRY_UNAVAILABLE", "Учебная эпоха не даёт общего допустимого направления"
-        )
     quaternion = attitude_for_target(direction, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0)
     payload["spacecraft"]["quaternion"] = quaternion
     payload["simulation"]["step"] = 0.5

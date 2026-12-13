@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from tests.planner.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 
 from planner.runtime.system.programs import compile_system_program
 from planner.plugins.experiment.experiment_system import system_product

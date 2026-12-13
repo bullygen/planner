@@ -134,7 +134,7 @@ def test_one_synthetic_scan_flows_from_l3_through_real_delay_generator():
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
     from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent()
     intent.scenario.config['science']['sky_coverage'] = {'nside': 2, 'window_s': 60.}
     for source in intent.scenario.config['sources']:

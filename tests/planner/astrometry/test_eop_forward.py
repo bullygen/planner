@@ -1,7 +1,7 @@
 """Full external ARIADNA observations and finite differences; no local delay model."""
 import numpy as np
 import pytest
-from tests.planner.astrometry.ariadna_cases import execution
+from tests.fixtures.ariadna_cases import execution
 
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.antennaarray import EopObservationEngine

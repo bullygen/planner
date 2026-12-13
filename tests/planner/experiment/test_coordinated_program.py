@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from msb_arch.errors import HandlerError
 
-from tests.planner.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 

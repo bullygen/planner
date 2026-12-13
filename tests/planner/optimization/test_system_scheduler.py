@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 
 from planner.runtime.system.programs import compile_system_program
 from planner.errors import PlannerError

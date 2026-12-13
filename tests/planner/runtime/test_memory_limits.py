@@ -48,7 +48,7 @@ def test_diagnostic_retention_does_not_change_six_by_six_covariance():
     import numpy as np
     from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
     from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=2)
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources)

@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 
 from planner import MissionPlanner
 from planner.runtime.system_science import iter_system_executions

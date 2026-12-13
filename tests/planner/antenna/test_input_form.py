@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from msb_arch.errors import HandlerError
 
-from tests.planner.antenna.input_form_cases import custom_network
+from tests.fixtures.antenna_input import custom_network
 from planner import MissionPlanner
 from planner.domain import MissionProject
 

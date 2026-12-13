@@ -13,7 +13,7 @@ from planner.storage.local_project_store import ProjectStore
 
 def generator_config():
     """Разные горизонты — разные families; размер validation покрывает train."""
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     families = []
     for index, split in enumerate(('train', 'validation', 'test', 'ood_test')):
         intent = scientific_intent(scan_count=2)
@@ -96,7 +96,7 @@ def test_seed_changes_cannot_hide_family_split_leakage(tmp_path):
     store = ProjectStore(tmp_path); project = store.create("leakage")
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run")
     configuration = generator_config()["generation"]
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     for family in configuration["families"]:
         family['intent'] = scientific_intent(scan_count=2).to_dict()
     with pytest.raises(PlannerError, match="TRAINING_SPLIT_LEAKAGE"):
@@ -222,7 +222,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
                                             simulation={"workers": 1}, raise_on_error=False)
     assert not response.ok and "1564_TRAINING_SPLIT_LEAKAGE" in response.error
     second_training = planner.train(dataset, configuration={**configuration, "seed": 29})
-    second_entry = candidate_from_training(planner, second_training)
+    candidate_from_training(planner, second_training)
     ensemble = planner.collect_model_plans(instances, models=[result.name, second_training.name], configuration={
         **selection, "max_ensemble_parameters": 4000000, "selection_priority": ["high_uncertainty"],
         "variance_thresholds": {"objective:elevation_margin": 0.}})

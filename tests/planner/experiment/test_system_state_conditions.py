@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 from tests.planner.antenna.system_program_cases import observing_system
 
-from tests.planner.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import ScheduleCandidate
 from planner.domain.simulation.dynamics import checked_twin_result

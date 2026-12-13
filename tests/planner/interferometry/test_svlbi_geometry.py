@@ -10,25 +10,7 @@ from planner.errors import PlannerError
 from planner.plugins.science.svlbi import VisibilityObservationEngine, VisibilityScienceEngine
 from planner.plugins.science.svlbi_geometry import GeometryObservationEngine, GeometryScienceEngine, dirty_beam
 from planner.plugins.science.visibility.records import geometry_record, validate_observation_record
-from tests.planner.interferometry.test_svlbi_sequence import execution
-from tests.planner.interferometry.svlbi_cases import scientific_plan as plan
-
-
-def geometry_execution():
-    schedule = plan(3)
-    config = schedule.scenario.config
-    source = config['science']['sky_model']['source_id']
-    config['science'] = {'delay_model': deepcopy(config['science']['delay_model']), 'bands': {'GP3': {'frequency_hz': 100e9}}, 'geometry': {
-        'source_id': source, 'sample_interval_s': 5., 'max_samples': 18,
-        'beam_weighting': 'equal_samples',
-        'beam_grid': {'shape': [3, 3], 'pixel_direction_cosine': 1e-8, 'max_pixels': 9}}}
-    for station in config['stations']:
-        station.pop('sefd_jy')
-    schedule.scenario.profile.observation = 'uv_geometry'
-    schedule.scenario.profile.science = 'uv_beam'
-    result = execution(schedule)
-    result.executed_actions = [a.clone() for a in schedule.actions]
-    return result
+from tests.fixtures.svlbi_cases import execution, geometry_execution, scientific_plan as plan
 
 
 def test_geometry_only_never_constructs_noise_image_covariance_or_solver(monkeypatch):

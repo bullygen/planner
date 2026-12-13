@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.interferometry.svlbi_cases import scientific_execution
+from tests.fixtures.svlbi_cases import scientific_execution
 
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna import PolynomialResult

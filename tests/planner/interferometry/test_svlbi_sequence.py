@@ -1,36 +1,18 @@
 """Контракт КРСДБ: causal service/calibration masks, prefix и перенос блоков.
 
-Линейная telemetry fixture ниже проверяет делегирование L4, а не динамику КА.
-Native исполнение отдельно проверяется tutorial 14.
+Линейная модель эфемерид служит для проверки вызовов L4.
+Динамику КА проверяет урок 14.
 """
 
 import pytest
 
-from planner.domain import Action, Goals, ScheduleCandidate, TwinRunResult, DynamicConstraintFeedback, PlanNode
+from planner.domain import Goals, PlanNode
 from planner.domain.plans import insert_block
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.svlbi import VisibilityObservationEngine
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from tests.fixtures.interferometry import demo_intent
+from tests.fixtures.svlbi_cases import execution, sequence_plan as plan, scientific_plan
 from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
-
-
-def plan(count=3):
-    intent = demo_intent(scan_count=count)
-    actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
-        start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources, parameters=g.parameters)
-        for g in intent.goals.get_items()]
-    return check_schedule(ScheduleCandidate(name="sequence", scenario=intent.scenario, goals=intent.goals, actions=actions))
-
-
-def execution(schedule):
-    scientific = 'delay_model' in schedule.scenario.config.get('science', {})
-    grid = range(int(schedule.scenario.horizon_s) + 1) if scientific else (0., schedule.scenario.horizon_s)
-    rows = [{"table": "ephemeris", "time_s": t, "coord_x": 100000. + t * .1, "coord_y": 200000., "coord_z": 50000.,
-             "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in grid]
-    return TwinRunResult(name="fixture", schedule=schedule, success=True, executed_actions=schedule.actions,
-        telemetry=rows, telemetry_units={'time_s': 's', **{f'coord_{a}': 'km' for a in 'xyz'},
-                                          **{f'vel_{a}': 'km/s' for a in 'xyz'}}, feedback=DynamicConstraintFeedback(name="fixture"))
 
 
 def test_explicit_service_and_calibration_use_real_durations_and_recording_balance():
@@ -56,7 +38,6 @@ def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calib
     science = [a for a in usable if a.kind == "science_scan"]
     assert len(science) == 3 and all(a.parameters["scan_index"] >= 3 for a in science)
     assert {v.code for v in errors} == {"0003_ACTION_DEPENDENCY_NOT_EXECUTED"}
-    from tests.planner.interferometry.svlbi_cases import scientific_plan
     single = scientific_plan()
     observer = VisibilityObservationEngine()
     run = execution(single)

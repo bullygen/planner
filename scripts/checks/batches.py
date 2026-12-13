@@ -13,14 +13,9 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from scripts.checks.coverage import identity as junit_id
+
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def junit_id(node):
-    path, _, test = node.partition('::')
-    base, bracket, parameters = test.partition('[')
-    *classes, name = base.split('::')
-    return '.'.join([path.removesuffix('.py').replace('/', '.'), *classes]), name + bracket + parameters
 
 
 def main(owner):
@@ -56,16 +51,12 @@ def main(owner):
         reverse = {new: old for old, new in timing_map.items()}
         batches, batch, seconds = [], [], 0.
         for node in nodes:
-            parts = node.split('::')
-            key = '.'.join([parts[0].removesuffix('.py').replace('/', '.'), *parts[1:-1]]), parts[-1]
-            address = parts[0] + '::' + parts[1].split('[', 1)[0]
-            old = reverse.get(address)
-            if old:
-                old_parts = (old + node[len(address):]).split('::')
-                old_key = '.'.join([old_parts[0].removesuffix('.py').replace('/', '.'), *old_parts[1:-1]]), old_parts[-1]
-            else:
-                old_key = key
-            cost = durations.get(key, durations.get(old_key, .25))
+            key = junit_id(node)
+            if reverse and key not in durations:
+                address = '::'.join(node.partition('[')[0].split('::', 2)[:2])
+                if old := reverse.get(address):
+                    key = junit_id(old + node[len(address):])
+            cost = durations.get(key, .25)
             if batch and (seconds + cost > 18 or len(batch) >= (15 if owner == 'app' else 35)):
                 batches.append(batch)
                 batch, seconds = [], 0.
@@ -93,7 +84,7 @@ def main(owner):
         prefix.with_suffix('.json').write_text(json.dumps({'nodes': nodes, 'exit_code': result.returncode,
                                                           'wall_s': time.monotonic() - started}, indent=2) + '\n')
         raise SystemExit(result.returncode)
-    completed, failed, absent, skipped = [], [], [], []
+    completed, failed, absent, skipped = 0, [], [], []
     for index, nodes in enumerate(record['batches']):
         path = root / f'batch-{index:03d}.json'
         if not path.is_file() or not path.with_suffix('.xml').is_file():
@@ -112,11 +103,10 @@ def main(owner):
             failed.append({'batch': index, 'exit_code': receipt['exit_code'], 'failures': problems,
                            'coverage_matches': coverage_matches})
         else:
-            successful = {(case.get('classname'), case.get('name')) for case in cases if case.find('skipped') is None}
-            completed.extend(node for node in nodes if junit_id(node) in successful)
+            completed += sum(case.find('skipped') is None for case in cases)
     covered = Counter(node for batch in record['batches'] for node in batch)
     plan_matches = covered == Counter(record['nodes']) and len(covered) == len(record['nodes'])
-    report = {'total': len(record['nodes']), 'passed_batch_nodes': len(completed), 'plan_matches': plan_matches,
+    report = {'total': len(record['nodes']), 'passed_batch_nodes': completed, 'plan_matches': plan_matches,
               'failed_batches': failed, 'missing_nodes': absent, 'skipped': skipped,
               'status': 'PASS' if plan_matches and not (failed or absent or skipped) else 'INCOMPLETE'}
     (root / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

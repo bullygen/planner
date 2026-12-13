@@ -1,25 +1,6 @@
 """КРСДБ §21: 18 заданных samples/3×3 beam, с полным native ARIADNA; без SOAP и длительных миссий."""
 
-from copy import deepcopy
-from tests.app.interferometry.test_svlbi_sequence import execution
-from tests.app.interferometry.svlbi_cases import scientific_plan as plan
-
-
-def geometry_execution():
-    schedule = plan(3)
-    config = schedule.scenario.config
-    source = config['science']['sky_model']['source_id']
-    config['science'] = {'delay_model': deepcopy(config['science']['delay_model']), 'bands': {'GP3': {'frequency_hz': 100e9}}, 'geometry': {
-        'source_id': source, 'sample_interval_s': 5., 'max_samples': 18,
-        'beam_weighting': 'equal_samples',
-        'beam_grid': {'shape': [3, 3], 'pixel_direction_cosine': 1e-8, 'max_pixels': 9}}}
-    for station in config['stations']:
-        station.pop('sefd_jy')
-    schedule.scenario.profile.observation = 'uv_geometry'
-    schedule.scenario.profile.science = 'uv_beam'
-    result = execution(schedule)
-    result.executed_actions = [a.clone() for a in schedule.actions]
-    return result
+from tests.fixtures.svlbi_cases import geometry_execution
 
 
 def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_path):

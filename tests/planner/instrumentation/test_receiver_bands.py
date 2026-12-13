@@ -14,10 +14,9 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
 from planner.plugins.science.astrometry.flux.calibration_updates import with_calibration_catalogue
 from planner.plugins.science.astrometry.flux.calibration_updates import validate_catalogue_frequencies
-from tests.planner.astrometry.test_calibration_updates import inputs
+from tests.planner.astrometry.test_calibration_updates import inputs as inputs
 from tests.planner.astrometry.test_calibration_updates import ASSIGNMENT
-from tests.planner.interferometry.test_svlbi_sequence import execution
-from tests.planner.interferometry.svlbi_cases import scientific_plan
+from tests.fixtures.svlbi_cases import execution, scientific_plan
 
 
 def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):

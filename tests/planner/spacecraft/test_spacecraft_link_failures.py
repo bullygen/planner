@@ -116,8 +116,8 @@ def test_station_binding_must_be_known_and_unique_even_for_a_single_rate():
 
 
 def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_calibration():
-    from tests.planner.interferometry.svlbi_cases import scientific_plan
-    from tests.planner.interferometry.test_svlbi_sequence import execution
+    from tests.fixtures.svlbi_cases import scientific_plan
+    from tests.fixtures.svlbi_cases import execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); observer = VisibilityObservationEngine()
     station = schedule.scenario.config['stations'][0]['station_id']
@@ -131,8 +131,8 @@ def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_cali
 
 
 def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_data():
-    from tests.planner.interferometry.svlbi_cases import scientific_plan
-    from tests.planner.interferometry.test_svlbi_sequence import execution
+    from tests.fixtures.svlbi_cases import scientific_plan
+    from tests.fixtures.svlbi_cases import execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); scan = schedule.actions[1]
     stations = [row['station_id'] for row in schedule.scenario.config['stations']]

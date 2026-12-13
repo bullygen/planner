@@ -45,7 +45,7 @@ def test_noise_covariances():
 @pytest.fixture(scope="module")
 def evaluated():
     """Единый настоящий короткий прогон GDS, twin, synthetic delays, inference."""
-    from tests.planner.astrometry.ariadna_cases import scientific_intent
+    from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=8)
     plan = GdsScheduler().plan(intent)
     assert plan.status == "FEASIBLE", [v.to_dict() for v in plan.violations]
@@ -57,7 +57,6 @@ def evaluated():
 def test_geometry_and_end_to_end(evaluated):
     """Симметрия baseline, ортогональность Earth transform и Schur complement."""
     intent, plan, twin, data, science = evaluated
-    stations, source = intent.scenario.config["stations"], intent.scenario.config["sources"][0]
     args = (intent.scenario.epoch_utc, 60., (0., 0., 0.))
     matrix = earth_matrix(args[0], args[1], *args[2])
     np.testing.assert_allclose(matrix @ matrix.T, np.eye(3), atol=1e-14)

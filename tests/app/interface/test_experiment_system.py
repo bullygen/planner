@@ -1,7 +1,7 @@
 """Состав и связи сохраняются общей HTTP-операцией и читаются без очереди."""
 from copy import deepcopy
 
-from tests.app.experiment.composition_cases import combined_system
+from tests.fixtures.composition_cases import combined_system
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app

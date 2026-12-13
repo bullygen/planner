@@ -7,7 +7,7 @@ The separate short native SOAP-to-ARIADNA control supplies that integration evid
 
 import numpy as np
 import pytest
-from tests.planner.interferometry.svlbi_cases import scientific_execution
+from tests.fixtures.svlbi_cases import scientific_execution
 
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna import PolynomialResult

@@ -7,7 +7,7 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
 from planner.plugins.twin.uncertainty import assess_ensemble, weighted_cvar
-from tests.planner.astrometry.ariadna_cases import scientific_intent
+from tests.fixtures.ariadna_cases import scientific_intent
 
 
 @pytest.fixture(scope="module")

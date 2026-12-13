@@ -13,8 +13,8 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_reso
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
 from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
 from tests.planner.spacecraft.test_single_dish_values import execution as sd_execution
-from tests.planner.interferometry.svlbi_cases import scientific_plan as vlbi_plan
-from tests.planner.interferometry.test_svlbi_sequence import execution as vlbi_execution
+from tests.fixtures.svlbi_cases import scientific_plan as vlbi_plan
+from tests.fixtures.svlbi_cases import execution as vlbi_execution
 from planner.plugins.science.svlbi import VisibilityObservationEngine
 
 

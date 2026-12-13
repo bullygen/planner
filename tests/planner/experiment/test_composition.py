@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from msb_arch.errors import HandlerError
 
-from tests.planner.experiment.composition_cases import combined_system
+from tests.fixtures.composition_cases import combined_system
 from planner import MissionPlanner
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError

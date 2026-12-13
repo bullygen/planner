@@ -1,7 +1,7 @@
 """HTTP использует ту же форму, MSB configure и версии проекта."""
 from copy import deepcopy
 
-from tests.app.antenna.input_form_cases import custom_network
+from tests.fixtures.antenna_input import custom_network
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
@@ -41,7 +41,7 @@ def test_http_empty_project_save_reopen_new_version_and_failed_save(tmp_path):
 
 
 def test_authenticated_physical_inputs_keep_one_program_and_prepare_adapter_fields(tmp_path):
-    from tests.app.spacecraft.input_form_cases import physical_inputs
+    from tests.fixtures.spacecraft_input import physical_inputs
     body, ground, _, _ = physical_inputs()
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'physical-form-test-password', 'planner')

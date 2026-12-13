@@ -1,7 +1,7 @@
 """Один HTTP-запрос выполняет общую программу через реальный worker и обычные L2/L3."""
 import pytest
 from tests.app.antenna.system_program_cases import observing_system
-from tests.app.experiment.coordinated_cases import coordinated_system
+from tests.fixtures.coordinated_cases import coordinated_system
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app

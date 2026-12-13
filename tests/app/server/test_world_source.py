@@ -458,6 +458,9 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         assert digest({k:live.project.get_item(k).to_dict() for k in models})==digest(models)
         assert read_world_source(code,world,models)['models']=={}
         if scenario in ('S04','S05','S09'):
+            for setting in ('forces', 'simulation', 'transition'):
+                assert code.count(f"    {setting} = {{") == 1
+                assert code.count(f"'{setting}': {setting},") == 2
             link = "'filenames': filenames"
             assert code.count('    filenames = {') == 1 and code.count(link) == 2
             assert code.split('    filenames = {')[1].split('}', 1)[0].count("_path': ") == 6
@@ -471,6 +474,9 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             assert {k: revised.get_item(k).to_dict() for k in models} == models | updates
             repeated = render_world(world, models | updates, explicit_models=True)['source_text']
             assert repeated.count("'eop_path': 'local.txt'") == repeated.count("'eop_path': 'eop.txt'") == 1
+        if scenario in ('S03','S05','S06','S07'):
+            assert code.count("'exclusive_resources': ['front-end']") == 1
+            assert code.count("'observation_contract': observation_contract,") == 3
         if scenario in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code

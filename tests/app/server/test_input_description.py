@@ -1,6 +1,6 @@
 """Authorized immutable input descriptions use the existing read-only MSB task."""
 
-from tests.app.antenna.input_form_cases import custom_network
+from tests.fixtures.antenna_input import custom_network
 
 from .test_project_http import clients as clients  # noqa: PLC0414
 
