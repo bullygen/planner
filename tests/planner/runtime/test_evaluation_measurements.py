@@ -258,7 +258,7 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
 
 
 def test_wrong_measurement_and_negative_counts_are_rejected():
-    from planner.plugins.experiment.measurement_task import validate_measurement
+    from planner.plugins.experiment.runs.measurement_task import validate_measurement
     planner, intent = setup(); evaluation = planner.evaluate(intent)
     measured = deepcopy(planner.measurements.latest)
     measured['l3_simulator_calls'] = -1

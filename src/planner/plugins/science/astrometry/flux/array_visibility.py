@@ -11,7 +11,7 @@ from planner.domain import SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates
-from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
+from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
 from planner.plugins.science.spacecraft.coverage import masks

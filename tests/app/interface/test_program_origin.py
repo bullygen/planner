@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
 from planner.runtime.system.programs import compile_system_program
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 
 
 def test_http_rejects_modified_compiled_goals_without_changing_project(tmp_path):

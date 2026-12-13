@@ -11,7 +11,7 @@ from tests.planner.spacecraft.test_solar_observation import generate
 from tests.planner.spacecraft.test_solar_observation import solar_plan
 
 from planner.domain import ScienceEvaluation
-from planner.plugins.experiment.experiment_results import compare_runs
+from planner.plugins.experiment.runs.results import compare_runs
 from planner.plugins.experiment.experiments import ExperimentProtocol
 from planner.plugins.experiment.intent_experiment import science_check
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine

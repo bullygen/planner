@@ -20,7 +20,7 @@ from planner.domain.plans import intent_from_schedule
 from planner.domain.precedence import snapshot_precedences
 from planner.domain.preferences import soft_preferences
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO, validate_system_goals
+from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, count_gds, measured_search
@@ -115,7 +115,7 @@ class SystemScheduler:
         "observation_conditions": "../../../domain/rules/observation_conditions.py",
         "spacecraft_predicates": '../spacecraft/program/predicates.py',
         "system_twin": "../../twin/system.py",
-        "projection": "../../experiment/system_runtime.py",
+        "projection": "../../experiment/design/programs.py",
         "transfers": "../../experiment/data_transport/system_transfers.py",
         "delivery_receipt": "../../science/spacecraft/coverage/delivery.py",
         "fragment_coverage": "../../../physics/data_transport/coverage.py",

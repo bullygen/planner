@@ -6,7 +6,7 @@ from copy import deepcopy
 
 from tests.app.antenna.system_program_cases import observing_system
 
-from planner.plugins.experiment.conditions import condition_schema
+from planner.plugins.experiment.forms.conditions import condition_schema
 from planner.plugins.experiment.experiment_system import system_product
 
 

@@ -15,8 +15,8 @@ from tests.planner.experiment.test_experiment_protocol import observation
 
 from planner import MissionPlanner
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_results import read_analysis
-from planner.plugins.experiment.experiment_results import run_product
+from planner.plugins.experiment.runs.results import read_analysis
+from planner.plugins.experiment.runs.results import run_product
 from planner.plugins.experiment.experiments import read_protocol
 from planner.storage.local_project_store import ProjectStore
 
@@ -66,7 +66,7 @@ def test_saved_analysis_reopens_and_view_never_recomputes(tmp_path, monkeypatch)
     reopened = MissionPlanner(store.open("study"), artifact_store=store)
     def forbidden(*args, **kwargs):
         pytest.fail("Opening/exporting must not recompute statistics or run a model")
-    monkeypatch.setattr("planner.plugins.experiment.experiment_tasks.compare_runs", forbidden)
+    monkeypatch.setattr("planner.plugins.experiment.runs.tasks.compare_runs", forbidden)
     before = reopened.project.fingerprint()
     report = reopened.run_task(reopened.project.get_item(result.name), task="experiment_analysis_view")
     assert reopened.project.fingerprint() == before

@@ -4,10 +4,9 @@ from copy import deepcopy
 
 from planner.runtime.engines.optimization import optimizer_contract, optimizer_parameters
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_design import (
+from planner.plugins.experiment.design.variables import (
     DESIGN_SCENARIO,
     PARAMETER_POLICY,
-    normalize_variables,
 )
 
 
@@ -164,14 +163,8 @@ def design_schema():
     }
 
 
-def checked_design_settings(planner, product, settings):
-    """Проверить выбранный модуль и существование полей до запуска поиска."""
-    from planner.plugins.experiment.system_bindings import (
-        BINDINGS_FORMAT,
-        bind_system,
-        read_bound_system,
-    )
-
+def validate_design_settings(planner, settings):
+    """Проверить движок и бюджет до привязки физических входов."""
     if not isinstance(settings, dict) or set(settings) - {
         "engine",
         "mode",
@@ -189,14 +182,6 @@ def checked_design_settings(planner, product, settings):
     limit = settings.get("repair_limit", 3)
     if type(limit) is not int or not 0 <= limit <= 100:
         raise PlannerError("REPAIR_LIMIT_INVALID", "Бюджет исправления должен быть целым в [0,100]")
-    bound = product if product.format_id == BINDINGS_FORMAT else bind_system(planner, product)
-    data = read_bound_system(planner.materialize(bound), require_complete=True)
-    normalize_variables(
-        data["system"],
-        {name: record["snapshot"] for name, record in data["inputs"].items()},
-        settings.get("variables"),
-    )
-    return bound
 
 
 def design_descriptions(planner, snapshots, variables, system_schema):

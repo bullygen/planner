@@ -1,8 +1,8 @@
 """Объявления приборов и передатчиков для общего состава эксперимента."""
 
-from planner.plugins.experiment.input_forms import measurement_model_field, number, object_fields
-from planner.plugins.experiment.spacecraft.form_hardware import array, vector
-from planner.plugins.experiment.spacecraft.form_resources import named_map
+from planner.plugins.experiment.forms.inputs import measurement_model_field, number, object_fields
+from planner.plugins.experiment.spacecraft.forms.hardware import array, vector
+from planner.plugins.experiment.spacecraft.forms.resources import named_map
 
 
 def instrumentation_fields():

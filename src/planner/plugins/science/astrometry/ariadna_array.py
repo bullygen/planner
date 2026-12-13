@@ -93,7 +93,7 @@ class AriadnaArrayProgram:
             raise PlannerError('DELAY_MODEL_ARRAY_CONFIG','Для наземной антенны нужны input_ref и station_id')
         common = planner.materialize(execution)
         from planner.domain import TwinRunResult
-        from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
+        from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
         if not isinstance(common,TwinRunResult) or common.schedule.scenario.scenario!=SYSTEM_SCENARIO:
             raise PlannerError('SYSTEM_SCIENCE_CONTEXT','Требуется исполнение составной программы')
         available = {action.goal_id:action for action in common.executed_actions if action.kind=='system_observation'}

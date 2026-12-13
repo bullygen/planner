@@ -10,7 +10,7 @@ from planner.domain.plans import intent_from_schedule
 from planner.domain.mission.program_origin import validate_program_origin
 from planner.domain.plans.scheduling import checked_schedule_result
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 
 
 def test_changed_native_goal_requires_recompilation_before_scheduling():

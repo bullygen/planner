@@ -67,16 +67,6 @@ def run_teacher(prepared):
     return result
 
 
-def check_plan(planner, schedule):
-    """Структурную проверку после чтения/изменения выполняет адаптер прибора."""
-    scenario = schedule.scenario.scenario
-    adapter = training_domain(scenario, plugins=planner.registry.application_plugins())
-    result = adapter.check_plan(planner, schedule)
-    if not isinstance(result, ScheduleCandidate) or result.scenario.scenario != scenario:
-        raise PlannerError('TEACHER_CONTRACT_INVALID', 'Checker должен вернуть ScheduleCandidate того же прибора')
-    return result
-
-
 def perturbation_generator(planner, scenario):
     """Не называть результат неизвестного solver возмущением GDS."""
     adapter = training_domain(scenario.scenario, plugins=planner.registry.application_plugins())

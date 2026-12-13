@@ -1,10 +1,10 @@
 """Форма собственной антенной сети: геометрия, приводы и цели наблюдений."""
-from planner.plugins.experiment.input_forms import intent_form, number, object_fields, physical_input_form
+from planner.plugins.experiment.forms.inputs import intent_form, number, object_fields, physical_input_form
 
 
 def instrument_form():
     """Explicit mounting, availability and installed measurement model parameters."""
-    from planner.plugins.experiment.input_forms import measurement_model_field, vector_fields
+    from planner.plugins.experiment.forms.inputs import measurement_model_field, vector_fields
     return object_fields('Прибор на антенне', {
         'title': {'type': 'string', 'title': 'Название прибора', 'minLength': 1},
         'carrier_id': {'type': 'string', 'title': 'Антенна-носитель', 'minLength': 1,

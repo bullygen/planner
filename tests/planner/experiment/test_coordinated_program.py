@@ -130,7 +130,7 @@ def test_no_original_observations_are_run_for_idle_model():
 
 
 def test_modified_native_physics_needs_recompilation():
-    from planner.plugins.experiment.system_runtime import model_programs
+    from planner.plugins.experiment.design.programs import model_programs
 
     planner, system = coordinated_system()
     program = compile_program(planner, system)

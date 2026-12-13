@@ -8,8 +8,8 @@ from typing import ClassVar
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_export import archive_export, export_saved
-from planner.plugins.experiment.experiment_results import (
+from planner.plugins.experiment.runs.export import archive_export, export_saved
+from planner.plugins.experiment.runs.results import (
     analysis_product,
     compare_runs,
     read_analysis,

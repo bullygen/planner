@@ -8,8 +8,8 @@ from tests.planner.spacecraft.system_program_cases import spacecraft_pair_system
 from planner.runtime.system.programs import compile_system_program
 from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_bindings import bind_system
-from planner.plugins.experiment.system_runtime import model_programs
+from planner.plugins.experiment.design.bindings import bind_system
+from planner.plugins.experiment.design.programs import model_programs
 from planner.plugins.experiment.composition import revise_program_time
 
 

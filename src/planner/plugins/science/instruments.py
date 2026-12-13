@@ -86,7 +86,7 @@ class SynthesizeInstrument(ScenarioTask):
         if 'input_ref' in attributes:
             if not isinstance(attributes['input_ref'], str) or not attributes['input_ref']:
                 raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Нужен ID подготовленного входа')
-            from planner.plugins.experiment.system_runtime import model_programs
+            from planner.plugins.experiment.design.programs import model_programs
             programs = model_programs(scenario)
             if attributes['input_ref'] not in programs:
                 raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Выбранный вход не входит в общее исполнение')

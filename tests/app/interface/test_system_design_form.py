@@ -5,7 +5,7 @@ import subprocess
 
 from tests.app.antenna.system_program_cases import observing_system
 
-from planner.plugins.experiment.design_form import design_schema
+from planner.plugins.experiment.forms.design import design_schema
 
 
 def test_parameter_choices_units_variants_and_external_algorithm_schema(tmp_path):

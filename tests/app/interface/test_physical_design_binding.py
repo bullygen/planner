@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from planner.plugins.experiment.system_design import normalize_variables, variant_definition
+from planner.plugins.experiment.design.variables import normalize_variables, variant_definition
 from planner.storage.local_project_store import digest
 
 

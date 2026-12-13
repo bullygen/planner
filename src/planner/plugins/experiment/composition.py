@@ -5,8 +5,11 @@
 """
 from copy import deepcopy
 
+from planner.errors import PlannerError
 from planner.runtime.catalogue.input_forms import InputForm
-from planner.plugins.experiment.workflow_form import analysis_workflow
+from planner.plugins.experiment.forms.design import validate_design_settings
+from planner.plugins.experiment.design.variables import normalize_variables
+from planner.plugins.experiment.forms.workflow import analysis_workflow as analysis_workflow
 from planner.plugins.experiment.experiment_system import (
     SYSTEM_FORMAT,
     system_product,
@@ -74,7 +77,6 @@ def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
 
 def revise_program_times(product, *, name, timings):
     """Revise the source requests together, retaining their original allowed windows."""
-    from planner.errors import PlannerError
     from planner.plugins.experiment.experiment_system import read_system
     from planner.storage.local_project_store import digest
     value = read_system(product)
@@ -105,25 +107,31 @@ def _prepare_form(entity):
 def _validate_context(entity, planner):
     """Поиск, состояние и требования наблюдений сверяются с входами проекта."""
     from planner.runtime.system.requirements import observation_parameters
-    needs_program = bool(entity['data'].get('state_conditions')) or any(
-        observation_parameters(row) for row in entity['data']['observations']) or any(
-        'start_s' in row for row in [*entity['data']['observations'], *entity['data']['transfers']])
-    if 'optimization' not in entity['data'] and not needs_program and not entity['data'].get('workflow_ref'):
+    data = entity['data']
+    needs_program = bool(data.get('state_conditions')) or any(
+        observation_parameters(row) for row in data['observations']) or any(
+        'start_s' in row for rows in (data['observations'], data['transfers']) for row in rows)
+    needs_binding = needs_program or 'optimization' in data
+    if not needs_binding and not data.get('workflow_ref'):
         return
-    from planner.errors import PlannerError
-    from planner.plugins.experiment.design_form import checked_design_settings
     if planner is None:
         raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для проверки привязок нужен проект')
-    product = system_product(entity['name'], entity['data'])
-    from planner.runtime.system.workflow import snapshot_workflow
-    snapshot_workflow(planner, entity['data'])
-    bound = None
-    if 'optimization' in entity['data']:
-        bound = checked_design_settings(planner, product, entity['data']['optimization'])
+    product = system_product(entity['name'], data)
+    if not needs_binding:
+        from planner.runtime.system.workflow import snapshot_workflow
+        snapshot_workflow(planner, data)
+        return
+    from planner.plugins.experiment.design.bindings import bind_system, read_bound_system
+    if 'optimization' in data:
+        validate_design_settings(planner, data['optimization'])
+    bound = bind_system(planner, product)
+    if 'optimization' in data:
+        binding = read_bound_system(planner.materialize(bound), require_complete=True)
+        snapshots = {name: record['snapshot'] for name, record in binding['inputs'].items()}
+        normalize_variables(binding['system'], snapshots, data['optimization'].get('variables'))
     if needs_program:
         from planner.runtime.system.programs import compile_system_program
-        from planner.plugins.experiment.system_bindings import bind_system
-        compile_system_program(planner, bound if bound is not None else bind_system(planner, product))
+        compile_system_program(planner, bound)
 
 
 def system_input_form():

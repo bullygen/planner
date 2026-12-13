@@ -6,9 +6,9 @@ import pytest
 from tests.planner.antenna.system_program_cases import observing_system
 
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_bindings import bind_system
-from planner.plugins.experiment.system_design import normalize_variables, variant_definition
-from planner.plugins.experiment.system_search import SystemDesignEvaluator
+from planner.plugins.experiment.design.bindings import bind_system
+from planner.plugins.experiment.design.variables import normalize_variables, variant_definition
+from planner.plugins.experiment.design.search import SystemDesignEvaluator
 from planner.plugins.experiment.system_search_tasks import design_candidate
 from planner.plugins.outer.optimization.nsga import DecisionCodec, EvaluationCache
 
@@ -360,7 +360,7 @@ def test_child_design_keeps_native_workspace_and_pinned_model_inputs(tmp_path,mo
     planner, _, _, search = evaluator(tmp_path)
     planner.engine_context.simulator_work_directory = tmp_path/'job'
     planner.engine_context.model_inputs = {'soap':{'test':{'sha256':'a'*64}}}
-    import planner.plugins.experiment.system_search as module
+    import planner.plugins.experiment.design.search as module
     original = module.MissionPlanner
     children = []
 

@@ -10,7 +10,7 @@ from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import schedule_hash
 from planner.domain.simulation.science import science_identity
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_runtime import (
+from planner.plugins.experiment.design.programs import (
     SYSTEM_SCENARIO, model_programs, project_schedule, validate_system_goals,
 )
 from planner.ports.runtime_budget import check_budget

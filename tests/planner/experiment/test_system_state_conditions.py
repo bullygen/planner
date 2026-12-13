@@ -12,8 +12,8 @@ from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.system_bindings import bind_system
-from planner.plugins.experiment.system_runtime import model_programs
+from planner.plugins.experiment.design.bindings import bind_system
+from planner.plugins.experiment.design.programs import model_programs
 from planner.plugins.scheduler.checker import check_schedule
 
 

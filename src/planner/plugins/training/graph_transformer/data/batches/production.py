@@ -25,8 +25,8 @@ from planner.plugins.training.core.storage import (
 from planner.plugins.training.graph_transformer.data.instance_contract import (
     build_instance, physical_identity, read_instance, restore_intent, restore_plan,
 )
+from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
 from planner.plugins.training.graph_transformer.environment.teachers import (
-    check_plan,
     perturbation_generator,
     prepare_teacher,
     run_teacher,
@@ -79,9 +79,6 @@ def generate_instances(planner, configuration):
                     raise PlannerError("TRAINING_INSTANCE_DUPLICATE", "Повтор instance_id")
                 seen.add(instance_id)
                 intent.name = "instance-" + instance_id[:20]
-                from planner.plugins.training.graph_transformer.environment.registry import (
-                    training_domain,
-                )
                 gate.adapter(intent.scenario.scenario, training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins()))
                 if gate.policy['mode'] == 'pinned':
                     for kind in ('scheduler', 'twin', 'observation', 'science'):
@@ -110,7 +107,6 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
     versions = software_manifest(planner=planner)
     version = digest(versions)
     from planner.plugins.training.graph_transformer.data.version_policy import VersionGate
-    from planner.plugins.training.graph_transformer.environment.registry import training_domain
     gate = VersionGate(instances.configuration.get('version_policy'), versions)
     count = 0
 

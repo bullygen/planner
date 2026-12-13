@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from planner.errors import PlannerError
-from planner.plugins.experiment import experiment_plotting
+from planner.plugins.experiment.runs import plotting
 from planner.storage.local_project_store import file_digest, json_bytes
 
 MEASUREMENT_FIELDS = ("record_hash", "protocol_hash", "case_id", "family_id", "split", "method_id", "seed",
@@ -70,7 +70,7 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
         raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Отчёт относится к другому протоколу")
     for name, value in (("protocol.json", protocol), ("analysis.json", analysis)):
         (directory / name).write_bytes(json_bytes(value) + b"\n")
-    shutil.copyfile(experiment_plotting.__file__, directory / "plotting.py")
+    shutil.copyfile(plotting.__file__, directory / "plotting.py")
     # Fixed dependencies, including the actual plotting version, travel with the data.
     dependencies = {}
     for package in ("asc-mission-planner", "matplotlib", "numpy", "scipy", "pyarrow"):
@@ -139,7 +139,7 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
             stream.write("\\end{tabular}\n")
     plot_formats = sorted(formats & {"svg", "pdf", "png"})
     if plot_formats:
-        experiment_plotting.plot_saved(protocol, analysis, directory, plot_formats, check=check)
+        plotting.plot_saved(protocol, analysis, directory, plot_formats, check=check)
     check()
     files = {path.name: {"sha256": file_digest(path),
                         "size_bytes": path.stat().st_size} for path in sorted(directory.iterdir()) if path.is_file()}

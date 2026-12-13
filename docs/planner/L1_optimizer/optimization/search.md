@@ -445,8 +445,8 @@ with TemporaryDirectory() as directory:
 версии и в его результате.
 
 Исходники этого маршрута:
-[объявления переменных](../../../../src/planner/plugins/experiment/system_design.py),
-[подготовка и оценивание варианта](../../../../src/planner/plugins/experiment/system_search.py),
+[объявления переменных](../../../../src/planner/plugins/experiment/design/variables.py),
+[подготовка и оценивание варианта](../../../../src/planner/plugins/experiment/design/search.py),
 [операции поиска и выбора](../../../../src/planner/plugins/experiment/system_search_tasks.py).
 
 Исходники: [общий поиск](../../../../src/planner/plugins/outer/optimization/nsga.py),

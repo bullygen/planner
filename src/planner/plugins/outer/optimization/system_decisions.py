@@ -3,13 +3,13 @@
 from typing import ClassVar
 
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_design import DESIGN_KEY, DESIGN_SCENARIO, quantized_value
+from planner.plugins.experiment.design.variables import DESIGN_KEY, DESIGN_SCENARIO, quantized_value
 
 
 class SystemParameter:
     """Штатный DecisionCodec меняет values; подготавливает модели общий evaluator."""
 
-    IMPLEMENTATION_FILES: ClassVar = {"declaration": "../../experiment/system_design.py"}
+    IMPLEMENTATION_FILES: ClassVar = {"declaration": "../../experiment/design/variables.py"}
 
     def validate(self, intent, variables):
         selected = [spec for spec in variables if spec.get("kind") == "system_parameter"]

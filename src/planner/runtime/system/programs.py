@@ -7,7 +7,7 @@ from functools import partial
 from planner.runtime.engines.implementation import _function_identity
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
-from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
+from planner.plugins.experiment.design.bindings import read_bound_system, restore_model
 from planner.storage.local_project_store import digest
 
 

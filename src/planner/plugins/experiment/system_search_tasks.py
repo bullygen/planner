@@ -9,9 +9,9 @@ from planner.runtime.engines.optimization import run_optimizer
 from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product, system_schema
-from planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system
-from planner.plugins.experiment.system_design import DESIGN_KEY
-from planner.plugins.experiment.system_search import SystemDesignEvaluator, checked_candidate
+from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system
+from planner.plugins.experiment.design.variables import DESIGN_KEY
+from planner.plugins.experiment.design.search import SystemDesignEvaluator, checked_candidate
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest, safe_path
@@ -98,7 +98,7 @@ class OptimizeExperimentSystem(ScenarioTask):
                         artifacts.append(ref)
                         published[sha] = ref.sha256
                     point["candidate_artifact"] = published[sha]
-        from planner.plugins.experiment.design_form import design_descriptions
+        from planner.plugins.experiment.forms.design import design_descriptions
         from planner.plugins.scheduler.planning_metrics import METRIC_TITLES
 
         criteria = deepcopy(evaluator.intent.scenario.config["objectives"])
@@ -173,7 +173,7 @@ class SelectExperimentDesign(ScenarioTask):
         if set(attributes) - {"index", "objective"}:
             raise PlannerError("SYSTEM_DESIGN_INVALID", "Допустимы номер варианта и критерий для extrema")
         payload = design_candidate(self.planner, obj, **attributes)
-        from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
+        from planner.plugins.experiment.design.bindings import read_bound_system, restore_model
 
         bound = DataProduct.from_dict(payload["bindings"])
         from planner.runtime.system.workflow import read_workflow

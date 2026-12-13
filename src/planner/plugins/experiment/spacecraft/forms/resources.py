@@ -1,7 +1,7 @@
 """Поля имеющихся балансов энергии, тепла и памяти, без подстановки значений."""
 
-from planner.plugins.experiment.input_forms import number, object_fields
-from planner.plugins.experiment.spacecraft.form_hardware import array
+from planner.plugins.experiment.forms.inputs import number, object_fields
+from planner.plugins.experiment.spacecraft.forms.hardware import array
 
 
 def named_map(title, item, key_title, prefix):

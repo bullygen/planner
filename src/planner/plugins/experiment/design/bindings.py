@@ -22,7 +22,6 @@ BINDINGS_FORMAT = 'experiment-bindings-1.0'
 
 def _inventory(system, inputs):
     """Вывести назначения и неполноту заново, не доверяя сохранённому флагу успеха."""
-    validate_system(system)
     components = {item['id']: item for item in system['components']}
     bindings = system.get('model_bindings', [])
     if set(inputs) != {row['input_ref'] for row in bindings}:
@@ -99,9 +98,7 @@ def bind_system(planner, product):
     selected = {}
     for binding in system.get('model_bindings', []):
         if binding.get('adapter') is not None:
-            choices = selected.setdefault(binding['input_ref'], set())
-            choices.add(binding['adapter'])
-            if len(choices) > 1:
+            if selected.setdefault(binding['input_ref'], binding['adapter']) != binding['adapter']:
                 raise PlannerError('SYSTEM_BINDING_ADAPTER_CONFLICT', 'Для одного входа выбраны разные описатели')
     inputs = {}
     for binding in system.get('model_bindings', []):
@@ -111,8 +108,7 @@ def bind_system(planner, product):
             raise PlannerError('SYSTEM_BINDING_INPUT_MISSING', 'Подготовленный вход отсутствует', input_ref=name)
         if name not in inputs:
             source = planner.materialize(items[name])
-            adapter_id = next(iter(selected.get(name, ())), None)
-            description = describe_system_input(plugins, source, adapter_id=adapter_id)
+            description = describe_system_input(plugins, source, adapter_id=selected.get(name))
             snapshot = source.to_dict()
             inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
     inventory = _inventory(system, inputs)
@@ -136,6 +132,7 @@ def read_bound_system(product, *, require_complete=False):
             or value.get('system_hash') != digest(value.get('system'))):
         raise PlannerError('SYSTEM_BINDING_CHANGED', 'Состав или привязки изменились после закрепления')
     try:
+        validate_system(value['system'])
         expected = _inventory(value['system'], value['inputs'])
         if any(value.get(key) != item for key, item in expected.items()):
             raise PlannerError('SYSTEM_BINDING_CHANGED', 'Сохранённая полнота не соответствует составу привязок')

@@ -13,7 +13,7 @@ from planner.plugins.experiment.antenna.instruments import (
 )
 from planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
 from planner.plugins.experiment.composition import compose_experiment
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 from planner.runtime.system.programs import compile_system_program
 from tests.fixtures.antenna import demo_intent
 

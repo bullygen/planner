@@ -8,7 +8,7 @@ from tests.planner.experiment.coordinated_cases import coordinated_system
 from planner.runtime.system.programs import compile_system_program
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 
 
 def scheduler_for(planner, system):

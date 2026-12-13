@@ -7,7 +7,7 @@ from copy import deepcopy
 from tests.app.antenna.system_program_cases import observing_system
 
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.state_conditions import state_condition_schema
+from planner.plugins.experiment.forms.state_conditions import state_condition_schema
 
 
 def test_state_selectors_read_only_declared_objects_sources_and_units(tmp_path):

@@ -6,6 +6,7 @@
 
 from functools import lru_cache
 
+from planner.domain import ScheduleCandidate
 from planner.errors import PlannerError
 
 
@@ -31,6 +32,11 @@ def training_domain(scenario, *, plugins=None):
     return adapter
 
 
-def planner_plugins(planner):
-    """Передавать явный состав проекта; лёгкие standalone вызовы используют installed."""
-    return planner.registry.application_plugins()
+def check_plan(planner, schedule):
+    """Структурную проверку после чтения/изменения выполняет адаптер прибора."""
+    scenario = schedule.scenario.scenario
+    adapter = training_domain(scenario, plugins=planner.registry.application_plugins())
+    result = adapter.check_plan(planner, schedule)
+    if not isinstance(result, ScheduleCandidate) or result.scenario.scenario != scenario:
+        raise PlannerError('TEACHER_CONTRACT_INVALID', 'Checker должен вернуть ScheduleCandidate того же прибора')
+    return result

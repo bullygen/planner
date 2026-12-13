@@ -1,6 +1,6 @@
 """Поля существующего Python-контракта SoapAdapter, без учебных чисел."""
 
-from planner.plugins.experiment.input_forms import number, object_fields, vector_fields
+from planner.plugins.experiment.forms.inputs import number, object_fields, vector_fields
 
 
 def vector(title, unit, size, labels=None):

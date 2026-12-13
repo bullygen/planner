@@ -11,8 +11,8 @@ from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate,
 from planner.errors import PlannerError
 from planner.plugins.experiment.data_transport.system_transfers import assess_delivery
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.system_bindings import bind_system
-from planner.plugins.experiment.system_runtime import (
+from planner.plugins.experiment.design.bindings import bind_system
+from planner.plugins.experiment.design.programs import (
     model_programs,
     project_schedule,
     transfer_program,
@@ -171,7 +171,7 @@ def test_delivery_means_whole_requested_product_at_the_right_receiver_by_deadlin
 
 
 def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
-    from planner.plugins.experiment.system_runtime import model_programs
+    from planner.plugins.experiment.design.programs import model_programs
     source = Path(__file__).resolve().parents[3]/'tutorials/scenarios/09_system_downlink.py'
     project = run_path(str(source))['make_project']()
     from planner import MissionPlanner

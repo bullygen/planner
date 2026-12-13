@@ -12,7 +12,7 @@ from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.errors import error_code
 from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
-from planner.plugins.experiment.system_runtime import (
+from planner.plugins.experiment.design.programs import (
     SYSTEM_SCENARIO,
     model_programs,
     project_schedule,
@@ -28,7 +28,7 @@ class SystemTwin:
     """Одна программа, отдельные состояния объектов и общий признак выполненного наблюдения."""
 
     SCENARIOS = (SYSTEM_SCENARIO,)
-    IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
+    IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/design/programs.py",
         'ground_drive_limits': '../experiment/antenna/system_transfers.py',
         'spacecraft_pointing': 'spacecraft/telemetry/transition.py',
         'spacecraft_duration': '../scheduler/spacecraft/dynamics/callbacks.py',

@@ -8,6 +8,7 @@ from copy import deepcopy
 
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
+from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
 from planner.plugins.training.graph_transformer.model.graph import (
     FEATURE_SCHEMA,
     require_graph_schema,
@@ -115,11 +116,7 @@ def model_passports(planner, intent, adapter):
 
 def build_instance(planner, intent, *, instance_id, family_id, split, sampled_parameters=(), passports=None):
     """Один полный input blob; общие поля и physical projections имеют одни источники."""
-    from planner.plugins.training.graph_transformer.environment.registry import (
-        planner_plugins,
-        training_domain,
-    )
-    adapter = training_domain(intent.scenario.scenario, plugins=planner_plugins(planner))
+    adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
     serialized = intent.to_dict()
     bindings = adapter.input_bindings(intent)
     # Остальные настройки сохраняются буквально. Непредусмотренное поле новой
@@ -211,7 +208,6 @@ def restore_intent(instance):
 def restore_plan(planner, record):
     """Собрать plan из одного общего instance; status не удостоверяется сохранённым JSON."""
     from planner.domain import Action, ObservationGoal, ScheduleCandidate
-    from planner.plugins.training.graph_transformer.environment.teachers import check_plan
     instance = read_instance(planner, record['instance_ref'])
     intent = restore_intent(instance)
     from planner.domain.block_decisions import prepare_block_candidate

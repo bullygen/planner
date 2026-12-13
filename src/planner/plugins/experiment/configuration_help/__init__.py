@@ -10,20 +10,12 @@
 def _entries():
     """Только встроенные декларации; нет импорта Torch, SOAP или кода проекта."""
     from planner.plugins.experiment.antenna import configuration_help as antenna
-    from planner.plugins.science.astrometry.metadata import calibration_help as calibration
-    from planner.plugins.science.astrometry.metadata import delay_help
-    from planner.plugins.experiment.configuration_help import common
-    from planner.plugins.experiment.configuration_help import failures
-    from planner.plugins.experiment.configuration_help import models
-    from planner.plugins.experiment.configuration_help import operations
-    from planner.plugins.experiment.configuration_help import preferences
-    from planner.plugins.experiment.spacecraft import propulsion_help as propulsion
-    from planner.plugins.experiment.configuration_help import recovery
-    from planner.plugins.experiment.configuration_help import scenario_operations
-    from planner.plugins.experiment.spacecraft import configuration_help as spacecraft
-    from planner.plugins.experiment.configuration_help import svlbi
-    from planner.plugins.experiment.configuration_help import training
-    from planner.plugins.experiment.configuration_help import uncertainty
+    from planner.plugins.science.astrometry.metadata import calibration_help as calibration, delay_help
+    from planner.plugins.experiment.configuration_help import (
+        common, models, operations, preferences, scenario_operations, svlbi, training,
+    )
+    from planner.plugins.experiment.configuration_help.risks import failures, recovery, uncertainty
+    from planner.plugins.experiment.spacecraft import configuration_help as spacecraft, propulsion_help as propulsion
     entries = [*common.entries(), *preferences.entries(), *antenna.entries(), *spacecraft.entries(), *svlbi.entries(),
                *training.entries(), *uncertainty.entries(), *models.entries(),
                *calibration.entries(), *delay_help.entries(), *propulsion.entries(), *recovery.entries(), *failures.entries(), *operations.entries(), *scenario_operations.entries()]

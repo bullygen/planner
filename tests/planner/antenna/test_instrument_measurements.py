@@ -7,7 +7,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.physics.instrumentation.radiometry import radiometer_sigma
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 from planner.runtime.engines.functional_modules import Module, notebook_plugins
 from planner.runtime.system.programs import compile_system_program
 from tests.planner.antenna.test_instruments import instrument_system

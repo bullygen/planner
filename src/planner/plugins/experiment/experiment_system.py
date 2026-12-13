@@ -14,9 +14,9 @@ from jsonschema import Draft202012Validator
 from planner.domain import DataProduct
 from planner.domain.rules.observation_conditions import GROUPS
 from planner.errors import PlannerError
-from planner.plugins.experiment.design_form import design_schema
-from planner.plugins.experiment.conditions import condition_schema
-from planner.plugins.experiment.state_conditions import state_condition_schema
+from planner.plugins.experiment.forms.design import design_schema
+from planner.plugins.experiment.forms.conditions import condition_schema
+from planner.plugins.experiment.forms.state_conditions import state_condition_schema
 
 SYSTEM_FORMAT = 'experiment-system-1.0'
 ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')

@@ -11,7 +11,7 @@ from planner.plugins.outer import decision_handlers as decision_handlers
 
 def register_engines(registry, *, artifact_store=None, project_id=None, missing=()):
     """Установленные реализации, доступные стандартному профилю без dynamic imports."""
-    from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
+    from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
     from planner.plugins.science.astrometry.flux.array_flux import ArrayFluxEngine
     from planner.plugins.science.astrometry.flux.array_visibility import ArrayVisibilityEngine
     from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
@@ -112,15 +112,15 @@ def application_plugin():
     from planner.plugins.experiment.data_transport.receiver_collection import (
         TASKS as RECEIVER_COLLECTION,
     )
-    from planner.plugins.experiment.experiment_execution import TASKS as EXPERIMENT_EXECUTION
-    from planner.plugins.experiment.experiment_tasks import TASKS as EXPERIMENT_TASKS
+    from planner.plugins.experiment.runs.execution import TASKS as EXPERIMENT_EXECUTION
+    from planner.plugins.experiment.runs.tasks import TASKS as EXPERIMENT_TASKS
     from planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
-    from planner.plugins.experiment.measurement_task import EvaluationMeasurements
+    from planner.plugins.experiment.runs.measurement_task import EvaluationMeasurements
     from planner.plugins.experiment.spacecraft.input_form import spacecraft_input_form
     from planner.plugins.experiment.spacecraft.system_inputs import describe_spacecraft_input
     from planner.plugins.experiment.spacecraft.system_program import prepare_spacecraft_program
     from planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
-    from planner.plugins.experiment.workflow_form import processing_input_form
+    from planner.plugins.experiment.forms.workflow import processing_input_form
     from planner.plugins.outer.spacecraft.mission_tasks import TASKS as MISSION
     from planner.plugins.outer.spacecraft.orbit_tasks import TASKS as ORBIT
     from planner.plugins.outer.spacecraft.orbit_views import CANDIDATE_VIEW

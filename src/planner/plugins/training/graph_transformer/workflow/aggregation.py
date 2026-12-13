@@ -23,8 +23,8 @@ from planner.plugins.training.core.storage import (
     read_json,
     require_storage,
 )
+from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
 from planner.plugins.training.graph_transformer.environment.teachers import (
-    check_plan,
     prepare_teacher,
     run_teacher,
 )
@@ -62,7 +62,6 @@ def collect_model_plans(planner, instances, entries, configuration):
     config, variance_sources, variance_excluded = selection_configuration(configuration, entries)
     from planner.runtime.provenance import software_manifest
     from planner.plugins.training.graph_transformer.data.version_policy import VersionGate
-    from planner.plugins.training.graph_transformer.environment.registry import training_domain
     gate = VersionGate(instances.configuration.get('version_policy'), software_manifest(planner=planner))
     priorities = config["selection_priority"]
     thresholds = config.get("variance_thresholds", {})

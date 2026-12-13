@@ -22,12 +22,12 @@ from planner.domain import (
 )
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.system_bindings import (
+from planner.plugins.experiment.design.bindings import (
     bind_system,
     read_bound_system,
     restore_model,
 )
-from planner.plugins.experiment.system_design import (
+from planner.plugins.experiment.design.variables import (
     DESIGN_KEY,
     DESIGN_SCENARIO,
     normalize_variables,

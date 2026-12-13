@@ -8,7 +8,7 @@ from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from aps_app.jobs.worker import supervise_job
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_results import read_run
+from planner.plugins.experiment.runs.results import read_run
 from planner.plugins.experiment.experiments import read_protocol
 from tests.fixtures.antenna import demo_intent
 from planner.storage.local_project_store import ProjectStore

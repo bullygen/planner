@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import run_worker
-from planner.plugins.experiment.system_bindings import read_bound_system
+from planner.plugins.experiment.design.bindings import read_bound_system
 
 
 def test_http_lists_model_objects_and_worker_freezes_single_input(tmp_path):

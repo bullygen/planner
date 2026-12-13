@@ -7,7 +7,7 @@ from planner.runtime.system.programs import compile_system_program
 from planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
-from planner.plugins.experiment.system_bindings import BINDINGS_FORMAT, bind_system, read_bound_system
+from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system, read_bound_system
 from planner.plugins.experiment.system_search_tasks import (
     OptimizeExperimentSystem,
     SelectExperimentDesign,

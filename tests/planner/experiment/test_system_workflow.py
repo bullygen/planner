@@ -7,7 +7,7 @@ from planner.domain import EngineProfile, PipelineDefinition
 from planner.runtime.system.workflow import validate_workflow
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
-from planner.plugins.experiment.system_bindings import bind_system
+from planner.plugins.experiment.design.bindings import bind_system
 from planner.plugins.science_channels import read_channel_result
 
 
@@ -65,7 +65,7 @@ def test_bad_workflow_rejected_before_any_physical_call(steps, code):
 
 def test_search_variant_uses_bound_workflow_in_its_own_project(tmp_path):
     from tests.planner.antenna.system_program_cases import observing_system
-    from planner.plugins.experiment.system_search import SystemDesignEvaluator
+    from planner.plugins.experiment.design.search import SystemDesignEvaluator
     from planner.plugins.outer.optimization.nsga import DecisionCodec
     planner, _, system = observing_system()
     configured, _ = attach_workflow(planner, system)
@@ -116,7 +116,7 @@ def test_training_queue_cannot_be_hidden_in_nested_workflow_arguments():
 def test_selected_design_restores_the_workflow_used_by_the_search(tmp_path):
     from tests.planner.antenna.system_program_cases import observing_system
     from planner.domain import OptimizationResult
-    from planner.plugins.experiment.system_search import SystemDesignEvaluator
+    from planner.plugins.experiment.design.search import SystemDesignEvaluator
     from planner.plugins.outer.optimization.nsga import DecisionCodec
     planner, _, system = observing_system()
     planner.run_directory = tmp_path

@@ -6,11 +6,11 @@ import pytest
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.plugins.experiment.experiment_results import compare_runs
-from planner.plugins.experiment.experiment_results import read_run
-from planner.plugins.experiment.experiment_results import run_product
-from planner.plugins.experiment.experiment_results import run_record
-from planner.plugins.experiment.experiment_results import validate_run
+from planner.plugins.experiment.runs.results import compare_runs
+from planner.plugins.experiment.runs.results import read_run
+from planner.plugins.experiment.runs.results import run_product
+from planner.plugins.experiment.runs.results import run_record
+from planner.plugins.experiment.runs.results import validate_run
 from planner.plugins.experiment.experiments import ExperimentProtocol
 from planner.plugins.experiment.experiments import protocol_product
 from planner.plugins.experiment.experiments import read_protocol

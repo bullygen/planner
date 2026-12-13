@@ -4,10 +4,10 @@ from datetime import datetime
 
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
-from planner.plugins.experiment.input_forms import number, object_fields, physical_input_form
-from planner.plugins.experiment.spacecraft.form_hardware import array, orientation_fields, soap_fields
-from planner.plugins.experiment.spacecraft.form_instruments import instrumentation_fields
-from planner.plugins.experiment.spacecraft.form_resources import resource_fields
+from planner.plugins.experiment.forms.inputs import number, object_fields, physical_input_form
+from planner.plugins.experiment.spacecraft.forms.hardware import array, orientation_fields, soap_fields
+from planner.plugins.experiment.spacecraft.forms.instruments import instrumentation_fields
+from planner.plugins.experiment.spacecraft.forms.resources import resource_fields
 
 
 def prepare_spacecraft_input(data):
