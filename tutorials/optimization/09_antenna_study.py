@@ -20,6 +20,7 @@ NOISE_LIMIT_JY = 0.3
 ALGORITHM = 'series'  # series без L1, descending или all под управлением L1.
 METRIC = 'settle'     # Для all можно максимизировать запас времени, указав margin.
 PREVIOUS = None       # Имя выбранного отчёта в IDE для повторного анализа.
+CASE_FILE = None      # Имя входного файла проекта со списком проб вместо CASES.
 
 
 def generate(execution, context):
@@ -217,14 +218,23 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--plot-only', type=Path, help='Готовый отчёт JSON')
     source.add_argument('--from-result', default=PREVIOUS, help='Имя входа в IDE')
+    source.add_argument('--cases', default=CASE_FILE, help='Файл проекта со списком вариантов JSON')
     args = parser.parse_args()
+    if sum(bool(value) for value in (args.cases, args.plot_only, args.from_result)) > 1:
+        parser.error('Выберите один источник данных для запуска')
     args.output.mkdir(parents=True, exist_ok=True)
     if args.plot_only or args.from_result:
         from planner.client.script import read_result
         data = json.loads(args.plot_only.read_bytes()) if args.plot_only else read_result(args.from_result)
         result = report(data['trials'], args.limit, args.metric)
     else:
-        result = run(args.output, limit=args.limit, algorithm=args.algorithm, metric=args.metric)
+        cases = CASES
+        if args.cases:
+            from planner.client.script import input_path
+            cases = json.loads(input_path(args.cases).read_bytes())
+            if not isinstance(cases, list) or not cases or not all(isinstance(c, dict) and 'settle_s' in c for c in cases):
+                parser.error('Нужен непустой список вариантов с полем settle_s')
+        result = run(args.output, cases, limit=args.limit, algorithm=args.algorithm, metric=args.metric)
     case = args.case
     if case is not None and not 1 <= case <= len(result['trials']):
         parser.error('Нет опыта с таким номером')

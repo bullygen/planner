@@ -28,6 +28,14 @@
   "contributes": {
     "commands": [
       {
+        "command": "aps.getInput",
+        "title": "APS: Получить входной файл"
+      },
+      {
+        "command": "aps.publishInput",
+        "title": "APS: Опубликовать входной файл"
+      },
+      {
         "command": "aps.runAnalysis",
         "title": "APS: Запустить анализ"
       },

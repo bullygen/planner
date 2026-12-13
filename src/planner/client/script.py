@@ -1,4 +1,4 @@
-"""Чтение опубликованных расчётов в автономном скрипте проекта."""
+"""Файлы проекта и опубликованные расчёты для автономных скриптов."""
 
 import json
 import os
@@ -6,7 +6,49 @@ from pathlib import Path
 
 from planner.domain.content import content_fields, digest, schema_fields
 from planner.errors import PlannerError
+from planner.storage.local_project_store import file_digest, safe_path
 from planner.storage.payloads import PAYLOAD_FIELDS
+
+
+def _file(name, folder):
+    if (not isinstance(name, str) or not name.isprintable() or '\\' in name
+            or any(part in ('', '.', '..') or part[1:2] == ':' for part in name.split('/'))):
+        raise PlannerError('PATH_UNSAFE', 'Укажите относительное имя файла в проекте')
+    location = os.environ.get('APS_SCRIPT_CONTEXT')
+    if not location:
+        return safe_path(Path.cwd(), f'{folder}/{name}')
+    context = json.loads(Path(location).read_bytes())
+    if name not in context[folder]:
+        raise PlannerError('SCRIPT_INPUT_FORBIDDEN' if folder == 'inputs' else 'SCRIPT_OUTPUT_INVALID',
+                           'Файл не объявлен в задании', name=name)
+    path = Path(context[folder][name])
+    if folder == 'outputs':
+        root = Path(location).parent
+        if not path.is_relative_to(root / 'outputs'):
+            raise PlannerError('PATH_UNSAFE', 'Файл должен находиться в каталоге выходов')
+        return safe_path(root, str(path.relative_to(root)))
+    ref = context['input_refs'][name]
+    if (path.resolve() != path or not path.is_file() or path.stat().st_size != ref['size_bytes']
+            or file_digest(path) != ref['sha256']):
+        raise PlannerError('JOB_INPUT_CHANGED', 'Содержимое входа скрипта изменилось')
+    return path
+
+
+def input_path(name: str) -> Path:
+    """Вернуть путь для чтения из inputs/ в IDE или к закреплённому входу задания."""
+    path = _file(name, 'inputs')
+    if not path.is_file():
+        raise PlannerError('SCRIPT_INPUT_REQUIRED', 'Входной файл не найден', name=name)
+    return path
+
+
+def output_path(name: str) -> Path:
+    """Вернуть путь для записи в outputs/ в IDE или в объявленный выход задания."""
+    path = _file(name, 'outputs')
+    if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+        raise PlannerError('PATH_UNSAFE', 'Для записи нужен отдельный файл')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def _read(path, ref):
@@ -43,6 +85,8 @@ def read_result(name):
                     restore(item)
 
     ref = context['input_refs'][name]
+    if ref['role'] == 'script-output' and ref['media_type'] != 'application/json':
+        raise PlannerError('SCRIPT_INPUT_INVALID', 'Для двоичного результата используйте input_path(name)')
     result = _read(context['inputs'][name], ref)
     if ref['role'] != 'script-output':
         restore(result)

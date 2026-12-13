@@ -143,3 +143,67 @@ Path('report.json').write_text(json.dumps({'difference_m':width('wide')-width('s
     produce.execute(receipt['job_id'])
     answer = service.job(project, 'owner', ws['id'], receipt['job_id'], result=True)
     assert answer['analysis_report'] == {'difference_m': .5}
+
+
+def test_binary_files_pinned_at_apply_and_reusable_from_worker(preparation, tmp_path, monkeypatch):
+    from aps_app.projects.inputs.uploads import InputUpload
+    from planner.client.script import input_path, output_path
+    from planner.domain import ArtifactRef
+    service, project, ws, produce = preparation
+    mesh, orbit = 'мир/экран.vtk', 'orbit/2026.bsp'
+    shape = b'# vtk DataFile Version 3.0\nshape\nBINARY\nDATASET POLYDATA\nPOINTS 65536 float\n' + bytes(65536 * 12)
+    eph = b'DAF/SPK ' + bytes(range(256)) * 3000
+    code = """from planner.client.script import input_path, output_path
+shape = input_path('мир/экран.vtk').read_bytes()
+eph = input_path('orbit/2026.bsp').read_bytes()
+output_path('combined').write_bytes(shape + eph)
+"""
+    config = dict(files=['merge.py'], entrypoint='merge.py', inputs={mesh: mesh, orbit: orbit}, outputs={
+        'combined':dict(path='data/combined.bin', media_type='application/octet-stream',
+                        max_bytes=4*1024**2, json_schema=None)}, network='none',
+        disk_bytes=32 * 1024**2, log_bytes=8192, seed=7, argv=[], environment={})
+
+    def upload(path, data, previous=None):
+        value = InputUpload(service.projects, project, 'owner', None, len(data), 'application/octet-stream',
+                            path, replace_sha256=previous)
+        try:
+            value.begin()
+            value.write(data)
+            return value.finish()['sha256']
+        finally:
+            value.close()
+
+    with monkeypatch.context() as local:
+        local.chdir(tmp_path)
+        local.delenv('APS_SCRIPT_CONTEXT', raising=False)
+        for name, data in [(mesh, shape), (orbit, eph)]:
+            file = tmp_path / 'inputs' / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        exec(code, {})
+        assert output_path('combined').read_bytes() == shape + eph
+        assert input_path(mesh).read_bytes() == shape
+    first = upload(mesh, shape)
+    upload(orbit, eph)
+    service.save(project, 'owner', ws['id'], version=ws['version'], changes={'merge.py':code}, request_key='save')
+    for index in range(2):
+        ws = service.read(project, 'owner', ws['id'])
+        applied = service.apply_script(project, 'owner', ws['id'], version=ws['version'], name=f'combine-{index}',
+            base_revision=ws['base_revision'], configuration=config, request_key=f'apply-{index}')
+        assert applied['status'] == 'accepted', applied
+        if not index:
+            upload(mesh, shape[:-1] + b'X', first)
+        job = service.submit_script(project, 'owner', ws['id'], version=applied['workspace_version'],
+            script_request=applied['script_request'], request_key=f'run-{index}', environment={'id':'scripts','revision':1},
+            budget=dict(cpu_count=1, rss_bytes=256*1024**2, wall_time_s=20., cpu_time_s=20.))['job_id']
+        produce.execute(job)
+        result = service.job(project, 'owner', ws['id'], job, result=True)['result']
+        ref = ArtifactRef.from_dict(result['artifacts']['combined'])
+        expected = shape if not index else shape[:-1] + b'X'
+        assert service.projects.store.read_artifact(project, ref) == expected + eph
+        output, = service.script_inputs(project, 'owner', ws['id'], job_id=job)['outputs']
+        assert output['step'] == 'combined' and output['size_bytes'] == len(expected + eph)
+        if not index:
+            config['inputs'] = {mesh:mesh}
+            config['results'] = {orbit:dict(job_id=job, revision=applied['revision'], step='combined')}
+            eph = shape + eph

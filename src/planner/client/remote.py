@@ -261,18 +261,24 @@ class RemotePlanner:
                               status_code=response.status_code, response=value, request_key=request_key)
         return value
 
-    def upload_file(self, path, *, media_type='application/octet-stream'):
-        """Stream a local scientific input into this project's CAS and verify its returned identity."""
+    def upload_file(self, path, *, filename=None, replace=None, media_type='application/octet-stream'):
+        """Upload a file under a project name. Pass its previous ArtifactRef to replace it."""
+        from planner.domain import ArtifactRef
         from planner.storage.local_project_store import artifact_reference
+        params = {'filename': Path(path).name if filename is None else filename}
+        if replace is not None:
+            if not isinstance(replace, ArtifactRef):
+                raise RemoteError('REMOTE_INPUT_INVALID', 'Для замены передайте результат прежней загрузки')
+            params['replace_sha256'] = replace.sha256
         with Path(path).open('rb') as source:
-            size = os.fstat(source.fileno()).st_size
+            params['size_bytes'] = size = os.fstat(source.fileno()).st_size
             checksum = hashlib.file_digest(source, 'sha256').hexdigest()
             ref = artifact_reference(checksum, size, role='project-input', media_type=media_type)
             for attempt in range(2):
                 source.seek(0)
                 try:
                     response = self._http.put(self.base_url + '/api/v1/projects/' + self.project_id + '/inputs/' + checksum,
-                        params={'size_bytes': size, 'filename': Path(path).name}, headers={'Content-Type': media_type, 'Content-Length': str(size)}, content=source)
+                        params=params, headers={'Content-Type': media_type, 'Content-Length': str(size)}, content=source)
                     break
                 except self._httpx.TransportError as error:
                     if attempt:

@@ -51,7 +51,15 @@ try{
   await page.getByLabel('Научный файл').setInputFiles({name:'C04.cat',mimeType:'text/plain',buffer:Buffer.from(content)});
   const logical='Измерения/C04.cat';await page.getByLabel('Имя файла в проекте').fill(logical);
   const uploading=posted('/inputs');await btn('Загрузить файл').click();
-  const upload=await uploading;assert.ok(upload.ok(),String(upload.status()));const alternate=await upload.json();
+  const upload=await uploading;assert.ok(upload.ok(),String(upload.status()));const first=await upload.json();
+  await btn('Заменить этот файл').click();
+  await page.getByLabel('Научный файл').setInputFiles({name:'new.cat',mimeType:'text/plain',buffer:Buffer.from(content+'\n')});
+  await expect(page.getByLabel('Имя файла в проекте')).toHaveValue(logical);
+  const replacing=posted('/inputs');await btn('Заменить файл').click();
+  const replaced=await replacing;assert.ok(replaced.ok(),String(replaced.status()));
+  const alternate=await replaced.json();
+  assert.notDeepEqual(first,alternate);
+  await expect(page.getByRole('link',{name:'Скачать файл'})).toHaveAttribute('href',new RegExp(alternate.sha256+'$'));
   assert.notDeepEqual(alternate,old.eop);
   await btn('К проектам').click();await page.getByLabel('Рабочая ветвь').fill(made.branch_id);
   await card.getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();await btn('Мир и модели').click();

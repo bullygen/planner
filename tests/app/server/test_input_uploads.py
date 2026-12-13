@@ -113,3 +113,45 @@ def test_large_file_catalogue_keeps_selected_inputs_within_the_git_limit():
     data = json.loads(changed['world_inputs.json'])
     assert len(changed['world_inputs.json'].encode()) <= MAX_FILE
     assert data['input_files'] == {'eop':entries['survey/0.cat'], 'survey/2499.cat':entries['survey/2499.cat']}
+
+
+def test_binary_inputs_replace_by_name_with_compare_and_swap(clients):
+    app, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={}).json()
+    root = '/api/v1/projects/' + created['project_id']
+    inputs = root + '/inputs'
+    name = 'оптика/экран.vtk'
+    original = b'# vtk DataFile Version 3.0\nshape\nBINARY\n' + bytes(range(256)) * 2200
+    changed = original[:-1] + b'X'
+
+    def put(data, previous=None):
+        params = dict(filename=name, size_bytes=len(data))
+        if previous:
+            params['replace_sha256'] = previous['sha256']
+        return owner.put(inputs + '/' + hashlib.sha256(data).hexdigest(), params=params, content=data)
+
+    first = put(original).raise_for_status().json()
+    url = inputs + '/' + first['sha256']
+    assert owner.get(url).raise_for_status().content == original
+    assert users['editor'].get(url).status_code == 404
+    owner.put(root + '/members/editor', json={'role':'editor', 'read_paths':['/items/x'], 'write_paths':['/items/x']})
+    assert users['editor'].get(url).status_code == 403
+    base = created['revision']
+    owner.post(root + '/branches', json={'branch_id':'work', 'revision':base}).raise_for_status()
+    source = owner.post(root + '/branches/work/configure', json={'base_revision':base, 'entity':{
+        'type':'DataProduct','name':'geometry','format_id':'mesh','artifacts':{'mesh':first}}}).raise_for_status().json()['revision']
+    assert put(changed).status_code == 400
+    second = put(changed, first).raise_for_status().json()
+    assert put(changed, first).raise_for_status().json() == second
+    assert put(b'other writer', first).status_code == 409
+    assert owner.get(inputs).json()['inputs'] == [{'filename': name, 'reference': second}]
+    assert owner.get(inputs + '/' + second['sha256']).raise_for_status().content == changed
+    assert owner.get(url).status_code == 404
+    copy = owner.post(root + '/forks', json={'title':'Older mesh', 'revision':source},
+                      headers={'Idempotency-Key':'copy-mesh'}).raise_for_status().json()
+    copied = '/api/v1/projects/' + copy['project_id'] + '/inputs'
+    assert owner.get(copied).json()['inputs'] == [{'filename': name, 'reference': first}]
+    assert owner.get(copied + '/' + first['sha256']).raise_for_status().content == original
+    assert put(original, second).raise_for_status().json() == first
+    assert owner.get(url).content == original

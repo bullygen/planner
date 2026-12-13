@@ -30,8 +30,10 @@ def choices(project, publications, result, operation):
         return
     if operation == 'run_script' and getattr(result, 'format_id', None) == RESULT:
         for i, key in enumerate(result.data['outputs'], 1):
-            if result.artifacts[key].media_type == 'application/json':
-                yield dict(step=key, variant=None, title=label(key, f'Выход {i}'), description='JSON')
+            ref = result.artifacts[key]
+            kind = 'JSON' if ref.media_type == 'application/json' else 'Файл'
+            yield dict(step=key, variant=None, title=label(key, f'Выход {i}'), description=kind,
+                       size_bytes=ref.size_bytes)
         return
     steps = result.data.get('steps', {}) if getattr(result, 'format_id', None) == FORMAT else {None: None}
     for i, (step, row) in enumerate(steps.items(), 1):
@@ -74,8 +76,8 @@ def freeze_result(store, project, publications, result, operation, *, step, vari
         value = {'point': point, 'schedule': plan.to_dict()}
         origin['schedule_sha256'] = source['schedule_sha256']
     elif script:
-        if step not in result.data['outputs'] or result.artifacts[step].media_type != 'application/json':
-            raise PlannerError('RUN_STEP_UNAVAILABLE', 'Выберите опубликованный выход JSON')
+        if step not in result.data['outputs']:
+            raise PlannerError('RUN_STEP_UNAVAILABLE', 'Выберите опубликованный выход программы')
         return result.artifacts[step], origin
     elif hasattr(value, 'to_dict'):
         value = value.to_dict()
@@ -116,14 +118,35 @@ def page(projects, project, connection, job_id, offset, limit):
     return {key: rows[:limit], 'next_offset': offset+limit if len(rows)>limit else None}
 
 
+def file_selection(value):
+    """A plain project name, or the exact selection the editor last saw."""
+    if isinstance(value, str):
+        return value, None
+    if isinstance(value, dict) and set(value) == {'filename', 'sha256'}:
+        if not isinstance(value['filename'], str) or not isinstance(value['sha256'], str):
+            raise PlannerError('SCRIPT_INPUT_INVALID', 'Заново выберите входной файл')
+        return value['filename'], value['sha256']
+
+
 def resolve(projects, project, selected, inputs):
     if (not isinstance(inputs, dict) or not isinstance(selected, dict) or len(inputs)+len(selected)>64
             or inputs.keys() & selected.keys()):
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Задайте до 64 разных имён файлов и результатов')
     refs, origins = {}, {}
+    named = {k: item for k, v in inputs.items() if (item := file_selection(v))}
     with projects.database.transaction() as connection:
+        if named:
+            from aps_app.projects.inputs.uploads import registered_files
+            catalog = registered_files(connection, project, [path for path, _ in named.values()])
+            for key, (path, expected) in named.items():
+                ref = catalog.get(path)
+                if not ref:
+                    raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Выберите файл из входов проекта')
+                if expected is not None and expected != ref['sha256']:
+                    raise PlannerError('REVISION_CONFLICT', 'Входной файл изменён. Выберите его заново')
+                refs[key] = ref
         for name, spec in selected.items():
-            if (not isinstance(name, str) or not name.strip() or '/' in name or not isinstance(spec, dict)
+            if (not isinstance(name, str) or not name.strip() or not isinstance(spec, dict)
                     or set(spec) - {'job_id', 'revision', 'step', 'variant'}
                     or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))
                     or any(spec.get(key) is not None and not isinstance(spec[key], str) for key in ('step', 'variant'))):

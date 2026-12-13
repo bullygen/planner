@@ -226,6 +226,8 @@ function activate(context) {
         // Tokens, request headers and source text never go into the output log.
         const message = errorName === 'LAUNCH_ENVIRONMENT_REQUIRED' && (id === 'aps.runAnalysis' || id === 'aps.runScript')
           ? 'Укажите окружение с образом в run.json и выполните «APS: Запустить принятую программу».'
+          : error.status === 409 && ['aps.publishInput','aps.getInput','aps.runAnalysis'].includes(id)
+            ? 'Данные проекта изменились. Проверьте локальные изменения и получите файл снова.'
           : error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».'
           : readableName(error.message, 'Ошибка APS');
         output.appendLine(readableName(error.receipt?.code || message, 'Ошибка APS')); output.show(true);
@@ -368,6 +370,35 @@ function activate(context) {
     await retain('aps.pendingRun', undefined);
     output.appendLine('Задание принято в очередь'); output.show(true);
   });
+  const dirtyFile = local => vscode.workspace.textDocuments.some(doc =>
+    doc.isDirty && doc.uri.fsPath === vscode.Uri.joinPath(folder().uri, local).fsPath);
+  async function receive(row) {
+    const key = 'aps.input:' + row.filename;
+    await require('./project.cjs').receiveInput(client, folder().uri.fsPath, row, dirtyFile, retained(key)?.local);
+    await retain(key, { server: row.reference.sha256, local: row.reference.sha256 });
+  }
+  register('aps.getInput', async () => {
+    const row = await require('./project.cjs').pickInput(vscode.window, await connected());
+    if (!row) return;
+    await receive(row);
+    void vscode.window.showInformationMessage('Файл сохранён в папке inputs.');
+  });
+  register('aps.publishInput', async () => {
+    await connected();
+    const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder(), '{inputs,outputs}/**/*'), null);
+    if (!files.length) throw Error('Поместите файл в папку inputs или outputs проекта.');
+    const choices = files.map(document => vscode.workspace.asRelativePath(document, false));
+    const item = await vscode.window.showQuickPick(choices.map(local => ({ label: require('./project.cjs').inputTitle(local), local })),
+      { placeHolder: 'Файл для публикации', ignoreFocusOut: true });
+    if (!item) return;
+    const key = 'aps.input:' + item.local.slice(item.local.indexOf('/') + 1);
+    const sha = await require('./project.cjs').publishInput(client, folder().uri.fsPath, item.local, retained(key)?.server,
+      dirtyFile, async () => await vscode.window.showWarningMessage('Заменить файл во входах проекта?', { modal: true }, 'Заменить') === 'Заменить');
+    if (sha) {
+      await retain(key, { server: sha, local: item.local.startsWith('inputs/') ? sha : retained(key)?.local });
+      void vscode.window.showInformationMessage('Входной файл опубликован.');
+    }
+  });
   async function applyProgram(mode) {
     await connected();
     const analysis = mode === 'analysis';
@@ -382,7 +413,7 @@ function activate(context) {
         config = expected.configuration;
       } else if (analysis) {
         expected = await client.read();
-        const script = await require('./project.cjs').analysisScript(vscode.window, client, expected);
+        const script = await require('./project.cjs').analysisScript(vscode.window, client, expected, receive);
         if (!script) return;
         config = script.configuration;
         name = 'Анализ ' + script.title + ' ' + new Date().toISOString().slice(0, 19).replace('T', ' ') + ' UTC';

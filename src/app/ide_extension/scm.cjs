@@ -69,6 +69,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     const names = new Set([...Object.keys(files), ...discovered.map(uri => path.relative(folder.uri.fsPath, uri.fsPath))]);
     const entries = [];
     for (const name of [...names].sort()) {
+      if (!files[name] && /^(inputs|outputs)\//.test(name)) continue;
       if (!name || name.startsWith('-') || name.includes('\\') || /[\x00-\x1f\x7f]/.test(name) || Buffer.byteLength(name) > 240 ||
           name.split('/').some(component => ['.git', '.aps'].includes(component.toLowerCase()))) continue;
       const value = await localFile(root, name);

@@ -100,3 +100,42 @@ def test_analysis_step_variant_and_external_samples(rig):
     assert value['point'] == point and value['schedule']['name'] == plan.name
     with pytest.raises(PlannerError, match='RUN_STEP_UNAVAILABLE'):
         freeze_result(store, *args, step='late', variant=None)
+
+
+def test_script_pins_named_inputs_before_submit_and_keeps_old_bytes(rig):
+    from aps_app.projects.inputs.uploads import InputUpload
+    from planner.domain import ArtifactRef
+    service, workspaces, project, workspace, config = rig
+    name = 'орбиты/source.bsp'
+
+    def upload(data, previous=None):
+        stream = InputUpload(service, project, 'owner', None, len(data), 'application/octet-stream',
+                             name, replace_sha256=previous)
+        try:
+            stream.begin()
+            stream.write(data)
+            return stream.finish()
+        finally:
+            stream.close()
+
+    data = b'DAF/SPK ' + bytes(range(256)) * 3000
+    before = upload(data)
+    args = dict(version=workspace['version'], base_revision=workspace['base_revision'], name='before',
+                configuration=config | {'inputs': {name: name}}, request_key='first')
+    first = workspaces.apply_script(project, 'owner', workspace['id'], **args)
+    assert first['status'] == 'accepted', first
+    after = upload(data + b'new', before['sha256'])
+    assert workspaces.apply_script(project, 'owner', workspace['id'], **args) == first
+    for expected in [before, after]:
+        spec = {name: dict(filename=name, sha256=expected['sha256'])}
+        save = dict(version=first['workspace_version'], base_revision=first['revision'], name='after',
+                    configuration=config | {'inputs':spec}, request_key='second')
+        if expected is before:
+            with pytest.raises(PlannerError, match='REVISION_CONFLICT'):
+                workspaces.apply_script(project, 'owner', workspace['id'], **save)
+        else:
+            assert workspaces.apply_script(project, 'owner', workspace['id'], **save)['status'] == 'accepted'
+    items = service.read(project, 'work', 'owner')['project']['items']
+    for key, expected in [('before', data), ('after', data + b'new')]:
+        ref = ArtifactRef.from_dict(items[key]['data']['inputs'][name])
+        assert service.store.read_artifact(project, ref) == expected

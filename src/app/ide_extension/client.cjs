@@ -24,23 +24,39 @@ function connectionFromText(text) {
 class WorkspaceClient {
   constructor(value, transport = fetch) {
     this.value = connection(value); this.transport = transport;
-    this.base = this.value.origin + '/api/v1/projects/' + this.value.project + '/workspaces/' + this.value.workspace;
+    this.project = this.value.origin + '/api/v1/projects/' + this.value.project;
+    this.base = this.project + '/workspaces/' + this.value.workspace;
   }
 
-  async request(path = '', body, key) {
-    const response = await this.transport(this.base + path, {
-      method: body === undefined ? 'GET' : 'POST', redirect: 'error',
-      headers: { Accept: 'application/json', Authorization: 'Bearer ' + this.value.token,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000),
-    });
+  request(path = '', body, key) {
+    return this.send(this.base + path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) } });
+  }
+
+  async send(url, { method = 'GET', headers, body, download, filename } = {}) {
+    const response = await this.transport(url, { method, redirect: 'error', body,
+      headers: { Accept: download ? 'application/octet-stream' : 'application/json',
+        Authorization: 'Bearer ' + this.value.token, ...headers },
+      ...(method === 'PUT' ? { duplex: 'half' } : {}),
+      signal: AbortSignal.timeout(download || method === 'PUT' ? 600000 : 20000) });
     if (response.status === 204) return null;
+    if (download && response.ok) return response.body;
     const result = await response.json();
     if (!response.ok) {
       const error = new Error(result.message || result.code || 'APS request failed');
       error.status = response.status; error.receipt = result; throw error;
     }
+    if (filename && decodeURIComponent(response.headers.get('X-APS-Input-Name')) !== filename)
+      throw Error('Эти данные уже сохранены в проекте под другим именем. Выберите его во входных файлах.');
     return result;
+  }
+
+  inputs(after = '') { return this.send(this.project + '/inputs?' + new URLSearchParams({ after })); }
+  download(sha) { return this.send(this.project + '/inputs/' + sha, { download: true }); }
+  upload(filename, sha, size, body, previous) {
+    const params = new URLSearchParams({ filename, size_bytes: size, ...(previous ? { replace_sha256: previous } : {}) });
+    return this.send(this.project + '/inputs/' + sha + '?' + params, { method: 'PUT', body, filename,
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) } });
   }
 
   read() { return this.request(); }

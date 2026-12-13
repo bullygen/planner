@@ -146,10 +146,17 @@ def test_arbitrary_program_uses_installed_planner_and_declared_inputs_outputs(ri
     assert jobs.get(job['id'])['executor_stopped_at'] is not None
 
 
-def test_antenna_series_inside_worker(rig):
+@pytest.mark.parametrize('search', [False, True], ids=['series', 'L1'])
+def test_antenna_series_inside_worker(rig, search):
     store, project, jobs, executor, runtime, _, enqueue, _ = rig
     program = Path('tutorials/optimization/09_antenna_study.py').read_text()
-    job = enqueue(program, {'type': 'object', 'required': ['trials', 'best']})
+    cases = [dict(duration_s=25, settle_s=2, sefd_jy=2000),
+             dict(duration_s=20, settle_s=1, sefd_jy=1000)]
+    if search:
+        program = program.replace("ALGORITHM = 'series'", "ALGORITHM = 'descending'").replace(
+            'CASE_FILE = None', "CASE_FILE = 'trials.json'")
+    job = enqueue(program, {'type': 'object', 'required': ['trials', 'best']},
+                  results={'trials.json': (cases, [])} if search else None)
     claim = jobs.claim(job_id=job['id'], pool_id='scripts', executor='podman')
     supervise_job(store, jobs, claim, executor='podman', container_executor=executor)
     final = jobs.get(job['id'])
@@ -157,6 +164,13 @@ def test_antenna_series_inside_worker(rig):
     result = store.open(project.name).get_item(final['result_name'])
     report = json.loads(store.read_artifact(project.name, result.artifacts['answer']))
     trials = report['trials']
+    if search:
+        assert [row['requested'] for row in trials] == cases
+        assert [row['noise_jy'] for row in trials] == pytest.approx([.4, 1 / 20**.5])
+        assert report['best'] == 1 and report['objectives'] == {'settle': 1}
+        assert report['units'] == {'settle': 's'}
+        assert [scan['duration_s'] for scan in report['selected']] == [20, 20]
+        return
     assert [row['settle_s'] for row in trials] == [.5, 1, 2, 5]
     assert trials[report['best']]['noise_jy'] == pytest.approx(.2)
     assert trials[0]['margin_s'] - trials[2]['margin_s'] == pytest.approx(1.5)

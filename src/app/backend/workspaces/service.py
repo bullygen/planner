@@ -596,6 +596,7 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     def apply_script(self, project, actor, workspace, *, version, base_revision, name, configuration, request_key):
         from aps_app.scripts.bundle import declaration
+        from aps_app.scripts.results import file_selection, resolve
         from planner.domain.jobs import artifact_references
         if (not isinstance(name, str) or not name or not isinstance(base_revision, str)
                 or not isinstance(configuration, dict) or set(configuration) - {'results'} != {'files', 'entrypoint', 'argv', 'environment', 'inputs',
@@ -610,10 +611,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     or any(not isinstance(path, str) for path in selected) or len(set(selected)) != len(selected)):
                 raise PlannerError('SCRIPT_BUNDLE_INVALID', 'Укажите явный список файлов программы')
             files = {path: repository.content(row['head_commit'], path) for path in selected}
-            inputs, results = configuration['inputs'], {}
-            if 'results' in configuration:
-                from aps_app.scripts.results import resolve
-                inputs, results = resolve(self.projects, project, configuration['results'], inputs)
+            inputs, results = resolve(self.projects, project, configuration.get('results', {}), configuration['inputs'])
             entity = declaration(self.projects.store, project, name=name, files=files, inputs=inputs,
                 **{key: value for key, value in configuration.items() if key not in {'network', 'files', 'inputs', 'results'}})
             context = {'workspace_id': workspace, 'code_commit': row['head_commit'], 'kind': 'script-bundle',
@@ -632,7 +630,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 revision = self.projects._revision(connection, project, base_revision)
                 snapshot = self.projects._snapshot(project, revision)
                 allowed = {digest(ref.to_dict()) for ref in artifact_references(snapshot.to_dict())}
-            if any(digest(ref) not in allowed for ref in configuration['inputs'].values()):
+            if any(digest(ref) not in allowed for ref in configuration['inputs'].values() if not file_selection(ref)):
                 raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой исходной ревизии')
             from planner.domain import DataProduct
             entity = DataProduct.from_dict(prepared['entity'])

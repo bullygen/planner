@@ -183,3 +183,69 @@ test('analysis selects published results by name and retries the same job withou
   assert.equal(sent.at(-2).body.base_revision, 'head');
   assert.deepEqual(sent.slice(-2).map(row => row.path), ['/scripts', '/scripts/jobs']);
 });
+
+test('publishing outputs updates an unchanged input but preserves any edits in inputs', async t => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const root = await fs.mkdtemp(path.join(require('node:os').tmpdir(), 'aps-input-command-'));
+  t.after(() => fs.rm(root, { force: true, recursive: true }));
+  const file = 'геометрия/экран.vtk', target = path.join(root, 'inputs', file);
+  const old = Buffer.of(0, 1, 2), next = Buffer.of(0, 10, 20), checksum = data => createHash('sha256').update(data).digest('hex');
+  let server = old;
+  const commands = new Map(), storage = new Map(), errors = [];
+  class Client {
+    constructor() { this.base = 'https://aps.example/workspace/one'; }
+    async read() { return { branch_id: 'work' }; }
+    async inputs() {
+      const reference = { sha256: checksum(server), size_bytes: server.length };
+      return { inputs: [{ filename: 'f'.repeat(64) + '.vtk', reference }, { filename: file, reference }] };
+    }
+    async download(sha) { assert.equal(sha, checksum(server)); return [server]; }
+    async upload(name, sha, size, body, previous) {
+      assert.equal(name, file);
+      assert.equal(previous, checksum(server));
+      server = Buffer.from(await new Response(body).arrayBuffer());
+      assert.equal(checksum(server), sha);
+      return { sha256: sha, size_bytes: size };
+    }
+  }
+  const vscode = {
+    Uri: { joinPath: (uri, name) => ({ fsPath: path.join(uri.fsPath, name) }) },
+    RelativePattern: class {}, StatusBarAlignment: { Left: 1 },
+    workspace: { textDocuments: [], workspaceFolders: [{ uri: { fsPath: root } }],
+      registerTextDocumentContentProvider: () => ({}), findFiles: async () => ['outputs/' + file],
+      asRelativePath: uri => uri },
+    window: { createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
+      showErrorMessage: async message => errors.push(message), showInformationMessage() {},
+      showWarningMessage: async () => 'Заменить',
+      showQuickPick: async items => {
+        assert.doesNotMatch(items.map(row => row.label).join(), /[a-f0-9]{32}/);
+        return items.find(row => row.label.endsWith(file));
+      } },
+    commands: { registerCommand: (id, command) => { commands.set(id, command); return {}; } },
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(readFileSync(extensionPath, 'utf8'), { module, Buffer,
+    require: name => name === 'vscode' ? vscode : name === './client.cjs' ? { WorkspaceClient: Client } : extensionRequire(name) });
+  module.exports.activate({ subscriptions: [], secrets: { get: async () => '{}' },
+    workspaceState: { get: key => storage.get(key), update: async (key, value) => storage.set(key, value) } });
+  await commands.get('aps.getInput')();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await fs.readFile(target), old);
+  const result = path.join(root, 'outputs', file);
+  await fs.mkdir(path.dirname(result), { recursive: true });
+  await fs.writeFile(result, next);
+  await commands.get('aps.publishInput')();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(server, next);
+  assert.deepEqual(await fs.readFile(target), old);
+  await commands.get('aps.getInput')();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await fs.readFile(target), next);
+  await fs.writeFile(target, Buffer.of(9));
+  server = old;
+  await commands.get('aps.getInput')();
+  assert.match(errors.pop(), /локальн/);
+  assert.deepEqual(await fs.readFile(target), Buffer.of(9));
+});

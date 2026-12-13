@@ -16,11 +16,19 @@ test('private CA enables verified LAN TLS and rejects an unrelated certificate',
       '-out', path.join(root, name + '.pem'), '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
     for (const name of ['right', 'wrong']) await chmod(path.join(root, name + '.pem'), 0o644);
     server = https.createServer({ key: await readFile(path.join(root, 'right.key')), cert: await readFile(path.join(root, 'right.pem')) },
-      (_req, response) => { response.setHeader('Content-Type', 'application/json'); response.end('{"verified":true}'); });
+      (req, response) => {
+        if (req.url === '/binary') { req.pipe(response); return; }
+        response.setHeader('Content-Type', 'application/json'); response.end('{"verified":true}'); });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const url = 'https://127.0.0.1:' + server.address().port;
     transport = tlsTransport(path.join(root, 'right.pem'));
     assert.deepEqual(await (await transport(url, { signal: AbortSignal.timeout(3000) })).json(), { verified: true });
+    const large = Buffer.alloc(9 * 1024 ** 2, 0xab);
+    const streamed = await transport(url + '/binary', { method: 'PUT', headers: { Accept: 'application/octet-stream' },
+      body: require('node:stream').Readable.from([large]), signal: AbortSignal.timeout(3000) });
+    let count = 0;
+    for await (const chunk of streamed.body) count += chunk.length;
+    assert.equal(count, large.length);
     wrong = tlsTransport(path.join(root, 'wrong.pem'));
     await assert.rejects(wrong(url, { signal: AbortSignal.timeout(3000) }));
   } finally {

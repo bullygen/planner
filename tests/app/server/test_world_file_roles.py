@@ -82,3 +82,19 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
         target.write_text(content)
     restored = run_path(str(workspace / 'main.py'))['make_project']().to_dict()['items']
     assert refs(restored[selected['name']], restored) == {**original, 'eop': alternate}
+    # Publishing a namesake never edits accepted inputs. Re-select it to change the model.
+    if scenario == 'S09':
+        upload = InputUpload(projects, project, 'owner', None, len(contents)+1, 'text/plain', 'evening/C04.cat',
+                             replace_sha256=alternate['sha256'])
+        upload.begin()
+        try:
+            upload.write(contents + b'\n')
+            latest = upload.finish()
+        finally:
+            upload.close()
+        frozen = projects.read(project, 'work', 'owner', revision=accepted['revision'])['project']['items']
+        previous = frozen[selected['name']]
+        assert refs(previous, frozen)['eop'] == alternate
+        updated = projects.preview_world(project, 'work', 'owner', revision=accepted['revision'], entity=previous,
+            file_selection={'owner':previous['name'], 'role':'eop', 'name':'evening/C04.cat'})
+        assert refs(updated['world'], updated['models']) == {**original, 'eop': latest}

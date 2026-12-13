@@ -105,14 +105,23 @@ def install_routes(app, service, authorize, json_body, check_paths):
             page['can_upload'] = False
         return page
 
+    @app.get('/api/v1/projects/{project_id}/inputs/{sha256}')
+    def download_input(project_id: str, sha256: str, request: Request):
+        from fastapi.responses import FileResponse
+        from aps_app.projects.inputs.uploads import download
+        path, name = download(service, project_id, signed_in(request, capability='read'), sha256)
+        return FileResponse(path, filename=name.rsplit('/', 1)[-1], media_type='application/octet-stream')
+
     @app.put('/api/v1/projects/{project_id}/inputs/{sha256}')
     @app.post('/api/v1/projects/{project_id}/inputs')
-    async def upload(project_id: str, size_bytes: int, request: Request, filename: str, sha256: str | None = None):
+    async def upload(project_id: str, size_bytes: int, request: Request, filename: str, sha256: str | None = None,
+                     replace_sha256: str | None = None):
         from aps_app.projects.inputs.uploads import InputUpload
         actor = authorize(request, capability='edit', mutation=True)['user_id']
         if 'content-encoding' in request.headers or ('content-length' in request.headers and request.headers['content-length'] != str(size_bytes)):
             raise PlannerError('INPUT_INVALID', 'Передайте точные байты заявленного размера')
-        value = InputUpload(service, project_id, actor, sha256, size_bytes, request.headers.get('content-type', 'application/octet-stream'), filename)
+        value = InputUpload(service, project_id, actor, sha256, size_bytes, request.headers.get('content-type', 'application/octet-stream'),
+                            filename, replace_sha256=replace_sha256)
         try:
             await run_in_threadpool(value.begin)
             async for block in request.stream():

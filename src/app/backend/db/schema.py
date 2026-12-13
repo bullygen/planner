@@ -73,8 +73,10 @@ reviews = Table('project_reviews', metadata,
     Column('decision_note', Text), Column('decision_hash', Text), Column('target_revision', Text), Column('result_revision', Text))
 Index('ix_review_project', reviews.c.project_id, reviews.c.created_at)
 project_inputs = Table('project_inputs', metadata,
+    Column('generation', Integer, nullable=False, server_default='0'),
     Column('project_id', Text, primary_key=True), Column('sha256', Text, primary_key=True),
     Column('filename', Text, nullable=False), Column('reference', Text, nullable=False), Column('created_by', Text, nullable=False))
+Index('ix_input_name', project_inputs.c.project_id, project_inputs.c.filename, project_inputs.c.generation)
 revisions = Table('experiment_revisions', metadata,
     Column('project_id', Text, primary_key=True), Column('id', Text, primary_key=True),
     Column('parent_id', Text), Column('author', Text, nullable=False),

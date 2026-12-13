@@ -18,6 +18,10 @@ function tlsTransport(filename) {
   const transport = (url, options = {}) => new Promise((resolve, reject) => {
     if (new URL(url).protocol !== 'https:') { reject(new Error('Для настроенного CA нужен HTTPS.')); return; }
     const request = https.request(url, { agent, method: options.method || 'GET', headers: options.headers, signal: options.signal }, response => {
+      if (options.headers?.Accept === 'application/octet-stream' && response.statusCode === 200) {
+        resolve({ ok: true, status: 200, body: response });
+        return;
+      }
       const chunks = []; let size = 0;
       response.on('data', chunk => {
         size += chunk.length;
@@ -26,14 +30,15 @@ function tlsTransport(filename) {
       });
       response.on('error', reject);
       response.on('end', () => resolve({ ok: response.statusCode >= 200 && response.statusCode < 300,
-        status: response.statusCode,
+        status: response.statusCode, headers: new Headers(response.headers),
         json: async () => {
           try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
           catch { throw new Error('APS вернул ответ, который не является JSON.'); }
         } }));
     });
     request.on('error', reject);
-    request.end(options.body);
+    if (options.body?.pipe) require('node:stream/promises').pipeline(options.body, request).catch(reject);
+    else request.end(options.body);
   });
   transport.dispose = () => agent.destroy();
   return transport;
