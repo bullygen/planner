@@ -1,5 +1,7 @@
 """Сохраняемые условия на реальные скалярные поля моделей участников."""
 
+from planner.plugins.experiment.forms.inputs import approval_field, enum_field, kind_variants, number
+
 
 def state_condition_schema():
     """Общий порог и расширенная формула имеют один и тот же расчётный контракт."""
@@ -22,13 +24,11 @@ def state_condition_schema():
         "required": ["kind"],
         "x-discriminator": "kind",
         "properties": {
-            "kind": {
-                "type": "string",
-                "title": "Способ задания",
-                "default": "threshold",
-                "enum": ["threshold", "formula"],
-                "x-enum-labels": {"threshold": "Сравнить с порогом", "formula": "Формула нескольких величин"},
-            },
+            "kind": enum_field(
+                "Способ задания",
+                {"threshold": "Сравнить с порогом", "formula": "Формула нескольких величин"},
+                default="threshold",
+            ),
             "field": {
                 **text,
                 "title": "Поле модели",
@@ -40,7 +40,7 @@ def state_condition_schema():
                 "enum": [">=", ">", "<=", "<", "==", "!="],
                 "default": ">=",
             },
-            "value": {"type": "number", "title": "Порог"},
+            "value": number("Порог"),
             "unit": {**text, "title": "Единица порога"},
             "source": {
                 **text,
@@ -70,27 +70,12 @@ def state_condition_schema():
                 "additionalProperties": {**text, "title": "Единица"},
             },
         },
-        "oneOf": [
+        "oneOf": kind_variants(
             {
-                "properties": {
-                    "kind": {"const": "threshold"},
-                    "source": False,
-                    "state_fields": False,
-                    "units": False,
-                },
-                "required": ["field", "operator", "value", "unit"],
-            },
-            {
-                "properties": {
-                    "kind": {"const": "formula"},
-                    "field": False,
-                    "operator": False,
-                    "value": False,
-                    "unit": False,
-                },
-                "required": ["source", "state_fields", "units"],
-            },
-        ],
+                "threshold": ["field", "operator", "value", "unit"],
+                "formula": ["source", "state_fields", "units"],
+            }
+        ),
     }
     return {
         "type": "object",
@@ -114,29 +99,21 @@ def state_condition_schema():
                     },
                 },
             },
-            "phase": {
-                "type": "string",
-                "title": "Когда проверять",
-                "default": "precondition",
-                "enum": ["precondition", "abort"],
-                "x-enum-labels": {
+            "phase": enum_field(
+                "Когда проверять",
+                {
                     "precondition": "Разрешить начало, когда условие верно",
                     "abort": "Прервать прогноз, когда условие верно",
                 },
-                "description": "Остановка прогноза не означает физического торможения или команду аппаратуре.",
-            },
+                default="precondition",
+                description="Остановка прогноза не означает физического торможения или команду аппаратуре.",
+            ),
             "state_source": {
                 **text,
                 "title": "Источник состояния модели",
                 "x-state-choice": choice("source", 1),
             },
             "expression": expression,
-            "approval_state": {
-                "type": "string",
-                "title": "Состояние правила",
-                "enum": ["draft", "released"],
-                "default": "draft",
-                "x-enum-labels": {"draft": "Черновик", "released": "Разрешено для применения"},
-            },
+            "approval_state": approval_field(),
         },
     }

@@ -1,5 +1,7 @@
 """Одна форма обязательных временных условий и мягких предпочтений программы."""
 
+from planner.plugins.experiment.forms.inputs import approval_field, enum_field, number
+
 
 def condition_schema():
     """Описать стандартный ConstraintSpec; вычисления остаются у общих L2-контрактов."""
@@ -42,31 +44,21 @@ def condition_schema():
             },
             "before": {**reference, "title": "Предыдущее задание"},
             "after": {**reference, "title": "Последующее задание"},
-            "min_gap_s": {
-                "type": "number",
-                "title": "Не раньше чем через",
-                "x-unit": "s",
-                "minimum": 0,
-                "default": 0,
-                "description": "От окончания предыдущего до начала последующего задания.",
-            },
-            "max_gap_s": {
-                "type": "number",
-                "title": "Не позже чем через",
-                "x-unit": "s",
-                "minimum": 0,
-                "description": "Оставьте пустым, если верхняя граница не нужна.",
-            },
+            "min_gap_s": number(
+                "Не раньше чем через", "s", minimum=0, default=0,
+                description="От окончания предыдущего до начала последующего задания.",
+            ),
+            "max_gap_s": number(
+                "Не позже чем через", "s", minimum=0,
+                description="Оставьте пустым, если верхняя граница не нужна.",
+            ),
         }
         if soft:
-            properties["unsatisfied_suitability"] = {
-                "type": "number",
-                "title": "Пригодность при невыполненном предпочтении",
-                "x-unit": "1",
-                "exclusiveMinimum": 0,
-                "exclusiveMaximum": 1,
-                "description": "Число между 0 и 1: меньшая величина усиливает предпочтение. Ноль запрещён.",
-            }
+            properties["unsatisfied_suitability"] = number(
+                "Пригодность при невыполненном предпочтении", "1",
+                exclusiveMinimum=0, exclusiveMaximum=1,
+                description="Число между 0 и 1: меньшая величина усиливает предпочтение. Ноль запрещён.",
+            )
         cases = []
         for kind in kinds:
             pair = kind == "precedence"
@@ -113,22 +105,14 @@ def condition_schema():
         "required": ["name", "kind", "expression"],
         "properties": {
             "name": {**text, "title": "Имя условия"},
-            "kind": {
-                "type": "string",
-                "title": "Требование",
-                "enum": ["hard", "soft"],
-                "default": "hard",
-                "x-enum-labels": {"hard": "Обязательно выполнить", "soft": "Предпочтительно выполнить"},
-            },
+            "kind": enum_field(
+                "Требование",
+                {"hard": "Обязательно выполнить", "soft": "Предпочтительно выполнить"},
+                default="hard",
+            ),
             "expression": {"type": "object", "title": "Условие"},
             "units": units,
-            "approval_state": {
-                "type": "string",
-                "title": "Состояние правила",
-                "enum": ["draft", "released"],
-                "default": "draft",
-                "x-enum-labels": {"draft": "Черновик", "released": "Разрешено для применения"},
-            },
+            "approval_state": approval_field(),
         },
         "oneOf": [
             {"properties": {"kind": {"const": "hard"}, "expression": expression(False)}},

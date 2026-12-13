@@ -8,6 +8,7 @@ from planner.plugins.experiment.design.variables import (
     DESIGN_SCENARIO,
     PARAMETER_POLICY,
 )
+from planner.plugins.experiment.forms.inputs import enum_field, kind_variants, number
 
 
 def design_schema():
@@ -21,16 +22,14 @@ def design_schema():
         "x-discriminator": "kind",
         "properties": {
             "name": {**text, "title": "Имя величины в результате"},
-            "kind": {
-                "type": "string",
-                "title": "Что выбирать",
-                "default": "parameter",
-                "enum": ["parameter", "participant"],
-                "x-enum-labels": {
+            "kind": enum_field(
+                "Что выбирать",
+                {
                     "parameter": "Значение параметра",
                     "participant": "Участие прибора в наблюдении",
                 },
-            },
+                default="parameter",
+            ),
             "targets": {
                 "type": "array",
                 "title": "Связанные поля",
@@ -71,11 +70,11 @@ def design_schema():
                 "maxItems": 2,
                 "items": {"type": "number"},
                 "prefixItems": [
-                    {"type": "number", "title": "Нижняя граница"},
-                    {"type": "number", "title": "Верхняя граница"},
+                    number("Нижняя граница"),
+                    number("Верхняя граница"),
                 ],
             },
-            "step": {"type": "number", "title": "Шаг допустимых значений", "exclusiveMinimum": 0},
+            "step": number("Шаг допустимых значений", exclusiveMinimum=0),
             "component_id": {
                 **text,
                 "title": "Прибор",
@@ -99,25 +98,10 @@ def design_schema():
                 },
             },
         },
-        "oneOf": [
-            {
-                "properties": {
-                    "kind": {"const": "parameter"},
-                    "component_id": False,
-                    "observation_ids": False,
-                },
-                "required": ["targets", "bounds"],
-            },
-            {
-                "properties": {
-                    "kind": {"const": "participant"},
-                    "targets": False,
-                    "bounds": False,
-                    "step": False,
-                },
-                "required": ["component_id"],
-            },
-        ],
+        "oneOf": kind_variants(
+            {"parameter": ["targets", "bounds"], "participant": ["component_id"]},
+            optional={"parameter": ["step"], "participant": ["observation_ids"]},
+        ),
     }
     return {
         "type": "object",
@@ -134,16 +118,14 @@ def design_schema():
         },
         "properties": {
             "engine": {**text, "title": "Алгоритм поиска", "default": "nsga"},
-            "mode": {
-                "type": "string",
-                "title": "Результат поиска",
-                "default": "pareto",
-                "enum": ["pareto", "extrema"],
-                "x-enum-labels": {
+            "mode": enum_field(
+                "Результат поиска",
+                {
                     "pareto": "Компромиссы между критериями",
                     "extrema": "Лучший вариант по каждому критерию",
                 },
-            },
+                default="pareto",
+            ),
             "variables": {
                 "type": "array",
                 "title": "Что изменять",

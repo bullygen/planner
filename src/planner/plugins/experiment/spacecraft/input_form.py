@@ -4,8 +4,10 @@ from datetime import datetime
 
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
-from planner.plugins.experiment.forms.inputs import number, object_fields, physical_input_form
-from planner.plugins.experiment.spacecraft.forms.hardware import array, orientation_fields, soap_fields
+from planner.plugins.experiment.forms.inputs import (
+    array, earth_orientation_fields, physical_input_form, number, object_fields, required_group, string_field,
+)
+from planner.plugins.experiment.spacecraft.forms.hardware import orientation_fields, soap_fields
 from planner.plugins.experiment.spacecraft.forms.instruments import instrumentation_fields
 from planner.plugins.experiment.spacecraft.forms.resources import resource_fields
 
@@ -101,10 +103,10 @@ def validate_spacecraft_input(data):
 
 def spacecraft_input_form():
     """Пустая физическая постановка: орбита, корпус, приводы, ресурсы и оборудование."""
-    source = object_fields(
+    source = required_group(
         "Источник ICRF",
         {
-            "source_id": {"type": "string", "title": "Идентификатор источника", "minLength": 1},
+            "source_id": string_field("Идентификатор источника"),
             "ra_rad": number("Прямое восхождение", "rad", minimum=0, exclusiveMaximum=6.283185307179586),
             "dec_rad": number("Склонение", "rad", minimum=-1.5707963267948966, maximum=1.5707963267948966),
             "frame": {"const": "ICRF", "x-hidden": True},
@@ -113,7 +115,6 @@ def spacecraft_input_form():
             "scientific_value": number("Заданная ценность полного наблюдения", "1", minimum=0),
             "urgency": number("Срочность", "1", minimum=0),
         },
-        ("source_id", "ra_rad", "dec_rad", "frame", "mode", "priority", "scientific_value", "urgency"),
     )
     config = object_fields(
         "Физические входы аппарата",
@@ -126,15 +127,7 @@ def spacecraft_input_form():
             "orientation": orientation_fields(),
             "resources": resource_fields(),
             "sources": array("Источники наблюдений", source, **{"x-unique-key": "source_id"}),
-            "eop": object_fields(
-                "Параметры вращения Земли",
-                {
-                    "xp_rad": number("Полюс X", "rad"),
-                    "yp_rad": number("Полюс Y", "rad"),
-                    "dut1_s": number("UT1 − UTC", "s"),
-                },
-                ("xp_rad", "yp_rad", "dut1_s"),
-            ),
+            "eop": earth_orientation_fields(),
             **instrumentation_fields(),
         },
         (

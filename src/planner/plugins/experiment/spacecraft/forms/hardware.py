@@ -1,6 +1,8 @@
 """Поля существующего Python-контракта SoapAdapter, без учебных чисел."""
 
-from planner.plugins.experiment.forms.inputs import number, object_fields, vector_fields
+from planner.plugins.experiment.forms.inputs import (
+    array, enum_field, number, object_fields, required_group, string_field, vector_fields,
+)
 
 
 def vector(title, unit, size, labels=None):
@@ -8,14 +10,9 @@ def vector(title, unit, size, labels=None):
     return vector_fields(title, labels or [f"Компонента {i + 1}" for i in range(size)], unit)
 
 
-def array(title, items, minimum=0, **extra):
-    """Список однотипных элементов, который пользователь заполняет явно."""
-    return {"type": "array", "title": title, "items": items, "minItems": minimum, **extra}
-
-
 def grouped_elements(title, item, *, minimum=0):
     """Служебное count вычисляется из явно заданных элементов."""
-    return object_fields(title, {"parameters": array("Элементы", item, minimum)}, ("parameters",))
+    return required_group(title, {"parameters": array("Элементы", item, minimum)})
 
 
 def soap_fields():
@@ -27,7 +24,7 @@ def soap_fields():
         "reflectivity": number("Коэффициент отражения", "1", minimum=0, maximum=1),
         "specularity": number("Доля зеркального отражения", "1", minimum=0, maximum=1),
     }
-    surface = object_fields("Поверхность", surface_fields, tuple(surface_fields))
+    surface = required_group("Поверхность", surface_fields)
     panel = object_fields(
         "Солнечная панель",
         {**surface_fields, "rai": {"type": "integer", "title": "Обозначение оси панели в модели SOAP"}},
@@ -40,11 +37,11 @@ def soap_fields():
         "mass": number("Масса ротора", "kg", exclusiveMinimum=0),
         "initial_speed": vector("Начальные скорости четырёх маховиков", "rad/s", 4),
         "speed_limit": number("Предел скорости вращения", "rad/s", exclusiveMinimum=0),
-        "pyramid_apex": {"type": "string", "title": "Обозначение вершины пирамиды SOAP", "minLength": 1},
+        "pyramid_apex": string_field("Обозначение вершины пирамиды SOAP"),
         "dump_speed": number("Скорость изменения момента при разгрузке", "N m", exclusiveMinimum=0),
         "acc_speed": number("Скорость изменения момента при разгоне", "N m", exclusiveMinimum=0),
     }
-    wheel = object_fields("Блок из четырёх маховиков", wheels_fields, tuple(wheels_fields))
+    wheel = required_group("Блок из четырёх маховиков", wheels_fields)
     thruster_fields = {
         "position": vector("Положение двигателя", "m", 3, ["X", "Y", "Z"]),
         "effective_exhaust_velocity_body_m_s": vector(
@@ -64,15 +61,14 @@ def soap_fields():
     return object_fields(
         "Модель движения SoapAdapter",
         {
-            "simulation": object_fields(
+            "simulation": required_group(
                 "Численный расчёт",
                 {
                     "step": number("Шаг интегрирования", "s", exclusiveMinimum=0),
                     "output_step": number("Шаг выходной телеметрии", "s", exclusiveMinimum=0),
                 },
-                ("step", "output_step"),
             ),
-            "spacecraft": object_fields(
+            "spacecraft": required_group(
                 "Начальное состояние и корпус",
                 {
                     "state_vector": vector_fields(
@@ -87,7 +83,6 @@ def soap_fields():
                     ),
                     "mass": number("Масса корпуса", "kg", exclusiveMinimum=0),
                 },
-                ("state_vector", "quaternion", "angular_velocity", "inertia_tensor", "mass"),
             ),
             "geometry": object_fields(
                 "Геометрия поверхностей",
@@ -102,33 +97,29 @@ def soap_fields():
                     "reaction_wheels": grouped_elements("Маховики", wheel, minimum=1),
                     "pulse_engines": grouped_elements(
                         "Импульсные двигатели",
-                        object_fields("Двигатель", thruster_fields, tuple(thruster_fields)),
+                        required_group("Двигатель", thruster_fields),
                     ),
-                    "control_order": object_fields(
+                    "control_order": required_group(
                         "Порядок средств управления",
                         {
-                            key: {
-                                "type": "string",
-                                "title": title,
-                                "enum": ["0", "r", "g", "m"],
-                                "x-enum-labels": {
+                            key: enum_field(
+                                title,
+                                {
                                     "0": "Не использовать",
                                     "r": "Маховики",
                                     "g": "Гиростаты",
                                     "m": "Магнитные средства",
                                 },
-                            }
+                            )
                             for key, title in (("first", "Основное средство"), ("second", "Второе средство"))
                         },
-                        ("first", "second"),
                     ),
                 },
                 ("reaction_wheels", "control_order"),
             ),
-            "forces": object_fields(
+            "forces": required_group(
                 "Учитываемые силы и моменты",
                 {key: {"type": "boolean", "title": title} for key, title in force_labels.items()},
-                tuple(force_labels),
             ),
         },
         ("simulation", "spacecraft", "control_systems", "forces"),
@@ -136,43 +127,32 @@ def soap_fields():
 
 
 def orientation_fields():
-    face = object_fields(
+    face = required_group(
         "Граница освещения поверхности",
         {
-            "name": {"type": "string", "title": "Название поверхности", "minLength": 1},
+            "name": string_field("Название поверхности"),
             "body": {"type": "string", "title": "Небесное тело", "enum": ["Sun", "Earth", "Moon"]},
             "normal_body": vector("Нормаль в системе корпуса", "1", 3),
             "minimum_incidence_angle_deg": number(
                 "Минимальный угол к направлению на тело", "deg", minimum=0, maximum=180
             ),
         },
-        ("name", "body", "normal_body", "minimum_incidence_angle_deg"),
     )
-    return object_fields(
+    return required_group(
         "Оси наблюдений и ограничения ориентации",
         {
             "frame": {"const": "geometric_ICRF", "x-hidden": True},
             "ephemeris": {"const": "astropy_builtin", "x-hidden": True},
             "telescope_axis_body": vector("Оптическая ось в системе корпуса", "1", 3),
             "reference_axis_body": vector("Опорная ось крена в системе корпуса", "1", 3),
-            "max_anti_body_angle_deg": object_fields(
+            "max_anti_body_angle_deg": required_group(
                 "Предельный угол от направления, противоположного телу",
                 {
                     key: number(title, "deg", minimum=0, maximum=180)
                     for key, title in (("Sun", "Солнце"), ("Earth", "Земля"), ("Moon", "Луна"))
                 },
-                ("Sun", "Earth", "Moon"),
             ),
             "shield_face_constraints": array("Поверхности экрана", face),
             "safety_buffer_deg": number("Угловой запас", "deg", minimum=0),
         },
-        (
-            "frame",
-            "ephemeris",
-            "telescope_axis_body",
-            "reference_axis_body",
-            "max_anti_body_angle_deg",
-            "shield_face_constraints",
-            "safety_buffer_deg",
-        ),
     )

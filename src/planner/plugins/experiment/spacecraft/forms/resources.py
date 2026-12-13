@@ -1,7 +1,8 @@
 """Поля имеющихся балансов энергии, тепла и памяти, без подстановки значений."""
 
-from planner.plugins.experiment.forms.inputs import number, object_fields
-from planner.plugins.experiment.spacecraft.forms.hardware import array
+from planner.plugins.experiment.forms.inputs import (
+    array, enum_field, number, object_fields, required_group, string_field,
+)
 
 
 def named_map(title, item, key_title, prefix):
@@ -33,14 +34,13 @@ def resource_fields():
     )
     profile = array(
         "Профиль мощности",
-        object_fields(
+        required_group(
             "Интервал мощности",
             {
                 "start_s": number("Начало", "s", minimum=0),
                 "end_s": number("Конец", "s", exclusiveMinimum=0),
                 "value": number("Мощность", "W", minimum=0),
             },
-            ("start_s", "end_s", "value"),
         ),
         1,
     )
@@ -51,7 +51,7 @@ def resource_fields():
         "bus_efficiency": number("КПД доставки на шину", "1", exclusiveMinimum=0, maximum=1),
         "solar_irradiance_w_m2": number("Поток излучения", "W/m2", exclusiveMinimum=0),
         "illumination_model": {"const": "sun_tracking_unshadowed", "x-hidden": True},
-        "source": {"type": "string", "title": "Источник параметров панелей", "minLength": 1},
+        "source": string_field("Источник параметров панелей"),
         "flight_value_confirmed": {"type": "boolean", "title": "Параметры подтверждены данными аппаратуры"},
     }
     thermal = {
@@ -76,22 +76,17 @@ def resource_fields():
             "max_step_s": number("Предельный шаг теплового расчёта", "s", exclusiveMinimum=0),
         }
     )
-    route = object_fields(
+    route = required_group(
         "Маршрут данных",
         {
-            "receiver_id": {"type": "string", "title": "Логический получатель", "minLength": 1},
-            "latency_parameter": {
-                "type": "string",
-                "title": "Параметр времени передачи из калибровки",
-                "minLength": 1,
-            },
+            "receiver_id": string_field("Логический получатель"),
+            "latency_parameter": string_field("Параметр времени передачи из калибровки"),
         },
-        ("receiver_id", "latency_parameter"),
     )
     return object_fields(
         "Энергия, память и тепловые условия",
         {
-            "battery": object_fields("Аккумулятор и шина", battery_fields, tuple(battery_fields)),
+            "battery": required_group("Аккумулятор и шина", battery_fields),
             "storage": object_fields(
                 "Накопители и доставка",
                 {
@@ -102,38 +97,23 @@ def resource_fields():
                         "Начальное заполнение тех же групп", number("Заполнено", "byte", minimum=0), 1
                     ),
                     "fifo_tracking": {"type": "boolean", "title": "Учитывать происхождение записей FIFO"},
-                    "readout_policy": {
-                        "type": "string",
-                        "title": "Разделение параллельных потоков",
-                        "enum": ["proportional"],
-                        "x-enum-labels": {"proportional": "Пропорционально скоростям чтения"},
-                        "description": "Если не задано, неоднозначное распределение данных остаётся неизвестным.",
-                    },
+                    "readout_policy": enum_field(
+                        "Разделение параллельных потоков",
+                        {"proportional": "Пропорционально скоростям чтения"},
+                        description="Если не задано, неоднозначное распределение данных остаётся неизвестным.",
+                    ),
                     "delivery_clock": object_fields(
                         "Часы доставки по станциям",
                         {
-                            "model": {
-                                "type": "string",
-                                "title": "Модель часов",
-                                "enum": [
-                                    "common_receiver_constant_delay",
-                                    "station_receiver_constant_delays",
-                                ],
-                                "x-enum-labels": {
+                            "model": enum_field(
+                                "Модель часов",
+                                {
                                     "common_receiver_constant_delay": "Общие часы одного получателя",
                                     "station_receiver_constant_delays": "Отдельные маршруты станций",
                                 },
-                            },
-                            "receiver_id": {
-                                "type": "string",
-                                "title": "Получатель для общих часов",
-                                "minLength": 1,
-                            },
-                            "latency_parameter": {
-                                "type": "string",
-                                "title": "Параметр задержки общих часов из калибровки",
-                                "minLength": 1,
-                            },
+                            ),
+                            "receiver_id": string_field("Получатель для общих часов"),
+                            "latency_parameter": string_field("Параметр задержки общих часов из калибровки"),
                             "routes": named_map("Маршруты станций", route, "ID станции приёма", "station"),
                         },
                         ("model",),
@@ -146,7 +126,7 @@ def resource_fields():
                 {
                     "receiver_groups": array(
                         "Группы приборов",
-                        {"type": "string", "title": "Имя группы", "minLength": 1},
+                        string_field("Имя группы"),
                         1,
                         uniqueItems=True,
                     ),
@@ -162,17 +142,17 @@ def resource_fields():
             ),
             "cryogenic_receiver_groups": array(
                 "Группы, требующие криоконтура",
-                {"type": "string", "title": "Имя группы", "minLength": 1},
+                string_field("Имя группы"),
                 uniqueItems=True,
             ),
             "cryocooler_available": {"type": "boolean", "title": "Криоконтур доступен"},
             "solar_generation_w": {**profile, "title": "Заданная мощность солнечных панелей на шине"},
             "solar_array": {
-                **object_fields("Выработка следящих панелей без затенения", solar, tuple(solar)),
+                **required_group("Выработка следящих панелей без затенения", solar),
                 "description": "Задайте эту модель либо готовый профиль мощности на шине.",
             },
             "base_power_w": {**profile, "title": "Базовая электрическая нагрузка"},
-            "thermal": object_fields("Тепловой баланс одного узла", thermal, tuple(thermal)),
+            "thermal": required_group("Тепловой баланс одного узла", thermal),
             "initial_propellant_kg": number("Начальный запас рабочего тела", "kg", minimum=0),
             "propellant_reserve_kg": number("Резерв рабочего тела", "kg", minimum=0),
             "integration_step_s": number("Шаг ресурсного расчёта", "s", exclusiveMinimum=0),
