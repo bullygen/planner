@@ -49,7 +49,9 @@ def violation_affects_observation(violation, action):
     Критический отказ энергии/топлива сохраняет влияние на дальнейшие действия.
     """
     if violation.code in {'1624_VIRK_CONFIGURATION_INVALID', '0324_DOWNLINK_GEOMETRY_MISSING',
-                          '0326_DOWNLINK_NOT_VISIBLE', '0740_MOUNT_DIRECTION_RATE_LIMIT', '0742_MOUNT_DYNAMICS_UNKNOWN'}:
+                          '0326_DOWNLINK_NOT_VISIBLE', '0737_MOUNT_BEAM_MISSED', '0738_MOUNT_CHANNEL_CONFLICT',
+                          '0739_MOUNT_COVERAGE_MISSING', '0740_MOUNT_DIRECTION_RATE_LIMIT',
+                          '0742_MOUNT_DYNAMICS_UNKNOWN', '0743_MOUNT_TIME_INVALID'}:
         # Неудавшийся радиоканал изменяет чтение SSD и последующий баланс.
         # Само его совпадение по времени с наблюдением не портит запись.
         return action.name in violation.activity_ids

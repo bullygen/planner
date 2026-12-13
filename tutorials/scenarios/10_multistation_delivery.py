@@ -497,6 +497,9 @@ def make_downlink_system(*, latency_s=1.0, deadline_s=6.0):
         ground,
         station_id="ground-a",
         capacity_bps=2000.0,
+        beam_deg=1.0,
+        pointing_error_deg=0.02,
+        pointing_source="Учебный предел ошибки сопровождения на всём интервале",
         capacity_source="Учебная цифровая ёмкость; без RF-бюджета",
     )
     mount = {
@@ -505,6 +508,13 @@ def make_downlink_system(*, latency_s=1.0, deadline_s=6.0):
         "el_limits_deg": [-90.0, 90.0],
         "ground_min_elevation_deg": 10.0,
         "beam_deg": 2.0,
+        "axis_drive": {
+            "initial_deg": [-114.75, -0.92],
+            "max_speed_deg_s": [0.18, 0.12],
+            "acceleration_deg_s2": [0.08, 0.06],
+            "prepoint_s": 2.0,
+            "source": "Учебный привод. Начальное направление на станцию в осях крепления",
+        },
         "attitude_knowledge_deg": 0.01,
         "rate_knowledge_deg_s": 0.001,
         "max_direction_rate_deg_s": 0.25,
@@ -669,6 +679,9 @@ def make_experiment(*, separate_receivers=False):
         ground,
         station_id="ground-b",
         capacity_bps=1000.0,
+        beam_deg=1.0,
+        pointing_error_deg=0.02,
+        pointing_source="Учебный предел ошибки сопровождения на всём интервале",
         capacity_source="Учебная цифровая ёмкость; без RF-бюджета",
     )
     definition = deepcopy(system.data)
@@ -706,6 +719,9 @@ def make_experiment(*, separate_receivers=False):
             ground,
             station_id="ground-b",
             capacity_bps=2000.0,
+            beam_deg=1.0,
+            pointing_error_deg=0.02,
+            pointing_source="Учебный предел ошибки сопровождения на всём интервале",
             capacity_source="Учебная цифровая ёмкость; без RF-бюджета",
         )
         definition["horizon_s"] = 15.0

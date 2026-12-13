@@ -45,15 +45,18 @@ def advance(state, command, mount, elapsed):
 
 def tracker_trace(schedule, rows, eop):
     """A declared channel carries its axis state between contacts. Transmission requires sampled beam coverage."""
-    by_channel = {}
+    by_channel, errors = {}, []
     for action in sorted(schedule.actions, key=lambda a: a.start_s):
         if action.kind.startswith('downlink'):
-            for link in action.parameters.get('ground_links', []):
-                if 'axis_drive' in link.get('mount', {}):
-                    if not isinstance(link.get('channel_id'), str) or not link['channel_id']:
-                        raise PlannerError('MOUNT_DRIVE_INVALID', 'Для состояния привода требуется идентификатор канала передатчика')
-                    by_channel.setdefault(link['channel_id'], []).append((action, link))
-    errors = []
+            for index, link in enumerate(action.parameters.get('ground_links', [])):
+                if 'axis_drive' not in link.get('mount', {}):
+                    errors.append(Violation(name='drive-'+str(len(errors)), code='0742_MOUNT_DYNAMICS_UNKNOWN',
+                        message='Нет параметров привода передатчика', severity='unknown', activity_ids=[action.name],
+                        time_range=[action.start_s, action.get_end_s()], observed={'link_index': index}))
+                    continue
+                if not isinstance(link.get('channel_id'), str) or not link['channel_id']:
+                    raise PlannerError('MOUNT_DRIVE_INVALID', 'Для состояния привода требуется идентификатор канала передатчика')
+                by_channel.setdefault(link['channel_id'], []).append((action, link))
     for channel, contacts in by_channel.items():
         mount = contacts[0][1]['mount']
         validate_drive(mount)
@@ -62,9 +65,9 @@ def tracker_trace(schedule, rows, eop):
         previous = 0.
         end = 0.
         for action, link in contacts:
-            def fail(code, message, time, observed=None):
+            def fail(code, message, time, observed=None, *, severity='hard'):
                 errors.append(Violation(name='drive-'+str(len(errors)), code=code, message=message,
-                    activity_ids=[action.name], time_range=[time,time], observed=observed))
+                    activity_ids=[action.name], time_range=[time,time], observed=observed, severity=severity))
 
             if link['mount'] != mount or action.start_s < end:
                 fail('0738_MOUNT_CHANNEL_CONFLICT', 'Один привод получил несовместимые команды или крепления', action.start_s)
@@ -97,9 +100,10 @@ def tracker_trace(schedule, rows, eop):
                     az, el = map(math.radians, angles)
                     ray = (math.cos(el)*math.cos(az), math.cos(el)*math.sin(az), math.sin(el))
                     error = math.degrees(math.acos(max(-1., min(1., sum(a*b for a,b in zip(ray, view['direction_mount']))))))
+                    margin = mount['beam_deg']/2 - (error + mount['attitude_knowledge_deg'])
                     entry = {'time_s':now, 'channel_id':channel, 'station_id':link['station_id'], 'action_id':action.name,
-                        'mode':'transmit' if in_contact else ('acquire' if error + mount['attitude_knowledge_deg'] > mount['beam_deg']/2 else 'track'), 'az_deg':angles[0], 'el_deg':angles[1],
-                        'pointing_error_deg':error, 'model':'rigid_two_axis_sampled'}
+                        'mode':'transmit' if in_contact else ('acquire' if margin < 0 else 'track'), 'az_deg':angles[0], 'el_deg':angles[1],
+                        'pointing_error_deg':error, 'beam_margin_deg':margin, 'model':'rigid_two_axis_sampled'}
                     if dt > 0:
                         entry.update(az_mean_rate_deg_s=(angles[0]-old[0][0])/dt, el_mean_rate_deg_s=(angles[1]-old[1][0])/dt)
                     row.setdefault('transmitter_axes', []).append(entry)
@@ -108,12 +112,12 @@ def tracker_trace(schedule, rows, eop):
                             if geometry['action_id'] == action.name and action.parameters['ground_links'][geometry['link_index']]['channel_id'] == channel:
                                 geometry['axis_model'] = entry['model']
                                 geometry['pointing_error_deg'] = error
-                    if in_contact and error + mount['attitude_knowledge_deg'] > mount['beam_deg']/2:
+                    if in_contact and margin < 0:
                         fail('0737_MOUNT_BEAM_MISSED', 'На отсчёте передачи приёмная станция вне полуширины луча',
-                             now, {'pointing_error_deg':error, 'beam_deg':mount['beam_deg']})
+                             now, {'pointing_error_deg':error, 'beam_deg':mount['beam_deg'], 'beam_margin_deg':margin})
                     legal = view['mount_solutions_deg']
                     if legal:
                         command = min(legal, key=lambda pair: sum((a-b)**2 for a,b in zip(angles,pair)))
             if not coverage or coverage[0] != action.start_s or coverage[-1] != end:
-                fail('0739_MOUNT_COVERAGE_MISSING', 'Для подтверждения передачи нужны отсчёты привода на обеих границах контакта', action.start_s)
+                fail('0739_MOUNT_COVERAGE_MISSING', 'Для подтверждения передачи нужны отсчёты привода на обеих границах контакта', action.start_s, severity='unknown')
     return errors

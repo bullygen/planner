@@ -181,3 +181,22 @@ def test_ledger_preserves_power_commands_and_conservation():
     assert result.summary["load_energy_j"] == reference.summary["load_energy_j"]
     assert result.summary["unique_delivered_bytes"] == 10.0
     assert result.summary["storage_balance_residual_bytes"] == 0.0
+
+
+def test_admission_requires_a_confirmed_beam_even_for_an_earlier_execution():
+    _, _, ground, orbit = reception_case()
+    for row in ground.telemetry:
+        row.pop('receiver_beam_margin_deg', None)
+    with pytest.raises(PlannerError, match='RECEIVER_EXECUTION_REQUIRED'):
+        receiver_admission('permission', ground, orbit, target_id='spacecraft', station_id='a',
+                           capacity_bps=160., capacity_source='test')
+
+
+def test_orbital_pass_does_not_spend_unconfirmed_bytes():
+    from runpy import run_path
+    planner, results = run_path('tutorials/spacecraft/13_receiver_admission.py')['run_example']()
+    with planner:
+        first = results['preliminary']
+        assert first.success and sum(first.final_state['resources']['storage_used_bytes']) == 750.
+        assert not any(sum(row['sent_bytes']) for row in first.telemetry if 'sent_bytes' in row)
+        assert results['sent_bytes'] == 200. and results['stored_bytes'] == 550.

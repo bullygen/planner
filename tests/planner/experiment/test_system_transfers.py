@@ -193,3 +193,53 @@ def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
             assert turn['provenance']['native_duration']['is_observed']
             required[name] = turn['duration_s']
         assert required['transmitting-spacecraft'] != required['second-spacecraft']
+
+
+def test_contact_requires_both_beams_before_crediting_bytes():
+    planner, world = example()
+    with planner:
+        ground = planner.project.get_item('ground-network').scenario.config['stations'][0]['receiver']
+        mount = planner.project.get_item('transmitting-spacecraft').scenario.config['system_transmitters']['radio']['mount']
+        ground.update(beam_deg=1., pointing_error_deg=.5, pointing_source='synthetic boundary')
+        original = planner.schedule(planner.prepare(world))
+        assert original.status == 'FEASIBLE'
+        result = planner.simulate(original)
+        assert result.success and result.final_state['transfers']['deliver-recording']['sent_bytes'] == 500.
+
+        def no_credit(code, severity):
+            program = compile_system_program(planner, bind_system(planner, world))
+            trial = original.clone()
+            trial.scenario, trial.goals = program.scenario, program.goals
+            failed = planner.registry.resolve('twin', trial.scenario).recheck_full_plan(trial)
+            assert not failed.success
+            assert any(v.code == code and v.severity == severity for v in failed.feedback.violations)
+            report = failed.final_state['transfers']['deliver-recording']
+            assert report['status'] != 'DELIVERED' and report['sent_bytes'] is None
+            assert all(a.goal_id != 'deliver-recording' for a in failed.executed_actions)
+
+            if severity == 'hard':
+                candidate = planner.schedule(program)
+                assert not candidate.actions and candidate.status != 'FEASIBLE'
+                assert code in {v['code'] for v in candidate.diagnostics['last_candidate_violations']}
+
+        world.data['planning']['max_checks'] = 1
+        ground['pointing_error_deg'] = .5001
+        no_credit('1839_RECEIVER_BEAM_MISSED', 'hard')
+        del ground['beam_deg']
+        no_credit('1444_SYSTEM_RECEIVER_INVALID', 'unknown')
+        ground.update(beam_deg=1., pointing_error_deg=.01)
+        drive = deepcopy(mount['axis_drive'])
+        mount['axis_drive']['initial_deg'][0] += 5.
+        no_credit('0737_MOUNT_BEAM_MISSED', 'hard')
+        del mount['axis_drive']
+        no_credit('0742_MOUNT_DYNAMICS_UNKNOWN', 'unknown')
+
+        mount['axis_drive'] = drive
+        storage = planner.project.get_item('transmitting-spacecraft').scenario.config['resources']['storage']
+        storage['capacity_bytes'][0] = 499.
+        program = compile_system_program(planner, bind_system(planner, world))
+        trial = original.clone()
+        trial.scenario, trial.goals = program.scenario, program.goals
+        failed = planner.registry.resolve('twin', trial.scenario).recheck_full_plan(trial)
+        assert not failed.success and any(v.code == '1332_STORAGE_OVERFLOW' for v in failed.feedback.violations)
+        assert failed.final_state['transfers']['deliver-recording']['status'] != 'DELIVERED'

@@ -329,6 +329,9 @@ def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_bud
 
     monkeypatch.setattr(SoapAdapter, 'propagate', observe)
     planner, world = make_pair_experiment(rounds=3)
+    # Three recordings total 1500 bytes. The buffer must be reused after a confirmed contact.
+    storage = planner.project.get_item('transmitting-spacecraft').scenario.config['resources']['storage']
+    storage['capacity_bytes'][0] = 1000.
     with planner:
         intent = planner.prepare(world)
         plan = planner.schedule(intent)

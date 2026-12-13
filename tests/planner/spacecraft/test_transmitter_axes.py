@@ -29,8 +29,36 @@ def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time(ho
     errors = tracker_trace(SimpleNamespace(actions=[action],scenario=scenario),rows,(0.,0.,0.))
     expected = [('0737_MOUNT_BEAM_MISSED', [float(t), float(t)]) for t in range(2, last_sample+1)]
     if last_sample < horizon:
+        assert errors[-1].severity == 'unknown'
         expected.append(('0739_MOUNT_COVERAGE_MISSING', [2., 2.]))
     assert [(v.code, v.time_range) for v in errors] == expected
     points = [row['transmitter_axes'][0] for row in rows]
     assert points[0]['az_deg'] < points[-1]['az_deg'] < az
     assert all(abs(point['az_mean_rate_deg_s']) <= .10000001 for point in points[1:])
+
+
+def test_beam_edge_includes_orientation_uncertainty_and_requires_drive(monkeypatch):
+    from planner.plugins.twin.spacecraft.radio import transmitter_axes
+    mount = dict(beam_deg=2., attitude_knowledge_deg=1., az_limits_deg=[-180., 180.], el_limits_deg=[-90., 90.],
+                 axis_drive=dict(initial_deg=[0.,0.], max_speed_deg_s=[1.,1.], acceleration_deg_s2=[1.,1.],
+                                 prepoint_s=0., source='boundary'))
+    link = dict(channel_id='a', station_id='station', station_ecef_m=[6378137.,0.,0.], mount=mount)
+    action = Action(name='send', goal_id='send', target_id='station', kind='downlink_a', start_s=0.,
+                    duration_s=1., resources=['radio'], parameters={'ground_links':[link]})
+    plan = SimpleNamespace(actions=[action], scenario=SimpleNamespace(horizon_s=1., epoch_utc='2014-08-23T08:29:43Z'))
+    rows = [dict(time_s=t, quat_w=1., quat_x=0., quat_y=0., quat_z=0., coord_x=1., coord_y=0., coord_z=0.) for t in (0.,1.)]
+    view = dict(direction_mount=[1.,0.,0.], mount_solutions_deg=[(0.,0.)])
+    monkeypatch.setattr(transmitter_axes, 'virk_geometry_batch', lambda *args: [view,view])
+    def check():
+        return tracker_trace(plan, rows, (0.,0.,0.))
+    assert not check()
+    mount = action.parameters['ground_links'][0]['mount']
+    mount['attitude_knowledge_deg'] += .0001
+    from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
+    missed = check()
+    assert {v.code for v in missed} == {'0737_MOUNT_BEAM_MISSED'}
+    assert violation_affects_observation(missed[0], action)
+    assert not violation_affects_observation(missed[0], SimpleNamespace(name='observe', start_s=0., get_end_s=lambda: 1.))
+    del mount['axis_drive']
+    error, = check()
+    assert error.code == '0742_MOUNT_DYNAMICS_UNKNOWN' and error.severity == 'unknown'

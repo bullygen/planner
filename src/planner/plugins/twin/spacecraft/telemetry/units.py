@@ -12,6 +12,10 @@ CONFIGURATION_UNITS = {
     **{f'system_transmitters.*.mount.{key}': 'deg' for key in
        ('az_limits_deg.*', 'el_limits_deg.*', 'ground_min_elevation_deg', 'beam_deg', 'attitude_knowledge_deg')},
     **{f'system_transmitters.*.mount.{key}': 'deg/s' for key in ('rate_knowledge_deg_s', 'max_direction_rate_deg_s')},
+    'system_transmitters.*.mount.axis_drive.initial_deg.*': 'deg',
+    'system_transmitters.*.mount.axis_drive.max_speed_deg_s.*': 'deg/s',
+    'system_transmitters.*.mount.axis_drive.acceleration_deg_s2.*': 'deg/s2',
+    'system_transmitters.*.mount.axis_drive.prepoint_s': 's',
     'system_instruments.*.mount.position_m.*': 'm',
     'system_instruments.*.mount.quaternion_wxyz.*': '1',
     'system_instruments.*.observation_contract.roll_rad': 'rad',
@@ -86,7 +90,7 @@ def telemetry_units(wheel_count, orientation):
     """Объявить единицы выходов certified SOAP и ресурсного ядра КА."""
     return {
         "time_s": "s", "end_s": "s",
-        **{"/transmitter_axes/*/"+field: "deg" for field in ("az_deg","el_deg","pointing_error_deg")},
+        **{"/transmitter_axes/*/"+field: "deg" for field in ("az_deg","el_deg","pointing_error_deg","beam_margin_deg")},
         **{"/transmitter_axes/*/"+field: "deg/s" for field in ("az_mean_rate_deg_s","el_mean_rate_deg_s")},
         "battery_charge_ah": "A h", "battery_reserve_margin_ah": "A h",
         "storage_used_bytes": "byte", "storage_free_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",

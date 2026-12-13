@@ -342,6 +342,12 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             if not action.kind.startswith('downlink'):
                 continue
             states[action.name] = channel_states(action, schedule.scenario.config, middle, geometry_failed=action.name in unavailable)
+        # A native orbit pass without ground tracking cannot certify readout from storage.
+        if reception is None and native_telemetry is not None:
+            for channels in states.values():
+                for channel in channels:
+                    if channel['status'] == 'active':
+                        channel.update(status='unavailable', reason='receiver_not_admitted')
         if reception is not None:
             for station, rate, capacity in reception.apply(states, middle):
                 fail("0968_RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",

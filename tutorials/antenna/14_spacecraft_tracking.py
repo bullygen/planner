@@ -455,6 +455,11 @@ def make_ground_request(execution):
         "az_acceleration_deg_s2": 5.0,
         "el_acceleration_deg_s2": 5.0,
         "settle_s": 0.1,
+        "receiver": {
+            "beam_deg": 1.0,
+            "pointing_error_deg": 0.02,
+            "pointing_source": "Учебный предел ошибки сопровождения на всём интервале",
+        },
         "visibility_numerics": {"angular_speed_bound_rad_s": 0.01},
         "provenance": {"kind": "synthetic; location constructed for this short example"},
     }

@@ -46,6 +46,11 @@ def read_receiver_admission(product):
         "receiver_execution_hash",
         "scope",
     }
+    if data.get("intervals_s"):
+        required.add("receiver_beam_margin_deg")
+        margin = data.get("receiver_beam_margin_deg")
+        if type(margin) not in (int, float) or not math.isfinite(margin) or not 0 <= margin <= 90:
+            raise PlannerError("RECEIVER_EXECUTION_REQUIRED", "Повторите сопровождение с проверкой приёмного луча")
     if set(data) != required or data["scope"] != "same_time_tracking_permission":
         raise PlannerError("RECEIVER_ADMISSION_INVALID", "Неверные поля или область допуска")
     for key in ("horizon_s", "max_gap_s", "capacity_bps"):
@@ -54,7 +59,7 @@ def read_receiver_admission(product):
             raise PlannerError(
                 "RECEIVER_ADMISSION_INVALID", "Нужен положительный конечный параметр", field=key
             )
-    for key in required - {"horizon_s", "max_gap_s", "capacity_bps", "intervals_s", "station_ecef_m"}:
+    for key in required - {"horizon_s", "max_gap_s", "capacity_bps", "intervals_s", "station_ecef_m", "receiver_beam_margin_deg"}:
         if not isinstance(data[key], str) or not data[key].strip():
             raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужно непустое текстовое поле", field=key)
     xyz = data["station_ecef_m"]
@@ -144,6 +149,14 @@ def receiver_admission(name, execution, trajectory, *, target_id, station_id, ca
         "receiver_execution_hash": digest(execution.to_dict()),
         "scope": "same_time_tracking_permission",
     }
+    if planned:
+        from planner.physics.antenna.antenna import receiver_beam_margin
+        margin = receiver_beam_margin(stations[0])
+        confirmed = {(row.get("action_id"), row.get("time_s"), row.get("end_s")) for row in execution.telemetry
+                     if row.get("station_id") == station_id and row.get("receiver_beam_margin_deg") == margin}
+        if margin < 0 or any((a.name, a.start_s, a.get_end_s()) not in confirmed for a in planned):
+            raise PlannerError("RECEIVER_EXECUTION_REQUIRED", "Не подтверждено наведение приёмного луча на всём интервале")
+        data["receiver_beam_margin_deg"] = margin
     product = DataProduct(
         name=name, format_id=RECEPTION_FORMAT, data=data, provenance={"admission_hash": digest(data)}
     )

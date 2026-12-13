@@ -13,7 +13,7 @@ from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
 from planner.plugins.science.astrometry.trajectories import trajectory_product
 from planner.plugins.experiment.data_transport.reception import receiver_admission
-from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
+from planner.plugins.twin.spacecraft.ephemerides import _native_trajectory, trajectory_from_execution
 from planner.storage.local_project_store import digest
 
 
@@ -138,14 +138,18 @@ def run_transfers(programs, projected, links, simulate, *, keep):
             failures[name] = local.violations
             continue
         preliminary = simulate(local, seed=programs[name][0].seed, keep=False)
-        if not preliminary.success:
-            failures[name] = preliminary.feedback.violations or _unknown(
-                "Не подтверждена исходная орбита отправителя"
-            )
+        step = local.scenario.config["soap_payload"]["simulation"]["output_step"]
+        errors = preliminary.feedback.violations
+        codes = {v.code for v in errors}
+        if preliminary.success:
+            orbit = trajectory_from_execution(preliminary, max_gap_s=step)
+        elif {"1332_STORAGE_OVERFLOW"} <= codes <= {"1332_STORAGE_OVERFLOW", "0759_OBSERVATION_NOT_EXECUTED"}:
+            # Until the receiver tracks this orbit, no data may leave the buffer.
+            # Only the final run with admissions can decide whether it overflows.
+            orbit = _native_trajectory(preliminary, max_gap_s=step)
+        else:
+            failures[name] = errors or _unknown("Не подтверждена исходная орбита отправителя")
             continue
-        orbit = trajectory_from_execution(
-            preliminary, max_gap_s=local.scenario.config["soap_payload"]["simulation"]["output_step"]
-        )
         trajectories[name] = trajectory_product("system-trajectory-" + orbit.identity[:20], orbit)
     for name in sorted(receivers):
         local = projected[name]

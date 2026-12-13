@@ -16,6 +16,23 @@ def test_receiver_configuration_help_and_runtime_units_agree():
     for engine in (VisibilityObservationEngine(), SoapTwin()):
         assert engine.configuration_unit(['receiver_bands', 'GP5', 'rf_range_ghz', '0'], None) == 'GHz'
         assert engine.configuration_unit(['receiver_bands', 'GP5', 'max_bandwidth_hz'], None) == 'Hz'
+    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
+    from planner.plugins.experiment.antenna.input_form import antenna_input_form
+    from planner.plugins.experiment.spacecraft.forms.instruments import instrumentation_fields
+    units = {'.'.join(row['path']): row.get('unit') for row in rows}
+    config = antenna_input_form(program=False).schema['properties']['scenario']['properties']['config']
+    receiver = config['properties']['stations']['items']['properties']['receiver']
+    for key in ('beam_deg', 'pointing_error_deg'):
+        assert receiver['properties'][key]['x-unit'] == units['config.stations.*.receiver.' + key] == 'deg'
+        assert AntennaTwin().configuration_unit(['stations', '0', 'receiver', key], None) == 'deg'
+    radio = instrumentation_fields()['system_transmitters']['additionalProperties']
+    drive = radio['properties']['mount']['properties']['axis_drive']
+    for key, unit in [('initial_deg','deg'), ('max_speed_deg_s','deg/s'), ('acceleration_deg_s2','deg/s2'), ('prepoint_s','s')]:
+        field = drive['properties'][key]
+        assert {v['x-unit'] for v in field.get('prefixItems', [field])} == {unit}
+        assert units['config.system_transmitters.*.mount.axis_drive.' + key] == unit
+        path = ['system_transmitters', 'radio', 'mount', 'axis_drive', key]
+        assert SoapTwin().configuration_unit(path + (['0'] if 'items' in field else []), None) == unit
     task = next(row for row in rows if row['owner'] == 'task:apply_calibration_flux'
                 and row['path'] == ['receiver_bands'])
     assert task['scenarios'] == ['spacecraft', 'svlbi']

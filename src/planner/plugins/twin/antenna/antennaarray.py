@@ -16,6 +16,7 @@ from planner.physics.antenna.antenna import (
     available,
     initial_drive_state,
     observing_available,
+    receiver_beam_margin,
     track_until,
     transition,
     visibility,
@@ -111,6 +112,10 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
             try:
                 options = {}
                 if action.kind=='receive':
+                    margin = receiver_beam_margin(station)
+                    if margin < 0:
+                        raise PlannerError('RECEIVER_BEAM_MISSED', 'Ошибка сопровождения превышает полуширину луча станции',
+                                           station_id=key, receiver_beam_margin_deg=margin)
                     pair=(action.target_id,key)
                     if pair not in directions:
                         directions[pair]=TrajectoryDirection(trajectories[action.target_id],station,scenario.epoch_utc,eop)
@@ -136,7 +141,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                                 "long_slew_count": completed_long_slew_count(station, state, movement),
                                 "cumulative_slew_deg": state["cumulative_slew_deg"] + movement["angular_path_deg"]})
                 pending_trace.append({"action_id": action.name, "station_id": key, "time_s": action.start_s,
-                              **({'direction_identity':directions[(action.target_id,key)].identity} if options else {}),
+                              **({'direction_identity':directions[(action.target_id,key)].identity, 'receiver_beam_margin_deg':margin} if options else {}),
                               **({'axis_samples':axis_rate_samples(movement,state['ready_s'],action,tracked,**options)}
                                  if sample_axis_rates else {}),
                               "end_s": action.get_end_s(), "slew_start_s": state["ready_s"],
@@ -153,7 +158,8 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
             except PlannerError as error:
                 action_errors.append(Violation(name=f"{action.name}-{key}", code=error.code, message=error.message,
                                                activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()],
-                                               observed=error.details, causal_tags=[f"station:{key}"]))
+                                               observed=error.details, severity='unknown' if error.symbol == 'SYSTEM_RECEIVER_INVALID' else 'hard',
+                                               causal_tags=[f"station:{key}"]))
         violations.extend(action_errors)
         if not action_errors:
             states.update(pending)
@@ -252,7 +258,7 @@ class AntennaTwin:
         result = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
                              executed_actions=executed, final_state=deepcopy(states), telemetry=trace,
                              telemetry_units={**AXIS_SAMPLE_UNITS,"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
-                                              "az_deg": "deg", "el_deg": "deg", "elevation_margin_deg": "deg",
+                                              "az_deg": "deg", "el_deg": "deg", "elevation_margin_deg": "deg", "receiver_beam_margin_deg": "deg",
                                               "cumulative_slew_deg": "deg", "long_slew_count": "1", "slew_path_deg": "deg", "az_velocity_deg_s": "deg/s",
                                               "el_velocity_deg_s": "deg/s"},
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=trace),

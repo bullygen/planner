@@ -5,7 +5,7 @@ from copy import deepcopy
 
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
-from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S
+from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S, receiver_beam_margin
 from planner.runtime.system.timing import request_windows
 
 
@@ -16,7 +16,8 @@ def receiver_configuration(station):
         return None
     if (
         not isinstance(value, dict)
-        or set(value) != {"capacity_bps", "capacity_source"}
+        or value.keys() - {"capacity_bps", "capacity_source", "beam_deg", "pointing_error_deg", "pointing_source"}
+        or not {"capacity_bps", "capacity_source"} <= value.keys()
         or type(value["capacity_bps"]) not in (int, float)
         or not math.isfinite(value["capacity_bps"])
         or value["capacity_bps"] <= 0
@@ -29,13 +30,17 @@ def receiver_configuration(station):
     return deepcopy(value)
 
 
-def attach_ground_receiver(intent, *, station_id, capacity_bps, capacity_source):
+def attach_ground_receiver(intent, *, station_id, capacity_bps, capacity_source,
+                           beam_deg=None, pointing_error_deg=None, pointing_source=None):
     """Добавить приём данных существующей станции без второго состояния её привода."""
     result = intent.clone()
     selected = [row for row in result.scenario.config["stations"] if row["station_id"] == station_id]
     if len(selected) != 1:
         raise PlannerError("SYSTEM_RECEIVER_INVALID", "Нужна единственная станция из этого входа")
     selected[0]["receiver"] = {"capacity_bps": capacity_bps, "capacity_source": capacity_source}
+    if any(v is not None for v in (beam_deg, pointing_error_deg, pointing_source)):
+        selected[0]["receiver"].update(beam_deg=beam_deg, pointing_error_deg=pointing_error_deg, pointing_source=pointing_source)
+        receiver_beam_margin(selected[0])
     receiver_configuration(selected[0])
     return result
 

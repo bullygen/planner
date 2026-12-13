@@ -21,6 +21,11 @@ def trajectory_from_execution(execution, *, max_gap_s):
         raise PlannerError(
             "TRAJECTORY_EXECUTION_REQUIRED", "Нужен подтверждённый результат исполнения аппарата"
         )
+    return _native_trajectory(execution, max_gap_s=max_gap_s)
+
+
+def _native_trajectory(execution, *, max_gap_s):
+    """Проверить нативный ответ SOAP до использования орбиты для сопровождения."""
     require_checked(execution.schedule)
     from planner.domain.simulation import native_result_view
     native = native_result_view(execution.provenance.get("soap_result"))

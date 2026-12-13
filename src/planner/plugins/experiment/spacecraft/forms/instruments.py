@@ -99,7 +99,16 @@ def instrumentation_fields():
         },
         ("title", "mount", "observation_contract"),
     )
+    axes = ["Азимут", "Угол места"]
+    drive = {
+        "initial_deg": vector("Начальные углы", "deg", 2, axes),
+        "max_speed_deg_s": vector("Предельные скорости", "deg/s", 2, axes),
+        "acceleration_deg_s2": vector("Предельные ускорения", "deg/s2", 2, axes),
+        "prepoint_s": number("Время на наведение до передачи", "s", minimum=0),
+        "source": {"type": "string", "title": "Источник параметров привода", "minLength": 1},
+    }
     mounting = {
+        "axis_drive": object_fields("Привод передатчика", drive, tuple(drive)),
         "mount_to_body_matrix": array(
             "Матрица осей антенны в корпусе", vector("Строка матрицы", "1", 3), 3, maxItems=3
         ),

@@ -19,7 +19,10 @@ def entries():
     return [
         *section(**antenna, prefix='config.stations.*.receiver', layer='L3', guide='L3_simulator/spacecraft/storage.md', fields={
             'capacity_bps': ('Явная суммарная цифровая ёмкость наземного приёмника. Используется при допуске бортового потока; не выводится из механической видимости.', 'bit/s'),
-            'capacity_source': ('Источник ёмкости: паспорт, измерение или явное учебное допущение. Не является подтверждением RF-бюджета.', None),
+            'capacity_source': ('Откуда взято значение ёмкости приёмника.', None),
+            'beam_deg': ('Полная ширина приёмного луча. Для допуска используется половина ширины.', 'deg'),
+            'pointing_error_deg': ('Верхняя граница ошибки слежения за КА за весь контакт.', 'deg'),
+            'pointing_source': ('Укажите источник оценки ошибки или учебное допущение.', None),
         }),
         *section(owner="ScenarioSnapshot", scenarios=("antennaarray", "svlbi"), prefix="config.stations.*",
                  layer="L2–L4", guide="L3_simulator/antenna/simulator.md", fields={

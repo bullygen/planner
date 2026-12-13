@@ -51,7 +51,10 @@ def antenna_input_form(*, program=True):
         'receiver': object_fields('Приём данных с аппарата', {
             'capacity_bps': number('Суммарная цифровая ёмкость приёмника', 'bit/s', exclusiveMinimum=0),
             'capacity_source': {'type': 'string', 'title': 'Источник значения ёмкости', 'minLength': 1},
-        }, ('capacity_bps', 'capacity_source')),
+            'beam_deg': number('Полная ширина луча', 'deg', exclusiveMinimum=0, maximum=180),
+            'pointing_error_deg': number('Верхняя граница ошибки сопровождения', 'deg', minimum=0, maximum=180),
+            'pointing_source': {'type': 'string', 'title': 'Источник оценки ошибки', 'minLength': 1},
+        }, ('capacity_bps', 'capacity_source', 'beam_deg', 'pointing_error_deg', 'pointing_source')),
         'visibility_numerics': object_fields('Численная проверка движущейся цели', {
             'angular_speed_bound_rad_s': number('Верхняя граница скорости направления', 'rad/s', exclusiveMinimum=0),
         }, ('angular_speed_bound_rad_s',)),

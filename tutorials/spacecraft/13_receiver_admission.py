@@ -371,6 +371,13 @@ def make_ground_request(execution):
         "az_acceleration_deg_s2": 5.0,
         "el_acceleration_deg_s2": 5.0,
         "settle_s": 0.1,
+        "receiver": {
+            "capacity_bps": 800.0,
+            "capacity_source": "Учебная ёмкость без расчёта радиобюджета",
+            "beam_deg": 1.0,
+            "pointing_error_deg": 0.02,
+            "pointing_source": "Учебный предел ошибки сопровождения на всём интервале",
+        },
         "visibility_numerics": {"angular_speed_bound_rad_s": 0.01},
         "provenance": {"kind": "synthetic; location constructed for this short example"},
     }
@@ -468,6 +475,13 @@ def run_example():
         "el_limits_deg": [-90.0, 90.0],
         "ground_min_elevation_deg": 10.0,
         "beam_deg": 2.0,
+        "axis_drive": {
+            "initial_deg": [-114.75, -0.92],
+            "max_speed_deg_s": [0.18, 0.12],
+            "acceleration_deg_s2": [0.08, 0.06],
+            "prepoint_s": 2.0,
+            "source": "Учебный привод. Начальное направление на станцию в осях крепления",
+        },
         "attitude_knowledge_deg": 0.01,
         "rate_knowledge_deg_s": 0.001,
         "max_direction_rate_deg_s": 0.25,
@@ -525,8 +539,8 @@ def run_example():
         track,
         target_id="spacecraft-track",
         station_id=station["station_id"],
-        capacity_bps=800.0,
-        capacity_source="Учебная ёмкость; RF-бюджет не рассчитан",
+        capacity_bps=station["receiver"]["capacity_bps"],
+        capacity_source=station["receiver"]["capacity_source"],
     )
     planner.project.add_item(permission)
     final = planner.simulate(planner.check(checked, inputs={station["station_id"]: permission.name}))

@@ -23,7 +23,12 @@ def entries():
             'additional_power_w': ('Дополнительная электрическая мощность на всём интервале команды передачи.', 'W'),
             'group_fractions': ('Доли чтения накопителей, сумма равна единице; очередь учитывает происхождение реально прочитанных данных.', '1'),
             'capacity_source': ('Происхождение заданной скорости канала.', None),
-            'mount': ('Геометрия крепления и пределы бортовой антенны в контракте ВИРК-М. Производственный динамический допуск этим описанием не заменяется.', None),
+            'mount': ('Геометрия крепления и пределы бортовой антенны ВИРК-М.', None),
+            'mount.axis_drive.initial_deg': ('Азимут и угол места в начале расчёта.', 'deg'),
+            'mount.axis_drive.max_speed_deg_s': ('Пределы скорости по азимуту и углу места.', 'deg/s'),
+            'mount.axis_drive.acceleration_deg_s2': ('Пределы ускорения по азимуту и углу места.', 'deg/s2'),
+            'mount.axis_drive.prepoint_s': ('Сколько времени до передачи отвести на наведение.', 's'),
+            'mount.axis_drive.source': ('Откуда взяты параметры привода.', None),
         }),
         *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L3',
                  prefix='config.system_instruments.*', guide='L3_simulator/spacecraft/simulator.md', fields={

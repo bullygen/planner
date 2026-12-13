@@ -8,6 +8,7 @@ CONFIGURATION_UNITS = {
     "stations.*.visibility_numerics.angular_speed_bound_rad_s": "rad/s",
     "stations.*.visibility_numerics.memory_budget_bytes": "B",
     "stations.*.receiver.capacity_bps": "bit/s",
+    "stations.*.receiver.beam_deg": "deg", "stations.*.receiver.pointing_error_deg": "deg",
     "stations.*.min_elevation_deg": "deg", "stations.*.settle_s": "s",
     "stations.*.initial_state.cumulative_slew_deg": "deg",
     "stations.*.long_slew_threshold_deg": "deg", "stations.*.initial_state.long_slew_count": "1",

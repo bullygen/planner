@@ -24,6 +24,20 @@ from planner.physics.antenna.antenna_horizon import horizon_mask
 DRIVE_TIME_TOLERANCE_S = 1e-6
 
 
+def receiver_beam_margin(station):
+    """The drive follows the trajectory. The declared error bounds the residual over the whole contact."""
+    receiver = station.get('receiver')
+    if not isinstance(receiver, dict):
+        raise PlannerError('SYSTEM_RECEIVER_INVALID', 'Задайте параметры приёмного луча станции')
+    width = receiver.get('beam_deg')
+    error = receiver.get('pointing_error_deg')
+    source = receiver.get('pointing_source')
+    if (not all(type(v) in (float, int) and math.isfinite(v) for v in (width, error))
+            or not 0 < width <= 180 or not 0 <= error <= 180 or not isinstance(source, str) or not source.strip()):
+        raise PlannerError('SYSTEM_RECEIVER_INVALID', 'Задайте ширину луча, предел ошибки сопровождения в градусах и источник оценки')
+    return width / 2 - error
+
+
 def initial_drive_state(station: dict) -> dict:
     """Начало горизонта: сохранить заданный накопленный путь и не менять вход.
 
