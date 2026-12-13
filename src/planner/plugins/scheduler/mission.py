@@ -17,7 +17,7 @@ from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.domain.mission import allocation_hash
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target
+from planner.plugins.scheduler.spacecraft.dynamics.controls import control_target
 
 
 def _control_constraints(previous):
@@ -106,8 +106,8 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     snapshot_precedences(expected_scenario, context_goals)
     soft_preferences(expected_scenario, context_goals)
     if expected_scenario.scenario == 'spacecraft':
-        from planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
-        from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
+        from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
+        from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
         validate_predicate_bindings(allocation.intent.scenario, source_goals, allocation.intent.blocks)
         retain_predicate_context(expected_scenario, source_goals)
     if previous is not None:

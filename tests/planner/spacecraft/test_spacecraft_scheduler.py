@@ -98,7 +98,7 @@ def test_native_budget_exhaustion_is_explicit():
 def test_duration_skips_native_when_measured_transition_cannot_fit():
     """GDS спрашивает duration и после failed placement; известный срок достаточен для отказа."""
     import gds
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
     callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
     request = gds.DurationRequest()
@@ -196,7 +196,7 @@ def test_explicit_idle_holds_are_replayed_saved_and_rebuilt_by_repair():
 def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
     """Незаданный режим сохраняет прежнее поведение; scan не получает stop на стыке."""
     from planner.domain import Action
-    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+    from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
     source = intent()
     goal = source.goals.get_items()[0]
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
@@ -216,7 +216,7 @@ def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
 
 def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     """Одинаковый prefix из Python и GDS double-state не рассчитывается повторно."""
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
     callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
     first = callback.replay([(-1, 0, 2)], 2)

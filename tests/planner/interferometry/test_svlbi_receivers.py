@@ -9,7 +9,7 @@ from planner.domain.plans import require_checked
 from planner.errors import PlannerError
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
-from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
 from tests.fixtures.interferometry import catalogue_demo_intent
 from tests.planner.interferometry.test_svlbi_windows import TwinFixture
 

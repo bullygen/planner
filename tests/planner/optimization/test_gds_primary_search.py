@@ -35,7 +35,7 @@ def test_first_search_lets_gds_choose_placement(monkeypatch, domain):
 
 def test_integer_gaps_are_native_constraints_without_a_python_lookup_for_each_pair():
     from types import SimpleNamespace
-    from planner.plugins.scheduler.formulas import install_precedence
+    from planner.plugins.scheduler.constraints.formulas import install_precedence
 
     received = []
     problem = SimpleNamespace(add_precedence=received.append)
@@ -148,7 +148,7 @@ def test_a_generated_contact_cannot_start_at_or_after_its_own_receipt_deadline(m
 
 def test_large_antenna_grid_keeps_full_drive_checks_without_a_quadratic_prefilter():
     from types import SimpleNamespace
-    from planner.plugins.scheduler.antenna.axis_limits import install_axis_limits
+    from planner.plugins.scheduler.antenna.tracking.axis_limits import install_axis_limits
     recorded = []
     intent = demo_intent(scan_count=2)
     scene = intent.scenario

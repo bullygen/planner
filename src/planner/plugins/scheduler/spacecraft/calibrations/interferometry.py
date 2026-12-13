@@ -153,9 +153,9 @@ def _options(scenario, by_goal, original, request, catalogue_data):
             target_quaternion_wxyz=quaternion, pointing_tolerance_rad=tolerance)
         bus = original.parameters.get('recording_bus_resource')
         if bus is not None:
-            from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+            from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
             apply_recording_bus(goal, bus)
-        from planner.plugins.scheduler.spacecraft.spacecraft_roll import calibration_roll
+        from planner.plugins.scheduler.spacecraft.calibrations.roll import calibration_roll
         calibration_roll(goal, scenario, original.parameters.get('roll_offset_rad'))
         support = service.clone() if service is not None else None
         if support is not None:

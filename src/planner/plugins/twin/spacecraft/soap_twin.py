@@ -125,7 +125,7 @@ class SoapTwin:
                             "parameter_passport": 'spacecraft_passport.py',
                             "parameter_registry": '../../parameters.py',
                             "parameter_schema": '../../parameter-registry-1.0.schema.json',
-                            'program_labels': '../../scheduler/spacecraft/spacecraft_programs.py',
+                            'program_labels': '../../scheduler/spacecraft/program/labels.py',
                             'program_metrics': '../../outer/spacecraft/spacecraft_programs.py',
                             "receiver_groups": '../../../physics/instrumentation/instrument_bands.py',
                             "label_sources": 'spacecraft_label_sources.py', "label_contract": '../label_sources.py',
@@ -383,7 +383,7 @@ class SoapTwin:
         cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-        from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate as validate_programs
+        from planner.plugins.scheduler.spacecraft.program.labels import validate as validate_programs
         validate_programs(schedule.scenario, schedule.goals.get_items())
         normalization(schedule.scenario)
         payload = deepcopy(config["soap_payload"])

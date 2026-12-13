@@ -85,7 +85,7 @@ def test_source_disable_is_future_interval_and_checksum_rejects_mutation(monkeyp
 
 def test_tiny_gds_repairs_from_stopped_state_and_allows_next_event_during_braking(monkeypatch):
     """Одна цель, 8 временных слотов, линейная геометрия; реальные ephemeris не вызываются."""
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch, long_slew_threshold_deg=3., long_slew_count=7)
     parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
@@ -194,7 +194,7 @@ def test_local_pareto_uses_modified_future_and_l4_routing(monkeypatch, tmp_path)
     """Проверка композиции: L1/L4 doubles, реальный малый GDS и аналитический L3."""
     from types import SimpleNamespace
 
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     from planner import MissionPlanner
     from planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
     from planner.domain.plans import schedule_hash

@@ -120,7 +120,7 @@ def test_single_dish_calibration_roll_survives_reselection_and_frozen_id_mapping
     from planner.domain import BlockContract
     from planner.domain.hierarchy import configuration_hash
     from planner.domain.plans import freeze_selection, insert_block
-    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
+    from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_violations
     scheduler = GdsScheduler(TwinFixture())
     source = program()
     # Тестовый oracle подтверждает двухсекундный переход. Исходные 10 s
@@ -160,7 +160,7 @@ def test_new_roll_cannot_reuse_zero_slew_when_transition_no_longer_fits():
 def test_svlbi_roll_rebuilds_calibration_and_service_together():
     from tests.planner.interferometry.test_svlbi_calibration import planned
     from tests.planner.interferometry.test_svlbi_calibration import TwinFixture
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
+    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options
     intent = intent_from_schedule(planned(), name='roll')
     cal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     candidate = DecisionCodec(intent, [variable(cal.name)]).decode([.6])

@@ -11,9 +11,6 @@
 | `experiment` | 24 / 9 | `forms` для conditions, state_conditions, input_forms, design_form, workflow_form. `runs` для experiment_execution, experiment_tasks, experiment_results, experiment_export, experiment_plotting, measurement_task. `design` для system_bindings, system_design, system_runtime, system_search. |
 | `experiment/configuration_help` | 11 / 8 | `risks` для failures, recovery, uncertainty. Сохранить порядок выдачи в _entries. |
 | `experiment/spacecraft` | 12 / 9 | `forms` для form_hardware, form_instruments, form_resources. |
-| `scheduler` | 14 / 9 | `constraints` для concurrent_resources, formulas, preferences. `routines` для routine_common, routine_callbacks. |
-| `scheduler/antenna` | 10 / 7 | `callbacks` для antenna_callbacks, axis_limits, antenna_visits. Чистые правила antenna_visit_rules оставить доступными без GDS. |
-| `scheduler/spacecraft` | 26 / 9 | `calibrations` для calibration, spacecraft_calibration, interferometry_calibration, roll. `scoring` для preference_contract, preference_metrics, preferences. `dynamics` для callbacks, controls, momentum, routines, events, session_calendar. `program` для parallel, predicates, programs, downlink. |
 | `science` | 13 / 9 | `views` для catalogue_views, visibility_views. `visibility` для svlbi_records, svlbi_units. |
 | `science/astrometry` | 21 / 9 | `flux` для alma_flux, array_flux, array_visibility, calibration_tasks, calibration_updates. `views` для quality_task, quality_view, science_view, views. `metadata` для calibration_help, delay_help, eop_units. Сохранить ariadna* и trajectories. |
 | `science/spacecraft` | 18 / 9 | `reduction` для spectral_radiometer и reference_subtraction. `coverage` для masks, delivery, solar_disk. Пакеты `catalogue_inputs` с catalogue_identity и `spacecraft_observations` с programs. Сохранить отложенный импорт SolarDiskTrace. |
@@ -26,7 +23,6 @@
 ## Где можно убрать повторы
 
 * В [repair_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_failures.py) и [dump_feedback](../../../../src/planner/plugins/twin/spacecraft/spacecraft_dump_feedback.py) совпадает округление длительности вверх с допуском 1e-8. Оставить одну функцию округления. До исполнения расчёт использует нулевое изменение скорости, после него использует измерение SOAP. Это разные физические входы.
-* Тела `_finite` в [experiments](../../../../src/planner/plugins/experiment/experiments.py) и [spacecraft_transition_api](../../../../src/planner/plugins/scheduler/spacecraft/spacecraft_transition_api.py) совпадают по AST. Общую проверку можно поместить в существующий модуль проверок схем с тестами на bool, NaN и переполнение. Отдельный класс или слой для неё избыточен.
 
 ## Что проверять при переносе
 
@@ -42,5 +38,5 @@
 
 ## Выполнение пункта Р1 для planner
 
-1. Исполнитель плагинов отдельно переносит L2, L3, L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
+1. Исполнитель плагинов отдельно переносит L3, L4, L5 и затем experiment. После каждого шага сверяет файлы реализации по именам ключей и доступности в установленной сборке. Проверяет соответственно пригодность и расписание, исполнение, измерения, выбор обучающей выборки и экспорт опыта. При совпадающих входах сохранить физические результаты и причины отказов.
 2. Ведущий сверяет sdist, wheel и editable, запускает обе проверки границ пакетов из [пункта Р1](plan.md), пересчитывает дерево и строки. Закрепляет правило в AGENTS.md.

@@ -133,8 +133,8 @@ def test_catalogue_contains_metadata_without_mutable_cross_request_state():
 def test_calibration_and_dump_help_covers_real_contracts_without_antenna_scope():
     """Сопоставить описания с принятыми ключами API, не запуская L2/L3 или сеть."""
     import inspect
-    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import QUALITY_FIELDS as SD_FIELDS
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import QUALITY_FIELDS as SVLBI_FIELDS
+    from planner.plugins.scheduler.spacecraft.calibrations.options import QUALITY_FIELDS as SD_FIELDS
+    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import QUALITY_FIELDS as SVLBI_FIELDS
     from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 
     rows = configuration_help()["entries"]

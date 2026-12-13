@@ -130,7 +130,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
 
     from tests.planner.antenna.test_antenna_state import checked_plan
 
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     from planner import MissionPlanner
     from planner.runtime.registry import engine_spec
     from planner.domain import (

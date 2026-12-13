@@ -1,24 +1,24 @@
 """L2 spacecraft/svlbi: процедуры существующего SOAP и модели ресурсов КА."""
 
 from planner.errors import PlannerError
-from planner.plugins.scheduler.routine_common import build_goal
-from planner.plugins.scheduler.routine_common import require_condition_capability
+from planner.plugins.scheduler.constraints.routine_common import build_goal
+from planner.plugins.scheduler.constraints.routine_common import require_condition_capability
 
 
 class SoapActionRoutine:
     """Параметры эффекта идут в штатный L3; значения состояния вручную не присваиваются."""
 
     ID, VERSION, SCENARIOS = "soap_action", "1.1", ("spacecraft", "svlbi")
-    IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/engines/routines.py',
-                            "contract": '../../../domain/simulation/routines.py',
-                            "conditions": '../../../domain/simulation/routine_conditions.py',
-                            "instrument": '../../twin/spacecraft/spacecraft_instrument.py',
-                            "sky_field": '../../../physics/spacecraft/sky_field.py', "native_actions": '../../twin/spacecraft/soap_twin.py'}
+    IMPLEMENTATION_FILES = {"common": '../../constraints/routine_common.py', "registry": '../../../../runtime/engines/routines.py',
+                            "contract": '../../../../domain/simulation/routines.py',
+                            "conditions": '../../../../domain/simulation/routine_conditions.py',
+                            "instrument": '../../../twin/spacecraft/spacecraft_instrument.py',
+                            "sky_field": '../../../../physics/spacecraft/sky_field.py', "native_actions": '../../../twin/spacecraft/soap_twin.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)
 
     def recompile_bound(self, definition, goal, scenario, *, engines):
         """Составная миссия сохраняет команды SOAP, условия и дочерний L4 hook."""
-        from planner.plugins.scheduler.routine_common import recompile_bound_goal
+        from planner.plugins.scheduler.constraints.routine_common import recompile_bound_goal
         return recompile_bound_goal(self, definition, goal, scenario, engines=engines)
 
     def compile(self, definition, parameters, scenario, *, engines, **arguments):

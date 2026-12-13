@@ -266,8 +266,8 @@ def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():
 def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatch):
     """Два заданных размещения и настоящий сборщик блока; без поиска/исполнения миссии."""
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import transition_action
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import transition_action
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition
     scenario = demo_intent(exposure_s=2., scan_count=1).scenario
     scenario.horizon_s = 18000.
     rows = survey_sources()
@@ -315,8 +315,8 @@ def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatc
 def test_survey_rejects_foreign_activity_inside_block_but_keeps_explicit_holds():
     """Паузы обзора не превращаются в разрешение вставить постороннюю задачу."""
     from planner.domain import ObservationGoal
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
-    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition
+    from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
     scenario = demo_intent().scenario
     scenario.horizon_s = 18000.
     scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}

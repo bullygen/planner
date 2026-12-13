@@ -153,8 +153,8 @@ def test_acquisition_and_settle_keep_nonzero_velocity_continuous(monkeypatch):
 def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     import gds
     from planner.domain import ObservationGoal
-    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
@@ -174,7 +174,7 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     movement = problem.transition(SimpleNamespace(after=0, state=state, start_seconds=0.))
     assert movement.status == gds.DurationStatus.FEASIBLE
     # Подменяется только видимость; обработка недоступности использует код callback.
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     refused = problem.operation(SimpleNamespace(after=0, state=movement.end_state, start_seconds=9.))
     accepted = problem.operation(SimpleNamespace(after=0, state=movement.end_state, start_seconds=10.))

@@ -8,7 +8,7 @@ import math
 
 from planner.domain import Action
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.spacecraft_programs import labels
+from planner.plugins.scheduler.spacecraft.program.labels import labels
 
 
 def summarize(execution):

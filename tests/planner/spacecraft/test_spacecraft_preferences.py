@@ -9,10 +9,10 @@ import pytest
 
 from planner.domain import Action, ObservationGoal
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.preference_contract import validate
-from planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import summarize
-from planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import momentum_growth
-from planner.plugins.scheduler.spacecraft.spacecraft_preferences import SpacecraftPreferenceProvider
+from planner.plugins.scheduler.spacecraft.scoring.contract import validate
+from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
+from planner.plugins.scheduler.spacecraft.scoring.metrics import momentum_growth
+from planner.plugins.scheduler.spacecraft.scoring.preferences import SpacecraftPreferenceProvider
 from tests.planner.optimization.test_gds_network_weights import problem
 
 

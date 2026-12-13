@@ -111,7 +111,7 @@ def _options(scenario, science_goal, request):
             contract=contract, orientation=scenario.config["orientation"], time_quantum_s=scenario.time_quantum_s)
         goal.name = f"calibration-for-{science_goal.name}"
         goal.parameters.update(calibrates_goal_id=science_goal.name, calibration_role=request["role"])
-        from planner.plugins.scheduler.spacecraft.spacecraft_roll import calibration_roll
+        from planner.plugins.scheduler.spacecraft.calibrations.roll import calibration_roll
         calibration_roll(goal, scenario, science_goal.parameters.get('calibration_roll_offset_rad'))
         options.append({"source": deepcopy(calibrator), "goal": goal, "quality": quality["candidates"][0]})
     return options, rejected

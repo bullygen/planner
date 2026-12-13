@@ -133,7 +133,7 @@ def test_antenna_abort_keeps_velocity_and_l2_rejects_same_physical_placement(mon
 def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monkeypatch):
     import gds
     from tests.planner.antenna.test_antenna_state import checked_plan
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     plan = checked_plan(monkeypatch)
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
     goal = plan.goals.get("scan")
@@ -160,7 +160,7 @@ def test_native_gds_checks_conditions_after_transition_not_during_domain_compila
     from tests.planner.antenna.test_antenna_state import checked_plan
     from planner.domain import ExperimentIntent
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     plan = checked_plan(monkeypatch)
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
     plan.goals.get("scan").parameters["routine_preconditions"] = [rule(f"az > {threshold}",

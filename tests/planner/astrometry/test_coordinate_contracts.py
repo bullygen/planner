@@ -78,7 +78,7 @@ def test_l3_and_l4_reject_source_before_states_or_science_arrays():
 def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
     from planner.plugins.science.svlbi import observation_geometry
     import planner.plugins.scheduler.spacecraft.observation_sequence as sequence
-    import planner.plugins.scheduler.spacecraft.interferometry_calibration as calibration
+    import planner.plugins.scheduler.spacecraft.calibrations.interferometry as calibration
     monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
     monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
     monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})

@@ -1,15 +1,15 @@
 """L2 antennaarray: библиотечная процедура сетевого скана без ресурсов КА."""
 
 from planner.errors import PlannerError
-from planner.plugins.scheduler.routine_common import build_goal
-from planner.plugins.scheduler.routine_common import require_condition_capability
+from planner.plugins.scheduler.constraints.routine_common import build_goal
+from planner.plugins.scheduler.constraints.routine_common import require_condition_capability
 
 
 class AntennaScanRoutine:
     """Именованная процедура использует существующие приводы L3 и измерения ПВЗ L4."""
 
     ID, VERSION, SCENARIOS = "antenna_scan", "1.1", ("antennaarray",)
-    IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/engines/routines.py',
+    IMPLEMENTATION_FILES = {"common": '../constraints/routine_common.py', "registry": '../../../runtime/engines/routines.py',
                             "contract": '../../../domain/simulation/routines.py', "conditions": '../../../domain/simulation/routine_conditions.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)
 

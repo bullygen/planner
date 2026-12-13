@@ -5,22 +5,17 @@
 SoapTwin, который проверяет динамику, ресурсы и выходную сетку SOAP.
 """
 
-import json
 import math
 from copy import deepcopy
-from functools import lru_cache
-from pathlib import Path
 from uuid import uuid4
-
-from jsonschema import Draft202012Validator
-from referencing import Registry
 
 from planner.domain import ExperimentIntent, ScheduleCandidate
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.astrometry.time import utc_time
 from planner.physics.units import convert_value, physical_unit
-from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
+from planner.ports.schema import finite_number, packaged_validator, validate_science_data
 from planner.storage.local_project_store import digest
 
 REQUEST_FORMAT = "spacecraft-transition-check-1.0"
@@ -31,29 +26,16 @@ STATE_UNITS = {"position_km": "km", "velocity_km_s": "km/s", "quaternion_wxyz": 
                "resources.propellant_kg": "kg", "resources.storage_used_bytes": "byte"}
 
 
-@lru_cache(maxsize=2)
-def _schema(format_id):
-    """Доверенная поставляемая схема без разрешения внешних ссылок."""
-    return json.loads(Path(__file__).with_name(format_id + ".schema.json").read_text(encoding="utf-8"))
-
-
 def transition_schema(format_id=REQUEST_FORMAT):
     """Копия схемы для форм, DataProduct и внешнего Python клиента."""
     if format_id not in (REQUEST_FORMAT, RESULT_FORMAT):
         raise PlannerError("TRANSITION_SCHEMA_UNSUPPORTED", "Неизвестная схема перехода")
-    return deepcopy(_schema(format_id))
-
-
-def _finite(value):
-    try:
-        return type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        return False
+    return deepcopy(packaged_validator(__package__, format_id).schema)
 
 
 def _quaternion(value):
     """Не нормализовать повреждённый quaternion в якобы допустимое наведение."""
-    return (isinstance(value, (list, tuple)) and len(value) == 4 and all(_finite(v) for v in value)
+    return (isinstance(value, (list, tuple)) and len(value) == 4 and all(finite_number(v) for v in value)
             and abs(math.sqrt(sum(v * v for v in value)) - 1.) <= 1e-6)
 
 
@@ -81,15 +63,9 @@ def transition_request(intent, *, goal_id, start_epoch, requested_duration_s, pr
 
 def _prepare(request):
     """Сверить JSON, источники prefix, эпоху и единицы до обращения к twin."""
-    try:
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(request):
-            pass
-        error = next(Draft202012Validator(_schema(REQUEST_FORMAT), registry=Registry()).iter_errors(request), None)
-    except (TypeError, ValueError, OverflowError, RecursionError) as error:
-        raise PlannerError("TRANSITION_REQUEST_INVALID", "Нужны конечные JSON данные") from error
-    if error is not None:
-        raise PlannerError("TRANSITION_REQUEST_INVALID", "Запрос не соответствует схеме",
-                           path=list(error.absolute_path), reason=error.message)
+    validate_science_data(request, packaged_validator(__package__, REQUEST_FORMAT),
+        code="TRANSITION_REQUEST_INVALID", invalid_json="Нужны конечные JSON данные",
+        invalid_schema="Запрос не соответствует схеме")
     try:
         intent = ExperimentIntent.from_dict(deepcopy(request["intent"]))
         prefix = ScheduleCandidate.from_dict(deepcopy(request["prefix"])) if request["prefix"] is not None else None
@@ -103,16 +79,15 @@ def _prepare(request):
     start = float((utc_time(request["state"]["time"]) - utc_time(intent.scenario.epoch_utc)).to_value("sec"))
     duration = request["action"]["requested_duration_s"]
     quantum = intent.scenario.time_quantum_s
-    if not _finite(duration) or not _finite(request["options"]["timeout_seconds"]) or not _finite(start):
+    if not finite_number(duration) or not finite_number(request["options"]["timeout_seconds"]) or not finite_number(start):
         raise PlannerError("TRANSITION_TIME_INVALID", "Нужны конечные сроки")
     start_slots, duration_slots = start / quantum, duration / quantum
-    if (not _finite(duration) or not _finite(request["options"]["timeout_seconds"])
-            or not _finite(start) or start < -1e-6 or start + duration > intent.scenario.horizon_s + 1e-6
-            or not _finite(start_slots) or not _finite(duration_slots)
+    if (start < -1e-6 or start + duration > intent.scenario.horizon_s + 1e-6
+            or not finite_number(start_slots) or not finite_number(duration_slots)
             or abs(start_slots - round(start_slots)) > 1e-6
             or abs(duration_slots - round(duration_slots)) > 1e-6):
         raise PlannerError("TRANSITION_TIME_INVALID", "Переход должен помещаться в горизонт и базовую сетку")
-    start = round(start / quantum) * quantum
+    start = round(start_slots) * quantum
     target, declared = request["action"]["target_quaternion"], goal.parameters.get("target_quaternion_wxyz")
     if not _quaternion(target) or not _quaternion(declared):
         raise PlannerError("TRANSITION_REQUEST_INVALID", "Нужен единичный quaternion w,x,y,z")
@@ -120,7 +95,7 @@ def _prepare(request):
            sum((a + b) ** 2 for a, b in zip(target, declared, strict=True))) > 1e-16:
         raise PlannerError("TRANSITION_TARGET_MISMATCH", "Quaternion запроса отличается от цели")
     tolerance = goal.parameters.get("pointing_tolerance_rad")
-    if not _finite(tolerance) or tolerance < 0:
+    if not finite_number(tolerance) or tolerance < 0:
         raise PlannerError("TRANSITION_REQUEST_INVALID", "Нужен конечный допуск наведения цели")
     if prefix is None:
         if request["prefix_ref"] is not None or start != 0.:
@@ -140,7 +115,7 @@ def _prepare(request):
             raise PlannerError("TRANSITION_PREFIX_INVALID", "ID перехода уже занят в префиксе")
     margin = request["constraints"]["required_momentum_margin"]
     if margin is not None:
-        if not _finite(margin["value"]):
+        if not finite_number(margin["value"]):
             raise PlannerError("TRANSITION_MARGIN_INVALID", "Нужен конечный запас")
         unit = "1" if physical_unit(margin["unit"]).is_equivalent(physical_unit("1"), equivalencies=None) else "N m s"
         value = convert_value(margin["value"], margin["unit"], unit, field="required_momentum_margin")
@@ -212,8 +187,8 @@ def _momentum_margin(constraint, before, after, margins, scenario):
     if available:
         for i, limit in enumerate(limits):
             channel = margins.get(f"wheel_{i+1}_margin_nms", {})
-            if (not _finite(limit) or limit <= 0 or not _finite(initial[i]) or not _finite(final[i])
-                    or not _finite(channel.get("value"))):
+            if (not finite_number(limit) or limit <= 0 or not finite_number(initial[i]) or not finite_number(final[i])
+                    or not finite_number(channel.get("value"))):
                 available = False
                 break
             measured = convert_value(channel["value"], channel.get("unit"), "N m s", field=f"wheel_{i+1}")
@@ -296,14 +271,14 @@ def check_transition(request, *, twin=None):
         elif (not _quaternion(outcome["final_state"].get("quaternion_wxyz"))
               or not isinstance(outcome["final_state"].get("angular_velocity_body_rad_s"), (list, tuple))
               or len(outcome["final_state"]["angular_velocity_body_rad_s"]) != 3
-              or not all(_finite(value) for value in outcome["final_state"]["angular_velocity_body_rad_s"])):
+              or not all(finite_number(value) for value in outcome["final_state"]["angular_velocity_body_rad_s"])):
             report["issues"].append({"code": "1591_TRANSITION_STATE_INVALID", "stage": "end_state"})
         elif not callbacks.aligned(outcome["final_state"], goal):
             report["status"] = "INVALID"
             report["issues"].append({"code": "1577_TRANSITION_ENDPOINT_UNCONFIRMED", "stage": "candidate"})
         elif (not native.get("binary_hash") or native.get("inputs_unchanged") is not True
               or native.get("status") != "SUCCESS" or len(durations) != 1
-              or not _finite(report["realized_duration"])):
+              or not finite_number(report["realized_duration"])):
             report["issues"].append({"code": "1582_TRANSITION_NATIVE_EVIDENCE_MISSING", "stage": "provenance"})
         elif report["margin"] is not None and report["margin"]["value"] is None:
             report["issues"].append({"code": "1580_TRANSITION_MARGIN_UNKNOWN", "stage": "margin"})

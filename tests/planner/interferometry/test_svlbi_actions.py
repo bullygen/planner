@@ -78,7 +78,7 @@ def test_cooling_recovery_is_rejected_before_native_even_for_manually_checked_pl
 @pytest.mark.parametrize('success', [False, True])
 def test_explicit_native_slew_needs_no_extra_transition_but_still_requires_physical_evaluation(kind, success):
     import gds
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
     from tests.planner.spacecraft.test_spacecraft_scheduler import intent
     source = intent()
     goal = source.goals.get_items()[0]

@@ -149,7 +149,7 @@ def test_gds_domain_checks_placement_not_every_occupied_slot():
 
 def test_duration_guard_does_not_mutate_cached_physical_answer():
     import gds
-    from planner.plugins.scheduler.routine_callbacks import duration_guard
+    from planner.plugins.scheduler.constraints.routine_callbacks import duration_guard
     intent = conditioned_intent()
     answer = gds.DurationResult(); answer.status = gds.DurationStatus.FEASIBLE; answer.seconds = 2.
     guarded = duration_guard(lambda request: answer, intent.goals.get_items(), intent.scenario)

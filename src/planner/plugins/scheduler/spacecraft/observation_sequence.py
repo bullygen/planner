@@ -21,7 +21,7 @@ def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):
     can serve any declared set of observations, including a single observation.
     """
     from planner.plugins.twin.spacecraft.receiver_modes import mode_violations
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_violations
+    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_violations
 
     actions = sequence_actions(schedule)
     by_goal = {action.goal_id: action for action in schedule.actions}

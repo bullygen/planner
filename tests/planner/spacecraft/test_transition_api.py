@@ -17,7 +17,7 @@ from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, Ti
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
+from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import RESULT_FORMAT
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import check_transition
 from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import transition_request
@@ -316,7 +316,7 @@ def test_native_duration_is_measured_before_rounding_to_execution_slots(tmp_path
 
 
 def test_shared_schedule_materializes_measured_turns_without_moving_observations(tmp_path):
-    from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import complete_projected_pointing
+    from planner.plugins.scheduler.spacecraft.dynamics.callbacks import complete_projected_pointing
 
     value = source()
     del value.scenario.config["transition"]["duration_grid_s"]

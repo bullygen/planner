@@ -30,10 +30,10 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
     from planner.domain.plans.concurrent_resources import ConcurrentResources
     resource_policy = ConcurrentResources(scenario.config)
     if resource_policy.explicit and scenario.scenario in {'spacecraft', 'svlbi'}:
-        from planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_lanes
+        from planner.plugins.scheduler.spacecraft.program.parallel import validate_lanes
         validate_lanes(result.actions)
     if scenario.scenario == 'spacecraft':
-        from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
+        from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
         try:
             validate_predicate_bindings(scenario, goals.values(), result.blocks)
         except PlannerError as error:
@@ -65,8 +65,8 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
             fail("0646_LOCKED_PLAN", "Новое действие попало в зафиксированное прошлое", action)
         pending = False
         if allow_pending_auxiliary and scenario.scenario in {'spacecraft', 'svlbi'}:
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import validate_auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import validate_auxiliary
             pending = auxiliary(action)
             if pending:
                 validate_auxiliary(action)
@@ -178,7 +178,7 @@ def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None,
         fail(error.code, str(error))
     errors.extend(block_violations(result, revalidate_configuration=revalidate_block_configuration))
     if scenario.scenario == "spacecraft":
-        from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_violations
+        from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_violations
         errors.extend(calibration_violations(result, allow_pending=allow_pending_calibration))
     if scenario.scenario in ("spacecraft", "svlbi"):
         from planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations

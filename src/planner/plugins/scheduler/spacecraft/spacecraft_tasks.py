@@ -19,7 +19,7 @@ from planner.errors import PlannerError
 from planner.operations.workflow import optimize_repaired_plans
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.plugins.scheduler.spacecraft.spacecraft_events import prepare_target_event, repair_target_event
+from planner.plugins.scheduler.spacecraft.dynamics.events import prepare_target_event, repair_target_event
 
 
 class AddTargetOfOpportunity(ScenarioTask):

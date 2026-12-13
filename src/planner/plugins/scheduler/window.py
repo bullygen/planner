@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from planner.domain import Goals, ScheduleCandidate
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target, generated_control
+from planner.plugins.scheduler.spacecraft.dynamics.controls import control_target, generated_control
 
 
 @dataclass
@@ -97,7 +97,7 @@ class PlanningWindow:
             snapshot_precedences(self.source.scenario, source_goals)
             present = {action.goal_id for action in actions}
             if scenario.scenario == 'spacecraft':
-                from planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
+                from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
                 retain_predicate_context(scenario, source_goals)
             scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], present)
         names = {a.name for a in actions}
@@ -120,7 +120,7 @@ class PlanningWindow:
         from planner.domain.precedence import block_precedences
         constraints.extend(block_precedences(self.source.scenario, self.source.blocks))
         if self.source.scenario.scenario == "spacecraft":
-            from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_constraints
+            from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_constraints
             constraints.extend(calibration_constraints(self.source.goals))
         for constraint in constraints:
             rule = constraint.get("expression", {})

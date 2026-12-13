@@ -121,13 +121,13 @@ def multiday_demo_intent(orbit_receipt, *, shared_bus_capacity_bps, seed=42):
             goals.add(goal)
         constraints.extend(rules)
         contracts.append([cursor+2., start+1700.])
-        from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+        from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
         link = {'station_ecef_m': station['ecef_m'], 'mount': mount}
         links = paired_downlinks(f'downlink-day-{day}', start_s=start+1800., end_s=end,
             ground_links=[link, link], group_fractions=[0., .5, .5, 0., 0., 0., 0.],
             additional_power_w=[25., 25.], bus_resource='shared_bus')
         # Общая шина обслуживает и запись science, и чтение на БРТК.
-        from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+        from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
         for goal in batch.get_items():
             apply_recording_bus(goals.get(goal.name), 'shared_bus')
         for goal in links.get_items():

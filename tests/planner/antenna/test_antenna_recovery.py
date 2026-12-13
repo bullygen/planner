@@ -57,7 +57,7 @@ class Registry:
 
 
 def fixture(monkeypatch):
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     plan = checked_plan(monkeypatch)
     plan.scenario.config.update(science={}, gds={'iterations': 30, 'restarts': 1, 'repair_steps': 20})

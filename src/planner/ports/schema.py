@@ -1,6 +1,7 @@
 """Local JSON schemas for installed plugins and finite scientific records."""
 
 import json
+import math
 from functools import lru_cache
 from importlib.resources import files
 
@@ -17,11 +18,23 @@ def packaged_validator(package, name):
     return Draft202012Validator(schema, registry=Registry())
 
 
-def validate_record(value, validator, *, code, invalid_json, invalid_schema, all_paths=False):
-    """Stream the JSON check so an episode does not require a second full copy in memory."""
+def finite_number(value):
+    """JSON booleans and numbers too large for a finite float are not measurements."""
     try:
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
-            pass
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _check_json(value):
+    """Stream the JSON check so a measurement series needs no second copy in memory."""
+    for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
+        pass
+
+
+def validate_record(value, validator, *, code, invalid_json, invalid_schema, all_paths=False):
+    try:
+        _check_json(value)
     except (TypeError, ValueError, OverflowError) as error:
         raise PlannerError(code, invalid_json) from error
     errors = validator.iter_errors(value)
@@ -49,9 +62,9 @@ def validate_record(value, validator, *, code, invalid_json, invalid_schema, all
 def validate_science_data(value, validator, *, code, invalid_json, invalid_schema):
     """Report the first invalid field and its schema diagnostic for a scientific input."""
     try:
-        json.dumps(value, allow_nan=False)
+        _check_json(value)
         error = next(validator.iter_errors(value), None)
-    except (TypeError, ValueError, OverflowError) as error:
+    except (TypeError, ValueError, OverflowError, RecursionError) as error:
         raise PlannerError(code, invalid_json) from error
     if error is not None:
         raise PlannerError(code, invalid_schema, path=list(error.absolute_path), reason=error.message)

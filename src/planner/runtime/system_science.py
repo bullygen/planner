@@ -52,7 +52,7 @@ def iter_system_executions(planner, execution, *, input_refs=None):
         controls = common.provenance.get("model_controls", {}).get(name)
         if controls:
             from planner.domain import Action
-            from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import goal_for_transition
+            from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition
             for record in controls:
                 control = Action.from_dict(record)
                 projected.actions.append(control)

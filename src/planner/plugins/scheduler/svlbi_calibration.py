@@ -9,7 +9,7 @@ import math
 
 from planner.domain import ScheduleCandidate, Violation
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
+from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options
 
 
 def calibration_targets(intent, window=None):

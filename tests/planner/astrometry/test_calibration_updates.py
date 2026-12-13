@@ -135,9 +135,9 @@ def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, s
 @pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
 def test_both_window_builders_honor_independent_stale_compactness(scenario_name):
     from tests.fixtures.interferometry import catalogue_demo_intent
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options as vlbi_options
+    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options as vlbi_options
     from tests.planner.spacecraft.test_calibration_planning import program
-    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options as sd_options
+    from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options as sd_options
 
     intent = program() if scenario_name == "spacecraft" else catalogue_demo_intent()
     key = "calibration" if scenario_name == "spacecraft" else "svlbi_calibration"

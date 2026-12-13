@@ -11,7 +11,7 @@ from planner.errors import PlannerError
 from planner.physics.antenna.antenna import initial_drive_state
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.antenna.antenna_counters import count_to_gds
-from planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
+from planner.plugins.scheduler.antenna.tracking import callbacks
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.antenna.antenna_state import antenna_state_at
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin

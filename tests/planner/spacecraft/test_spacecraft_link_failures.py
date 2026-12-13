@@ -9,7 +9,7 @@ from planner.plugins.twin.spacecraft.spacecraft_failures import apply_failures
 from planner.plugins.twin.spacecraft.spacecraft_failures import compile_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.science.spacecraft.spacecraft_masks import usable_intervals
-from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
 from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
 from tests.planner.spacecraft.test_spacecraft_data_failures import recording
 from tests.planner.spacecraft.test_spacecraft_data_failures import fault

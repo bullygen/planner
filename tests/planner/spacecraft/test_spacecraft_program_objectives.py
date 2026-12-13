@@ -11,7 +11,7 @@ from planner.plugins.science.spacecraft import spacecraft_programs as programs
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
 from planner.plugins.science.svlbi import VisibilityObservationEngine
-from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
+from planner.plugins.scheduler.spacecraft.program.labels import validate
 from tests.planner.spacecraft.test_single_dish_values import execution
 
 

@@ -85,7 +85,7 @@ def mode_violations(schedule):
             else:
                 expected = {key: mode[key] for key in ('bands', 'recording_streams', 'additional_power_w')}
                 if action.kind == 'calibration_scan' and schedule.scenario.config.get('svlbi_calibration'):
-                    from planner.plugins.scheduler.spacecraft.interferometry_calibration import receiver_contract
+                    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import receiver_contract
                     contract = receiver_contract(schedule.scenario.config['svlbi_calibration'].get(
                         'contracts', {}).get(action.target_id), name)
                     if contract is None:
@@ -102,7 +102,7 @@ def mode_violations(schedule):
 
 def configure_receiver_mode(intent, *, goal_ids, mode):
     """Configure only explicitly selected goals; create no service or calibration program."""
-    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+    from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
 
     if (not isinstance(goal_ids, list) or not goal_ids or any(not isinstance(key, str) for key in goal_ids)
             or len(set(goal_ids)) != len(goal_ids)):

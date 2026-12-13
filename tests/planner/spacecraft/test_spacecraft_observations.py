@@ -13,8 +13,8 @@ from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
 from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
-from planner.plugins.scheduler.spacecraft.spacecraft_predicates import GROUPS
-from planner.plugins.scheduler.spacecraft.spacecraft_predicates import validate_predicate_bindings
+from planner.plugins.scheduler.spacecraft.program.predicates import GROUPS
+from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
 
 
 def intent(count=1):

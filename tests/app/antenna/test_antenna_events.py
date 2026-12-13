@@ -30,7 +30,7 @@ def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):
 
 
 def test_public_operation_serialization_and_worker_registration(monkeypatch, tmp_path):
-    import planner.plugins.scheduler.antenna.antenna_callbacks as callbacks
+    import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     from aps_app.jobs.job_manager import JobManager
     from planner import MissionPlanner
     from planner.domain import ScheduleCandidate

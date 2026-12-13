@@ -41,7 +41,7 @@ class SpacecraftPreferenceProvider:
         # Другие hard-нарушения никогда не превращаются в мягкий штраф.
         if not any(v.kind != 'unassigned' for v in candidate.violations):
             callbacks = self.callbacks
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
             full = [(p.action, callbacks.origin_s + p.start * self.quantum_s, callbacks.goals[p.action].duration_s)
                     for p in candidate.placements if not p.omitted]
             records = [row for row in full if not callbacks.parallel or not auxiliary(callbacks.goals[row[0]])]

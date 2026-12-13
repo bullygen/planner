@@ -81,7 +81,7 @@ def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     ('duplicate', ('transmission-a', 'transmission-b'), 0.),
 ])
 def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, failed, expected_rate):
-    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+    from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
     plan = schedule()
     goals = paired_downlinks('transmission', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[2., 3.], bus_resource='bus', data_mode=mode)
@@ -113,7 +113,7 @@ def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
 
 
 def test_resource_prefix_does_not_change_auxiliary_duration_or_integrate_future():
-    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import paired_downlinks
+    from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
     plan = schedule()
     goal = paired_downlinks('long-link', start_s=0., end_s=6., ground_links=[{}, {}],
         group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[0., 0.], bus_resource='bus').get_items()[0]

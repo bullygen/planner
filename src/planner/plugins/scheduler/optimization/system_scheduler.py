@@ -22,9 +22,9 @@ from planner.domain.preferences import soft_preferences
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
-from planner.plugins.scheduler.formulas import install_formula_constraints, install_precedence
+from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, count_gds, measured_search
-from planner.plugins.scheduler.preferences import install_preferences
+from planner.plugins.scheduler.constraints.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
 
 
@@ -110,10 +110,10 @@ class SystemScheduler:
         'goal_references': '../../../domain/rules/goal_references.py',
         "precedence_contract": "../../../domain/precedence.py",
         "preference_contract": "../../../domain/preferences.py",
-        "native_formulas": "../formulas.py",
-        "native_preferences": "../preferences.py",
+        "native_formulas": "../constraints/formulas.py",
+        "native_preferences": "../constraints/preferences.py",
         "observation_conditions": "../../../domain/rules/observation_conditions.py",
-        "spacecraft_predicates": '../spacecraft/spacecraft_predicates.py',
+        "spacecraft_predicates": '../spacecraft/program/predicates.py',
         "system_twin": "../../twin/system.py",
         "projection": "../../experiment/system_runtime.py",
         "transfers": "../../experiment/data_transport/system_transfers.py",
@@ -215,7 +215,7 @@ class SystemScheduler:
             contact_starts[name] = (math.ceil(request['deadline_s'] / quantum) - 1) * quantum
             for name in request['observation_ids']:
                 deadlines[name] = min(deadlines.get(name, scene.horizon_s), request['deadline_s'])
-        from planner.plugins.scheduler.formulas import precedence_bounds
+        from planner.plugins.scheduler.constraints.formulas import precedence_bounds
         preparation = getattr(self.twin, 'preparation_limits', None)
         if preparation:
             starts, station_groups = preparation(scene, precedences)
@@ -287,7 +287,7 @@ class SystemScheduler:
             action.windows = windows_by_goal[goal.name]
             problem.add_action(action)
         install_formula_constraints(problem, formulas, goals, origin_s=0.0, quantum_s=quantum)
-        from planner.plugins.scheduler.preferences import SuitabilityTrace
+        from planner.plugins.scheduler.constraints.preferences import SuitabilityTrace
         trace = SuitabilityTrace(problem.horizon, 0.0, quantum)
         install_preferences(problem, preferences, goals, origin_s=0.0, quantum_s=quantum, trace=trace)
         indices = {goal.name: index for index, goal in enumerate(goals)}

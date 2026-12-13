@@ -129,7 +129,7 @@ def application_plugin():
     from planner.plugins.scheduler.antenna.antenna_routines import AntennaScanRoutine
     from planner.plugins.scheduler.antenna.antenna_tasks import TASKS as ANTENNA
     from planner.plugins.scheduler.planning_metrics import schedule_metrics
-    from planner.plugins.scheduler.spacecraft.spacecraft_routines import SoapActionRoutine
+    from planner.plugins.scheduler.spacecraft.dynamics.routines import SoapActionRoutine
     from planner.plugins.scheduler.spacecraft.spacecraft_tasks import TASKS as SPACECRAFT
     from planner.plugins.science.astrometry.antenna_quality_task import AntennaQuality
     from planner.plugins.science.astrometry.antenna_views import provide_plot

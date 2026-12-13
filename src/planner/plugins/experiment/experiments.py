@@ -8,16 +8,12 @@ import json
 import math
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
-
-from jsonschema import Draft202012Validator
-from referencing import Registry
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
 from planner.plugins.parameters import ParameterRegistry
+from planner.ports.schema import finite_number, packaged_validator, validate_science_data
 from planner.storage.local_project_store import digest, json_bytes
 
 PROTOCOL_FORMAT = "experiment-protocol-1.0"
@@ -26,23 +22,8 @@ SCOPES = ("structural", "model_feasible", "SOAP_dynamic", "science_evaluated")
 SPLITS = ("train", "validation", "test", "ood_test", "hidden_benchmark")
 
 
-@lru_cache(maxsize=1)
-def _schema():
-    """Схема поставляется с плагином и не загружается из сети."""
-    result = json.loads(Path(__file__).with_name(PROTOCOL_FORMAT + ".schema.json").read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(result)
-    return result
-
-
 def protocol_schema():
-    return deepcopy(_schema())
-
-
-def _finite(value):
-    try:
-        return type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        return False
+    return deepcopy(packaged_validator(__package__, PROTOCOL_FORMAT).schema)
 
 
 @dataclass(frozen=True)
@@ -77,15 +58,9 @@ def _validated(data):
         raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Нужен JSON объект протокола")
     value = deepcopy(data)
     expected_hash = value.pop("protocol_hash", None)
-    try:
-        for _ in json.JSONEncoder(allow_nan=False).iterencode(value):
-            pass
-        error = next(Draft202012Validator(_schema(), registry=Registry()).iter_errors(value), None)
-    except (TypeError, ValueError, OverflowError, RecursionError) as error:
-        raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Протокол должен быть конечными JSON данными") from error
-    if error is not None:
-        raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Протокол не соответствует схеме",
-                           path=list(error.absolute_path), reason=error.message)
+    validate_science_data(value, packaged_validator(__package__, PROTOCOL_FORMAT),
+        code="EXPERIMENT_PROTOCOL_INVALID", invalid_json="Протокол должен быть конечными JSON данными",
+        invalid_schema="Протокол не соответствует схеме")
     if type(value["revision"]) is not int:
         raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "revision должна быть целым числом")
     methods = [item["method_id"] for item in value["methods"]]
@@ -98,7 +73,7 @@ def _validated(data):
     value["metrics"] = [metric.to_dict() for metric in metrics]
     metric_map = {metric.metric_id: metric for metric in metrics}
     for rule in value["fidelity_policy"]["promotion_rules"]:
-        if rule["metric_id"] not in metric_map or not _finite(rule["threshold"]):
+        if rule["metric_id"] not in metric_map or not finite_number(rule["threshold"]):
             raise PlannerError("EXPERIMENT_FIDELITY_INVALID", "Неизвестная метрика или порог уточнения")
         convert_value(rule["threshold"], rule["unit"], metric_map[rule["metric_id"]].unit, field=rule["metric_id"])
     for key, record in value["parameter_registry"].items():
@@ -139,12 +114,12 @@ def _validated(data):
         raise PlannerError("EXPERIMENT_UNCERTAINTY_INVALID", "Повтор stratum_id")
     probabilities = [row["probability"] for row in strata]
     if any(p is not None for p in probabilities) and (
-            any(not _finite(p) or not 0 <= p <= 1 for p in probabilities)
+            any(not finite_number(p) or not 0 <= p <= 1 for p in probabilities)
             or not math.isclose(math.fsum(probabilities), 1., rel_tol=0., abs_tol=1e-12)
             or any(not isinstance(row["source_ref"], str) or not row["source_ref"].strip() for row in strata)):
         raise PlannerError("EXPERIMENT_UNCERTAINTY_INVALID", "Вероятностная модель требует полной PMF и её источников")
     for interval in value["uncertainty"]["parameter_intervals"]:
-        if not all(_finite(interval[key]) for key in ("lower", "upper")) or interval["lower"] > interval["upper"]:
+        if not all(finite_number(interval[key]) for key in ("lower", "upper")) or interval["lower"] > interval["upper"]:
             raise PlannerError("EXPERIMENT_UNCERTAINTY_INVALID", "Неверный интервал параметра")
         registry = value["parameter_registry"].get(interval["registry_id"])
         if registry is None:
@@ -154,7 +129,7 @@ def _validated(data):
         convert_value(interval["upper"], interval["unit"], record.unit, field=record.parameter_id)
     budget = value["compute_budget"]
     for key, number in budget.items():
-        if not _finite(number):
+        if not finite_number(number):
             raise PlannerError("EXPERIMENT_BUDGET_INVALID", "Нужен конечный бюджет", field=key)
         if key not in ("wall_time_s", "cpu_time_s") and type(number) is not int:
             raise PlannerError("EXPERIMENT_BUDGET_INVALID", "Ресурсный счётчик должен быть целым", field=key)

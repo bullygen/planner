@@ -84,8 +84,8 @@ def test_snapshot_rejects_changed_or_old_physical_trace(monkeypatch):
 def test_l2_advances_window_state_with_tracking_velocity(monkeypatch):
     import gds
     from types import SimpleNamespace
-    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
@@ -105,8 +105,8 @@ def test_l2_advances_window_state_with_tracking_velocity(monkeypatch):
 
 
 def test_initial_path_survives_l2_l3_and_snapshots_without_charging_new_plan(monkeypatch):
-    from planner.plugins.scheduler.antenna.antenna_callbacks import GDS_STATE_WIDTH
-    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.tracking.callbacks import GDS_STATE_WIDTH
+    from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from planner.plugins.outer.antenna.minimum_slew import MinimumSlew
     plan = checked_plan(monkeypatch, cumulative_slew_deg=700.)

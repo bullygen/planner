@@ -249,7 +249,7 @@ class VisibilityObservationEngine:
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', "observation_masks": 'spacecraft/spacecraft_masks.py',
                             'interval_coverage': '../../physics/data_transport/coverage.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/spacecraft_programs.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
                             'delay_input': 'astrometry/ariadna_cfx.py', 'delay_api': 'astrometry/ariadna.py',
                             'orbit_input': 'spacecraft/ariadna_orbit.py', 'orbit_sampling': '../../physics/astrometry/ariadna_sampling.py',
                             'records': 'svlbi_records.py', 'record_schema': 'schemas/svlbi-observation-1.0.json',
@@ -258,7 +258,7 @@ class VisibilityObservationEngine:
                             'ariadna_inputs': 'astrometry/ariadna_inputs.py', 'scan_sequence': '../scheduler/spacecraft/observation_sequence.py',
                             'receiver_modes': '../twin/spacecraft/receiver_modes.py',
                             'calibration_catalogue': '../../physics/astrometry/calibration.py',
-                            'calibration_contract': '../scheduler/spacecraft/interferometry_calibration.py',
+                            'calibration_contract': '../scheduler/spacecraft/calibrations/interferometry.py',
                             "station_availability": '../twin/spacecraft/spacecraft_links.py',
                             "ground_geometry": '../../physics/antenna/antenna.py', "horizon_mask": '../../physics/antenna/antenna_horizon.py'}
 
@@ -282,7 +282,7 @@ class VisibilityObservationEngine:
 
     def generate(self, execution, seed=42):
         """Создать thermal/covariance noise; duty gaps и неуспешные scans не дают uv samples."""
-        from planner.plugins.scheduler.spacecraft.spacecraft_programs import validate
+        from planner.plugins.scheduler.spacecraft.program.labels import validate
         validate(execution.schedule.scenario, execution.schedule.goals.get_items())
         scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
         from planner.plugins.science.astrometry.ground_array import validate_ground_array
@@ -344,7 +344,7 @@ class VisibilityScienceEngine:
 
     SCENARIOS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'svlbi_units.py', 'label_sources': 'label_sources.py',
-                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/spacecraft_programs.py',
+                            'program_completion': 'spacecraft/spacecraft_programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
                             'image_fidelity': 'svlbi_image_metrics.py',
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py'}

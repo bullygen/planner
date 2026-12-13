@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import gds
 
 from planner.domain import ObservationGoal, TimeWindow
-from planner.plugins.scheduler.antenna import antenna_callbacks as callbacks
+from planner.plugins.scheduler.antenna.tracking import callbacks
 
 
 def test_window_prefilter_does_not_call_geometry_outside_and_keeps_edges(monkeypatch):

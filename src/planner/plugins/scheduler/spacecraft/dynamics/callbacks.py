@@ -49,7 +49,7 @@ class SpacecraftCallbacks:
                  constraint_goals=None, parallel=False, forecast_end_s=None):
         self.scenario, self.goals = scenario, goals
         self.constraint_goals = goals if constraint_goals is None else constraint_goals
-        from planner.plugins.scheduler.spacecraft.preference_contract import validate
+        from planner.plugins.scheduler.spacecraft.scoring.contract import validate
         self.preference_policy = validate(scenario, self.constraint_goals)
         self.origin_s, self.prefix = origin_s, prefix
         self.parallel = parallel
@@ -184,7 +184,7 @@ class SpacecraftCallbacks:
         actions = [a.clone() for a in self.prefix.actions] if self.prefix else []
         goals = self.prefix.goals.clone() if self.prefix else Goals(name="prefix-goals")
         if self.parallel:
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
             # Полный duration/clock контракт остаётся неизменным. L3 получает
             # только уже начавшиеся действия и считает их до horizon_s.
             records.extend(record for record in placements if record[1] < horizon_s and auxiliary(self.goals[record[0]]))
@@ -215,7 +215,7 @@ class SpacecraftCallbacks:
             for saved in suffix:
                 actions.append(saved.clone())
                 goals.add(original_goals[saved.goal_id])
-        from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
+        from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
         for hold in idle_hold_actions(actions, self.scenario.config, start_s=self.origin_s, end_s=horizon_s):
             actions.append(hold)
             goals.add(goal_for_transition(hold))
@@ -224,7 +224,7 @@ class SpacecraftCallbacks:
         if scenario.config.get('constraints'):
             from planner.domain.formula_constraints import project_snapshot_constraints
             if scenario.scenario == 'spacecraft':
-                from planner.plugins.scheduler.spacecraft.spacecraft_predicates import retain_predicate_context
+                from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
                 retain_predicate_context(scenario, self.constraint_goals)
             scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], {a.goal_id for a in actions})
         names = {a.name for a in actions}
@@ -285,7 +285,7 @@ class SpacecraftCallbacks:
                 answer["violation_details"] = [v.to_dict() for v in [*result.feedback.violations, *data_errors]]
                 answer["schedule"] = checked.to_dict()
             if self.preference_policy is not None:
-                from planner.plugins.scheduler.spacecraft.spacecraft_preference_metrics import summarize
+                from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
                 answer['preference_metrics'] = summarize(result, self.constraint_goals, self.preference_policy,
                     origin_s=self.origin_s, locked_actions=self.scenario.config.get('locked_actions', []))
         self.assert_model_unchanged()
@@ -314,7 +314,7 @@ class SpacecraftCallbacks:
         context = tuple(request.context) if self.parallel else ()
         body = []
         if self.parallel:
-            from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
             body = [record for record in self._placements(context) if not auxiliary(self.goals[record[0]])]
             if auxiliary(goal):
                 if body:
@@ -483,8 +483,8 @@ class SpacecraftCallbacks:
 
 def complete_projected_pointing(local, twin):
     """Measure turns in execution order while preserving the joint science and contact times."""
-    from planner.plugins.scheduler.spacecraft.spacecraft_controls import idle_hold_actions
-    from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+    from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
+    from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
 
     goals = local.goals.get_items()
     indices = {g.name: i for i, g in enumerate(goals)}
@@ -542,7 +542,7 @@ def install_callbacks(problem, scenario, goals, twin=None, *, origin_s=0., prefi
         end = max((w.end_s for w in goal.windows), default=callbacks.forecast_end_s)
         callbacks.latest_exposure_start_s[goal.name] = min(end, callbacks.forecast_end_s) - goal.duration_s
     if parallel or not callbacks.grid and any(goal.parameters.get('target_quaternion_wxyz') is not None for goal in goals):
-        from planner.plugins.scheduler.spacecraft.spacecraft_parallel import install_context
+        from planner.plugins.scheduler.spacecraft.program.parallel import install_context
         install_context(problem, goals, origin_s=origin_s, quantum_s=problem.slot_seconds)
 
     def bounded(provider):

@@ -8,7 +8,7 @@ from planner.errors import PlannerError
 from planner.plugins.outer.windows import allocate_windows
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.mission import refine_next_window
-from planner.plugins.scheduler.spacecraft.spacecraft_controls import control_target
+from planner.plugins.scheduler.spacecraft.dynamics.controls import control_target
 
 
 def session_hierarchy(schedule, windows):

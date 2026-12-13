@@ -10,7 +10,7 @@ from planner.domain.hierarchy import configuration_hash
 from planner.domain.plans import edit_schedule, require_checked
 from planner.errors import PlannerError
 from planner.physics.astrometry.calibration import calibration_time
-from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_options
+from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine

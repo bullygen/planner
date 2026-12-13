@@ -14,7 +14,7 @@ from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 from planner.plugins.scheduler.svlbi_calibration import calibration_targets
 from planner.plugins.science.svlbi import VisibilityObservationEngine
 from tests.fixtures.interferometry import catalogue_demo_intent
-from planner.plugins.scheduler.spacecraft.interferometry_calibration import calibration_options
+from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options
 
 
 class TwinFixture:
@@ -56,7 +56,7 @@ def test_calibrator_catalogue_needs_no_proposed_scan_windows():
 
 
 def test_selected_calibration_recomputes_recording_bus_demand():
-    from planner.plugins.scheduler.spacecraft.spacecraft_downlink import apply_recording_bus
+    from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
     from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')

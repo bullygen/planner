@@ -148,8 +148,8 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
 def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, scenario_name):
     from tests.fixtures.spacecraft import demo_intent as sd
     from tests.fixtures.interferometry import demo_intent as vlbi
-    from planner.plugins.scheduler.spacecraft.spacecraft_calibration import calibration_sources
-    from planner.plugins.scheduler.spacecraft.interferometry_calibration import catalogue as vlbi_catalogue
+    from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_sources
+    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import catalogue as vlbi_catalogue
     catalogue, snapshot = inputs
     updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     intent = (sd if scenario_name == 'spacecraft' else vlbi)()

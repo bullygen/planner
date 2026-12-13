@@ -67,7 +67,7 @@ scientific_value, priority, urgency независимы; partial science явн
             params.update(soap={"kind": "scan", "velocity_rad_s": deepcopy(contract["velocity_rad_s"])},
                           attitude_trajectory=deepcopy(contract["attitude_trajectory"]),
                           max_angular_rate_rad_s=deepcopy(contract["max_angular_rate_rad_s"]))
-        from planner.plugins.scheduler.spacecraft.spacecraft_predicates import predicate_groups
+        from planner.plugins.scheduler.spacecraft.program.predicates import predicate_groups
         params['predicates'] = predicate_groups(contract.get('predicates', {}))
         for flag in ('flag_is_slew_needed', 'flag_is_calibration_needed'):
             if flag in contract:

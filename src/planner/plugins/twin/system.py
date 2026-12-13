@@ -31,14 +31,14 @@ class SystemTwin:
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/system_runtime.py",
         'ground_drive_limits': '../experiment/antenna/system_transfers.py',
         'spacecraft_pointing': 'spacecraft/spacecraft_transition.py',
-        'spacecraft_duration': '../scheduler/spacecraft/spacecraft_callbacks.py',
+        'spacecraft_duration': '../scheduler/spacecraft/dynamics/callbacks.py',
         'checker': '../scheduler/checker.py',
         'formulas': '../../domain/formula_constraints.py',
         'expressions': '../../domain/rules/expressions.py',
         'precedence_contract': '../../domain/precedence.py',
         'preference_contract': '../../domain/preferences.py',
         'observation_conditions': '../../domain/rules/observation_conditions.py',
-        'spacecraft_predicates': '../scheduler/spacecraft/spacecraft_predicates.py',
+        'spacecraft_predicates': '../scheduler/spacecraft/program/predicates.py',
         'transfers': '../experiment/data_transport/system_transfers.py',
         'receiver_admission': '../experiment/data_transport/reception.py',
         'delivery_receipt': '../science/spacecraft/spacecraft_delivery.py',
@@ -103,8 +103,8 @@ class SystemTwin:
         from planner.plugins.experiment.antenna.system_transfers import station_limits
         import gds
         from types import SimpleNamespace
-        from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import SpacecraftCallbacks
-        from planner.plugins.scheduler.spacecraft.spacecraft_parallel import auxiliary
+        from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
+        from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary
 
         dependencies = [(rule['expression']['before'], rule['expression']['after']) for rule in precedences]
         lower, station_groups = {}, []
@@ -187,7 +187,7 @@ class SystemTwin:
             transition = local.scenario.config.get("transition")
             if (checked.status == "FEASIBLE" and local.scenario.scenario == "spacecraft"
                     and isinstance(transition, dict) and "duration_grid_s" not in transition):
-                from planner.plugins.scheduler.spacecraft.spacecraft_callbacks import complete_projected_pointing
+                from planner.plugins.scheduler.spacecraft.dynamics.callbacks import complete_projected_pointing
                 controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.scenario))
                 if error is not None:
                     checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]

@@ -10,7 +10,7 @@ from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.plugins.scheduler.spacecraft.spacecraft_predicates import GROUPS, predicate_groups, validate_predicate_bindings
+from planner.plugins.scheduler.spacecraft.program.predicates import GROUPS, predicate_groups, validate_predicate_bindings
 
 OBSERVATION_KINDS = {'point', 'scan_bkna', 'scan_spacecraft', 'spectral_survey',
                      'calibration', 'science_scan', 'calibration_scan'}

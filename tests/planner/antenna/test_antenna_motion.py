@@ -106,8 +106,8 @@ def test_l2_callback_preserves_velocity_from_gds_state(monkeypatch):
     from types import SimpleNamespace
     import gds
     import planner.physics.antenna.antenna as antenna
-    from planner.plugins.scheduler.antenna.antenna_callbacks import install_callbacks
-    from planner.plugins.scheduler.antenna.antenna_callbacks import scheduler_state_vector
+    from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
+    from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
     class Providers:
         def set_duration_provider(self, callback, *args): self.operation = callback
         def set_transition_provider(self, callback, *args): self.transition = callback
