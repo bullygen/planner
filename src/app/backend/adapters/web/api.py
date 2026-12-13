@@ -31,19 +31,15 @@ MAX_UPLOAD_BYTES = 32 * 1024**2
 
 
 def operation_value(response):
-    """Перевести публичный MSB Response в HTTP отказ, не теряя доменный код.
-
-MSB 3.3.0 сохраняет error/error_type, но не structured details произвольного
-PlannerError. Facade с raise_on_error=True превращает его в HandlerError.
-Читаем Response непосредственно; неизвестная внутренняя ошибка не раскрывает
-traceback/пути и не маскируется под ошибку пользовательской конфигурации.
-"""
+    """Восстановить код из ответа MSB. Остальные подробности исключения недоступны."""
     if response.ok:
         return response.value
     error_type = response.error_type
     if error_type == "PlannerError":
         code, separator, message = response.error.partition(": ")
         if separator and re.fullmatch(r"(?:[0-9]{4}_)?[A-Z][A-Z0-9_]{1,100}", code):
+            if code == "0000_EXTERNAL_ERROR" and (source := re.match(r"\[([A-Za-z0-9_.-]{1,100})\] ", message)):
+                raise PlannerError(code, message[source.end():], source_code=source[1], structured_details_available=False)
             raise PlannerError(code, message, structured_details_available=False)
     # Имена wire-ошибок сопоставляются только с публичным экспортом закреплённого MSB.
     named = getattr(msb_arch, error_type, None) if error_type in msb_arch.__all__ else None

@@ -398,6 +398,9 @@ def check_examples(paths, root=ROOT):
 
 def main(book=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    if book == 'planner':
+        parser.add_argument('--update-errors', action='store_true', help='Присвоить номера новым именам из ERRORS.md')
+        parser.add_argument('--errors-base', metavar='REF', help='Сверить старые номера с коммитом или тегом Git')
     parser.add_argument('--update-tutorials', action='store_true')
     parser.add_argument('--katex-module', type=Path, help='Путь к локальному пакету KaTeX для проверки формул через Node')
     parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
@@ -409,6 +412,12 @@ def main(book=None):
     if args.update_tutorials:
         (ROOT / 'docs/planner/TUTORIALS.md').write_text(tutorial_index())
     print(check(book=book))
+    if book == 'planner':
+        from scripts.checks.error_catalogue import baseline_codes, synchronize
+        from scripts.checks.error_sources import check_sources
+        codes = synchronize(ROOT, update=args.update_errors, baseline=baseline_codes(ROOT, args.errors_base),
+                            check_sources=check_sources)
+        print('Проверено кодов ошибок:', len(codes))
     if args.katex_module is not None:
         print('Проверка KaTeX:', check_katex(args.katex_module, book=book))
     if args.examples:

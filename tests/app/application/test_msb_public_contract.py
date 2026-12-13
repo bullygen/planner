@@ -34,6 +34,14 @@ def test_response_value_and_domain_error_code_keep_the_public_contract():
         operation_value(Response(error='RESOURCE_UNAVAILABLE: Нет ресурса', error_type='PlannerError'))
     assert captured.value.code == '1054_RESOURCE_UNAVAILABLE'
     assert captured.value.details == {'structured_details_available': False}
+    for symbol in ('VENDOR.DATA_MISSING', '9876_FUTURE_PROVIDER_ERROR'):
+        original = PlannerError(symbol, 'Нет данных прибора')
+        with pytest.raises(PlannerError) as transported:
+            operation_value(Response(error=str(original), error_type='PlannerError'))
+        assert transported.value.message == original.message
+        assert transported.value.code == original.code
+        assert transported.value.details == {**original.details, 'structured_details_available': False}
+        assert str(transported.value) == str(original)
 
 
 def test_invalid_entity_via_http_does_not_mutate_project(tmp_path):

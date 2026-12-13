@@ -35,6 +35,19 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
     assert foreign.to_dict()['code'] == '0000_EXTERNAL_ERROR'
     assert foreign.details['source_code'] == 'INSTRUMENT_VENDOR'
     assert 'INSTRUMENT_VENDOR' in str(foreign)
+    from planner.client import RemoteError, RemotePlanner
+    from types import SimpleNamespace
+
+    for symbol in ('INSTRUMENT_VENDOR', '9876_FUTURE_PROVIDER_ERROR'):
+        reply = SimpleNamespace(status_code=400, json=lambda: {'code': symbol, 'message': 'Ошибка внешней модели'})
+        with pytest.raises(RemoteError) as remote:
+            RemotePlanner._response(reply)
+        assert remote.value.code == PlannerError(symbol, '').code
+        assert remote.value.details['response']['code'] == symbol
+    with pytest.raises(RemoteError) as remote:
+        RemotePlanner._response(SimpleNamespace(status_code=400, json=foreign.to_dict))
+    assert remote.value.details['source_code'] == 'INSTRUMENT_VENDOR'
+    assert remote.value.details['response'] == foreign.to_dict()
 
     from planner.plugins.twin.spacecraft.soap_adapter.adapter import soap_issue
     native = {'severity': 'error', 'code': '01', 'message': '#01 No json file found with name: x',
@@ -52,42 +65,78 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
         issue = soap_issue(native_issue.to_dict()).to_dict()
         assert (issue['code'], issue['source_code']) == (public, raw)
 
-    catalogue = json.loads(files('planner').joinpath('error_codes.json').read_text())
-    assert len({key[:4] for key in catalogue}) == len({key[5:] for key in catalogue}) == len(catalogue)
-    reference = (Path(__file__).resolve().parents[3] / 'docs/planner/architecture/ERRORS.md').read_text()
-    documented = re.findall(r'^\| `([0-9]{4}_[A-Z0-9_]+)` \| (.+?) \|$', reference, re.MULTILINE)
-    assert {key for key, explanation in documented if explanation} == set(catalogue)
 
-
-def test_current_diagnostic_emitters_use_registered_names():
-    import ast
+def test_current_diagnostic_emitters_use_registered_names(tmp_path):
+    import pytest
+    from scripts.checks.error_catalogue import baseline_codes, synchronize
+    from scripts.checks.error_sources import check_sources
 
     root = Path(__file__).resolve().parents[3]
-    directories = ('src/planner', 'src/app/backend', 'external/spacecraft/soap_adapter/src',
-                   'external/learning/decision_transformer', 'tutorials')
     catalogue = json.loads(files('planner').joinpath('error_codes.json').read_text())
-    registered = {*catalogue, *(key[5:] for key in catalogue)}
-    missing = []
-    for directory in directories:
-        for path in (root / directory).rglob('*.py'):
-            if 'build' in path.relative_to(root).parts:
-                continue
-            for node in ast.walk(ast.parse(path.read_text())):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                    prefix = re.match(r'^((?:[0-9]{4}_)?[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+):(?:\s|$)', node.value)
-                    if prefix and prefix[1] not in catalogue:
-                        missing.append((str(path.relative_to(root)), node.lineno, prefix[1]))
-                if isinstance(node, ast.Call):
-                    fields = [kw.value for kw in node.keywords if kw.arg in ('code', 'error_code', 'reason_code')]
-                    if isinstance(node.func, ast.Name) and node.func.id in ('PlannerError', 'RemoteError', 'SoapAdapterError', 'make_issue'):
-                        fields.extend(node.args[:1])
-                elif isinstance(node, ast.Dict):
-                    fields = [value for key, value in zip(node.keys, node.values)
-                              if isinstance(key, ast.Constant) and key.value in ('code', 'error_code', 'reason_code')]
-                else:
-                    continue
-                for field in fields:
-                    if isinstance(field, ast.Constant) and isinstance(field.value, str):
-                        if re.fullmatch(r'(?:[0-9]{4}_)?[A-Z][A-Z0-9_]*', field.value) and field.value not in registered:
-                            missing.append((str(path.relative_to(root)), field.lineno, field.value))
-    assert not missing, missing
+    assert catalogue == synchronize(root, baseline=baseline_codes(root), check_sources=check_sources)
+
+    source = tmp_path / 'src/planner/example.py'
+    source.parent.mkdir(parents=True)
+    source.write_text("""PlannerError('INPUT_INVALID' if valid else 'UNKNOWN_EXAMPLE', 'Ошибка')
+reply = {'code': 'INPUT_INVALID'}
+error_code('SECOND_EXAMPLE')
+check_cycles(graph, 'NEW_CYCLE', 'Есть цикл')
+reply = {'code': '511_INPUT_INVALID'}
+""")
+    with pytest.raises(ValueError) as rejected:
+        check_sources(tmp_path, catalogue)
+    for problem in ['1: UNKNOWN_EXAMPLE', '2: INPUT_INVALID', '3: SECOND_EXAMPLE', '4: NEW_CYCLE',
+                    '5: 511_INPUT_INVALID']:
+        assert 'src/planner/example.py:' + problem in str(rejected.value)
+    source.write_text("reply = {'code': error_code('INPUT_INVALID')}\n")
+    check_sources(tmp_path, catalogue)
+
+
+def test_error_numbers_append_in_name_order_and_invalid_edits_leave_files_intact(tmp_path):
+    import pytest
+    from scripts.checks.error_catalogue import synchronize
+
+    registry = tmp_path / 'src/planner/error_codes.json'
+    guide = tmp_path / 'docs/planner/architecture/ERRORS.md'
+    registry.parent.mkdir(parents=True)
+    guide.parent.mkdir(parents=True)
+    original = ['0000_EXTERNAL_ERROR', '0013_INPUT_INVALID']
+    known = ['| `0000_EXTERNAL_ERROR` | Внешний отказ. Проверьте модель. |',
+             '| `0013_INPUT_INVALID` | Ошибка входа. Укажите длительность. |']
+    additions = ['| `TIME_INVALID` | Недопустимое время. Задайте начало после эпохи. |',
+                 '| `BEAM_EMPTY` | Нет луча. Задайте диаграмму. |']
+    def write(keys, rows):
+        registry.write_text(json.dumps(keys))
+        guide.write_text('# Коды\n\n' + '\n'.join(rows) + '\n')
+    def state():
+        return registry.read_bytes(), guide.read_bytes()
+
+    for order in (additions, additions[::-1]):
+        write(original, known + order)
+        pending = state()
+        with pytest.raises(ValueError, match='update-errors'):
+            synchronize(tmp_path)
+        assert state() == pending
+        expected = original + ['0014_BEAM_EMPTY', '0015_TIME_INVALID']
+        assert synchronize(tmp_path, update=True, baseline=original) == expected
+        assert json.loads(registry.read_bytes()) == expected
+        assert all(('`' + key + '`') in guide.read_text() for key in expected)
+        saved = state()
+        assert synchronize(tmp_path, update=True) == synchronize(tmp_path) == expected
+        assert state() == saved
+
+    for keys, rows in [
+        (original, known + [known[0]]),
+        (original, known + ['| `BEAM_EMPTY` |    |']),
+        (original, known + ['| `001_BAD_NUMBER` | Неверное значение. Исправьте длину. |']),
+        (original, known[:1]),
+        (original, known[:1] + [known[1].replace('0013', '0003')]),
+        (original, known + [additions[0].replace('TIME_INVALID', '0014_TIME_INVALID')]),
+        (original[:1] + ['0012_INPUT_INVALID'], [known[0],known[1].replace('0013','0012')]),
+        (original + ['9999_LAST'], known + ['| `9999_LAST` | Занят последний номер. |'] + additions),
+    ]:
+        write(keys, rows)
+        before = state()
+        with pytest.raises(ValueError):
+            synchronize(tmp_path, update=True, baseline=original)
+        assert state() == before

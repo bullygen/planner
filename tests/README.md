@@ -1,5 +1,18 @@
 # Проверки planner и app
 
+## Коды ошибок
+
+Добавьте в [справочник](../docs/planner/architecture/ERRORS.md) строку с именем без номера. Поместите её по алфавиту. Объясните причину и действие оператора. В Python передайте имя в `PlannerError` или `error_code`. Выполните в корне проекта
+
+```bash
+python3 scripts/local_check.py -- python3 scripts/planner/check_documentation.py --update-errors
+python3 scripts/local_check.py -- python3 scripts/planner/check_documentation.py
+```
+
+Первая команда выдаёт новым именам номера после последнего занятого. Она обновляет таблицу и `src/planner/error_codes.json`. Вторая только проверяет. По умолчанию в Git обе команды сверяют прежние номера с `HEAD`. Для сравнения с выпуском добавьте `--errors-base` и тег выпуска, в котором уже есть реестр. Сохраните изменения обоих файлов вместе с кодом и тестом отказа.
+
+## Запуск тестов
+
 В `tests/planner` проверяют физику, модели, `MissionPlanner`, операции, хранение, воспроизведение расчётов и установленные расширения. В `tests/app` проверяют очередь, HTTP, права, установку и интерфейс приложения.
 
 Подготовьте отдельную среду для каждого компонента. [Среда planner](../docs/planner/deployment/TESTING.md), [среда app](../docs/app/deployment/TESTING.md)

@@ -23,8 +23,9 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
         assert value['content'].encode() == original
         assert value['sha256'] == hashlib.sha256(original).hexdigest()
         assert value['execution_status'] == 'NOT_EXECUTED'
-    manual = book.read('docs/planner/architecture/API.md')
-    assert manual['content'].encode() == Path(manual['id']).read_bytes()
+    for chapter in ('API', 'ERRORS'):
+        manual = book.read(f'docs/planner/architecture/{chapter}.md')
+        assert manual['content'].encode() == Path(manual['id']).read_bytes()
     assert book.read('docs/planner/TUTORIALS.md')['links']['../../tutorials/antenna/01_hierarchy.py']['id'] == 'tutorials/antenna/01_hierarchy.py'
     assert not any(key.startswith(('docs/agents/', '.codex/agents/'))
                    or '/sources/project/' in key or key.endswith('PROGRESS.md') for key in book.entries)

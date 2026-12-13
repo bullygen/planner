@@ -276,8 +276,11 @@ class RemotePlanner:
         if not isinstance(value, dict):
             raise RemoteError('REMOTE_RESPONSE_INVALID', 'Ожидался JSON object', request_key=request_key)
         if not 200 <= response.status_code < 300:
-            raise RemoteError(value.get('code', '1003_REMOTE_HTTP_ERROR'), value.get('message', 'Сервер отклонил запрос'),
-                              status_code=response.status_code, response=value, request_key=request_key)
+            code = value.get('code', '1003_REMOTE_HTTP_ERROR')
+            details = dict(status_code=response.status_code, response=value, request_key=request_key)
+            if code == '0000_EXTERNAL_ERROR' and isinstance(value.get('details'), dict) and 'source_code' in value['details']:
+                details['source_code'] = value['details']['source_code']
+            raise RemoteError(code, value.get('message', 'Сервер отклонил запрос'), **details)
         return value
 
     def upload_file(self, path, *, filename=None, replace=None, media_type='application/octet-stream'):

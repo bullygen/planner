@@ -1,0 +1,117 @@
+"""Check APS diagnostics without importing the application or its scientific providers."""
+import ast
+from itertools import product
+from pathlib import Path
+import re
+
+
+_SOAP = 'external/spacecraft/soap_adapter/src'
+_PYTHON = ('src/planner', 'src/app/backend', _SOAP, 'external/learning/decision_transformer', 'tutorials')
+_CODES = {'code', 'error_code', 'reason_code', 'error'}
+_NUMBERED = r'[0-9]{4}_[A-Z][A-Z0-9_]*'
+_TOKEN = re.compile(rf'({_NUMBERED}(?=$|:\s|:$)|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=:\s|:$))')
+_SYMBOL = re.compile(r'(?:[0-9]+_)?[A-Z][A-Z0-9_]*')
+
+# Finite substitutions at the error_code call sites. Do not register runtime provider names.
+_VALUES = {
+    'scope': ('POOL', 'PROJECT', 'USER'),
+    "report['status']": ('NOT_DELIVERED', 'UNKNOWN', 'LATE'),
+    'name.upper()': ('ENERGY', 'STORAGE'),
+    'result.status.value': ('INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'),
+}
+
+
+def _names(node, *, part=False):
+    if isinstance(node, ast.IfExp):
+        yield from _names(node.body, part=part)
+        yield from _names(node.orelse, part=part)
+    elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+        yield node.lineno, node.value
+    elif isinstance(node, ast.JoinedStr) or isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        terms = node.values if isinstance(node, ast.JoinedStr) else (node.left, node.right)
+        for parts in product(*(_names(term, part=True) for term in terms)):
+            yield node.lineno, ''.join(s for _, s in parts)
+    elif isinstance(node, ast.FormattedValue):
+        yield from _names(node.value, part=True)
+    elif part:
+        for value in _VALUES.get(ast.unparse(node), ()):
+            yield node.lineno, value
+
+
+def _python(path):
+    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'), filename=str(path))):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            token = _TOKEN.match(node.value)
+            if token:
+                yield node.lineno, token[1], True
+        if isinstance(node, ast.Call):
+            function = getattr(node.func, 'id', None) or getattr(node.func, 'attr', None)
+            direct = function not in {'PlannerError', 'RemoteError', 'validate_science_data', 'error_code', 'check_cycles'}
+            fields = [kw.value for kw in node.keywords if kw.arg in _CODES]
+            if function in {'PlannerError', 'RemoteError', 'error_code', 'SoapAdapterError', 'make_issue',
+                            '_issue', 'OutsideDomain', 'fail', 'fallback'}:
+                fields.extend(node.args[:1])
+            elif function == 'check_cycles':
+                fields.extend(node.args[1:2])
+        elif isinstance(node, ast.Dict):
+            direct = True
+            fields = [v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value in _CODES]
+        else:
+            continue
+        for field in fields:
+            for line, name in _names(field):
+                if _SYMBOL.fullmatch(name):
+                    yield line, name, direct
+
+
+def _soap(path):
+    for line, text in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        match = re.match(r'^\|\s*([^|]+?)\s*\|\s*`', text)
+        if not match or match[1] in ('—', '-'):
+            continue
+        # Same transformation as planner.plugins.twin.spacecraft.soap_adapter.adapter.soap_issue.
+        name = match[1]
+        if name[0].isdigit() and not re.fullmatch(_NUMBERED, name):
+            template = re.sub(r'\[[^]]+\]', '_ITEM_', name.upper())
+            name = 'SOAP_NATIVE_' + re.sub(r'[^A-Z0-9]+', '_', template).strip('_')
+        yield line, name, False
+
+
+def _client(path):
+    # APS receipts only. Node's error.code and the job status use different namespaces.
+    text = path.read_text(encoding='utf-8')
+    pattern = r"\b(?:errorName|error\.body\.code[^\n;]*?)\s*[!=]==?\s*['\"]([A-Z][A-Z0-9_]+)['\"]"
+    for token in re.finditer(pattern, text):
+        yield text.count('\n', 0, token.start(1)) + 1, token[1], False
+    for group in re.finditer(r'\[([^][;]+)\]\.includes\(errorName\)', text):
+        for token in re.finditer(r"""['"]([A-Z][A-Z0-9_]+)['"]""", group[1]):
+            yield text.count('\n', 0, group.start(1) + token.start(1)) + 1, token[1], False
+    for token in re.finditer(rf"""['"]({_NUMBERED})(?=['"]|:\s)""", text):
+        yield text.count('\n', 0, token.start(1)) + 1, token[1], True
+
+
+def check_sources(root: Path, catalogue: list[str]) -> None:
+    numbered = set(catalogue)
+    symbols = {key[5:]: key for key in catalogue}
+    missing = set()
+
+    def check(path, records):
+        for line, name, direct in records:
+            if name in numbered or not direct and name in symbols:
+                continue
+            reason = 'нужен ' + symbols[name] if name in symbols else 'нет такого кода в справочнике'
+            missing.add((path.relative_to(root), line, f'{name} — {reason}'))
+
+    for directory in _PYTHON:
+        for path in (root / directory).rglob('*.py'):
+            if 'build' not in path.relative_to(root).parts:
+                check(path, _python(path))
+    soap = root / _SOAP / 'soap_adapter/STATUS_CODES.md'
+    if soap.is_file():
+        check(soap, _soap(soap))
+    for directory in ('src/app/ide_extension', 'src/app/web/src'):
+        for path in (root / directory).rglob('*'):
+            if path.suffix in {'.cjs', '.ts', '.tsx', '.js'} and 'node_modules' not in path.parts:
+                check(path, _client(path))
+    if missing:
+        raise ValueError('\n'.join(f'{path}:{line}: {message}' for path, line, message in sorted(missing)))
