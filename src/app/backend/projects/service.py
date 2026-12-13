@@ -948,16 +948,14 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
     def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes=None, request_key,
                          variant=None, expected_source=None, source_guard, movable=None, content=None):
-        from aps_app.projects.calendar import imported_draft, program_input, revised_program
-        if not isinstance(job, str) or any(v is not None and not isinstance(v, str) for v in (step,variant)):
-            raise PlannerError('INPUT_INVALID', 'Нужны ID задания и выбранный шаг')
-        plan, source = self.read_job(project_id, job, actor, calendar=True, step=step, variant=variant)
+        from aps_app.projects.calendar import imported_draft, revised_program, selection
+        plan, source, program, blocks = selection(self, project_id, job, actor, branch_id, step, variant,
+                                                  revision=base_revision, include_blocks=content is not None)
         if expected_source is not None and source != expected_source:
             raise PlannerError('CALENDAR_SOURCE_INVALID', 'Результат не совпадает с выбранным входом')
-        program = program_input(self, project_id, branch_id, actor, plan, source)
         imported = {}
         if content is not None:
-            imported = imported_draft(plan, program, content)
+            imported = imported_draft(plan, program, content, blocks)
             changes, movable = imported['changes'], imported['movable']
         revise = bool(changes or movable) and 'system_program' in plan.scenario.provenance
         if revise:

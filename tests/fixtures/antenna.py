@@ -15,6 +15,18 @@ from planner.domain import (
 
 from planner.physics.astrometry.geometry import times
 
+
+def scan_pair(experiment):
+    """Two exposures of the same source, five seconds apart."""
+    from planner.domain import Action, PlanNode
+    goal = experiment.goals.get('scan-0')
+    return PlanNode(name='Пара сканов', level='block',
+        bounds=[TimeWindow(name='session', start_s=50., end_s=180.)],
+        actions=[Action(name=name, goal_id=name, start_s=start, duration_s=20.,
+                        target_id=goal.target_id, kind=goal.kind, resources=goal.resources)
+                 for name, start in [('first', 0.), ('second', 25.)]])
+
+
 def demo_intent(*, seed=42, scan_count=8):
     """Создать компактное расписание с геометрией и механикой, без генерации данных."""
     epoch = "2026-10-09T00:00:00Z"

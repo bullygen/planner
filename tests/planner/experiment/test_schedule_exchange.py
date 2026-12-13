@@ -46,6 +46,32 @@ def test_exchange_all_pages_and_different_starts(exchange):
     assert original.to_dict() == before
 
 
+def test_block_file_requires_the_exact_local_block_snapshot(exchange):
+    from planner import authoring
+    from planner.domain import PlanNode
+    plan = schedule()
+    node = PlanNode(name='saved', level='block', actions=[plan.actions[0].clone()])
+    blocks = {node.name:node}
+    option, = [s for s in authoring.schedule_slots(plan, blocks=blocks) if s['kind']=='block']
+    ref = {k:option[k] for k in ('block_name','block_hash')}
+    slot = dict(action_id='copy', insert=ref, patch=dict(start_s=10.,duration_s=option['duration_s']))
+    content = exchange.export_schedule(plan, blocks=blocks, changes=[slot])
+    assert exchange.import_schedule(plan, content, blocks={node.name:node.to_dict()})['changes']==[slot]
+    with pytest.raises(PlannerError):
+        exchange.import_schedule(plan, content)
+    for part in ('block_templates', 'insertions'):
+        doc = json.loads(content)
+        if part=='block_templates':
+            doc[part][node.name]['actions'][0]['duration_s'] += 1
+        else:
+            doc[part][0]['insert']['block_hash'] = 'foreign'
+        with pytest.raises(PlannerError):
+            exchange.import_schedule(plan, json.dumps(doc).encode(), blocks=blocks)
+    node.actions[0].resources.pop()
+    with pytest.raises(PlannerError):
+        exchange.import_schedule(plan, content, blocks=blocks)
+
+
 def test_program_and_draft_travel_together(exchange):
     planner, _, program = observing_system()
     plan = planner.run_task(program, task='evaluate_experiment_system', repair_limit=0).schedule

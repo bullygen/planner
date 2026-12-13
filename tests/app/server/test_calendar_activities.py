@@ -142,3 +142,61 @@ def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(cl
     assert draft['status'] == 'DRAFT' and not draft['checked_hash']
     assert next(a for a in draft['actions'] if a['name']==first['id'])['locked']
     assert not owner.get(url+'?limit=1').json()['actions'][0]['locked']
+
+
+def test_calendar_blocks_resolve_in_the_selected_branch_and_survive_exchange(clients):
+    from aps_app.jobs.worker import run_worker
+    from tests.fixtures.antenna import demo_intent, scan_pair
+
+    app, users = clients
+    client = users['owner']
+    root = client.post('/api/v1/projects', json={'title':'Blocks'}).json()
+    project = '/api/v1/projects/' + root['project_id']
+    branches = project + '/branches'
+    work = branches + '/work'
+    client.post(branches, json=dict(revision=root['revision'], branch_id='work')).raise_for_status()
+    task = demo_intent(scan_count=2)
+    task.goals.get('scan-0').windows[0].set({'start_s':120., 'end_s':145.})
+    def save(obj, revision):
+        response = client.post(work+'/configure', json=dict(entity=obj.to_dict(), base_revision=revision))
+        assert response.status_code == 200, response.text
+        return response.json()['revision']
+
+    revision = save(task, root['revision'])
+    client.post(branches, json=dict(revision=revision, branch_id='other')).raise_for_status()
+    job = client.post(work+'/jobs', headers={'Idempotency-Key':'plan'}, json=dict(
+        revision=revision, operation='schedule', object_name=task.name, attributes={})).raise_for_status().json()['job_id']
+    run_worker(app.state.store.root, once=True, job_id=job)
+    url = project+'/jobs/'+job+'/calendar'
+    assert client.get(url).json()['local_window'] is True
+
+    from aps_app.projects.calendar import window
+    from planner.domain import ScheduleCandidate
+    stored = client.get(project+'/jobs/'+job+'/result').raise_for_status().json()['result']
+    stored['diagnostics']['engine']['capabilities'] = {'local_window':False}
+    assert not window(ScheduleCandidate.from_dict(stored), {})['local_window']
+
+    # The block was added after the original calculation.
+    head = save(scan_pair(task), revision)
+    def blocks(branch):
+        options = client.get(url+'/slots', params={'branch':branch}).raise_for_status().json()
+        return [s for s in options['slots'] if s['kind'] == 'block']
+    assert not blocks('other')
+    block, = blocks('work')
+    assert block['duration_s'] == 45. and len(block['members']) == 2
+    assert users['stranger'].get(url+'/slots?branch=work').status_code == 404
+    change = dict(action_id='pair', insert={k:block[k] for k in ('block_name','block_hash')},
+                  patch=dict(start_s=60., duration_s=45.))
+    draft = dict(branch='work', step=None, changes=[change])
+    preview = client.post(url+'/preview', json=dict(draft, action_id='pair')).raise_for_status().json()
+    assert not next(row for row in preview['starts'] if row['start_s'] == 60.)['conflicts']
+    content = client.post(url+'/file', json=draft).raise_for_status().json()['content']
+    upload = dict(content=content, base_revision=revision, name='added', job=job, step=None)
+    assert client.post(branches+'/other/calendar', json=upload).status_code == 400
+    assert client.get(branches+'/other').json()['revision'] == revision
+    response = client.post(work+'/calendar', json=dict(upload, base_revision=head))
+    assert response.status_code == 200, response.text
+    assert response.json()['changes'] == [change]
+    saved = client.get(work).json()['project']['items']['added']
+    assert len(saved['actions']) == 4 and len(saved['blocks']) == 1
+    assert [a['start_s'] for a in saved['actions'] if a['block_id']] == [60.,85.]

@@ -424,9 +424,9 @@ def _observation_templates(plan, raw, requests):
             for name in names if name in observations and len(mapping[name]) == 1}
 
 
-def schedule_slots(plan, *, program=None):
+def schedule_slots(plan, *, program=None, blocks=None):
     """Offer unplaced goals or repeatable observations from the selected world."""
-    from planner.domain.plans import available_goals
+    from planner.domain.plans import available_goals, calendar_block
     from planner.runtime.system.timing import request_windows
     if program is None:
         if 'system_program' in plan.scenario.provenance:
@@ -441,10 +441,17 @@ def schedule_slots(plan, *, program=None):
         return goal.windows
 
     placed = {a.goal_id for a in plan.actions}
-    return [dict(goal_id=g.name, kind=g.kind, target_id=g.target_id, resources=list(g.resources),
+    slots = [dict(goal_id=g.name, kind=g.kind, target_id=g.target_id, resources=list(g.resources),
                  repeat=program is not None or g.name in placed,
                  duration_s=g.duration_s, windows=[[w.start_s,w.end_s] for w in windows(g)])
             for g in plan.goals.get_items() if g.name in goals]
+    if program is None:
+        for key in blocks or {}:
+            try:
+                slots.append(calendar_block(plan, key, blocks)[2])
+            except PlannerError:
+                continue  # Incompatible templates are not offered in this project revision.
+    return slots
 
 
 def _add_observations(plan, raw, requests, changes):
@@ -455,7 +462,7 @@ def _add_observations(plan, raw, requests, changes):
         if 'insert' not in change:
             continue
         key, patch = change['action_id'], change['patch']
-        goal = change['insert']['goal_id']
+        goal = change['insert'].get('goal_id')
         if goal not in templates or key in used:
             raise PlannerError('INPUT_INVALID', 'Выберите наблюдение и новое имя заявки')
         if patch['start_s'] < plan.scenario.config.get('past_until_s', 0.):
@@ -464,11 +471,11 @@ def _add_observations(plan, raw, requests, changes):
                    duration_s=patch.get('duration_s',plan.goals.get(goal).duration_s))
 
 
-def preview_reschedule(plan, *, action_id, changes, program=None):
+def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
     """Compare nearby starts on the full draft. Do not execute L3 or publish a plan."""
     import math
     from planner.domain.plans import protected_actions, validate_calendar_changes
-    from planner.domain.plans import edit_schedule, repeat_constraints, schedule_approximation
+    from planner.domain.plans import calendar_block, edit_schedule, move_block, repeat_constraints, schedule_approximation
     from planner.domain.preferences import soft_preferences
     from planner.plugins.scheduler.checker import inspect_structure
     from planner.runtime.system.timing import request_windows
@@ -480,7 +487,10 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
     locked = protected_actions(plan)
     if source and action_id in locked:
         raise PlannerError('LOCKED_PLAN', 'Закреплённое действие или прошлое менять нельзя')
-    draft = edit_schedule(base, changes if program is None else [c for c in changes if 'insert' not in c], name='preview')
+    placements = {c['action_id'] for c in changes if 'block_name' in c.get('insert', {})}
+    draft = edit_schedule(plan if placements else base,
+                          changes if program is None else [c for c in changes if 'insert' not in c],
+                          name='preview', blocks=blocks)
     step = draft.scenario.time_quantum_s
     movable, grid_errors = [], []
     if program is not None:
@@ -514,26 +524,34 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
             if abs(action.duration_s/step - round(action.duration_s/step)) > 1e-8:
                 grid_errors.append({'message':'Длительность заявки не совпадает с сеткой времени',
                                     'actions':[action.name], 'interval_s':[]})
-    target = next((a for a in draft.actions if a.name == action_id), None)
-    if target is None:
-        raise PlannerError('ACTION_NOT_FOUND', 'Действие не найдено')
-    goal = draft.goals.get(target.goal_id)
+    if action_id in placements:
+        target = next(b for b in draft.blocks if b.name == action_id)
+        _, states, slot = calendar_block(plan, target.node.name, blocks)
+        windows, duration = slot['windows'], slot['duration_s']
+        members, goals = set(target.action_map.values()), set(target.goal_map.values())
+    else:
+        target = next((a for a in draft.actions if a.name == action_id), None)
+        if target is None or target.block_id in placements:
+            raise PlannerError('ACTION_NOT_FOUND', 'Выберите действие или весь блок')
+        windows = [[w.start_s,w.end_s] for w in draft.goals.get(target.goal_id).windows]
+        duration = target.duration_s
+        members, goals = {action_id}, {target.goal_id}
     preferences = soft_preferences(draft.scenario, draft.goals.get_items(), draft.blocks)
-    related = {r.reference:r for r in preferences if target.goal_id in r.goal_ids}
+    related = {r.reference:r for r in preferences if goals.intersection(r.goal_ids)}
 
-    def evaluate(schedule, action):
+    def evaluate(schedule, start, span):
         violations = inspect_structure(schedule)
         rules = []
         for row in schedule.diagnostics.get('soft_constraints', {}).get('rules', []):
             rule = related.get(row['constraint_ref'])
             if rule is not None:
                 for sample in row['samples']:
-                    if sample['action_id'] == action_id or row['kind'] == 'precedence':
+                    if sample['action_id'] in members or row['kind'] == 'precedence':
                         rules.append({'name':rule.name, 'value':sample['value']})
-        extra = grid_errors if schedule is draft else []
+        extra = grid_errors if schedule is not base else []
         conflicts = extra + [{'message':v.message, 'actions':v.activity_ids, 'interval_s':v.time_range}
-                             for v in sorted(violations, key=lambda v:action_id not in v.activity_ids)[:20]]
-        return {'start_s':action.start_s, 'duration_s':action.duration_s, 'rules':rules,
+                             for v in sorted(violations, key=lambda v:members.isdisjoint(v.activity_ids))[:20]]
+        return {'start_s':start, 'duration_s':span, 'rules':rules,
                 'suitability':math.prod(r['value'] for r in rules) if rules else None,
                 'conflicts':conflicts[:20], 'conflict_count':len(violations)+len(extra)}
 
@@ -546,15 +564,21 @@ def preview_reschedule(plan, *, action_id, changes, program=None):
     if source:
         times.add(source.start_s)
     times.update(round((index + n) * step, 12) for n in range(-5, 6))
-    for window in sorted(goal.windows, key=lambda w:abs(w.start_s-center))[:2]:
-        times.update((math.ceil(window.start_s/step)*step, math.floor((window.end_s-target.duration_s)/step)*step))
+    for left, right in sorted(windows, key=lambda w:abs(w[0]-center))[:2]:
+        times.update((math.ceil(left/step)*step, math.floor((right-duration)/step)*step))
     starts = []
     for t in sorted(times):
         if past <= t <= draft.scenario.horizon_s:
-            target.start_s = t
-            starts.append(evaluate(draft, target))
-    return {'original':evaluate(base, source) if source else None, 'starts':starts, 'movable':movable,
-            'windows':[[w.start_s,w.end_s] for w in goal.windows], 'quantum_s':step}
+            if action_id in placements:
+                if not any(left <= t and t+duration <= right+1e-8 for left, right in windows):
+                    continue
+                sample = move_block(draft, action_id, t, states.get(t, {}), name='preview')
+            else:
+                target.start_s = t
+                sample = draft
+            starts.append(evaluate(sample, t, duration))
+    return {'original':evaluate(base, source.start_s, source.duration_s) if source else None,
+            'starts':starts, 'movable':movable, 'windows':windows, 'quantum_s':step}
 
 
 def revise_observations(plan, program, *, name, changes, movable=None):

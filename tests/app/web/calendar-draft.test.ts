@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changesOf, editsOf, insertions, nextSlotId, slotTime } from '../../../src/app/web/src/calendar/calendar-draft.ts';
+import { changesOf, editsOf, insertions, nextSlotId, repairScopes, slotKey, slotTime } from '../../../src/app/web/src/calendar/calendar-draft.ts';
+
+test('a project block keeps its members and fixed length when moved or reloaded', () => {
+  const insert = {block_name:'Сеанс',block_hash:'internal-value'};
+  const block = {...insert,kind:'block' as const,duration_s:30,resources:['east'],windows:[[0,200]],
+    members:[{kind:'science_scan',start_s:5,duration_s:25,resources:['east'],target_id:'A'}]};
+  const changes = [{action_id:'slot-1',insert,patch:{start_s:40,duration_s:30}}];
+  assert.equal(slotKey(block),'block:Сеанс');
+  assert.notEqual(slotKey(block),slotKey({goal_id:'block:Сеанс'}));
+  const edits = editsOf(changes);
+  edits['slot-1'].start_s = 90;
+  assert.deepEqual(changesOf(edits), [{action_id:'slot-1',insert,patch:{start_s:90,duration_s:30}}]);
+  const [action] = insertions(edits, [block]);
+  assert.equal(action.kind, 'block');
+  assert.equal(action.block_id,'slot-1');
+  assert.equal(action.target,'Сеанс');
+  assert.equal(action.start_s,90);
+  assert.deepEqual(action.members,block.members);
+  assert.ok(!JSON.stringify(action).includes(insert.block_hash));
+  assert.deepEqual(insertions(edits, [{...block,block_hash:'other'}]), []);
+  assert.deepEqual(insertions(edits, [{...block,duration_s:25}]), []);
+  delete edits['slot-1'];
+  assert.deepEqual(insertions(edits,[block]), []);
+});
+
+test('repair scopes follow the selected action and the scheduling capability', () => {
+  assert.deepEqual(repairScopes({local_window:true}), ['local','window','suffix','global']);
+  assert.deepEqual(repairScopes({local_window:true},'slot-1'), ['window','suffix','global']);
+  assert.deepEqual(repairScopes({local_window:false}), ['global']);
+  assert.deepEqual(repairScopes({local_window:false,program_source:'world'}), []);
+});
 
 test('added slots keep their template and their own times across edit, export and import', () => {
   const changes = [

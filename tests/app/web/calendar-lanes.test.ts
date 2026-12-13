@@ -10,6 +10,8 @@ test('moving an action preserves its key and distinguishes simultaneous manoeuvr
     {id:'slew-to-point-1',title:'5 с, Поворот (slew)'},
     {id:'slew-to-point-2',title:'5 с, Поворот (slew) (2)'},
   ]);
+  const member={id:'slot-1:second',block_id:'slot-1',kind:'science_scan',start_s:85,duration_s:20};
+  assert.equal(actionTitles([member],{})[0].title,'85 с, действие блока');
   assert.equal(activityStyle('Ведение_'+ 'a'.repeat(64)).short,'Ведение');
 });
 

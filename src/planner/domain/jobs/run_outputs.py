@@ -75,12 +75,12 @@ def selected_plan(project, publications, result, operation, step, variant=None):
     return value, {**source, 'plan': value.name, 'plan_fingerprint': value.fingerprint()}
 
 
-def candidate(plan, *, source, name, changes):
+def candidate(plan, *, source, name, changes, blocks=None):
     validate_calendar_changes(name, changes)
     if changes:
         if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
             raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'Для скомпилированных целей измените исходную программу действий')
-        result = edit_schedule(plan, changes, name=name)
+        result = edit_schedule(plan, changes, name=name, blocks=blocks)
     else:
         result = plan.clone()
         result.name = name
@@ -146,7 +146,8 @@ def configure_recorded_schedule(planner, data):
                   revision=manifest.provenance.get('experiment_revision', {}).get('revision'))
     if source != expected:
         raise PlannerError('CALENDAR_SOURCE_INVALID', 'Ссылка не совпадает с опубликованным выходом')
-    derived = candidate(plan, source=source, name=data['name'], changes=data['changes'])
+    derived = candidate(plan, source=source, name=data['name'], changes=data['changes'],
+                        blocks=planner.project.get_all())
     inherited = plan.provenance.get('calendar_overlay', {}).get('recalculate', [])
     impacted = dependent_outputs(result, source['step']) if data['changes'] else []
     if impacted or inherited:

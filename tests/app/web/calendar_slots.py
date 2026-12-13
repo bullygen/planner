@@ -2,6 +2,7 @@
 
 Stages: seed, then for each of insert and gesture run the stage, worker-STAGE,
 verify-STAGE and worker-verify-STAGE. Use compare last, after both checks.
+For kind block, run the four stages for block only.
 """
 
 from pathlib import Path
@@ -21,7 +22,7 @@ from planner.storage.local_project_store import ProjectStore
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.append(str(Path(__file__).resolve().parents[3]))
 from fixture_api import api_session, credential
-from tests.fixtures.antenna import demo_intent
+from tests.fixtures.antenna import demo_intent, scan_pair
 from tests.planner.antenna.system_program_cases import observing_system
 from tests.planner.experiment.test_program_preferences import preference
 
@@ -44,8 +45,10 @@ def inputs(program):
     return [task], 'schedule', {}
 
 
-def seed(directory, program):
-    entities, operation, attributes = inputs(program)
+def seed(directory, kind):
+    entities, operation, attributes = inputs(kind == 'program')
+    if kind == 'block':
+        entities.insert(0, scan_pair(entities[0]))
     with api_session(directory) as (_, client):
         created = client.post('/api/v1/projects', json={'title':'Расписание'}).raise_for_status().json()
         pid, rev = created['project_id'], created['revision']
@@ -64,12 +67,12 @@ def seed(directory, program):
 def main():
     directory, kind, phase = sys.argv[1:]
     program = kind == 'program'
-    assert program or kind == 'simple'
+    assert kind in ('program', 'simple', 'block')
     directory = Path(directory).resolve()
     root = directory/'data'
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str(root/'system/jobs.sqlite')))
     if phase == 'seed':
-        seed(directory, program)
+        seed(directory, kind)
     case = json.loads((directory/'compiled-job.json').read_bytes())
     pid, job = case['project'], case['job_id']
     if phase.startswith('worker-'):
@@ -86,10 +89,14 @@ def main():
     with api_session(directory, *flags) as (url, client):
         endpoint = '/api/v1/projects/' + pid + '/jobs/' + job + '/calendar'
         view = client.get(endpoint).raise_for_status().json()
-        assert view['status'] == 'FEASIBLE' and not view['violations']
+        assert view['status'] == 'FEASIBLE' and not view['violations'], (view['status'], view['violations'], view['diagnostics'].get('stop_reason'))
         if phase.startswith('worker-'):
-            assert len(view['actions']) == 3
-            if phase == 'worker-verify-insert':
+            assert len(view['actions']) == (4 if kind == 'block' else 3)
+            if kind == 'block':
+                pair = [row for row in view['actions'] if row['block_id']]
+                assert sorted(row['start_s'] for row in pair) == [60.,85.]
+                assert all(row['locked'] and row['duration_s']==20. for row in pair)
+            if phase in ('worker-verify-insert', 'worker-verify-block'):
                 result = client.get(endpoint.removesuffix('calendar') + 'result').raise_for_status().json()['result']
                 assert result['type'] == 'PlanEvaluation' and result['feasible'] and result['twin']['success']
                 actual = {row['name']:row['start_s'] for row in result['twin']['executed_actions']}

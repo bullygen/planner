@@ -1,9 +1,23 @@
 import type { CalendarAction, Interval } from './calendar-figure.tsx';
 
-export type Slot = { goal_id:string; kind:string; target_id:string|null; resources:string[];
-  duration_s:number; windows:number[][]; repeat:boolean };
-type Change = { action_id:string; patch:Interval & { locked?:true }; insert?:{goal_id:string} };
+type Block = {block_name:string; block_hash:string};
+type Insert = Block | {goal_id:string};
+export type Member = Interval & {kind:string; resources:string[]; target_id:string|null};
+export type Slot = {duration_s:number; resources:string[]; windows:number[][]} & (
+  {goal_id:string; kind:string; target_id:string|null; repeat:boolean} |
+  (Block & {kind:'block'; members:Member[]}));
+type Change = { action_id:string; patch:Interval & { locked?:true }; insert?:Insert };
 export type Patch = Change['patch'] & Pick<Change,'insert'>;
+
+export function repairScopes(plan:{local_window:boolean; program_source?:string}, block?:string|null) {
+  if (plan.local_window === false) return plan.program_source ? [] : ['global'];
+  return block ? ['window','suffix','global'] : ['local','window','suffix','global'];
+}
+
+export function slotKey(slot: Insert) {
+  if ('block_name' in slot) return 'block:' + slot.block_name;
+  return /^(block|goal):/.test(slot.goal_id) ? 'goal:' + slot.goal_id : slot.goal_id;
+}
 
 export function changesOf(edits: Record<string,Patch>): Change[] {
   return Object.entries(edits).map(([action_id,{insert,...patch}]) =>
@@ -23,13 +37,18 @@ export function nextSlotId(used: string[], edits: Record<string,Patch>) {
 }
 
 export function insertions(edits: Record<string,Patch>, slots: Slot[]): CalendarAction[] {
-  const templates = new Map(slots.map(s => [s.goal_id, s]));
+  const templates = new Map(slots.map(s => [slotKey(s), s]));
   const added: CalendarAction[] = [];
   for (const [id, {insert,start_s,duration_s}] of Object.entries(edits)) {
-    const slot = insert && templates.get(insert.goal_id);
-    if (slot) added.push({id,start_s,duration_s,start_utc:'',locked:false,
-      goal:slot.repeat ? id : slot.goal_id, kind:slot.kind, target:slot.target_id,
-      resources:slot.resources, windows:slot.windows});
+    if (!insert) continue;
+    const slot = templates.get(slotKey(insert));
+    if (!slot) continue;
+    const action = {id,start_s,duration_s,start_utc:'',locked:false,
+      resources:slot.resources, windows:slot.windows, kind:slot.kind};
+    if ('block_name' in slot) {
+      if ('block_hash' in insert && slot.block_hash === insert.block_hash && slot.duration_s === duration_s)
+        added.push({...action,goal:id,block_id:id,target:slot.block_name,members:slot.members});
+    } else added.push({...action,goal:slot.repeat ? id : slot.goal_id, target:slot.target_id});
   }
   return added;
 }

@@ -25,6 +25,13 @@ try{
   await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(info.case.job_id);
   const fig=pane.locator('.aps-calendar-figure');
   await expect(fig.locator('.barlayer').first()).toBeVisible();
+  if(kind==='scipy'){
+    await pane.getByText('Правка и проверка',{exact:true}).click();
+    await pane.getByText('Ремонт расписания',{exact:true}).click();
+    await expect(pane.getByLabel('Область ремонта').locator('option')).toHaveText(['Весь план']);
+    await expect(pane.getByLabel('Начало ремонта, с')).toHaveCount(0);
+    await pane.getByText('Правка и проверка',{exact:true}).click();
+  }
   if(kind==='mujoco')await expect(pane.getByRole('button',{name:/^Графики \(/})).toHaveCount(0);
   const picker=await openSelection(pane);
   await markField(picker,info.series.id);await markField(picker,'panel:conditions');await markField(picker,'panel:constraints');

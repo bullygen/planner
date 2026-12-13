@@ -94,7 +94,9 @@ def validate_calendar_changes(name, changes):
         seen.add(change['action_id'])
         if 'insert' in change:
             slot = change['insert']
-            if (not isinstance(slot, dict) or set(slot) != {'goal_id'} or not isinstance(slot['goal_id'], str)
+            if (not isinstance(slot, dict) or not all(isinstance(s, str) and s.strip() for s in slot.values())
+                    or not (set(slot) == {'goal_id'} or set(slot) == {'block_name', 'block_hash'}
+                            and set(change['patch']) == {'start_s', 'duration_s'})
                     or not change['action_id'].strip() or len(change['action_id']) > 200 or 'start_s' not in change['patch']):
                 raise PlannerError('INPUT_INVALID', 'Укажите цель, имя нового действия и начальное время')
 
@@ -147,7 +149,68 @@ def available_goals(schedule):
             and (g.name not in occupied or g.kind == 'science_scan')}
 
 
-def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str) -> ScheduleCandidate:
+def calendar_block(plan, name, blocks):
+    """Resolve the project's own template and its possible intervals on this grid."""
+    from math import ceil, floor
+    from planner.domain.hierarchy import IMMUTABLE, configuration_hash, validate_node
+
+    node = (blocks or {}).get(name)
+    if isinstance(node, dict) and node.get('type') == 'PlanNode':
+        try:
+            node = PlanNode.from_dict(node)
+        except (ValueError, KeyError, TypeError) as error:
+            raise PlannerError('BLOCK_TYPE', 'Проверьте состав сохранённого блока') from error
+    if not isinstance(node, PlanNode) or node.name != name:
+        raise PlannerError('BLOCK_NOT_FOUND', 'Выберите сохранённый блок этой редакции проекта')
+    if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
+        raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'В программу можно добавить только заявку')
+    duration = validate_node(node)
+    actions = flatten_node(node)
+    scene = plan.scenario
+    quantum = scene.time_quantum_s
+    past = scene.config.get('past_until_s', 0.)
+    if any(abs(a.start_s/quantum - round(a.start_s/quantum)) > 1e-6 for a in actions):
+        raise PlannerError('TIME_GRID', 'Интервалы блока не совпадают с сеткой расписания')
+    ranges = [(max(past, w.start_s), min(scene.horizon_s, w.end_s)-duration) for w in node.bounds]
+    if not node.bounds:
+        ranges = [(past, scene.horizon_s-duration)]
+    if node.mode in IMMUTABLE and not node.contract:
+        raise PlannerError('BLOCK_PRECONDITION_UNSATISFIED', 'Для этой версии нужен контракт блока')
+    states, pending = {}, [(node, 0.)]
+    while pending:
+        part, offset = pending.pop()
+        pending.extend((child, offset + child.offset_s) for child in part.children)
+        contract = part.contract
+        if not contract:
+            continue
+        if configuration_hash(scene) not in contract.validated_config_hashes:
+            raise PlannerError('CONFIG_HASH_MISMATCH', 'Блок проверен для другой конфигурации')
+        if contract.start_windows:
+            ranges = [(max(lo, w.start_s-offset), min(hi, (ceil((w.end_s-offset)/quantum)-1)*quantum))
+                      for lo, hi in ranges for w in contract.start_windows]
+        if contract.pre_state_envelope:
+            require_checked(plan)
+            if part is not node or plan.diagnostics.get('check_level') != 'dynamics':
+                raise PlannerError('BLOCK_STATE_UNAVAILABLE', 'Нужно измеренное состояние на входе в блок')
+            for row in plan.state_trace:
+                if 'time_s' in row:
+                    state = states.setdefault(row['time_s'], {})
+                    for key in contract.pre_state_envelope:
+                        if type(row.get(key)) in (int, float):
+                            state[key] = row[key]
+            ranges = [(t, t) for t, state in states.items() if any(lo <= t <= hi for lo, hi in ranges)
+                      and all(key in state and a <= state[key] <= b for key, (a, b) in contract.pre_state_envelope.items())]
+    windows = [[round(ceil(lo/quantum-1e-9)*quantum, 12), round(floor(hi/quantum+1e-9)*quantum+duration, 12)]
+               for lo, hi in ranges if ceil(lo/quantum-1e-9) <= floor(hi/quantum+1e-9)]
+    if not windows:
+        raise PlannerError('BLOCK_PRECONDITION_UNSATISFIED', 'Нет допустимого окна с известным состоянием на входе')
+    return node, states, dict(kind='block', block_name=name, block_hash=digest(node.to_dict()),
+        duration_s=duration, windows=windows, resources=sorted({r for a in actions for r in a.resources}),
+        members=[dict(kind=a.kind, start_s=a.start_s, duration_s=a.duration_s, resources=list(a.resources),
+                      target_id=a.target_id) for a in actions])
+
+
+def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str, blocks=None) -> ScheduleCandidate:
     """Создать новую версию; locked/past нельзя изменять даже через JSON редактор."""
     edited = schedule.clone()
     by_id = {action.name: action for action in edited.actions}
@@ -158,12 +221,18 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
         validate_calendar_changes(name, changes)
         available = available_goals(edited)
         occupied = {a.goal_id for a in edited.actions}
+    placements = []
     for change in changes:
         action = by_id.get(change["action_id"])
         patch = change["patch"]
         if 'insert' in change:
-            goal = available.get(change['insert']['goal_id'])
             key = change['action_id']
+            if 'block_name' in change['insert']:
+                if action or key in edited.goals.items or key in locked:
+                    raise PlannerError('BLOCK_DUPLICATE', 'Выберите новое имя размещения')
+                placements.append(change)
+                continue
+            goal = available.get(change['insert']['goal_id'])
             if action is not None or not goal or (key in edited.goals.items and key != goal.name):
                 raise PlannerError('INPUT_INVALID', 'Выберите доступную цель и новое имя действия')
             if patch['start_s'] < past or key in locked:
@@ -200,6 +269,27 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
             raise PlannerError("LOCKED_PLAN", "Будущее действие нельзя перенести в зафиксированное прошлое")
         by_id[action.name] = Action.from_dict(payload)
     edited.actions = list(by_id.values())
+    for change in placements:
+        ref, patch = change['insert'], change['patch']
+        node, states, slot = calendar_block(schedule, ref['block_name'], blocks)
+        if ref['block_hash'] != slot['block_hash'] or patch['duration_s'] != slot['duration_s']:
+            raise PlannerError('BLOCK_CONTENT_CHANGED', 'Состав или длительность блока изменились')
+        if states and len(changes) != 1:
+            raise PlannerError('BLOCK_STATE_UNAVAILABLE', 'После других правок повторите проверку состояния')
+        start = patch['start_s']
+        step = edited.scenario.time_quantum_s
+        if abs(start/step - round(start/step)) > 1e-6:
+            raise PlannerError('TIME_GRID', 'Начало блока не совпадает с сеткой расписания')
+        if not any(lo <= start and start+slot['duration_s'] <= hi+1e-8 for lo, hi in slot['windows']):
+            raise PlannerError('BLOCK_BOUNDS', 'Выберите разрешённое окно блока')
+        edited = insert_block(edited, node, start, states.get(start, {}), name=name,
+                              placement_id=change['action_id'], recheck=node.contract is None)
+        # A calendar placement is indivisible, even when its project template is editable.
+        for action in edited.actions:
+            if action.block_id == change['action_id']:
+                action.locked = True
+    if placements:
+        _lock_records(edited)
     return invalidate(edited, name=name, parent=schedule.name)
 
 

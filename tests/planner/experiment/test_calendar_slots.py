@@ -10,6 +10,103 @@ from tests.planner.antenna.system_program_cases import observing_system
 from tests.planner.optimization.test_soft_preferences import intent, plan, rule
 
 
+def test_saved_block_preview_moves_the_whole_group_and_keeps_members_fixed():
+    from planner.domain import PlanNode, TimeWindow
+
+    original = check_schedule(plan(intent(), [4.]))
+    block = PlanNode(name='pair', level='block', actions=plan(intent(2), [0., 2.]).actions,
+                     bounds=[TimeWindow(name='placement', start_s=2., end_s=10.)])
+    blocks = {block.name: block.to_dict()}
+    before = original.to_dict()
+    slot, = [s for s in authoring.schedule_slots(original, blocks=blocks) if s['kind']=='block']
+    assert slot['duration_s']==4. and slot['windows']==[[2.,10.]]
+    assert [a['start_s'] for a in slot['members']]==[0.,2.]
+    assert sorted(slot['resources'])==sorted(original.actions[0].resources)
+    ref = {k:slot[k] for k in ('block_name','block_hash')}
+    change = dict(action_id='pair-1', insert=ref, patch=dict(start_s=2., duration_s=4.))
+    preview = authoring.preview_reschedule(original, blocks=blocks, action_id='pair-1', changes=[change])
+    starts = {s['start_s']:s for s in preview['starts']}
+    assert preview['original'] is None and starts[2.]['conflicts'] and not starts[6.]['conflicts']
+    assert set(starts)=={2.,3.,4.,5.,6.}
+    change['patch']['start_s'] = 6.
+    def apply(value):
+        return candidate(original, source={}, name='copy', changes=[value], blocks=blocks)
+    placed = apply(change)
+    assert [a.start_s for a in placed.actions]==[4.,6.,8.]
+    assert all(a.locked and a.block_id=='pair-1' for a in placed.actions[1:])
+    assert placed.blocks[0].node.to_dict()==blocks[block.name]
+    assert check_schedule(placed).status=='FEASIBLE'
+    assert original.to_dict()==before
+    member = placed.actions[-1].name
+    with pytest.raises(PlannerError, match='LOCKED_PLAN'):
+        candidate(placed, source={}, name='bad', changes=[dict(action_id=member, patch={'start_s':7.})])
+    for bad in [dict(change, patch={'start_s':1.,'duration_s':4.}),
+                dict(change, patch={'start_s':7.,'duration_s':4.}),
+                dict(change, patch={'start_s':3.,'duration_s':3.}),
+                dict(change, insert=ref | dict(block_hash='foreign')),
+                dict(change, insert=ref | dict(node=block.to_dict()))]:
+        with pytest.raises(PlannerError):
+            apply(bad)
+
+
+def test_block_contract_requires_local_configuration_and_actual_entry_state():
+    from planner.domain import BlockContract, PlanNode, TimeWindow
+    from planner.domain.hierarchy import configuration_hash
+    from planner.domain.plans import freeze_selection
+
+    original = check_schedule(plan(intent(), [0.]))
+    contract = BlockContract(name='limits', validated_config_hashes=[configuration_hash(original.scenario)],
+        pre_state_envelope={'level':[1.,2.]}, start_windows=[TimeWindow(name='entry',start_s=3.,end_s=6.)])
+    node = freeze_selection(original, ['scan-0'], name='frozen', contract=contract)
+    blocks = {node.name:node}
+    def available():
+        return [s for s in authoring.schedule_slots(original, blocks=blocks) if s['kind']=='block']
+    assert not available()
+    original.state_trace = [dict(time_s=3.,level=5.), dict(time_s=5.,level=1.5)]
+    assert not available()
+    original.diagnostics['check_level'] = 'dynamics'
+    nested = PlanNode(name='session', level='session', children=[node.clone()])
+    blocks[nested.name] = nested
+    slot, = available()
+    ref = {k:slot[k] for k in ('block_name','block_hash')}
+    for start in [3.,4.,5.,6.]:
+        change = dict(action_id='added', insert=ref, patch=dict(start_s=start,duration_s=2.))
+        if start==5.:
+            placed = candidate(original, source={}, name='copy', changes=[change], blocks=blocks)
+            assert placed.blocks[0].pre_state=={'level':1.5}
+            with pytest.raises(PlannerError, match='BLOCK_STATE_UNAVAILABLE'):
+                candidate(original, source={}, name='copy', changes=[
+                    dict(action_id='scan-0', patch={'start_s':1.}), change], blocks=blocks)
+        else:
+            with pytest.raises(PlannerError):
+                candidate(original, source={}, name='copy', changes=[change], blocks=blocks)
+    original.scenario.config['minimum_stations_per_science_scan'] = 1
+    assert not available()
+
+
+@pytest.mark.parametrize('mode', ['FREE','PARAMETERIZED'])
+def test_unsealed_block_requires_real_check_and_preserves_relative_starts(mode):
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from tests.fixtures.antenna import demo_intent, scan_pair
+    from tests.planner.runtime.test_hierarchy import empty
+
+    task = demo_intent(scan_count=2)
+    template = scan_pair(task)
+    template.mode = mode
+    original = empty(task)
+    blocks = {template.name:template}
+    slot, = authoring.schedule_slots(original, blocks=blocks)
+    ref = {k:slot[k] for k in ('block_name','block_hash')}
+    change = dict(action_id='night', insert=ref, patch=dict(start_s=60.,duration_s=45.))
+    draft = candidate(original, source={}, name='copy', changes=[change], blocks=blocks)
+    assert draft.status=='DRAFT' and not draft.checked_hash
+    with MissionPlanner(MissionProject(name='test')) as planner:
+        checked = planner.check(draft)
+        assert checked.status=='FEASIBLE', checked.violations
+        assert [a.start_s for a in planner.simulate(checked).executed_actions]==[60.,85.]
+
+
 def test_add_missing_goal_keeps_its_physics_and_detects_conflicts_before_repair():
     value = intent(2)
     value.scenario.config['constraints'] = [rule(goal_ids=['scan-1'], source='1 / (1 + abs(start - 4))')]
@@ -114,6 +211,10 @@ def test_added_scan_is_a_new_request_in_the_world_and_can_release_a_neighbor():
     before = plan.to_dict()
     slots = authoring.schedule_slots(plan, program=world)
     assert {s['goal_id'] for s in slots} == {first.goal_id, other.goal_id}
+    block = dict(action_id='attempt', insert=dict(block_name='pair', block_hash='foreign'),
+                 patch=dict(start_s=80., duration_s=10.))
+    with pytest.raises(PlannerError):
+        authoring.revise_observations(plan, world, name='bad', changes=[block])
     change = dict(action_id='repeat', insert={'goal_id':first.goal_id}, patch=dict(start_s=first.start_s, duration_s=10.))
     report = authoring.preview_reschedule(plan, program=world, changes=[change], action_id='repeat')
     assert set(report['movable']) == {first.name, other.name}

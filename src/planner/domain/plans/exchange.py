@@ -3,7 +3,7 @@
 import json
 
 from planner.domain.content import content_identity, digest, json_bytes
-from planner.domain.plans import protected_actions, validate_calendar_changes
+from planner.domain.plans import edit_schedule, protected_actions, validate_calendar_changes
 from planner.errors import PlannerError
 
 MAX_SCHEDULE_BYTES = 4 * 1024**2
@@ -47,13 +47,13 @@ def _unique(pairs):
     return row
 
 
-def _validate(plan, source, changes, movable):
+def _validate(plan, source, changes, movable, blocks):
     if (not isinstance(source, dict) or source.keys() - _SOURCE
             or any(v is not None and not isinstance(v, str) for v in source.values())):
         raise PlannerError('CALENDAR_SOURCE_INVALID', 'Проверьте описание исходного расчёта')
     validate_calendar_changes('schedule', changes)
     names = {a.name for a in plan.actions}
-    if any(c['action_id'] in names or c['insert']['goal_id'] not in plan.goals.items
+    if any(c['action_id'] in names or 'goal_id' in c['insert'] and c['insert']['goal_id'] not in plan.goals.items
            for c in changes if 'insert' in c):
         raise PlannerError('INPUT_INVALID', 'Выберите цель этого плана и свободное имя действия')
     affected = {c['action_id'] for c in changes}
@@ -64,14 +64,18 @@ def _validate(plan, source, changes, movable):
             or any(c['patch'].get('start_s', plan.scenario.horizon_s) < plan.scenario.config.get('past_until_s', 0.)
                    for c in changes)):
         raise PlannerError('LOCKED_PLAN', 'Закреплённые действия и прошлое должны остаться без изменений')
+    if any('block_name' in c.get('insert', {}) for c in changes):
+        edited = edit_schedule(plan, changes, name='exchange', blocks=blocks)
+        return {p.node.name:p.node.to_dict() for p in edited.blocks[len(plan.blocks):]}
+    return {}
 
 
-def export_schedule(plan, *, source=None, program=None, changes=(), movable=None) -> bytes:
+def export_schedule(plan, *, source=None, program=None, changes=(), movable=None, blocks=None) -> bytes:
     """Export all placements, including pending edits. Insertions still refer to local goal templates."""
     changes = list(changes)
     if source is None:
         source = {'plan': plan.name}
-    _validate(plan, source, changes, movable)
+    templates = _validate(plan, source, changes, movable, blocks)
     actions = {a.name: a.to_dict() for a in plan.actions}
     insertions = []
     for change in changes:
@@ -82,13 +86,16 @@ def export_schedule(plan, *, source=None, program=None, changes=(), movable=None
             actions[key].update(change['patch'])
         else:
             raise PlannerError('ACTION_NOT_FOUND', 'Действие отсутствует в расписании')
-    content = json_bytes(dict(_context(plan, program), source=source,
-                              actions=list(actions.values()), insertions=insertions, movable=movable))
+    document = dict(_context(plan, program), source=source, actions=list(actions.values()),
+                    insertions=insertions, movable=movable)
+    if templates:
+        document['block_templates'] = templates
+    content = json_bytes(document)
     _size(content)
     return content
 
 
-def import_schedule(plan, content: bytes, *, program=None) -> dict:
+def import_schedule(plan, content: bytes, *, program=None, blocks=None) -> dict:
     """Compare with the local plan. File provenance cannot authorize reads or confer checked status."""
     _size(content)
     try:
@@ -97,6 +104,7 @@ def import_schedule(plan, content: bytes, *, program=None) -> dict:
             raise ValueError
         source, rows = doc.pop('source'), doc.pop('actions')
         insertions, movable = doc.pop('insertions'), doc.pop('movable')
+        templates = doc.pop('block_templates', {})
         if (not isinstance(rows, list) or not isinstance(insertions, list)
                 or not all(isinstance(c, dict) and 'insert' in c for c in insertions)):
             raise ValueError
@@ -122,7 +130,8 @@ def import_schedule(plan, content: bytes, *, program=None) -> dict:
             if patch:
                 changes.append(dict(action_id=original.name, patch=patch))
         changes.extend(insertions)
-        _validate(plan, source, changes, movable)
+        if json_bytes(templates) != json_bytes(_validate(plan, source, changes, movable, blocks)):
+            raise PlannerError('BLOCK_CONTENT_CHANGED', 'Сохранённый блок отличается от блока проекта')
         return dict(changes=changes, movable=movable)
     except PlannerError:
         raise

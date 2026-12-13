@@ -1012,7 +1012,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     formContext, boardMode, calendar: branch.access.read_paths.includes('') && <Suspense fallback={<span>Загрузка расписания…</span>}><Calendar project={project} branch={branch} user={user}
           editable={editable} budget={budget} options={options.data} environment={environment}
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
-          schedulerMethods={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities?.solver_methods ?? []]))}
+          schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
           onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
     <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack}>Сменить проект</button></div>
       <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Документация</button>

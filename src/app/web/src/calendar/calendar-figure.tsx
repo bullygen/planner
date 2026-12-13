@@ -1,6 +1,6 @@
 import {dragInterval,calendarLanes, activityStyle, basisLabels, type Activity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
-import {slotTime} from './calendar-draft.ts';
+import {slotTime, type Member} from './calendar-draft.ts';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type {ReactNode} from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ import { plotEngine } from './plot-engine.ts';
 import { readableName } from '../presentation.ts';
 
 export type Interval = {start_s:number; duration_s:number};
-export type CalendarAction = Interval & {start_utc:string; id:string; goal:string; target:string|null; kind:string; resources:string[]; activities?:Activity[]; target_label?:string; locked:boolean; windows:number[][]};
+export type CalendarAction = Interval & {start_utc:string; id:string; goal:string; target:string|null; kind:string; resources:string[]; activities?:Activity[]; target_label?:string; locked:boolean; windows:number[][]; block_id?:string|null; members?:Member[]};
 export type DensityBin = {start_s:number; end_s:number; actions:number};
 export type AxisTicks = {range:[number,number]; values:number[]; labels:string[]; note:string; offset:number; power:number};
 type Range = [number,number];
@@ -166,7 +166,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         target,derived:false};
       activityInfo.push(activity);
       bars.push({id:action.id,kind:part.mode,y,start:interval.start_s,duration:interval.duration_s,title,draft:!!p.edits[action.id]});
-      if(p.editable && !action.locked && p.selected===action.id){
+      if(p.editable && !action.locked && !action.block_id && p.selected===action.id){
         editable.set(shapes.length,{id:action.id,interval,row:y,activity});
         shapes.push({type:'rect',xref:'x',yref:'y',x0:interval.start_s,x1:interval.start_s+interval.duration_s,
           y0:y-.21,y1:y+.21,editable:true,layer:'above',fillcolor:'rgba(26,106,142,0.14)',

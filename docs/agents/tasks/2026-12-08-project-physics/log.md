@@ -287,6 +287,21 @@ program compiled aps_b47fc6585fb74043beb447d1352c97b8 d5d1f3174d684335a74480ffc9
 program verify-insert b99f3f7a68f64c70b302a2fda938b247 ff12037cbffc4d89ac873d8ea41c6f0e
 ```
 
+## Р9. Блоки и область ремонта
+
+13 декабря 2026 года, bullygen-IdeaPad-Slim-5-14IRH10R. Исходный коммит `f2fb26f`, уточнение владельца и S08 сохранены отдельно. На локальной паре wheel с GDS 0.3.0, MSB 3.3.0, SOAP 0.2.5 установлены [результаты](research-science.md#р9-результат).
+
+- До изменений отсутствовали выбор блока и признак локального ремонта. В Chromium при обновлении данных после импорта сбрасывался конец окна со 165 до 180 с. После ремонта в списке было служебное имя второго действия. На исправленной сборке проверены 25–165 с в запросе и подпись «85 с, действие блока».
+- С ограничителем `python3 scripts/local_check.py --` через `scripts/planner/check_tests.py --mode installed` прошли 14 проверок вставки, предпросмотра и обмена и 22 из `tests/planner/runtime/test_hierarchy.py`. Через `scripts/app/check_tests.py --mode installed` прошли 9 проверок `tests/app/server/test_calendar_activities.py`. В Node.js прошли 11 проверок календаря. Собраны web и wheel. Проверена структура трёх книг.
+- В `tests/app/web/calendar_slots.py DIR block` пройдены фазы `seed block worker-block verify-block worker-verify-block`. В вариантах simple и program повторены вставка и запуск. Для установленного SciPy выполнены submit, worker и browser через `tests/app/web/calendar-provider-route.py`. Виден только ремонт всего плана и по два измерения азимута на каждую станцию. Снимки `build/screenshots/R9-block.png` и `R9-verify-block.png`.
+
+```text
+block compiled aps_b08d65b038c04ac89200968446aac7c9 e46226883d774d17967970f0b57868cb cc91372487b5489ca6768b159b14ec80
+block repair e93a9f0c26344c27b5c0e27b869c8a47 260c00d7ea134541b0c2e80b9d9ad160
+block evaluate cb88f0a5402b495e847dba41121dc11c 3b8876ee3e0c48ecbca65984136636bd
+scipy evaluate aps_58db7a408df34437bccbcb4ddf8639f9 427d80b377d646588caf0b1cf15e13fe bd2f5a41844446caacce8856280c9614
+```
+
 ## Итоговая проверка
 
 По решению владельца полный прогон отложен до завершения изменений. Промежуточный набор дал 1147 успешных проверок planner, 188 на SQLite и 68 на PostgreSQL. В справке отсутствовал аргумент workflow_revision. При повторе нашли также пропуск solver_method в schedule и repair. Все три аргумента теперь описаны. Проверка test_application_operation_arguments_have_help_including_forwarded_signatures прошла.

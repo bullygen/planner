@@ -39,7 +39,8 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
         rows.append(dict(id=action.name, goal=action.goal_id, target=action.target_id, kind=action.kind,
                          start_s=action.start_s, duration_s=action.duration_s, resources=action.resources,
                          activities=roles.project(action), target_label=roles.targets.get(action.target_id,action.target_id),
-                         locked=action.locked or action.start_s < plan.scenario.config.get('past_until_s', 0),
+                         block_id=action.block_id,
+                         locked=action.block_id is not None or action.locked or action.start_s < plan.scenario.config.get('past_until_s', 0),
                          windows=[[w.start_s, w.end_s] for w in goal.windows if w.start_s < end and w.end_s > start] if goal else []))
     density = []
     if matched > limit:
@@ -57,8 +58,9 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     engine = plan.diagnostics.get('engine')
     if hasattr(engine, 'to_dict'):
         engine = engine.to_dict()
+    capabilities = engine.get('capabilities', {}) if isinstance(engine, dict) else {}
     if isinstance(engine, dict):
-        diagnostics['solver_methods'] = engine.get('capabilities',{}).get('solver_methods',[])
+        diagnostics['solver_methods'] = capabilities.get('solver_methods',[])
         diagnostics['engine'] = {k:engine[k] for k in ('name','plugin_id','plugin_version','implementation_digest') if k in engine}
     clock = clock_ticks(plan.scenario.epoch_utc,start,end)
     instants = utc_labels(plan.scenario.epoch_utc, clock + [row['start_s'] for row in rows])
@@ -89,7 +91,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
                 diagnostics['physical_checks'] = plan.diagnostics['physical_checks']
     displayed = {part['actor'] for row in rows for part in row['activities']}
     displayed.update(move['actor'] for move in movements)
-    return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed},
+    return {'resource_labels':{key:roles.labels.get(key,key) for key in displayed}, 'local_window':capabilities.get('local_window') is True,
             'drive_intervals':movements, 'solver_origin':origins(plan),
             'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
@@ -129,45 +131,55 @@ def outputs(project, publications, output, operation):
         else:
             yield {**source, 'name': value['name'] if isinstance(value, dict) else value.name}
 
-def program_input(service, project_id, branch_id, actor, plan, source):
-    stamp = plan.scenario.provenance.get('system_program')
-    if not isinstance(stamp, dict):
-        return None
-    snapshot = service.read(project_id, branch_id, actor, revision=source['revision'])['project']
-    return snapshot.get('items', {}).get(stamp.get('system_name'))
-
-
-def _selection(service, project_id, job_id, actor, branch, step, variant):
-    if not isinstance(branch, str) or any(v is not None and not isinstance(v, str) for v in (step, variant)):
+def selection(service, project_id, job_id, actor, branch, step, variant, *, include_blocks, revision=None):
+    """Keep the original world pinned to the run. Resolve newly selected blocks in the editing branch."""
+    if not isinstance(job_id, str) or not isinstance(branch, str) or any(
+            v is not None and not isinstance(v, str) for v in (step, variant, revision)):
         raise PlannerError('INPUT_INVALID', 'Выберите расчёт и действие')
     plan, source = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
-    return plan, source, program_input(service, project_id, branch, actor, plan, source)
+    stamp = plan.scenario.provenance.get('system_program')
+    if stamp:
+        snapshot = service.read(project_id, branch, actor, revision=source['revision'])['project']
+        return plan, source, snapshot['items'].get(stamp['system_name']), None
+    blocks = None
+    if include_blocks:
+        snapshot = service.read(project_id, branch, actor, revision=revision)['project']
+        blocks = {key:item for key,item in snapshot['items'].items() if item['type'] == 'PlanNode'}
+    return plan, source, None, blocks
+
+
+def _uses_blocks(changes):
+    return any(isinstance(c, dict) and isinstance(c.get('insert'), dict) and 'block_name' in c['insert']
+               for c in changes)
 
 
 def slots(service, project_id, job_id, actor, branch, step, variant):
     from planner.authoring import schedule_slots
-    plan, _, program = _selection(service, project_id, job_id, actor, branch, step, variant)
+    plan, _, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant, include_blocks=True)
     used = set(plan.goals.items).union(a.name for a in plan.actions)
+    used.update(block.name for block in plan.blocks)
     if program:
         used.update(row['id'] for key in ('observations', 'transfers') for row in program['data'][key])
-    return dict(slots=schedule_slots(plan, program=program), used_ids=sorted(used))
+    return dict(slots=schedule_slots(plan, program=program, blocks=blocks), used_ids=sorted(used))
 
 
 def download(service, project_id, job_id, actor, *, branch, step, changes, movable=None, variant=None):
     from planner.authoring import export_schedule
-    plan, source, program = _selection(service, project_id, job_id, actor, branch, step, variant)
     if not isinstance(changes, list):
         raise PlannerError('INPUT_INVALID', 'Укажите список правок')
-    data = export_schedule(plan, program=program, source=source, changes=changes, movable=movable)
+    plan, source, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
+                                               include_blocks=_uses_blocks(changes))
+    data = export_schedule(plan, program=program, blocks=blocks, source=source, changes=changes, movable=movable)
     return dict(content=data.decode('utf-8'), source=source)
 
 
 def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):
     from planner.authoring import preview_reschedule
-    if not isinstance(action_id, str):
+    if not isinstance(action_id, str) or not isinstance(changes, list):
         raise PlannerError('INPUT_INVALID', 'Выберите действие')
-    plan, _, program = _selection(service, project_id, job_id, actor, branch, step, variant)
-    return preview_reschedule(plan, program=program, action_id=action_id, changes=changes)
+    plan, _, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
+                                               include_blocks=_uses_blocks(changes))
+    return preview_reschedule(plan, program=program, blocks=blocks, action_id=action_id, changes=changes)
 
 
 def revised_program(plan, program, source, name, changes, movable=None):
@@ -177,17 +189,18 @@ def revised_program(plan, program, source, name, changes, movable=None):
     return revised
 
 
-def imported_draft(plan, program, content):
+def imported_draft(plan, program, content, blocks):
     from planner.authoring import import_schedule
     try:
-        imported = import_schedule(plan, content.encode('utf-8'), program=program)
+        imported = import_schedule(plan, content.encode('utf-8'), program=program, blocks=blocks)
     except UnicodeError as error:
         raise PlannerError('INPUT_INVALID', 'Нужен файл расписания в UTF-8') from error
     # The editor may only have one page. Give it complete intervals even for a lock-only change.
     by_id = {a.name:a for a in plan.actions}
     for row in imported['changes']:
         if 'insert' in row:
-            row['patch'].setdefault('duration_s', plan.goals.get(row['insert']['goal_id']).duration_s)
+            if 'goal_id' in row['insert']:
+                row['patch'].setdefault('duration_s', plan.goals.get(row['insert']['goal_id']).duration_s)
         else:
             action = by_id[row['action_id']]
             row['patch'].setdefault('start_s', action.start_s)

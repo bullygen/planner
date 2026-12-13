@@ -25,8 +25,55 @@ export async function insertRoute(page,dialog,output,phase,program) {
   const fixed=before.actions.filter(a=>!program || a.goal_id!=='common-first')
     .map(({name,start_s,duration_s})=>({name,start_s,duration_s}));
   const verify=phase.startsWith('verify-');
-  expect(before.actions).toHaveLength(verify?3:2);
-  if(verify) {
+  const block=phase.endsWith('block');
+  expect(before.actions).toHaveLength(verify ? (block ? 4 : 3) : 2);
+  if(phase==='verify-block'){
+    const members=before.actions.filter(a=>a.block_id);
+    expect(members.map(a=>a.start_s).toSorted()).toEqual([60,85]);
+    await dialog.getByText('Правка и проверка',{exact:true}).click();
+    for (const member of members) {
+      await action.selectOption(member.name);
+      await expect(action.locator('option:checked')).toHaveText(member.start_s+' с, действие блока');
+      await expect(start).toBeDisabled();
+      await expect(dialog.getByLabel('Длительность, с',{exact:true})).toBeDisabled();
+    }
+  } else if(phase==='block'){
+    await button('Добавить слот').click();
+    const form=dialog.getByRole('region',{name:'Новый слот'});
+    await form.getByLabel('Вид слота и цель').selectOption({label:'Блок, Пара сканов'});
+    await form.getByLabel('Начало слота, с').fill('120');
+    await expect(form.getByLabel('Длительность слота, с')).toBeDisabled();
+    await expect(form.getByLabel('Длительность слота, с')).toHaveValue('45');
+    const members=dialog.getByRole('region',{name:'Состав блока'});
+    await expect(members).toContainText('145–165');
+    await button('Вставить в черновик').click();
+    await expect(preview).toContainText('Нарушений в плане');
+    await start.fill('60');
+    await button('Применить к черновику').click();
+    await expect(members).toContainText('85–105');
+    await expect(preview).toContainText('Конфликтов по условиям L2 нет');
+    const content=await download();
+    const [addition]=JSON.parse(content).insertions;
+    expect(addition.insert.block_name).toBe('Пара сканов');
+    expect(addition.patch).toEqual({start_s:60,duration_s:45});
+    await button('Сбросить правки').click();
+    await dialog.getByLabel('Файл расписания').setInputFiles({
+      name:'study.json',mimeType:'application/json',buffer:Buffer.from(content)});
+    await dialog.getByLabel('Название нового плана').fill('Из файла');
+    const importing=posted('/calendar');
+    await button('Сохранить из файла').click();
+    const imported=await importing;
+    if(!imported.ok())throw Error(await imported.text());
+    await expect(members).toContainText('60–80');
+    await expect(dialog).not.toContainText(addition.insert.block_hash);
+    await dialog.getByText('Ремонт расписания',{exact:true}).click();
+    const scope=dialog.getByLabel('Область ремонта');
+    await expect(scope.locator('option[value="local"]')).toHaveCount(0);
+    await scope.selectOption('window');
+    // Include the initial antenna slew before the fixed exposure at 60 s.
+    await dialog.getByLabel('Начало ремонта, с').fill('25');
+    await dialog.getByLabel('Конец ремонта, с').fill('165');
+  } else if(verify) {
     await dialog.getByText('Правка и проверка',{exact:true}).click();
     await expect(action.locator('option')).toHaveCount(3);
     const [early,late,second]=before.actions.toSorted((a,b)=>a.start_s-b.start_s);
@@ -106,7 +153,7 @@ export async function insertRoute(page,dialog,output,phase,program) {
     }
   }
   await dialog.getByLabel('Название плана',{exact:true}).fill(name);
-  const evaluate=phase==='verify-insert';
+  const evaluate=phase==='verify-insert'||phase==='verify-block';
   const send=button(evaluate?'Проверить и пересчитать':verify?'Проверить в очереди':program?'Пересобрать и проверить программу':'Ремонт в очереди');
   await expect(send).toBeEnabled();
   await send.scrollIntoViewIfNeeded();
@@ -121,8 +168,9 @@ export async function insertRoute(page,dialog,output,phase,program) {
   const request=queued.request().postDataJSON();
   expect(request.operation).toBe(evaluate?'evaluate':verify?'check':program?'run_task':'repair');
   if(!verify && !program){
-    expect(request.attributes.window_s).toEqual([50,165]);
-    expect(request.attributes.goal_ids).toEqual(['slot-1']);
+    expect(request.attributes.window_s).toEqual([block ? 25 : 50,165]);
+    if(block)expect(request.attributes.goal_ids).toBeUndefined();
+    else expect(request.attributes.goal_ids).toEqual(['slot-1']);
   }
   await writeFile(path.join(output,phase+'-job.json'),JSON.stringify({...await queued.json(),name,fixed},null,2));
 }
@@ -150,10 +198,10 @@ try {
   await button('Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   const phaseJob=phase.startsWith('verify-')?phase.slice(7):phase==='repair'?'check':'repair';
-  const job=['edit','insert','gesture'].includes(phase)?original:JSON.parse(await readFile(path.join(output,phaseJob+'-job.json'),'utf8')).job_id;
+  const job=['edit','insert','gesture','block'].includes(phase)?original:JSON.parse(await readFile(path.join(output,phaseJob+'-job.json'),'utf8')).job_id;
   await dialog.getByLabel('Задания всех ветвей').check();
   await dialog.getByLabel('Задание проекта').selectOption(job);
-  if(['insert','gesture','verify-insert','verify-gesture'].includes(phase)){
+  if(['insert','gesture','block','verify-insert','verify-gesture','verify-block'].includes(phase)){
     await insertRoute(page,dialog,output,phase,false);
     if(errors.length)throw Error(errors.join('\n'));
     return;
