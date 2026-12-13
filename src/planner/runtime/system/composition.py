@@ -23,10 +23,11 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     Отдельные научные L4 не выдаются за совместную обработку их измерений.
     """
     from planner.runtime.system.requirements import (
-        native_requirements, observation_optional, observation_parameters, project_requirements,
+        native_requirements, optional_observations, observation_parameters, project_requirements,
     )
 
     system = bound["system"]
+    optional = optional_observations(system)
     from planner.plugins.experiment.data_transport.system_links import transfer_links
     links = transfer_links(bound)
     objectives = system.get("objectives")
@@ -67,7 +68,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
             participants = [item for item in observation["instrument_ids"] if item in owned]
             if participants:
                 local_system["observations"].append({**deepcopy(observation), "instrument_ids": participants,
-                                                    'optional': observation_optional(system, observation)})
+                                                    'optional': observation['id'] in optional})
         if 'constraints' in system:
             present = {row['id'] for row in [*local_system['observations'], *local_system['transfers']]}
             local_system['constraints'] = project_requirements(system, present)
@@ -166,7 +167,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
                 duration_s=observation["duration_s"],
                 windows=request_windows(observation, selected=True),
                 priority=priorities.pop(),
-                optional=observation_optional(system, observation),
+                optional=observation["id"] in optional,
                 parameters={**observation_parameters(observation),
                     **({'predicates': deepcopy(observation['predicates'])} if 'predicates' in observation else {})},
             )

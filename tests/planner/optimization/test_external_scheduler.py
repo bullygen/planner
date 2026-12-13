@@ -40,6 +40,8 @@ def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, 
     result = planner.evaluate(intent)
     assert result.feasible and result.twin.success and result.science is None
     assert len(matrices) == 1 and matrices[0].shape == (2, 11)
+    assert (matrices[0] == 0.).all()
+    assert result.schedule.diagnostics['assignment']['cost_s'] == 0.
     assert [a.start_s for a in result.schedule.actions] == [30., 60.]
     assert len(result.twin.executed_actions) == 2
     assert result.schedule.diagnostics['check_level'] == 'dynamics'

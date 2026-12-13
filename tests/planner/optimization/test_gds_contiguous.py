@@ -104,3 +104,19 @@ def test_explicit_native_greedy_places_only_free_starts_of_adjacent_goals():
     assert result.diagnostics['solver_calls'] == ['greedy'] and result.status == 'FEASIBLE'
     actions = {a.goal_id: a for a in result.actions}
     assert actions['scan-0'].get_end_s() == actions['scan-2'].start_s
+
+
+def test_adjacent_actions_keep_the_nested_blocks_local_preference():
+    from tests.planner.optimization.test_hard_precedence import nested
+    from tests.planner.optimization.test_soft_preferences import rule as preference
+
+    source = intent(2)
+    nested(source, preference(goal_ids=['local0'], source='1 / (1 + abs(start - 2))'))
+    source.scenario.config['constraints'] = [rule(max_gap_s=0.)]
+    for goal in source.goals.get_items():
+        goal.windows[0].start_s = 1.
+    result = GdsScheduler(physical_checks=False).with_solver_method('greedy').plan(source)
+    assert result.status == 'FEASIBLE'
+    # The child's origin is 1 s. The preferred local start is 2 s.
+    assert {a.goal_id: a.start_s for a in result.actions} == {'scan-0': 3., 'scan-1': 5.}
+    assert result.diagnostics['soft_constraints']['negative_log_suitability'] == 0.

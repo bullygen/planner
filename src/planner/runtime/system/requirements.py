@@ -21,14 +21,13 @@ def observation_parameters(request):
     return {key: request[key] for key in OBSERVATION_PARAMETERS if key in request}
 
 
-def required_observations(system):
-    """Обязательная доставка требует получения указанных в ней наблюдений."""
-    return {name for transfer in system["transfers"] for name in transfer["observation_ids"]}
-
-
-def observation_optional(system, observation):
-    """Разрешённый пропуск не отменяет обязательную передачу результата."""
-    return observation.get("optional", False) and observation["id"] not in required_observations(system)
+def optional_observations(system):
+    """Обязательная доставка требует получения всех указанных в ней наблюдений."""
+    optional = {row["id"] for row in system["observations"] if row.get("optional")}
+    if optional:
+        for transfer in system["transfers"]:
+            optional.difference_update(transfer["observation_ids"])
+    return optional
 
 
 def validate_requirements(system):
@@ -91,7 +90,7 @@ def project_requirements(system, present):
         if raw["expression"]["kind"] == "precedence":
             # Связь двух разных исполнителей остаётся у общего L2. Локальный
             # план не может утверждать время или наличие чужого действия.
-            if {raw["expression"]["before"], raw["expression"]["after"]} <= set(present):
+            if {raw["expression"]["before"], raw["expression"]["after"]} <= present:
                 result.append(deepcopy(raw))
             continue
         ids = [name for name in raw["expression"].get("goal_ids", all_ids) if name in present]
@@ -104,14 +103,17 @@ def project_requirements(system, present):
 
 def native_requirements(system, mapping, *, sandbox):
     """Перевести общие ID в атомарные нативные цели, сохранив обычный ConstraintSpec."""
+    if not system.get("constraints"):
+        return []
+    native = {name: name for names in mapping.values() for name in names}
     result = []
-    for raw in system.get("constraints", []):
+    for raw in system["constraints"]:
         rule = deepcopy(raw)
         pair = rule["expression"]["kind"] == "precedence"
         ids = (
             [rule["expression"][key] for key in ("before", "after")]
             if pair
-            else rule["expression"].get("goal_ids", list(mapping))
+            else rule["expression"].get("goal_ids", mapping)
         )
         if any(name not in mapping or len(mapping[name]) != 1 for name in ids):
             raise PlannerError(
@@ -122,7 +124,6 @@ def native_requirements(system, mapping, *, sandbox):
             rule["expression"].update(before=mapping[ids[0]][0], after=mapping[ids[1]][0])
         else:
             rule["expression"]["goal_ids"] = [mapping[name][0] for name in ids]
-        native = {name: name for names in mapping.values() for name in names}
         bind_requirement(rule, native, sandbox=sandbox)
         result.append(rule)
     return result
@@ -131,6 +132,7 @@ def native_requirements(system, mapping, *, sandbox):
 def apply_requirements(intent, system, mapping):
     """Дополнить новую программу, не меняя закреплённый физический вход."""
     local_rules = {rule["name"] for rule in system.get("constraints", [])}
+    optional = optional_observations(system)
     for request in system["observations"]:
         names = mapping[request["id"]]
         parameters = observation_parameters(request)
@@ -140,7 +142,7 @@ def apply_requirements(intent, system, mapping):
                 'Индивидуальные веса и допуск частичной экспозиции требуют одной нативной цели',
                 observation_id=request['id'],
             )
-        if observation_optional(system, request) and len(names) != 1:
+        if request["id"] in optional and len(names) != 1:
             raise PlannerError(
                 "SYSTEM_OPTIONAL_PROJECTION", "Пропуск составного наблюдения требует атомарной группы целей"
             )
@@ -159,7 +161,7 @@ def apply_requirements(intent, system, mapping):
                     )
             if "priority" in request:
                 goal.priority = float(request["priority"])
-            goal.optional = observation_optional(system, request)
+            goal.optional = request["id"] in optional
             if "predicates" in request:
                 goal.parameters["predicates"] = {
                     key: [name for name in names if name in local_rules]

@@ -11,7 +11,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from planner.runtime.extensions import ExampleTemplate
-from planner.domain import Action, ExperimentIntent, Violation
+from planner.domain import Action, Violation
 from planner.errors import PlannerError
 from planner.integration import Module, plugin
 
@@ -78,13 +78,13 @@ def solve(intent, context):
                 or anchor.kind != goal.kind or anchor.resources != goal.resources
                 or anchor.duration_s != goal.duration_s or anchor.parameters != goal.parameters):
             raise PlannerError('ASSIGNMENT_UNSUPPORTED', 'Закреплённое действие должно совпадать с простой целью')
-        wanted = preferred.get(goal.name, old[goal.name].start_s if goal.name in old else slots[0])
+        wanted = preferred.get(goal.name, old[goal.name].start_s if goal.name in old else None)
         for col, start in enumerate(slots):
             allowed = ((anchor is not None and start == anchor.start_s) or (anchor is None and start >= past))
             allowed = allowed and (not goal.windows or any(
                 window.start_s <= start and start + goal.duration_s <= window.end_s for window in goal.windows))
             if allowed:
-                matrix[row, col] = abs(start - wanted)
+                matrix[row, col] = 0. if wanted is None else abs(start - wanted)
     diagnostics = {'assignment': {'algorithm': 'scipy.optimize.linear_sum_assignment',
         'cost_unit': 's', 'cost_s': None, 'assignment_feasible': False,
         'rows': len(goals), 'columns': len(slots)}}

@@ -479,6 +479,7 @@ class GdsScheduler:
         install_network_weights(problem, provider, version=self.spec.implementation_digest)
         if _callback_report is not None:
             _callback_report['network_preferences'] = provider
+            _callback_report['has_preferences'] = bool(preferences)
         return problem, goals
 
     @measured_search
@@ -561,7 +562,9 @@ class GdsScheduler:
             calls.append(name)
             return audit.solve(name, function, *args)
         grouped = None
-        if method in (None, 'solve_gds', 'greedy') and not initial and window is None and not _model_order and not report.get('network_preferences'):
+        # A combined action has no placement or pair callbacks for its members.
+        if (method in (None, 'solve_gds', 'greedy') and not initial and window is None
+                and not _model_order and not report.get('network_preferences') and not report.get('has_preferences')):
             from planner.plugins.scheduler.optimization.contiguous import contiguous_problem
             grouped = contiguous_problem(problem, compiled, goals, intent.scenario.config.get('constraints', []))
         if grouped is not None:
