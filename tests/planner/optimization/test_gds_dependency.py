@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+from zipfile import ZipFile
 
 import pytest
 
@@ -14,8 +15,11 @@ def checkout(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("dependency_script", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    (tmp_path / "pyproject.toml").write_bytes((module.REPOSITORY / "pyproject.toml").read_bytes())
     monkeypatch.setattr(module, "REPOSITORY", tmp_path)
-    source = tmp_path / "external/optimization/gds"
+    lock = module.read_lock()
+    gds = lock["repositories"]["gds"]
+    source = module.checkout_path(gds)
     source.mkdir(parents=True)
     (source / "fixture.txt").write_text("original\n")
     def git(*args):
@@ -23,9 +27,8 @@ def checkout(tmp_path, monkeypatch):
     git("init")
     git("add", "fixture.txt")
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
-    git("remote", "add", "origin", "https://example.invalid/gds.git")
-    lock = {"repositories": {"gds": {"url": "https://example.invalid/gds.git", "path": "optimization/gds",
-            "commit": git("rev-parse", "HEAD"), "package_version": "0.2.0"}}}
+    gds.update(url="https://example.invalid/gds.git", commit=git("rev-parse", "HEAD"))
+    git("remote", "add", "origin", gds["url"])
     return module, source, lock, git
 
 
@@ -39,7 +42,9 @@ def test_build_uses_clean_checkout_and_records_only_produced_wheel(checkout, mon
         calls.append(arguments)
         assert arguments[-1] == str(source)
         destination = Path(arguments[arguments.index("--wheel-dir") + 1])
-        (destination / "asc_gds-0.2.0-py3-none-any.whl").write_bytes(b"wheel fixture")
+        version = lock["repositories"]["gds"]["package_version"]
+        with ZipFile(destination / f"asc_gds-{version}-py3-none-any.whl", "w") as wheel:
+            wheel.writestr(f"asc_gds-{version}.dist-info/METADATA", f"Name: asc-gds\nVersion: {version}\n")
     monkeypatch.setattr(subprocess, "run", run)
     receipts = module.build_gds_wheel(lock)
     assert len(calls) == 1

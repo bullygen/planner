@@ -75,15 +75,11 @@ def test_l3_and_l4_reject_source_before_states_or_science_arrays():
         EopObservationEngine().generate(SimpleNamespace(schedule=schedule), seed=1)
 
 
-def test_svlbi_l4_rejects_frame_before_orbit_interpolation(monkeypatch):
+def test_svlbi_l4_rejects_frame_before_orbit_interpolation():
     from planner.plugins.science.svlbi import observation_geometry
-    import planner.plugins.scheduler.spacecraft.observation_sequence as sequence
-    import planner.plugins.scheduler.spacecraft.calibrations.interferometry as calibration
-    monkeypatch.setattr(sequence, "sequence_violations", lambda *_, **__: [])
-    monkeypatch.setattr(sequence, "execution_dependencies", lambda *_: ([], {}))
-    monkeypatch.setattr(calibration, "resolved_sources", lambda _: {"fixture": source(frame="ITRS")})
     from tests.fixtures.interferometry import demo_intent
     scenario = demo_intent(scan_count=1).scenario
+    scenario.config["sources"][0]["frame"] = "ITRS"
     scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
     from planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult
     execution = TwinRunResult(name="frame-check", schedule=ScheduleCandidate(name="empty", scenario=scenario,

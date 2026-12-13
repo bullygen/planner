@@ -169,11 +169,19 @@ def test_local_planner_cannot_silently_replace_a_selected_contact(tmp_path, monk
         instrument = intent.scenario.config['science']['solar']['context']['instrument_id']
         calls[instrument] = calls.get(instrument, 0) + 1
         if calls[instrument] == 2 and instrument == 'main-imager':
-            plan.goals.get('send').windows = [TimeWindow(name='changed-output-contract', start_s=2., end_s=6.)]
+            if change_goal:
+                plan.goals.get('send').windows = [TimeWindow(name='changed-output-contract', start_s=2., end_s=6.)]
             next(action for action in plan.actions if action.goal_id == 'send').start_s = 3.
             plan = check_schedule(plan)
         return plan
     monkeypatch.setattr(engine, 'plan', inconsistent_output)
+    change_goal = True
+    response = mp.run_task(product, task='evaluate_asset_study', raise_on_error=False)
+    assert not response.ok and '1131_SCHEDULER_GOALS_CHANGED' in response.error
+    assert twin.calls == 0
+
+    calls.clear()
+    change_goal = False
     report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
     assert report['planning']['failure_reason'] == 'chosen_contact_changed_by_local_planner'
     assert report['status'] == 'UNKNOWN' and not report['execution_admitted'] and twin.calls == 0
