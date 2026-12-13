@@ -314,6 +314,34 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
 
 
 
+def test_unlinked_observation_edits_leave_native_models_untouched():
+    from copy import deepcopy
+    from aps_app.projects.code.physical_sources import model_rows
+    from aps_app.projects.inputs.scenarios import load
+    from planner.world_source import edited_models
+
+    _, snapshot, source = load('S04')
+    items = snapshot['project']['items']
+    world = items[source['bindings']['world']]
+    changed = deepcopy(world)
+    for row in changed['data']['observations']:
+        row['duration_s'] += 1
+
+    class Model(dict):
+        def __deepcopy__(self, memo):
+            pytest.fail(f"Unchanged model copied: {self['name']}")
+
+    reads = []
+
+    def fetch(name):
+        reads.append(name)
+        return Model(items[name])
+
+    models = model_rows(world, fetch)
+    assert reads == list(models) == ['transmitting-spacecraft', 'ground-network', 'second-spacecraft']
+    assert edited_models(world, changed, models.__getitem__) == {}
+
+
 @pytest.mark.parametrize('scenario', [f'S0{index}' for index in range(1,10)])
 def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, tmp_path):
     import gzip

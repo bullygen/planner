@@ -77,7 +77,8 @@ def original_builder(text, names):
 
 
 def model_rows(entity, get):
-    return {row["input_ref"]: get(row["input_ref"]) for row in entity["data"].get("model_bindings", [])}
+    names = dict.fromkeys(row["input_ref"] for row in entity["data"].get("model_bindings", []))
+    return {name: get(name) for name in names}
 
 
 def rename_references(data, renamed):
@@ -459,7 +460,7 @@ def align_board_models(original, entity, project, read):
             index += 1
         model["name"] = name
         copies[name] = model
-        rename_references(entity["data"], {previous:name})
+    rename_references(entity["data"], {key: model["name"] for key, model in models.items()})
     return entity, copies
 
 

@@ -43,7 +43,7 @@ def profiles(collection):
     if collection not in SCENARIOS:
         raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
     _, snapshot, program = load(collection)
-    from planner.world_source import observations
+    from planner.world_source import goal_model
 
     result = []
     items = snapshot["project"]["items"]
@@ -81,10 +81,8 @@ def profiles(collection):
                     or identity
                 )
                 entry = {"kind": key, "world": name, "name": identity, "label": str(label), "value": row}
-                if key == "observations":
-                    method, fields = next(observations([row], native))
-                    if method == "observe_goals":
-                        entry["goal_model"] = fields["model_name"]
+                if key == "observations" and (model := goal_model(row, native)) is not None:
+                    entry["goal_model"] = model
                 if list(artifact_references(row)):
                     entry["uses_files"] = True
                 result.append(entry)

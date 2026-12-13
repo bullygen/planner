@@ -169,7 +169,9 @@ def test_authoring_library_supplies_individual_telescopes_and_goals_without_load
     assert library.is_success,library.text
     rows=library.json()
     assert any(r['kind']=='input' and r['name']=='spacecraft-demo' for r in rows)
-    assert any(r['kind']=='observations' for r in rows)
+    assert {r['name']: r['goal_model'] for r in rows if r['kind']=='observations'} == {
+        'point-0': 'spacecraft-demo', 'point-1': 'spacecraft-demo', 'point-2': 'spacecraft-demo'
+    }
     assert all(r['kind'] not in ('world','graph','PipelineDefinition') for r in rows)
     assert len(owner.get(base+'/branches/work').json()['project']['items'])==1
 

@@ -13,11 +13,11 @@ from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.world import measurements, program, templates as world_templates
 from planner.plugins.experiment.world.files import file_roles, select_file, selected_files
 from planner.plugins.experiment.world.measurements import apply_screen_dimensions
-from planner.plugins.experiment.world.program import edited_models, observations
+from planner.plugins.experiment.world.program import edited_models, goal_model, observations
 from planner.plugins.experiment.world.templates import shared_telescope
 
 __all__ = [
-    "apply_screen_dimensions", "edited_models", "file_roles", "load_world_project", "observations",
+    "apply_screen_dimensions", "edited_models", "file_roles", "goal_model", "load_world_project", "observations",
     "project_worlds", "read_world_source", "refresh_world_source", "render_world", "run_world_program",
     "select_file", "selected_files", "shared_telescope",
 ]
@@ -101,20 +101,17 @@ class _SharedFields:
         self.used = {'world', 'u', 'Path', 'WorldSketch'}
 
         def scan(key, value):
+            if not isinstance(value, (dict, list)):
+                return
+            signature = self.signature(key, value)
+            if signature:
+                self.counts[signature] += 1
+                if self.counts[signature] > 1:
+                    return
             if isinstance(value, dict):
-                signature = self.signature(key, value)
-                if signature:
-                    self.counts[signature] += 1
-                    if self.counts[signature] > 1:
-                        return
                 for field, child in value.items():
                     scan(field, child)
-            elif isinstance(value, list):
-                signature = self.signature(key, value)
-                if signature:
-                    self.counts[signature] += 1
-                    if self.counts[signature] > 1:
-                        return
+            else:
                 for child in value:
                     scan('', child)
 
@@ -245,7 +242,7 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
             if fields is not None:
                 args = [f'{field}={float(item.value)!r} * u.s' if field=='minimum_gap'
                         else f'{field}={_expression(item,stored,nested,shared,field)}'
-                        for field,item in fields.items() if field in ('goals','immediate','minimum_gap')]
+                        for field,item in fields.items()]
                 return collection('world.sequence(', args, ')')
             rendered = []
             for fields in pairs:
@@ -359,6 +356,7 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     first = [_call('settings',clock,stored)] if clock else []
     shared = None
     if explicit_models:
+        del rows['constraints']  # Render the whole list together to recognize sequences.
         declared = {name:_model_fields(model, legacy=_legacy_fields) for name,model in models.items()}
         configs = {name: fields.get('config') for name, (fields, _, _) in declared.items()}
     else:
@@ -382,9 +380,6 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
         body.extend(_call('place',{k:v for k,v in fields.items() if k!='model_name' or len(models)>1},stored) for fields in placements)
     for key, value in data.items():
         if key == 'schema_version' or key in clock or placements and key in ('components','mounts','model_bindings'):
-            continue
-        if explicit_models and key=='constraints' and value and program.precedence_records(value,shared.precedence):
-            body.append(_call('settings', {'constraints':value}, stored, shared))
             continue
         if key in rows and isinstance(value, list) and all(isinstance(row, dict) for row in value):
             if explicit_models and key=='observations':

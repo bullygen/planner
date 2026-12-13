@@ -125,14 +125,21 @@ def request_series(rows, *, method):
         yield method, row
 
 
+def goal_model(row, models, *, by_id=False):
+    """Match one native goal. A new library request has only its original ID."""
+    matches = [name for name, model in models.items()
+               if (goal := model.get('goals', {}).get('items', {}).get(row.get('id'))) is not None
+               and (by_id or (goal['target_id'] == row.get('target_id') and goal['duration_s'] == row.get('duration_s')))]
+    return matches[0] if len(matches) == 1 else None
+
+
 def observations(rows, models):
     """Join data requests to a native goal only when the identity, target and exposure agree."""
     def source(row):
-        matches = [name for name,model in models.items()
-                   if (goal:=model.get('goals',{}).get('items',{}).get(row.get('id'))) is not None
-                   and goal['target_id']==row.get('target_id') and goal['duration_s']==row.get('duration_s')]
-        extra = {k:v for k,v in row.items() if k not in ('id','duration_s','target_id')}
-        return (matches[0], extra) if len(matches)==1 else None
+        model = goal_model(row, models)
+        if model is not None:
+            return model, {k:v for k,v in row.items() if k not in ('id','duration_s','target_id')}
+
     for link, group in groupby(rows, key=source):
         tasks = list(group)
         if link is not None:
@@ -159,86 +166,66 @@ def sequence(*, goals, immediate=(), minimum_gap=None, names=None, **fields):
 
 
 def sequence_fields(rows):
-    """Use a sequence only if the resulting native constraints exactly reproduce all the given rows."""
-    if not isinstance(rows,list) or len(rows)<2 or not all(isinstance(row,dict) for row in rows):
+    """Compress validated precedence pairs only if the generated sequence reproduces every row."""
+    if len(rows) < 2:
         return None
-    expressions = [row.get('expression',{}) for row in rows]
-    if not all(e.get('kind')=='precedence' and isinstance(e.get('before'),str) and isinstance(e.get('after'),str)
-               and e.keys()<={'kind','before','after','min_gap_s','max_gap_s'} for e in expressions):
-        return None
-    if any(left['after']!=right['before'] for left,right in zip(expressions,expressions[1:])):
-        return None
+    expressions = [row['expression'] for row in rows]
     goals = [expressions[0]['before'], *(e['after'] for e in expressions)]
-    if len(set(goals))!=len(goals):
+    if len(set(goals)) != len(goals):
         return None
-    fields = {k:v for k,v in rows[0].items() if k not in ('name','expression')}
-    if fields.get('kind')=='hard':
-        del fields['kind']
-    if fields.get('approval_state')=='draft':
-        del fields['approval_state']
-    fields['goals'] = goals
-    names = {e['after']:row['name'] for e,row in zip(expressions,rows) if row['name']!='before-'+e['after']}
-    if names:
-        fields['names'] = names
-    immediate = [e['after'] for e in expressions if e.get('max_gap_s')==0]
+    fields = {'goals': goals}
+    immediate = [e['after'] for e in expressions if e.get('max_gap_s') == 0]
     if immediate:
         fields['immediate'] = immediate
     if 'min_gap_s' in expressions[0]:
         fields['minimum_gap'] = expressions[0]['min_gap_s'] * u.s
-    return fields if sequence(**fields)==rows else None
+    header = {k:v for k,v in rows[0].items() if k not in ('name','expression')}
+    names = {e['after']:row['name'] for e,row in zip(expressions,rows)}
+    return fields if sequence(**fields, names=names, **header) == rows else None
 
 
 def edited_models(before, after, get):
     """Propagate a linked exposure, target or common clock to its native model."""
     new = after['data']
     old = before['data'] if before is not None else new
-    original = {row['id']:row for row in old['observations']}
-    linked = {row['input_ref'] for row in new.get('model_bindings',[])}
-    models = {}
+    bindings = new.get('model_bindings', [])
+    clock = [key for key in ('epoch_utc','horizon_s') if key in old and key in new and old[key]!=new[key]]
     if before is None:
         declared = after.get('provenance',{}).get('linked_goal_ids',[])
         if not isinstance(declared,list) or not all(isinstance(k,str) for k in declared):
             raise PlannerError('SYSTEM_PROGRAM_INVALID', 'Укажите имена целей наблюдений')
-        if not declared:
-            return {}
-        models = {n:get(n) for n in linked}
-        original = {}
-        for row in new['observations']:
-            if row['id'] not in declared:
-                continue
-            goals = [m['goals']['items'][row['id']] for m in models.values() if row['id'] in m.get('goals',{}).get('items',{})]
-            if len(goals)==1:
-                g = goals[0]
-                original[row['id']] = {**row,'target_id':g['target_id'],'duration_s':g['duration_s']}
-
-    changed = {row['id']:row for row in new['observations'] if row['id'] in original
-               and any(row.get(k)!=original[row['id']].get(k) for k in ('target_id','duration_s'))}
-    clock = [key for key in ('epoch_utc','horizon_s') if key in old and key in new and old[key]!=new[key]]
-    if not (clock or changed):
+        previous = dict.fromkeys(declared)
+    else:
+        previous = {row['id']:row for row in old['observations']}
+    changes = {row['id']:row for row in new['observations'] if row['id'] in previous
+               and (before is None or any(row.get(k)!=previous[row['id']].get(k) for k in ('target_id','duration_s')))}
+    if not (clock or changes):
         return {}
+    linked = {row['input_ref'] for row in bindings}
+    models = {n:get(n) for n in linked & {r['input_ref'] for r in old.get('model_bindings',[])}}
     results = {}
-    if not models:
-        models = {n:get(n) for n in linked & {r['input_ref'] for r in old.get('model_bindings',[])}}
-    for model, native in models.items():
-        updated = deepcopy(native)
+
+    def updated(name):
+        if name not in results:
+            results[name] = deepcopy(models[name])
+        return results[name]
+
+    for name, model in models.items():
         for key in clock:
-            if updated['scenario'].get(key)==old[key]:
-                updated['scenario'][key] = new[key]
-        for identity, edit in changed.items():
-            prior = original[identity]
-            matching = [n for n,m in models.items() if (g:=m.get('goals',{}).get('items',{}).get(identity))
-                        and g['target_id']==prior['target_id'] and g['duration_s']==prior['duration_s']]
-            if matching!=[model]:
-                continue
-            goal = updated['goals']['items'][identity]
-            goal['duration_s'] = edit['duration_s']
-            if edit['target_id']!=prior['target_id']:
-                sources = {r['object_id'].removeprefix('source:') for r in new.get('model_bindings',[])
-                           if r['component_id']==edit['target_id'] and r['input_ref']==model and r['object_id'].startswith('source:')}
-                if len(sources)==1:
-                    goal['target_id'] = sources.pop()
-        if updated!=native:
-            results[model] = updated
+            if model['scenario'].get(key) == old[key]:
+                updated(name)['scenario'][key] = new[key]
+    for identity, edit in changes.items():
+        name = goal_model(previous[identity] or edit, models, by_id=before is None)
+        if name is None:
+            continue
+        goal = models[name]['goals']['items'][identity]
+        if edit['duration_s'] != goal['duration_s']:
+            updated(name)['goals']['items'][identity]['duration_s'] = edit['duration_s']
+        if edit['target_id'] != goal['target_id']:
+            sources = {r['object_id'].removeprefix('source:') for r in bindings
+                       if r['component_id']==edit['target_id'] and r['input_ref']==name and r['object_id'].startswith('source:')}
+            if len(sources) == 1 and goal['target_id'] not in sources:
+                updated(name)['goals']['items'][identity]['target_id'] = sources.pop()
     return results
 
 
