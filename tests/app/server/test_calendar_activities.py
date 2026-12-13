@@ -1,6 +1,6 @@
 """Saved action actors, drive intervals and logical identity in the calendar API."""
 from types import SimpleNamespace as NS
-from planner.runtime.schedule_activities import ActivityProjection, drive_intervals, participant_intervals
+from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals
 
 
 def action(name='a',kind='science_scan',resources=('spacecraft','station:A'),**parameters):

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 
-from planner.runtime.implementation import _function_identity
+from planner.runtime.engines.implementation import _function_identity
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
@@ -95,12 +95,12 @@ def compile_system_program(planner, product):
         raise PlannerError('SYSTEM_PROGRAM_COORDINATION_REQUIRED', 'Нет входа модели для исполнения программы')
     if 'joint_science' in system and len(bound['stateful_inputs']) < 2:
         raise PlannerError('SYSTEM_JOINT_SCIENCE_REQUIRED', 'Совместный профиль требует исполнения нескольких физических входов')
-    from planner.runtime.system_workflow import read_workflow, validate_workflow
+    from planner.runtime.system.workflow import read_workflow, validate_workflow
     workflow = read_workflow(planner, bound)
     binding_hash = materialized.provenance['binding_hash']
     prepare = partial(prepare_model_program, planner, binding_hash, bound)
     if len(bound['stateful_inputs']) > 1:
-        from planner.runtime.system_composition import compile_composed_system
+        from planner.runtime.system.composition import compile_composed_system
         program = compile_composed_system(planner, bound, binding_hash, prepare)
     else:
         program = prepare(bound['stateful_inputs'][0], system)
@@ -148,12 +148,12 @@ def prepare_model_program(planner, binding_hash, bound, input_ref, system):
              'transfer_goals': deepcopy(result['transfer_goals']), 'support_goals': list(result['support_goals'])}
     intent = intent.clone()
     intent.name = system['system_id'] + '-program'
-    from planner.runtime.system_timing import apply_program_timing
+    from planner.runtime.system.timing import apply_program_timing
     mapped = {**result['observation_goals'], **result['transfer_goals']}
     apply_program_timing(intent, system, mapped)
-    from planner.runtime.system_requirements import apply_requirements
+    from planner.runtime.system.requirements import apply_requirements
     apply_requirements(intent, system, mapped)
-    from planner.runtime.system_state import bind_state_conditions
+    from planner.runtime.system.state import bind_state_conditions
     bind_state_conditions(planner, intent, context, mapped)
     state_conditions = [deepcopy(item) for goal in intent.goals.get_items()
                         for item in goal.provenance.get('system_state_conditions', [])]

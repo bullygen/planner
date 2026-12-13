@@ -6,7 +6,7 @@
 
 import json
 
-from planner.runtime.implementation import implementation_manifest
+from planner.runtime.engines.implementation import implementation_manifest
 from planner.errors import PlannerError
 
 PROVENANCE_ERRORS = frozenset({'0953_PROVENANCE_INPUT_CHANGED', '0373_ENGINE_PROVENANCE_INVALID',
@@ -47,7 +47,7 @@ def invoke(component, record, method, *args, scenario=None, **kwargs):
     """Научные вызовы проходят общий контракт; статус описывает сам вызов библиотеки."""
     kind = getattr(getattr(component, 'spec', None), 'kind', None)
     if (kind, method) in {('observation', 'generate'), ('science', 'infer')}:
-        from planner.runtime.science import run_science
+        from planner.runtime.engines.science import run_science
         return run_science(component, method, *args, caller=lambda *a, **kw:
             _invoke(component, record, method, *a, scenario=scenario, **kw), **kwargs)
     return _invoke(component, record, method, *args, scenario=scenario, **kwargs)

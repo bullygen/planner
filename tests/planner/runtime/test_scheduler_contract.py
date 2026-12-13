@@ -5,7 +5,7 @@ import pytest
 
 from tests.planner.runtime.test_scheduler_twin_binding import BoundScheduler, context
 from planner.runtime.registry import EngineRegistry
-from planner.runtime.scheduling import scheduler_contract
+from planner.runtime.engines.scheduling import scheduler_contract
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule

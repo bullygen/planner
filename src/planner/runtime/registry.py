@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 
 from planner.errors import PlannerError
-from planner.runtime.implementation import engine_spec as engine_spec, implementation_manifest
+from planner.runtime.engines.implementation import engine_spec as engine_spec, implementation_manifest
 
 _plugin_scope = ContextVar("planner_plugin_scope", default=None)
 
@@ -135,12 +135,12 @@ class EngineRegistry:
 
     def describe_input_forms(self):
         """Поля нового входа и неполный черновик, без синтетических данных."""
-        from planner.runtime.input_forms import describe_forms
+        from planner.runtime.catalogue.input_forms import describe_forms
         return describe_forms(self.application_plugins())
 
     def describe_system_inputs(self):
         """Типы подготовленных входов, для которых можно выбрать физические объекты."""
-        from planner.runtime.system_inputs import adapters
+        from planner.runtime.system.inputs import adapters
         return {name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
                       'formats': list(item.formats), 'prepare_program': item.prepare is not None}
                 for name, item in adapters(self.application_plugins()).items()}
@@ -191,7 +191,7 @@ class EngineRegistry:
         if not engine.spec.scenarios:
             raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин не объявил поддерживаемые сценарии")
         if engine.spec.kind == 'outer':
-            from planner.runtime.optimization import optimizer_contract
+            from planner.runtime.engines.optimization import optimizer_contract
             optimizer_contract(engine)
         if engine.spec.kind == 'training':
             for name, args in (('train', (None, None)), ('propose', (None, None, None))):
@@ -201,10 +201,10 @@ class EngineRegistry:
                 except (TypeError, ValueError) as error:
                     raise PlannerError('TRAINING_CONTRACT_INVALID', 'Неверный метод внешнего обучения', method=name) from error
         if engine.spec.kind == 'scheduler':
-            from planner.runtime.scheduling import scheduler_contract
+            from planner.runtime.engines.scheduling import scheduler_contract
             scheduler_contract(engine)
         if engine.spec.kind in {'observation', 'science'}:
-            from planner.runtime.science import science_contract
+            from planner.runtime.engines.science import science_contract
             science_contract(engine)
         binder = getattr(engine, 'bind_run_control', None)
         if callable(binder):

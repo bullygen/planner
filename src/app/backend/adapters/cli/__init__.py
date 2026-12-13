@@ -276,5 +276,5 @@ def dispatch(args):
         if not result["ok"]:
             raise SystemExit(1)
     elif args.command == "replay":
-        from planner.runtime.replay import replay_run
+        from planner.runtime.runs.replay import replay_run
         output(replay_run(store, args.project_id, args.run_id, args.new_id, allow_version_change=args.allow_version_change))

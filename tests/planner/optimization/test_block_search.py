@@ -1,5 +1,7 @@
 """Общий L1/L2 перенос двух синтетических действий; без SOAP, L3/L4 и обучения."""
 
+import json
+
 import pytest
 
 from planner.domain import BlockContract, ExperimentIntent, Goals, PlanEvaluation, ScheduleCandidate, TimeWindow
@@ -183,6 +185,13 @@ def test_native_outer_cache_and_resume_keep_quantized_repaired_block(tmp_path):
     resumed=engine.optimize(value,[variable()],evaluate,tmp_path,generations=2,population=4)
     fresh=engine.optimize(value,[variable()],evaluate,tmp_path/'fresh',generations=2,population=4)
     assert resumed == fresh
+    cached = tmp_path / 'evaluations' / (resumed['front'][0]['cache_key'] + '.json')
+    saved = json.loads(cached.read_text())
+    saved['evaluation']['objectives']['begin'] += 1
+    cached.write_text(json.dumps(saved))
+    with pytest.raises(PlannerError, match='CACHE_CORRUPTED'):
+        engine.optimize(value, [variable()], lambda _: pytest.fail('Unexpected evaluation'),
+                        tmp_path, generations=2, population=4)
 
 
 def test_all_rejected_candidates_complete_outer_without_fake_objectives(tmp_path):

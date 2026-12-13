@@ -10,7 +10,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from planner.domain.content import digest
-from planner.runtime.implementation import content_hash, implementation_manifest
+from planner.runtime.engines.implementation import content_hash, implementation_manifest
 
 
 def dependency_versions(root='asc-mission-planner'):

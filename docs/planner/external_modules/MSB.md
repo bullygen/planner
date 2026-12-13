@@ -419,8 +419,8 @@ print(result)
 помогает найти выполненную операцию, но не определяет физическую причину
 вместо её диагностических данных.
 
-Связующий код: [MissionPlanner и DurableJournal](../../../src/planner/runtime/manipulator.py),
-[сохранение результата](../../../src/planner/runtime/results.py),
+Связующий код: [MissionPlanner и DurableJournal](../../../src/planner/runtime/runs/manipulator.py),
+[сохранение результата](../../../src/planner/runtime/runs/results.py),
 [общие операции](../../../src/planner/operations/workflow.py),
 [ScenarioTask](../../../src/planner/ports/tasks.py).
 [Навигация по примерам](../TUTORIALS.md), [Форматы данных](../architecture/DATA.md).

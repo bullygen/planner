@@ -12,7 +12,7 @@ from scipy.linalg import cholesky, solve_triangular
 from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import lsq_linear
 
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands

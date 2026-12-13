@@ -103,7 +103,7 @@ def test_catalogue_sources_are_externalized_and_exported_without_losing_content(
     product = generate_science_catalogue(count=20)
     plugin = ApplicationPlugin(name='catalogue-only', tasks=(ExportScienceCatalogue,))
     planner = MissionPlanner(project,plugins=(plugin,),artifact_store=store,payload_threshold_bytes=0)
-    from planner.runtime.results import keep_result
+    from planner.runtime.runs.results import keep_result
     stored = keep_result(planner,product,namespace='catalogue')
     assert stored.data['sources'] == [] and stored.data['payload_refs']['sources']['sha256']
     result = planner.run_task(stored,task='export_science_catalogue')

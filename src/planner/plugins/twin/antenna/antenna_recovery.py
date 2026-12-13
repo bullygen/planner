@@ -96,7 +96,7 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
 
     nominal_evidence = {}
     nominal = observe(schedule, nominal_evidence)
-    from planner.runtime.scheduling import scheduler_binding
+    from planner.runtime.engines.scheduling import scheduler_binding
     scheduler, twin, _ = scheduler_binding(registry, schedule.scenario)
     rows, total_probability = [], math.fsum(case['probability'] for case in configuration['cases'])
     for index, case in enumerate(configuration['cases']):

@@ -1,7 +1,7 @@
 """Составить совместные сканы подготовленной антенной сети по программе наблюдений."""
 from planner.domain import Goals, ObservationGoal
 from planner.errors import PlannerError
-from planner.runtime.system_timing import request_windows
+from planner.runtime.system.timing import request_windows
 
 # Указанные поля сохраняются целиком. Расширение поддерживаемых входов требует
 # проверки, не содержат ли они ссылок на прежние goals/исполненные действия.

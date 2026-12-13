@@ -9,7 +9,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry, engine_spec
-from planner.runtime.evaluation_measurements import FILENAME, publish_measurements, read_measurement
+from planner.runtime.runs.evaluation_measurements import FILENAME, publish_measurements, read_measurement
 from planner.domain import (DynamicConstraintFeedback, ExperimentIntent, MissionProject,
                                     RunManifest, SyntheticDataset, TwinRunResult)
 from planner.domain.plans import schedule_hash

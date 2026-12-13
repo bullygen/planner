@@ -159,7 +159,7 @@ class Context:
         if 'evaluator' not in self.inputs:
             raise PlannerError('MODULE_EVALUATOR_UNAVAILABLE', 'Оценивание кандидатов доступно в контексте L1')
         if self._cache is None:
-            from planner.runtime.optimization import EvaluationCache
+            from planner.runtime.runs.cache import EvaluationCache
             from planner.runtime.provenance import software_manifest
             context = self.engine.execution_context
             self._cache = EvaluationCache(self.inputs['directory'] / 'evaluations', versions={

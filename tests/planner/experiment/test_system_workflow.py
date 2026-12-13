@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from planner.domain import EngineProfile, PipelineDefinition
-from planner.runtime.system_workflow import validate_workflow
+from planner.runtime.system.workflow import validate_workflow
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.system_bindings import bind_system
@@ -84,7 +84,7 @@ def test_search_variant_uses_bound_workflow_in_its_own_project(tmp_path):
 
 def test_incompatible_channel_is_rejected_during_preparation(monkeypatch):
     from tests.planner.experiment.coordinated_cases import coordinated_system
-    from planner.runtime.system_programs import compile_system_program
+    from planner.runtime.system.programs import compile_system_program
     planner, system = coordinated_system()
     configured, definition = attach_workflow(planner, system)
     definition.steps['analysis']['channels'][0].update(observation='eop', science='fisher')

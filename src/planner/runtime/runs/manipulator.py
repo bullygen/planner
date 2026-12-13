@@ -61,7 +61,7 @@ class Snapshot(Super):
         scenario = ScenarioSnapshot.from_dict(data)
         if scenario.name in {item.name for item in obj.get_items()}:
             return obj.get_item(scenario.name)
-        from planner.runtime.results import publish_named
+        from planner.runtime.runs.results import publish_named
         return publish_named(self.planner, scenario)
 
 
@@ -78,7 +78,7 @@ class MissionPlanner(Manipulator):
         self.job_reader = job_reader
         from planner.domain.jobs.publications import validate_publications
         self._publication_baseline = validate_publications(project)
-        from planner.runtime.routines import default_routine_registry
+        from planner.runtime.engines.routines import default_routine_registry
         self.run_directory, self.progress = run_directory, progress
         self.artifact_store, self.payload_threshold_bytes = artifact_store, payload_threshold_bytes
         from planner.ports.execution.context import EngineContext
@@ -98,10 +98,10 @@ class MissionPlanner(Manipulator):
             self.add_interceptor(self.metrics)
             self.journal = DurableJournal(journal_path) if journal_path else RequestJournal(limit=None, fingerprints=True)
             self.add_interceptor(self.journal)
-            from planner.runtime.evaluation_measurements import EvaluationMeasurements
+            from planner.runtime.runs.evaluation_measurements import EvaluationMeasurements
             self.measurements = EvaluationMeasurements(self)
             self.add_interceptor(self.measurements)
-            from planner.runtime.operation_catalogue import OperationBoundary, assemble_operations
+            from planner.runtime.catalogue.operation_catalogue import OperationBoundary, assemble_operations
             implementations, catalogue = assemble_operations(plugins, self.operation_implementations(),
                                                              operation_guard=operation_guard)
             for operation in implementations:

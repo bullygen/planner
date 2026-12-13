@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from matplotlib.figure import Figure
 
 from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
-from planner.runtime.schedule_plot import draw_schedule_rows
+from planner.runtime.telemetry.schedule_plot import draw_schedule_rows
 
 
 def test_overlapping_contacts_share_no_pixels_with_each_other_or_the_drive():

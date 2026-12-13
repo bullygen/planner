@@ -4,7 +4,7 @@
 при явном выборе этого engine, классический solver остаётся fallback и repair.
 """
 
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.environment.runtime import (
     runtime_scheduler,

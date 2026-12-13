@@ -62,7 +62,7 @@ def workflow(tmp_path, monkeypatch):
 
 
 def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypatch):
-    from planner.runtime import replay
+    from planner.runtime.runs import replay
     from planner.plugins.training.core.storage import iter_records, publish_records
     from planner.plugins.training.graph_transformer.data import episodes
     from planner.storage.local_project_store import atomic_json, file_digest

@@ -246,7 +246,7 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
                 if physical_checker is None:
                     changed = check_plan(planner, changed)
                 else:
-                    from planner.runtime.scheduling import run_scheduler
+                    from planner.runtime.engines.scheduling import run_scheduler
                     changed = run_scheduler(physical_checker, "check", changed, twin=twin)
                 data = deepcopy(base)
                 data.update(actions=[a.to_dict() for a in changed.actions], status=changed.status,

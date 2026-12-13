@@ -17,15 +17,15 @@ from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import intent_from_schedule, require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.execution.measurements import measured_engine_adapter
-from planner.runtime.function_context import (
+from planner.runtime.engines.function_context import (
     LEVELS,
     FunctionEngine,
     _parameters,
     module_settings,
 )
-from planner.runtime.function_context import Context as Context
-from planner.runtime.function_context import OracleQuery as OracleQuery
-from planner.runtime.implementation import _function_identity
+from planner.runtime.engines.function_context import Context as Context
+from planner.runtime.engines.function_context import OracleQuery as OracleQuery
+from planner.runtime.engines.implementation import _function_identity
 from planner.storage.local_project_store import digest
 
 EMPTY_PARAMETERS = {'type': 'object', 'properties': {}, 'additionalProperties': False}

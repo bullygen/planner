@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from planner.runtime import implementation, provenance
+from planner.runtime import provenance
+from planner.runtime.engines import implementation
 from soap_adapter.provenance import soap_manifest
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry, engine_spec, implementation_manifest
@@ -180,7 +181,7 @@ def test_bound_outer_uses_each_project_registry_and_rejects_stale_checkpoint(tmp
     intent = demo_intent(scan_count=1)
     project.add_item(intent)
     # Пользовательский registry не обязан заменять все стандартные движки.
-    from planner.runtime.functional_modules import notebook_plugins
+    from planner.runtime.engines.functional_modules import notebook_plugins
     calibration = 1
     plugins = notebook_plugins(evaluation_inputs=lambda intent: {'calibration': calibration})
     first = MissionPlanner(project, plugins=plugins, artifact_store=ProjectStore(tmp_path / "one"))
@@ -231,7 +232,7 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
 
 
 def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, isolated_soap):
-    from planner.runtime.replay import replay_run
+    from planner.runtime.runs.replay import replay_run
     store = ProjectStore(tmp_path / "data")
     project = store.create("source")
     directory = store.project_path("source") / "runs" / "fixture"

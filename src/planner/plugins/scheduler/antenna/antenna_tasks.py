@@ -104,7 +104,7 @@ class ApplyAntennaEvent(ScenarioTask):
 
     def run_schedulecandidate(self, obj, attributes):
         """event обязателен; window_s, goal_ids, release_future_locks и pareto — явные настройки."""
-        from planner.runtime.scheduling import scheduler_binding
+        from planner.runtime.engines.scheduling import scheduler_binding
         from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event, repair_antenna_event
         draft, receipt = prepare_antenna_event(self.planner.materialize(obj), attributes["event"],
                                                release_future_locks=attributes.get("release_future_locks", False))

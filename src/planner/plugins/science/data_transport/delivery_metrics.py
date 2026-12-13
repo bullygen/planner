@@ -11,7 +11,7 @@ from copy import deepcopy
 from typing import get_args
 
 
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_science_data

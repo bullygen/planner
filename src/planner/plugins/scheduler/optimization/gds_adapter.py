@@ -18,7 +18,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, measured_search
-from planner.runtime.implementation import engine_spec, implementation_manifest
+from planner.runtime.engines.implementation import engine_spec, implementation_manifest
 
 
 class GdsScheduler:

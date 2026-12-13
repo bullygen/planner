@@ -14,7 +14,7 @@ from planner.errors import PlannerError
 from planner.plugins.science_channels import execution_view
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
-from planner.runtime.science import run_science, science_contract
+from planner.runtime.engines.science import run_science, science_contract
 from planner.domain.content import digest
 
 

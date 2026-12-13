@@ -153,7 +153,7 @@ def request_operations(planner, operation, subject, attributes):
 
 def run_pipeline(planner, definition, *, bindings=None, execution_kind='worker'):
     """Run the existing MSB graph and retain successful, failed and skipped steps."""
-    from planner.runtime.results import keep_result, matching_fingerprint
+    from planner.runtime.runs.results import keep_result, matching_fingerprint
 
     bindings = deepcopy(bindings or {})
     validate_pipeline(planner, definition, bindings=bindings, execution_kind=execution_kind)

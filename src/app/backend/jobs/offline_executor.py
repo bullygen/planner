@@ -20,7 +20,7 @@ from planner.errors import PlannerError
 from planner.ports.run_control import RunControl
 from planner.ports.runtime_budget import install_budget
 from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
-from planner.runtime.evaluation_measurements import publish_measurements
+from planner.runtime.runs.evaluation_measurements import publish_measurements
 from planner.runtime.provenance import software_manifest
 from planner.storage.local_project_store import atomic_json, digest, file_digest
 

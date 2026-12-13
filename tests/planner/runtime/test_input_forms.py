@@ -2,7 +2,7 @@
 import pytest
 
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
-from planner.runtime.input_forms import InputForm, describe_forms, prepare_input, validate_input
+from planner.runtime.catalogue.input_forms import InputForm, describe_forms, prepare_input, validate_input
 from planner.errors import PlannerError
 
 

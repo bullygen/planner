@@ -120,7 +120,7 @@ def test_changed_parameters_do_not_reuse_checkpoint(tmp_path):
 
 def test_older_weights_require_explicit_compatibility_and_cannot_resume(tmp_path, monkeypatch):
     from dataclasses import replace
-    from planner.runtime import functional_modules
+    from planner.runtime.engines import functional_modules
 
     planner, intent, module = setup(tmp_path)
     identity = module.implementation()

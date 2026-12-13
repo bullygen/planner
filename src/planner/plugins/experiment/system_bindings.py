@@ -6,7 +6,7 @@
 from copy import deepcopy
 from datetime import datetime
 
-from planner.runtime.system_inputs import (
+from planner.runtime.system.inputs import (
     adapter_identity,
     describe_system_input,
     validated_description,
@@ -116,7 +116,7 @@ def bind_system(planner, product):
             snapshot = source.to_dict()
             inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
     inventory = _inventory(system, inputs)
-    from planner.runtime.system_workflow import snapshot_workflow
+    from planner.runtime.system.workflow import snapshot_workflow
     workflow = snapshot_workflow(planner, system)
     data = {'schema_version': BINDINGS_FORMAT, 'content_fields': ['inputs'], 'system': system,
             'system_name': product.name, 'system_hash': digest(system), 'inputs': inputs, **inventory,
@@ -160,7 +160,7 @@ def restore_bound_input(planner, product, input_ref):
 
 def restore_model(planner, value, input_ref):
     """Restore one model from the private snapshot returned by read_bound_system."""
-    from planner.runtime.system_inputs import adapters
+    from planner.runtime.system.inputs import adapters
     if input_ref not in value['inputs']:
         raise PlannerError('SYSTEM_BINDING_INPUT_MISSING', 'Вход не входит в сохранённую привязку')
     record, plugins = value['inputs'][input_ref], planner.registry.application_plugins()

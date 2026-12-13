@@ -190,9 +190,9 @@ def validate_system(value):
     transfers = _index(value['transfers'], 'transfers')
     if set(observations) & set(transfers):
         _error('Идентификаторы наблюдений и передач должны различаться')
-    from planner.runtime.system_requirements import validate_requirements
+    from planner.runtime.system.requirements import validate_requirements
     validate_requirements(value)
-    from planner.runtime.system_state import validate_state_conditions
+    from planner.runtime.system.state import validate_state_conditions
     validate_state_conditions(value)
     parents = {}
     bindings_seen = set()

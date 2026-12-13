@@ -7,7 +7,7 @@ import numpy as np
 
 from planner.domain import CandidateSearchResult, ExperimentIntent, OptimizationResult
 from planner.errors import PlannerError
-from planner.runtime.optimization import EvaluationCache
+from planner.runtime.runs.cache import EvaluationCache
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.outer.spacecraft.orbit_windows import materialize_window, search_windows
@@ -79,7 +79,7 @@ class CompareOrbitWindows(ScenarioTask):
         if (not specs or len({s["name"] for s in specs}) != len(specs)
                 or any(s["direction"] not in {"min", "max"} for s in specs)):
             raise PlannerError("OBJECTIVE_INVALID", "Задайте отдельные цели и направления min/max")
-        from planner.runtime.dependencies import require_module
+        from planner.runtime.engines.dependencies import require_module
         sorting = require_module('pymoo.util.nds.non_dominated_sorting', extra='models')
         identity = digest({"search": obj.to_dict(), "parameters": attributes})
         cache = EvaluationCache(self.planner.run_directory / "orbit-windows" / identity,

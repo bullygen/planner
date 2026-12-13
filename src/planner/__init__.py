@@ -12,7 +12,7 @@ def __getattr__(name):
         globals()[name] = World
         return World
     if name == "MissionPlanner":
-        from planner.runtime.manipulator import MissionPlanner
+        from planner.runtime.runs.manipulator import MissionPlanner
         globals()[name] = MissionPlanner
         return MissionPlanner
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

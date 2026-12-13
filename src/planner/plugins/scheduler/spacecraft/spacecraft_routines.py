@@ -9,7 +9,7 @@ class SoapActionRoutine:
     """Параметры эффекта идут в штатный L3; значения состояния вручную не присваиваются."""
 
     ID, VERSION, SCENARIOS = "soap_action", "1.1", ("spacecraft", "svlbi")
-    IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/routines.py',
+    IMPLEMENTATION_FILES = {"common": '../routine_common.py', "registry": '../../../runtime/engines/routines.py',
                             "contract": '../../../domain/simulation/routines.py',
                             "conditions": '../../../domain/simulation/routine_conditions.py',
                             "instrument": '../../twin/spacecraft/spacecraft_instrument.py',

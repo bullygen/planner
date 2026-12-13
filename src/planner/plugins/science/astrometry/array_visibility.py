@@ -17,7 +17,7 @@ from planner.plugins.science.spacecraft.spacecraft_delivery import delivery_rece
 from planner.plugins.science.spacecraft import spacecraft_masks as masks
 from planner.plugins.science.svlbi import baseline_noise_jy
 from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.runtime.system_science import iter_system_executions
 from planner.ports.runtime_budget import check_budget
 from planner.storage.local_project_store import digest

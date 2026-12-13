@@ -133,7 +133,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
         control()
         manifest.provenance = {**manifest.provenance, 'result_name': getattr(result, 'name', None)}
         atomic_json(directory / "output-project.json", project.to_dict())
-        from planner.runtime.evaluation_measurements import publish_measurements
+        from planner.runtime.runs.evaluation_measurements import publish_measurements
         publish_measurements(store, job['project_id'], directory, manifest, result)
         # В рабочую версию добавляются только новые immutable результаты. Исходная
         # конфигурация running snapshot не перезаписывает правки пользователя.

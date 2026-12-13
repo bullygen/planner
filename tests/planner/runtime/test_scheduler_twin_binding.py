@@ -6,7 +6,7 @@ import pytest
 from tests.planner.runtime.test_external_twin_check import ContractTwin, schedule
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry, engine_spec
-from planner.runtime.scheduling import planning_engine
+from planner.runtime.engines.scheduling import planning_engine
 from planner.domain import ExperimentIntent, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule

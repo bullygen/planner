@@ -11,7 +11,7 @@ def finite(value):
 
 
 def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world=None, executed=(), trace=None, participants=()):
-    from planner.runtime.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
+    from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar.axes import axis_ticks, clock_ticks, utc_labels
     from aps_app.projects.calendar.solver import origins
     horizon = plan.scenario.horizon_s

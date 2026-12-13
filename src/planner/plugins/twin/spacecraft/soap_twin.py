@@ -23,7 +23,7 @@ from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
-from planner.runtime.implementation import content_hash, engine_spec, implementation_manifest
+from planner.runtime.engines.implementation import content_hash, engine_spec, implementation_manifest
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError, error_code

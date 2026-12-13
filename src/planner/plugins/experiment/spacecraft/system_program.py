@@ -10,7 +10,7 @@ from planner.domain import Goals
 from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
-from planner.runtime.system_timing import request_windows
+from planner.runtime.system.timing import request_windows
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
 CONFIGURATION_FIELDS = {

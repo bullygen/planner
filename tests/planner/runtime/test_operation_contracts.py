@@ -137,7 +137,7 @@ def test_bad_provider_declarations_and_remote_schema_references_are_rejected():
 
 
 def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
-    from planner.runtime.operation_catalogue import OperationCatalogue
+    from planner.runtime.catalogue.operation_catalogue import OperationCatalogue
     verb = descriptor()
     task = descriptor(id='laboratory.sample', task='sample')
     catalogue = OperationCatalogue((verb, task))
@@ -161,7 +161,7 @@ def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
 def test_msb_facade_pipeline_journal_and_dry_run_share_validation(monkeypatch):
     from msb_arch import Manipulator, RequestJournal, Super
 
-    from planner.runtime.operation_catalogue import (
+    from planner.runtime.catalogue.operation_catalogue import (
         OperationBoundary,
         OperationCatalogue,
         validate_publication,
@@ -207,7 +207,7 @@ def test_msb_facade_pipeline_journal_and_dry_run_share_validation(monkeypatch):
 def test_invalid_output_cannot_cross_publication_boundary():
     from msb_arch import Manipulator, Super
 
-    from planner.runtime.operation_catalogue import (
+    from planner.runtime.catalogue.operation_catalogue import (
         OperationBoundary,
         OperationCatalogue,
         validate_publication,
@@ -235,7 +235,7 @@ def test_invalid_output_cannot_cross_publication_boundary():
 
 def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     from planner import MissionPlanner
-    from planner.runtime.operation_catalogue import OperationBoundary, OperationCatalogue
+    from planner.runtime.catalogue.operation_catalogue import OperationBoundary, OperationCatalogue
     from planner.operations.contracts import planning_contracts
     from tests.fixtures.antenna import demo_intent
 

@@ -10,7 +10,6 @@ Python pickle никогда не загружается из проекта.
 """
 
 import json
-import random
 from copy import deepcopy
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,11 +24,10 @@ from pymoo.util.ref_dirs import get_reference_directions
 
 from planner.plugins.outer import decision_handlers as default_handlers
 from planner.plugins.outer.optimization.goal_parameters import assign_path
-from planner.runtime.optimization import EvaluationCache
+from planner.runtime.runs.cache import EvaluationCache, preserve_random_state
 from planner.runtime.provenance import software_manifest, evaluation_input_manifest
-from planner.runtime.implementation import engine_spec, implementation_manifest
-from planner.domain import PlanEvaluation
-from planner.domain.mission.objectives import checked_evaluation, objective_units
+from planner.runtime.engines.implementation import engine_spec, implementation_manifest
+from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 
@@ -238,7 +236,8 @@ class OuterOptimizer:
                             'block_decisions': '../../../domain/block_decisions.py',
                             'block_moves': '../../../domain/plans/__init__.py', 'hierarchy': '../../../domain/hierarchy.py',
                             'block_model': '../../../domain/models.py',
-                            'evaluation_cache': '../../../runtime/optimization.py'}
+                            'evaluation_cache': '../../../runtime/runs/cache.py',
+                            'optimizer_contract': '../../../runtime/engines/optimization.py'}
 
     def __init__(self, *, version_provider=None, decision_handlers=None, context=None):
         self.version_provider = version_provider or (context.software_manifest if context else software_manifest)
@@ -344,13 +343,9 @@ class OuterOptimizer:
             requested = asked.get("X").copy()
             selection = None
             if candidate_selector is not None and len(asked) > population:
-                numpy_state, python_state = np.random.get_state(), random.getstate()
-                try:
+                with preserve_random_state():
                     context = (measured_front,) if candidate_selector_archive else ()
                     indices, details = candidate_selector(CandidateIntents(codec, requested), population, len(history), *context)
-                finally:
-                    np.random.set_state(numpy_state)
-                    random.setstate(python_state)
                 if indices is None:
                     reason = details.get("fallback_reason") if isinstance(details, dict) else None
                     if not isinstance(reason, str) or not reason.strip():
@@ -394,11 +389,10 @@ class OuterOptimizer:
                 progress({"generation": len(history), "budget": generations, "evaluations": len(references)})
         candidates = []
         for key in sorted(references):
-            payload = json.loads((cache.root / f"{key}.json").read_text())["evaluation"]
-            if payload["feasible"]:
-                evaluation = checked_evaluation(PlanEvaluation.from_dict(payload), intent.scenario)
+            evaluation = cache.read(key, intent.scenario)
+            if evaluation.feasible:
                 candidates.append({"cache_key": key, "objectives": evaluation.objectives,
-                                   "objective_units": evaluation.objective_units, "schedule": payload["schedule"]["name"]})
+                                   "objective_units": evaluation.objective_units, "schedule": evaluation.schedule.name})
         front = []
         if candidates:
             scores = np.array([[c["objectives"][s["name"]] * (1 if s["direction"] == "min" else -1)

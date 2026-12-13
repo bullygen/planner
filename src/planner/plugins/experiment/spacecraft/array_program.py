@@ -29,7 +29,7 @@ def array_objects(intent):
 
 def prepare_array_program(source, context):
     """Project editable world requests onto the native scan and its linked preparation."""
-    from planner.runtime.system_timing import request_windows
+    from planner.runtime.system.timing import request_windows
 
     system = context.system
     if system['transfers'] or source.initial_schedule is not None or source.blocks:

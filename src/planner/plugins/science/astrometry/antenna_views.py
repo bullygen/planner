@@ -1,7 +1,7 @@
 """Antennaarray: выбор представлений и история реального исполнения сканов."""
 
 from planner.ports import PlotView
-from planner.runtime.schedule_plot import draw_schedule_rows
+from planner.runtime.telemetry.schedule_plot import draw_schedule_rows
 from planner.plugins.science.astrometry.antenna_science_view import SCIENCE_PLOTS as SCIENCE_PLOTS
 from planner.plugins.science.astrometry.antenna_science_view import plot_subject
 from planner.plugins.science.astrometry.antenna_science_view import draw_information

@@ -22,7 +22,7 @@ class DirectRollout:
 
     def call(self, engine, method, *args, **kwargs):
         if method in {'generate', 'infer'}:
-            from planner.runtime.science import run_science
+            from planner.runtime.engines.science import run_science
             return run_science(engine, method, *args, **kwargs)
         return getattr(engine, method)(*args, **kwargs)
 

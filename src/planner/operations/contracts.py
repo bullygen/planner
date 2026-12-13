@@ -71,7 +71,7 @@ def _engines(*kinds):
                     raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранный L2 не поддерживает этот алгоритм')
             schema = engine.spec.capabilities.get('parameters_schema')
             if schema is not None:
-                from planner.runtime.function_context import _parameters, module_settings
+                from planner.runtime.engines.function_context import _parameters, module_settings
                 _parameters(schema, module_settings(scenario, engine.spec.plugin_id, {}))
     return validate
 
@@ -94,7 +94,7 @@ def _assessment(subject, attributes, context):
 
 def _optimize(subject, attributes, context):
     """Reuse the optimizer's request checker before the first candidate is evaluated."""
-    from planner.runtime.optimization import validate_optimizer_request
+    from planner.runtime.engines.optimization import validate_optimizer_request
     engine = context.registry.resolve('outer', subject.scenario)
     validate_optimizer_request(engine, attributes)
 

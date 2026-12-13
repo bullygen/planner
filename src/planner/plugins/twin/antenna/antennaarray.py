@@ -24,7 +24,7 @@ from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values, source_coordinates
 from planner.plugins.twin.antenna.antenna_execution import completed_history_actions, execution_checkpoint
 from planner.ports.execution.measurements import measured_engine_method
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 
 
 AXIS_SAMPLE_UNITS = {'/axis_samples/*/az_rate_deg_s':'deg/s', '/axis_samples/*/el_rate_deg_s':'deg/s'}

@@ -13,7 +13,7 @@ from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_runtime import SYSTEM_SCENARIO
 from planner.storage.local_project_store import digest
-from planner.runtime.system_timing import request_windows
+from planner.runtime.system.timing import request_windows
 
 
 def compile_composed_system(planner, bound, binding_hash, prepare):
@@ -22,7 +22,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     Поддерживаются атомарные наблюдения с независимой физикой исполнителей.
     Отдельные научные L4 не выдаются за совместную обработку их измерений.
     """
-    from planner.runtime.system_requirements import (
+    from planner.runtime.system.requirements import (
         native_requirements, observation_optional, observation_parameters, project_requirements,
     )
 

@@ -84,7 +84,7 @@ def test_specific_claim_preserves_earlier_unrelated_job(tmp_path):
 
 def test_finished_run_replay_preserves_source_project(tmp_path):
     """MSB journal повторяется с immutable input; replay не меняет исходный проект."""
-    from planner.runtime.replay import replay_run
+    from planner.runtime.runs.replay import replay_run
     store = ProjectStore(tmp_path)
     project = store.create("original")
     project.add_item(demo_intent(scan_count=4))

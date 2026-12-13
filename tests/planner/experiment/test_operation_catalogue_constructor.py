@@ -4,7 +4,7 @@ import runpy
 from pathlib import Path
 
 from planner import MissionPlanner
-from planner.runtime.operation_catalogue import OperationBoundary, OperationCatalogue
+from planner.runtime.catalogue.operation_catalogue import OperationBoundary, OperationCatalogue
 from planner.operations.contracts import planning_contracts
 from planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
 from planner.plugins.science_channels import TASKS as SCIENCE_TASKS

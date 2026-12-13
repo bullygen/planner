@@ -1,5 +1,5 @@
 """Общие поля постановки наблюдений для предметных форм ввода."""
-from planner.runtime.input_forms import InputForm
+from planner.runtime.catalogue.input_forms import InputForm
 
 
 def vector_fields(title, labels, units):

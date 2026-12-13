@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from heapq import heappop, heappush
 
 from planner.errors import PlannerError
-from planner.runtime.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
+from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
 
 
 @dataclass(frozen=True)

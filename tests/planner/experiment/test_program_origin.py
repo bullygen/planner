@@ -4,7 +4,7 @@ import pytest
 from tests.planner.antenna.system_program_cases import observing_system
 from msb_arch.errors import HandlerError
 
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.domain import ExperimentIntent, ObservationGoal, ScheduleCandidate
 from planner.domain.plans import intent_from_schedule
 from planner.domain.mission.program_origin import validate_program_origin

@@ -86,7 +86,7 @@ class EngineContext:
         self.check()
         from planner.runtime.provenance import software_manifest
         if self.routines is None:
-            from planner.runtime.routines import default_routine_registry
+            from planner.runtime.engines.routines import default_routine_registry
             self.routines = default_routine_registry(self.registry.application_plugins())
         return software_manifest(planner=self)
 
@@ -149,7 +149,7 @@ class EngineFactory:
         """Track constructor code too; parameters belong in the constructed EngineSpec.config."""
         from functools import partial
 
-        from planner.runtime.implementation import _function_identity
+        from planner.runtime.engines.implementation import _function_identity
         target = self.create
         while isinstance(target, partial):
             target = target.func

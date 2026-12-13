@@ -12,7 +12,7 @@ from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from planner.runtime.function_context import Context, FunctionEngine, _parameters, module_settings
+from planner.runtime.engines.function_context import Context, FunctionEngine, _parameters, module_settings
 from planner.domain import ArtifactRef, DataProduct, ExperimentIntent, ModelRegistryEntry, ScheduleCandidate, TrainingRun
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, read_json, require_storage
@@ -308,7 +308,7 @@ class FunctionTrainer(FunctionEngine):
                         or candidate.scenario.to_dict() != source.scenario.to_dict()
                         or [g.to_dict() for g in candidate.goals.get_items()] != [g.to_dict() for g in source.goals.get_items()]):
                     raise PlannerError('EXTERNAL_CANDIDATE_INVALID', 'План должен сохранять исходные цели и физические входы')
-                from planner.runtime.scheduling import check_candidate
+                from planner.runtime.engines.scheduling import check_candidate
                 result = check_candidate(planner.registry, candidate, inputs={})
             # evaluate may have published this value already. Attribution of
             # the selected model belongs to a new version, not to that result.

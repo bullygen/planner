@@ -8,7 +8,7 @@ from jsonschema.exceptions import SchemaError, ValidationError
 from referencing import Registry
 from referencing.exceptions import NoSuchResource
 
-from planner.runtime.implementation import implementation_manifest
+from planner.runtime.engines.implementation import implementation_manifest
 from planner.domain import ConstraintSpec, ObservationGoal, RoutineDefinition, TimeWindow
 from planner.domain.simulation.routines import routine_execution_context, routine_definitions_for, routine_host_profile_hash
 from planner.errors import PlannerError

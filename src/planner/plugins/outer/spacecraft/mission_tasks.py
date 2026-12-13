@@ -34,7 +34,7 @@ class RefineMission(ScenarioTask):
 
     def _refine(self, allocation, progress=None):
         from planner.plugins.scheduler.mission import refine_next_window
-        from planner.runtime.scheduling import scheduler_binding
+        from planner.runtime.engines.scheduling import scheduler_binding
         scheduler, twin, _ = scheduler_binding(self.planner.registry, allocation.intent.scenario)
         result = refine_next_window(allocation, scheduler, twin, progress=progress)
         # Отдельный ScheduleCandidate можно открыть, редактировать и моделировать

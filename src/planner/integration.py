@@ -2,7 +2,7 @@
 from typing import TYPE_CHECKING
 
 from planner.ports import ApplicationPlugin, SystemInputAdapter
-from planner.runtime.functional_modules import Module, notebook_plugins, plugin
+from planner.runtime.engines.functional_modules import Module, notebook_plugins, plugin
 from planner.operations.workflow import PlannerOperation
 from planner.plugins.training.core.evaluation import evaluate_plan
 from planner.plugins.training.core.external import verified_model
@@ -21,7 +21,7 @@ __all__ = ['ApplicationPlugin', 'EngineContext', 'EngineFactory', 'GdsOracleAdap
 
 def __getattr__(name):
     if name in {'GdsOracleAdapter', 'OracleDecision'}:
-        from planner.runtime.dependencies import require_module
+        from planner.runtime.engines.dependencies import require_module
         require_module('gds', extra='models')
         from planner.plugins.scheduler.optimization import oracle
         return getattr(oracle, name)

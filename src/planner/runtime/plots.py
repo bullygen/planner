@@ -4,7 +4,7 @@ import threading
 from io import BytesIO
 
 from planner.errors import PlannerError
-from planner.runtime.dependencies import require_module
+from planner.runtime.engines.dependencies import require_module
 from planner.runtime.telemetry import telemetry_series
 
 FigureCanvasAgg = require_module('matplotlib.backends.backend_agg', extra='models').FigureCanvasAgg
@@ -32,7 +32,7 @@ def render_plot(entity, kind, *, field=None, plugins=None, planner=None):
         if view is not None:
             view.draw(figure, axis, entity, kind, field)
         elif kind == "schedule":
-            from planner.runtime.schedule_plot import draw_schedule_rows
+            from planner.runtime.telemetry.schedule_plot import draw_schedule_rows
             draw_schedule_rows(figure, axis, entity, planner=planner)
         elif kind == "resources":
             description, groups = telemetry_series(entity, field, plugins=plugins)

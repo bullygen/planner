@@ -347,7 +347,7 @@ module = Module('receiving-array', 'L3', run_with_trajectories,
 поддерживаемые форматы и не изменяет предоставленные входы. Это расширяет
 обычные `check` и `simulate`, не создавая отдельную командную систему.
 
-Исходники общего API: [связь выбранных L2/L3](../../../src/planner/runtime/scheduling.py),
+Исходники общего API: [связь выбранных L2/L3](../../../src/planner/runtime/engines/scheduling.py),
 [интерфейсы динамического адаптера](../../../src/planner/ports/dynamics.py),
 [проверка ответа L3](../../../src/planner/domain/simulation/dynamics.py).
 [Подключение модулей](../architecture/EXTENSIONS.md), [Python-примеры](../TUTORIALS.md).

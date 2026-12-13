@@ -102,7 +102,7 @@ def evaluate_plan(planner, plan, seed, twin=None, *, requested_goal_ids=None):
     output["execution_ref"] = publish_json(planner, "benchmark-execution", execution.to_dict()).to_dict()
     if not execution.success:
         return output
-    from planner.runtime.science import run_science
+    from planner.runtime.engines.science import run_science
     try:
         observation, scientific = configured_science(planner.registry, plan.scenario)
         science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))

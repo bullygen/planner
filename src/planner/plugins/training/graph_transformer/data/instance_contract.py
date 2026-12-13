@@ -49,7 +49,7 @@ def selected_engine_profiles(planner, scenario):
 
 def adapter_metadata(adapter):
     """Record the same adapter inputs for training examples and teacher calls."""
-    from planner.runtime.implementation import implementation_manifest
+    from planner.runtime.engines.implementation import implementation_manifest
     return {'version': adapter.VERSION, 'implementation': implementation_manifest(type(adapter)),
             'inputs': adapter.provenance_inputs() if hasattr(adapter, 'provenance_inputs') else {}}
 

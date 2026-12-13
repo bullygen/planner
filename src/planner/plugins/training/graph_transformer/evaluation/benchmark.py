@@ -57,7 +57,7 @@ class CountingTwin:
 
     def provenance_inputs(self):
         """Измерительная обёртка сохраняет зависимости исходного twin, без calls."""
-        from planner.runtime.implementation import implementation_manifest
+        from planner.runtime.engines.implementation import implementation_manifest
         result = {"implementation": implementation_manifest(type(self.twin))}
         if hasattr(self.twin, "provenance_inputs"):
             result["inputs"] = self.twin.provenance_inputs()

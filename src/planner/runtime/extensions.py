@@ -98,10 +98,10 @@ def planning_metric_values(schedule, plugins=None):
 def validate_plugins(plugins):
     """Ошибки состава обнаруживаются до регистрации операций и запуска движков."""
     result = tuple(plugins)
-    from planner.runtime.input_forms import forms
+    from planner.runtime.catalogue.input_forms import forms
     if all(isinstance(plugin, ApplicationPlugin) for plugin in result):
         forms(result)
-        from planner.runtime.system_inputs import adapters
+        from planner.runtime.system.inputs import adapters
         adapters(result)
     names = set()
     operations = set()

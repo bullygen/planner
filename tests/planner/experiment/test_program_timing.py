@@ -5,7 +5,7 @@ import pytest
 from tests.planner.antenna.system_program_cases import observing_system
 from tests.planner.spacecraft.system_program_cases import spacecraft_pair_system
 
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_bindings import bind_system
@@ -86,7 +86,7 @@ def test_selected_time_is_used_by_the_existing_scheduler():
 
 
 def test_selected_time_never_widens_a_native_models_window():
-    from planner.runtime.system_timing import apply_program_timing
+    from planner.runtime.system.timing import apply_program_timing
     from planner.domain import TimeWindow
     planner, _, original = observing_system()
     program = compile_system_program(planner,bind_system(planner,original))

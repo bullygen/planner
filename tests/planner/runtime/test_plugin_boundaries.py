@@ -129,6 +129,15 @@ spec = GdsScheduler().spec
 assert spec.plugin_id == 'gds' and spec.implementation_digest
 assert 'planner.runtime.registry' not in sys.modules
 assert 'planner.runtime.provenance' not in sys.modules
+from types import SimpleNamespace
+from planner.runtime.registry import EngineRegistry
+from planner.domain import EngineSpec
+custom = EngineSpec(name='lab', kind='outer', plugin_id='lab', plugin_version='1', implementation_digest='fixture',
+                    scenarios=['lab'], capabilities={'optimizer_modes': {'pareto': {'type': 'object'}}})
+registry = EngineRegistry(plugins=())
+registry.register(SimpleNamespace(spec=custom, optimize=lambda: None))
+registry.close()
+assert 'planner.runtime.provenance' not in sys.modules
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
 optimizer = OuterOptimizer()
 assert optimizer.spec.plugin_id == 'nsga' and 'roll' in optimizer.decision_handlers

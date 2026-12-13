@@ -91,7 +91,7 @@ def application_plugin():
     """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
     from planner import __version__
     from planner.ports import ApplicationPlugin, AssessmentMode, SystemInputAdapter
-    from planner.runtime.dependencies import builtin_availability
+    from planner.runtime.engines.dependencies import builtin_availability
     availability = builtin_availability()
     if availability['status'] == 'disabled':
         return ApplicationPlugin(name='aps.builtin', version=__version__, availability=availability)

@@ -7,7 +7,7 @@
 from copy import deepcopy
 from typing import ClassVar
 
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.errors import error_code
 from planner.domain.simulation.dynamics import checked_twin_result
@@ -169,7 +169,7 @@ class SystemTwin:
             result = self.context.simulate(local, seed=seed, **({'inputs': references} if references else {}))
             return self.context.materialize(result)
         twin = self.registry.resolve("twin", local.scenario)
-        from planner.runtime.runtime_inputs import bind_inputs, check_inputs
+        from planner.runtime.runs.runtime_inputs import bind_inputs, check_inputs
         twin, identities = bind_inputs(twin, inputs or {})
         expected = schedule_hash(local)
         result = twin.simulate_nominal(local, seed=seed)

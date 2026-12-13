@@ -45,7 +45,7 @@ def test_search_download_and_installed_source_require_project_access(clients):
     assert users['stranger'].get(url).status_code == 404
     assert users['stranger'].get(url + '/document', params={'id': row['id']}).status_code == 404
     assert owner.get('/workbench/reference_data/manifest.json').status_code == 404
-    source = owner.get(url + '/document', params={'id': 'src/planner/runtime/manipulator.py'})
+    source = owner.get(url + '/document', params={'id': 'src/planner/runtime/runs/manipulator.py'})
     assert source.status_code == 200, source.text
     assert source.json()['kind'] == 'library_source' and 'class MissionPlanner' in source.json()['content']
     for identifier in ('../../AGENTS.md', '/etc/passwd', 'src/planner/../../app/pyproject.toml',

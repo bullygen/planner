@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from planner.runtime.routines import default_routine_registry, validate_parameters
+from planner.runtime.engines.routines import default_routine_registry, validate_parameters
 from planner.domain import (Action, ConstraintSpec, EngineProfile, ExperimentIntent, Goals,
     MissionProject, RoutineDefinition, ScenarioSnapshot, ScheduleCandidate, TimeWindow)
 from planner.domain.simulation.routines import routine_allowed, validate_routine_bindings

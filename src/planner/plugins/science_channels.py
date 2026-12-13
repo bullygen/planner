@@ -171,7 +171,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
             self.planner.engine_context.check()
             analysis_hash = schedule_hash(view.schedule)
             with measure_engine_calls() as calls:
-                from planner.runtime.science import run_science
+                from planner.runtime.engines.science import run_science
                 data = run_science(observer, 'generate', view, seed=seed)
             if execution.fingerprint() != source_hash:
                 raise PlannerError('SCIENCE_SOURCE_MUTATED', 'L4 observer изменил исходное исполнение')

@@ -8,7 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
-from planner.runtime.system_timing import request_windows
+from planner.runtime.system.timing import request_windows
 from planner.physics.spacecraft.orientation import validate_virk_configuration
 
 

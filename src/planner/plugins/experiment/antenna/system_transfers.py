@@ -6,7 +6,7 @@ from copy import deepcopy
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S
-from planner.runtime.system_timing import request_windows
+from planner.runtime.system.timing import request_windows
 
 
 def receiver_configuration(station):

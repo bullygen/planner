@@ -81,7 +81,7 @@ def read_workflow(planner, bound):
 
 def process_result(planner, bound, evaluation):
     """Обработать сохранённое исполнение; сохранить оценки L1 и ссылки на результаты."""
-    from planner.runtime.results import keep_result, matching_fingerprint
+    from planner.runtime.runs.results import keep_result, matching_fingerprint
     definition = read_workflow(planner, bound)
     if definition is None:
         return evaluation

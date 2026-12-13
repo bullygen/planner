@@ -371,7 +371,7 @@ with TemporaryDirectory() as directory:
 | `NOT_CONVERGED`, `BOUNDARY` | Нет допустимого внутреннего решения в области численного примера |
 
 Общие определения:
-[методы и проверка вызова](../../../src/planner/runtime/science.py),
+[методы и проверка вызова](../../../src/planner/runtime/engines/science.py),
 [контроль результатов](../../../src/planner/domain/simulation/science.py),
 [типы L4](../../../src/planner/ports/engines.py).
 Предметные функции `generate`, `infer`, `fit_spectrum`, `example_intent`

@@ -12,7 +12,7 @@ from msb_arch import Response
 
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor
-from planner.runtime.results import publication_contract, validate_publication as validate_publication
+from planner.runtime.runs.results import publication_contract, validate_publication as validate_publication
 
 
 class OperationCatalogue:

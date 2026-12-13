@@ -2,8 +2,8 @@
 from copy import deepcopy
 from typing import ClassVar
 
-from planner.runtime.system_inputs import describe_system_input
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.inputs import describe_system_input
+from planner.runtime.system.programs import compile_system_program
 from planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
@@ -136,7 +136,7 @@ class EvaluateExperimentSystem(ScenarioTask):
         bound = self.planner.run_task(obj, task='bind_experiment_system') if obj.format_id == SYSTEM_FORMAT else obj
         intent = self.planner.run_task(bound, task='compile_experiment_system')
         evaluation = self.planner.evaluate(intent, repair_limit=limit)
-        from planner.runtime.system_workflow import process_result
+        from planner.runtime.system.workflow import process_result
         data = read_bound_system(self.planner.materialize(bound), require_complete=True)
         return process_result(self.planner, data, evaluation)
 

@@ -6,7 +6,7 @@ from runpy import run_path
 
 import pytest
 
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
 from planner.errors import PlannerError
 from planner.plugins.experiment.data_transport.system_transfers import assess_delivery

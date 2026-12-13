@@ -85,7 +85,7 @@ class ScenarioTask:
         """Сохранение результата через общую версионируемую границу приложения."""
         if self.READ_ONLY:
             raise PlannerError('TASK_READ_ONLY', 'Представление не сохраняет новые результаты')
-        from planner.runtime.results import keep_result
+        from planner.runtime.runs.results import keep_result
         return keep_result(self.planner, entity, namespace=self.TASK)
 
     def engine(self, kind, scenario):

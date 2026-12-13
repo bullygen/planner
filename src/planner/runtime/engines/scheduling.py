@@ -64,7 +64,7 @@ def selected_scheduler(registry, scenario):
 
 def scheduler_binding(registry, scenario, *, inputs=None):
     """Bind L2 once. A check also needs the selected L3 and the input identities."""
-    from planner.runtime.runtime_inputs import bind_inputs
+    from planner.runtime.runs.runtime_inputs import bind_inputs
 
     engine = registry.resolve('scheduler', scenario)
     physical = engine.spec.capabilities.get('physical_checks')
@@ -92,7 +92,7 @@ def scheduler_binding(registry, scenario, *, inputs=None):
 
 def check_candidate(registry, candidate, inputs, **options):
     """Check user and external proposals with the very model bound to the scheduler."""
-    from planner.runtime.runtime_inputs import check_inputs, input_provenance
+    from planner.runtime.runs.runtime_inputs import check_inputs, input_provenance
 
     engine, twin, identities = scheduler_binding(registry, candidate.scenario, inputs=inputs)
     result = run_scheduler(engine, 'check', candidate, twin=twin, **options)

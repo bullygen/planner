@@ -4,7 +4,7 @@ from tests.app.antenna.system_program_cases import observing_system
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.plugins.experiment.system_bindings import bind_system
 
 

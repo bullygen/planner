@@ -11,13 +11,13 @@ from msb_arch import NonEmpty, NonNegative, NonZero, NotNone, Positive, Range
 from planner.domain.content import digest, json_bytes
 from planner.errors import PlannerError
 from planner.domain import configurable_types as configurable_types
-from planner.runtime.operation_catalogue import standard_operations as standard_operations
+from planner.runtime.catalogue.operation_catalogue import standard_operations as standard_operations
 
 
 def installed_operations(*, plugins=None):
     """Discover available tasks and operation contracts without running a model."""
     from planner import MissionPlanner
-    from planner.runtime.operation_catalogue import assemble_operations
+    from planner.runtime.catalogue.operation_catalogue import assemble_operations
     from planner.runtime.registry import EngineRegistry
     registry = EngineRegistry(plugins=plugins)
     _, catalogue = assemble_operations(registry.application_plugins(), MissionPlanner.operation_implementations())

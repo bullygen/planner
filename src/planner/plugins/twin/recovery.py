@@ -86,7 +86,7 @@ def repair_case(schedule, registry, case):
     feedback = provider(draft) if callable(provider) else DynamicConstraintFeedback(name='recovery')
     if not isinstance(feedback, DynamicConstraintFeedback):
         raise PlannerError('RECOVERY_MODEL_INVALID', 'repair_feedback должен вернуть DynamicConstraintFeedback')
-    from planner.runtime.scheduling import run_scheduler, selected_scheduler
+    from planner.runtime.engines.scheduling import run_scheduler, selected_scheduler
     result = run_scheduler(selected_scheduler(registry, draft.scenario), 'repair', draft,
         feedback.clone(), window_s=case['window_s'], goal_ids=case['goal_ids'],
         revalidate_block_configuration=True)

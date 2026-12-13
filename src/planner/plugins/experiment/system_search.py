@@ -10,7 +10,7 @@ from pathlib import Path
 
 from planner import MissionPlanner
 from planner.runtime.provenance import evaluation_input_manifest
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.domain import (
     EngineProfile,
     ExperimentIntent,
@@ -53,7 +53,7 @@ class SystemDesignEvaluator:
         self.bound = planner.materialize(bound)
         data = read_bound_system(self.bound, require_complete=True)
         self.system = data["system"]
-        from planner.runtime.system_workflow import read_workflow
+        from planner.runtime.system.workflow import read_workflow
         self.workflow = read_workflow(planner, data)
         self.sources = {name: restore_model(planner, data, name)[0] for name in data["inputs"]}
         self.snapshots = {name: source.to_dict() for name, source in self.sources.items()}
@@ -204,7 +204,7 @@ class SystemDesignEvaluator:
             project.add_item(bound)
             project.add_item(program)
             result = child.evaluate(program, repair_limit=self.repair_limit)
-            from planner.runtime.system_workflow import process_result
+            from planner.runtime.system.workflow import process_result
             data = read_bound_system(child.materialize(bound), require_complete=True)
             result = child.materialize(process_result(child, data, result)).clone()
         finally:

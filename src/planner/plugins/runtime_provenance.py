@@ -1,7 +1,7 @@
 """Версии и внешние входы штатных моделей L1–L4; ядро не перечисляет приборы."""
 
 from importlib import metadata
-from planner.runtime.implementation import content_hash
+from planner.runtime.engines.implementation import content_hash
 
 
 def evaluation_inputs(intent):

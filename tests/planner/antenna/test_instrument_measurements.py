@@ -8,8 +8,8 @@ import pytest
 from planner import MissionPlanner
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 from planner.plugins.experiment.system_bindings import bind_system
-from planner.runtime.functional_modules import Module, notebook_plugins
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.engines.functional_modules import Module, notebook_plugins
+from planner.runtime.system.programs import compile_system_program
 from tests.planner.antenna.test_instruments import instrument_system
 
 
@@ -113,7 +113,7 @@ def test_generic_observer_cannot_be_relabelled_as_instrument_model():
 
 def test_declared_instrument_model_requires_verified_selector_before_call(monkeypatch):
     from planner.errors import PlannerError
-    from planner.runtime.science import run_science
+    from planner.runtime.engines.science import run_science
     planner, execution = setup()
     try:
         observer = planner.registry.get('observation', MODEL.name)

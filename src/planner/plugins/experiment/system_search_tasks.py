@@ -5,7 +5,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import ClassVar
 
-from planner.runtime.optimization import run_optimizer
+from planner.runtime.engines.optimization import run_optimizer
 from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product, system_schema
@@ -176,7 +176,7 @@ class SelectExperimentDesign(ScenarioTask):
         from planner.plugins.experiment.system_bindings import read_bound_system, restore_model
 
         bound = DataProduct.from_dict(payload["bindings"])
-        from planner.runtime.system_workflow import read_workflow
+        from planner.runtime.system.workflow import read_workflow
         bound_data = read_bound_system(bound, require_complete=True)
         workflow = read_workflow(self.planner, bound_data)
         if workflow is not None:

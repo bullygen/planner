@@ -12,7 +12,7 @@ from planner.errors import PlannerError
 
 def physical_unit(value):
     """Разобрать явную единицу; Ah — закреплённое обозначение ампер-часа APS."""
-    from planner.runtime.dependencies import require_module
+    from planner.runtime.engines.dependencies import require_module
     u = require_module('astropy.units', extra='models')
     if not isinstance(value, str) or not value.strip():
         raise PlannerError("UNIT_MISSING", "Нужна явная единица результата или цели", unit=value)
@@ -27,7 +27,7 @@ def physical_unit(value):
 
 def metric_converter(source_unit, target_unit, *, field):
     """Разобрать единицы один раз для потока отсчётов; возвращать конечные скаляры."""
-    from planner.runtime.dependencies import require_module
+    from planner.runtime.engines.dependencies import require_module
     u = require_module('astropy.units', extra='models')
     source, target = physical_unit(source_unit), physical_unit(target_unit)
     try:

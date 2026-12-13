@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from planner.runtime.extensions import ApplicationPlugin, SystemInputAdapter, validate_plugins
-from planner.runtime.system_inputs import describe_system_input
+from planner.runtime.system.inputs import describe_system_input
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 
@@ -76,7 +76,7 @@ def test_public_notebook_and_package_helpers_accept_the_same_description():
 
 @pytest.mark.parametrize('failure', ['unknown', 'static_owner', 'own_state', 'no_clock'])
 def test_dependent_object_requires_an_existing_state_owner(failure):
-    from planner.runtime.system_inputs import validated_description
+    from planner.runtime.system.inputs import validated_description
     value={'clock':{'epoch_utc':'2026-01-01T00:00:00Z','horizon_s':10.},'objects':[
         {'id':'body','title':'Носитель','roles':['carrier'],'stateful':True,'identity':{}},
         {'id':'feed','title':'Прибор','roles':['instrument'],'stateful':False,

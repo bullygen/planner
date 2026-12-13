@@ -2,7 +2,7 @@
 from copy import deepcopy
 import math
 
-from planner.runtime.evaluation_measurements import SCHEMA, select_measurement
+from planner.runtime.runs.evaluation_measurements import SCHEMA, select_measurement
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.execution.measurements import STAGES

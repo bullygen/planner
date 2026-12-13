@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from planner.runtime.input_forms import InputForm
+from planner.runtime.catalogue.input_forms import InputForm
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.plugins.science_channels import validate_channels
 

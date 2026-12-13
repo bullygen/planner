@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from planner.runtime.optimization import optimizer_contract, optimizer_parameters
+from planner.runtime.engines.optimization import optimizer_contract, optimizer_parameters
 from planner.errors import PlannerError
 from planner.plugins.experiment.system_design import (
     DESIGN_SCENARIO,
@@ -201,7 +201,7 @@ def checked_design_settings(planner, product, settings):
 
 def design_descriptions(planner, snapshots, variables, system_schema):
     """Единицы берутся из объявленной формы или параметров модуля; неизвестные не выводятся из имени."""
-    from planner.runtime.input_forms import forms
+    from planner.runtime.catalogue.input_forms import forms
 
     available = forms(planner.registry.application_plugins())
 

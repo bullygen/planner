@@ -23,7 +23,7 @@ class PlannerOperation(Super):
 
     def keep(self, entity):
         """Идентичное содержимое имеет одинаковое имя; старые результаты не затираются."""
-        from planner.runtime.results import keep_result
+        from planner.runtime.runs.results import keep_result
         return keep_result(self.planner, entity, namespace=self.OPERATION)
 
     def engine(self, kind, scenario):
@@ -57,7 +57,7 @@ class Configure(PlannerOperation):
             raise PlannerError('CONFIG_TYPE_FORBIDDEN', 'Вход и его происхождение должны быть JSON-объектами')
         form = attributes.get('input_form', data.get('provenance', {}).get('input_form'))
         if form is not None:
-            from planner.runtime.input_forms import prepare_input
+            from planner.runtime.catalogue.input_forms import prepare_input
             data = prepare_input(self.planner.registry.application_plugins(), form, data, context=self.planner)
             data['provenance'] = {**data.get('provenance', {}), 'input_form': form}
         if data.get("type") not in allowed:
@@ -82,7 +82,7 @@ class Configure(PlannerOperation):
             if has_sealed(entity) or entity.contract is not None:
                 raise PlannerError("PLAN_RECHECK_REQUIRED", "Проверенные блоки и контракты создаются из проверенного расписания")
             validate_node(entity)
-        from planner.runtime.results import publish_named
+        from planner.runtime.runs.results import publish_named
         return publish_named(self.planner, entity, workflow_revision=workflow_revision)
 
 
@@ -111,7 +111,7 @@ class Schedule(PlannerOperation):
         obj, rejected = prepare_block_candidate(obj)
         if rejected is not None:
             return self.keep(rejected)
-        from planner.runtime.scheduling import planning_engine, run_scheduler
+        from planner.runtime.engines.scheduling import planning_engine, run_scheduler
         engine = planning_engine(self.planner, obj.scenario, method=attributes.get('solver_method'))
         return self.keep(run_scheduler(engine, 'plan', obj))
 
@@ -123,8 +123,8 @@ class Check(PlannerOperation):
     def _check_schedulecandidate(self, obj, attributes):
         """Полный пересчёт состояния по временной оси, включая downstream после правки."""
         obj = self.planner.materialize(obj)
-        from planner.runtime.scheduling import check_candidate
-        from planner.runtime.runtime_inputs import resolve_inputs, schedule_inputs
+        from planner.runtime.engines.scheduling import check_candidate
+        from planner.runtime.runs.runtime_inputs import resolve_inputs, schedule_inputs
         inputs = resolve_inputs(self.planner, schedule_inputs(obj, attributes.get('inputs')))
         result = check_candidate(self.planner.registry, obj, inputs,
             revalidate_block_configuration=attributes.get("revalidate_block_configuration", False))
@@ -159,7 +159,7 @@ class Repair(PlannerOperation):
                 feedback = DynamicConstraintFeedback(name="manual", violations=obj.violations)
         elif isinstance(feedback, dict):
             feedback = DynamicConstraintFeedback.from_dict(feedback)
-        from planner.runtime.scheduling import planning_engine, run_scheduler
+        from planner.runtime.engines.scheduling import planning_engine, run_scheduler
         engine = planning_engine(self.planner, obj.scenario, method=attributes.get('solver_method'))
         options = {}
         if "window_s" in attributes:
@@ -201,7 +201,7 @@ class Simulate(PlannerOperation):
         from planner.domain.simulation.dynamics import checked_twin_result
         supplied = obj.clone()
         identity = schedule_hash(supplied)
-        from planner.runtime.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
+        from planner.runtime.runs.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
         inputs=resolve_inputs(self.planner,schedule_inputs(obj,attributes.get('inputs')))
         engine,identities=bind_inputs(self.engine('twin',obj.scenario),inputs)
         evidence=input_provenance(inputs,identities)
@@ -223,7 +223,7 @@ class Synthesize(PlannerOperation):
     def _synthesize_twinrunresult(self, obj, attributes):
         """Частичный отказ L3 не запрещает анализ реально полученных измерений."""
         obj = self.planner.materialize(obj)
-        from planner.runtime.science import run_science
+        from planner.runtime.engines.science import run_science
         return self.keep(run_science(self.engine('observation', obj.schedule.scenario), 'generate', obj,
                                     seed=attributes.get('seed', obj.schedule.scenario.seed)))
 
@@ -234,7 +234,7 @@ class Infer(PlannerOperation):
 
     def _infer_syntheticdataset(self, obj, attributes):
         """Нет скрытого quality score: результат engine содержит интерпретируемые метрики."""
-        from planner.runtime.science import run_science
+        from planner.runtime.engines.science import run_science
         return self.keep(run_science(self.engine('science', obj.scenario), 'infer', self.planner.materialize(obj)))
 
 
@@ -429,7 +429,7 @@ class Optimize(PlannerOperation):
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Optimizer требует каталог durable run")
         engine = self.engine("outer", obj.scenario)
         mode = attributes.get("mode", "pareto")
-        from planner.runtime.optimization import run_optimizer
+        from planner.runtime.engines.optimization import run_optimizer
         result = run_optimizer(engine, obj, attributes, self.planner.evaluate,
                                self.planner.run_directory / 'outer',
                                control=self.planner.control, progress=self.planner.progress)

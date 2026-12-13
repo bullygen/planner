@@ -6,7 +6,7 @@ import pytest
 from tests.planner.runtime.test_external_twin_check import ContractTwin, schedule
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry, engine_spec
-from planner.runtime.science import run_science
+from planner.runtime.engines.science import run_science
 from planner.domain import MissionProject, ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.domain.simulation.science import science_identity

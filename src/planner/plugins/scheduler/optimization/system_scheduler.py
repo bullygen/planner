@@ -13,7 +13,7 @@ from typing import ClassVar
 
 import gds
 
-from planner.runtime.implementation import engine_spec
+from planner.runtime.engines.implementation import engine_spec
 from planner.domain import Action, ScheduleCandidate, Violation
 from planner.domain.formula_constraints import snapshot_formulas
 from planner.domain.plans import intent_from_schedule

@@ -316,7 +316,7 @@ def test_owner_releases_only_published_staging_duplicates(attempt):
 
 
 def test_replay_previous_offline_layout_from_canonical_inputs(attempt):
-    from planner.runtime.replay import replay_run
+    from planner.runtime.runs.replay import replay_run
 
     store, jobs, job, bundle, work, ref = attempt
     source = job['project_id']

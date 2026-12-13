@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from planner.runtime.system_programs import compile_system_program
+from planner.runtime.system.programs import compile_system_program
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.system_bindings import bind_system, read_bound_system
