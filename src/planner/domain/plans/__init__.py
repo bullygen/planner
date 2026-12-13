@@ -3,7 +3,9 @@
 from copy import deepcopy
 
 from planner.domain.models import Action, BlockContract, BlockPlacement, ExperimentIntent, Goals, ObservationGoal, PlanNode, ScheduleCandidate, TimeWindow
-from planner.domain.hierarchy import _validated_node, _validated_placement, node_hash, protected_action_paths
+from planner.domain.hierarchy import (
+    _placed_fields, _validated_node, _validated_placement, _walk, node_hash, protected_action_paths,
+)
 from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.domain.simulation.routines import (block_routine_definitions, merge_routine_definitions,
     require_same_routine, routine_definitions_for, validate_routine_bindings)
@@ -211,26 +213,33 @@ def calendar_block(plan, name, blocks):
 
 def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str, blocks=None) -> ScheduleCandidate:
     """Создать новую версию; locked/past нельзя изменять даже через JSON редактор."""
+    if any('insert' in c for c in changes):
+        validate_calendar_changes(name, changes)
+    edited, _ = _apply_changes(schedule, changes, name=name, blocks=blocks)
+    return edited
+
+
+def _apply_changes(schedule, changes, *, name, blocks):
+    """Apply checked edits to one copy. Keep the resolved templates for the preview."""
     edited = schedule.clone()
     by_id = {action.name: action for action in edited.actions}
     past = schedule.scenario.config.get("past_until_s", 0.0)
     locked = protected_actions(schedule)
-    available = {}
-    if any('insert' in c for c in changes):
-        validate_calendar_changes(name, changes)
-        available = available_goals(edited)
-        occupied = {a.goal_id for a in edited.actions}
+    available = None
     placements = []
     for change in changes:
-        action = by_id.get(change["action_id"])
+        key = change['action_id']
+        action = by_id.get(key)
         patch = change["patch"]
         if 'insert' in change:
-            key = change['action_id']
             if 'block_name' in change['insert']:
                 if action or key in edited.goals.items or key in locked:
                     raise PlannerError('BLOCK_DUPLICATE', 'Выберите новое имя размещения')
                 placements.append(change)
                 continue
+            if available is None:
+                available = available_goals(edited)
+                occupied = {a.goal_id for a in edited.actions}
             goal = available.get(change['insert']['goal_id'])
             if action is not None or not goal or (key in edited.goals.items and key != goal.name):
                 raise PlannerError('INPUT_INVALID', 'Выберите доступную цель и новое имя действия')
@@ -248,7 +257,7 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
                 edited.goals.add(goal)
             else:
                 del available[goal.name]
-            action = Action(name=change['action_id'], goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
+            action = Action(name=key, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
                             resources=goal.resources, parameters=deepcopy(goal.parameters), start_s=patch['start_s'],
                             duration_s=patch.get('duration_s', goal.duration_s), locked=patch.get('locked', False))
             by_id[action.name] = action
@@ -268,9 +277,13 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
             raise PlannerError("LOCKED_PLAN", "Будущее действие нельзя перенести в зафиксированное прошлое")
         by_id[action.name] = Action.from_dict(payload)
     edited.actions = list(by_id.values())
+    templates = {}
     for change in placements:
         ref, patch = change['insert'], change['patch']
-        node, states, slot = calendar_block(schedule, ref['block_name'], blocks)
+        key = ref['block_name']
+        if key not in templates:
+            templates[key] = calendar_block(schedule, key, blocks)
+        node, states, slot = templates[key]
         if ref['block_hash'] != slot['block_hash'] or patch['duration_s'] != slot['duration_s']:
             raise PlannerError('BLOCK_CONTENT_CHANGED', 'Состав или длительность блока изменились')
         if states and len(changes) != 1:
@@ -281,15 +294,12 @@ def edit_schedule(schedule: ScheduleCandidate, changes: list[dict], *, name: str
             raise PlannerError('TIME_GRID', 'Начало блока не совпадает с сеткой расписания')
         if not any(lo <= start and start+slot['duration_s'] <= hi+1e-8 for lo, hi in slot['windows']):
             raise PlannerError('BLOCK_BOUNDS', 'Выберите разрешённое окно блока')
-        edited = insert_block(edited, node, start, states.get(start, {}), name=name,
-                              placement_id=change['action_id'], recheck=node.contract is None)
         # A calendar placement is indivisible, even when its project template is editable.
-        for action in edited.actions:
-            if action.block_id == change['action_id']:
-                action.locked = True
+        _place_block(edited, node, start, states.get(start, {}), change['action_id'],
+                     recheck=node.contract is None, lock_all=True)
     if placements:
         _lock_records(edited)
-    return invalidate(edited, name=name, parent=schedule.name)
+    return invalidate(edited, name=name, parent=schedule.name), templates
 
 
 def freeze_selection(schedule: ScheduleCandidate, action_ids: list[str], *, name: str,
@@ -324,29 +334,27 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
 Новые goal IDs нужны при повторном использовании шаблона; исходные цели не
 считаются автоматически выполненными. Существующие действия не удаляются.
 """
-    duration, source_actions = _validated_placement(block, start_s, state, schedule.scenario, recheck=recheck)
     result = schedule.clone()
+    _place_block(result, block, start_s, state, placement_id or block.name, goal_mapping=goal_mapping, recheck=recheck)
+    _lock_records(result)
+    return invalidate(result, name=name, parent=schedule.name)
+
+
+def _place_block(result, block, start_s, state, placement_id, *, recheck, goal_mapping=None, lock_all=False):
+    duration, source_actions = _validated_placement(block, start_s, state, result.scenario, recheck=recheck)
     definitions = block_routine_definitions(block)
     if definitions:
         result.scenario.config = {**result.scenario.config, "routine_definitions": merge_routine_definitions(
             result.scenario.config.get("routine_definitions", {}), definitions)}
-    placement_id = placement_id or block.name
     if any(p.name == placement_id for p in result.blocks):
         raise PlannerError("BLOCK_DUPLICATE", "Такой ID размещения уже существует")
     existing = {a.name for a in result.actions}
     goals = {g.name for g in result.goals.get_items()}
     occupied_goals = {a.goal_id for a in result.actions}
     mapping, action_map = {}, {}
-    source_goals = {}
-
-    def collect_goals(node):
-        for goal in node.goals.get_items() if node.goals is not None else []:
-            source_goals[goal.name] = goal
-        for child in node.children:
-            collect_goals(child)
-
-    collect_goals(block)
-    protected = protected_action_paths(block)
+    source_goals = {goal.name: goal for part, _, _, _ in _walk(block)
+                    if part.goals is not None for goal in part.goals.get_items()}
+    protected = set() if lock_all else protected_action_paths(block)
     if goal_mapping is not None and (not isinstance(goal_mapping, dict)
             or any(not isinstance(k, str) or not k or not isinstance(v, str) or not v
                    for k, v in goal_mapping.items())):
@@ -375,26 +383,26 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
         occupied_goals.add(goal_id)
         mapping[original.goal_id], action_map[original.name] = goal_id, action_id
 
+    placement = BlockPlacement(name=placement_id, node=block.clone(), start_s=start_s,
+                               action_map=action_map, goal_map=mapping, created_goal_ids=sorted(new_goals),
+                               pre_state=deepcopy(state))
     for action in source_actions:
-        goal_id = mapping[action.goal_id]
-        parameters = rebind_goal_parameters(action.parameters, mapping, schedule.scenario)
-        if goal_id in new_goals:
-            source_goal = source_goals.get(action.goal_id)
-            data = source_goal.to_dict() if source_goal is not None else ObservationGoal(
-                name=goal_id, target_id=action.target_id, kind=action.kind, duration_s=action.duration_s,
-                resources=action.resources, parameters=deepcopy(action.parameters)).to_dict()
-            data.update(name=goal_id, windows=[TimeWindow(name="block-window", start_s=start_s, end_s=start_s + duration).to_dict()])
-            data["parameters"] = rebind_goal_parameters(data["parameters"], mapping, schedule.scenario)
-            result.goals.add(ObservationGoal.from_dict(data))
-        action.set({"name": action_map[action.name], "goal_id": goal_id, "parameters": parameters,
-                    "start_s": start_s + action.start_s, "block_id": placement_id, "locked": action.name in protected})
+        source_goal = source_goals.get(action.goal_id)
+        action.set(_placed_fields(action, placement, result.scenario, lock_all or action.name in protected))
+        if action.goal_id in new_goals:
+            window = TimeWindow(name="block-window", start_s=start_s, end_s=start_s + duration)
+            if source_goal is None:
+                goal = ObservationGoal(name=action.goal_id, target_id=action.target_id, kind=action.kind,
+                                       duration_s=action.duration_s, resources=list(action.resources),
+                                       parameters=deepcopy(action.parameters), windows=[window])
+            else:
+                goal = source_goal.clone()
+                goal.set({"name": action.goal_id, "windows": [window],
+                          "parameters": rebind_goal_parameters(goal.parameters, mapping, result.scenario)})
+            result.goals.add(goal)
     result.actions = [*result.actions, *source_actions]
-    result.blocks = [*result.blocks, BlockPlacement(name=placement_id, node=block.clone(), start_s=start_s,
-                                                   action_map=action_map, goal_map=mapping, created_goal_ids=sorted(new_goals),
-                                                   pre_state=deepcopy(state))]
+    result.blocks = [*result.blocks, placement]
     validate_routine_bindings(result)
-    _lock_records(result)
-    return invalidate(result, name=name, parent=schedule.name)
 
 
 def _lock_records(schedule):

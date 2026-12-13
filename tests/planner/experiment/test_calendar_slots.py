@@ -1,5 +1,7 @@
 """Insert from a real observing request. Never accept an action supplied by the UI."""
 
+from unittest.mock import Mock, patch
+
 import pytest
 
 from planner import authoring
@@ -11,7 +13,7 @@ from tests.fixtures.gds_inputs import intent, plan, rule
 
 
 def test_saved_block_preview_moves_the_whole_group_and_keeps_members_fixed():
-    from planner.domain import PlanNode, TimeWindow
+    from planner.domain import PlanNode, ScheduleCandidate, TimeWindow
 
     original = check_schedule(plan(intent(), [4.]))
     block = PlanNode(name='pair', level='block', actions=plan(intent(2), [0., 2.]).actions,
@@ -24,13 +26,15 @@ def test_saved_block_preview_moves_the_whole_group_and_keeps_members_fixed():
     assert sorted(slot['resources'])==sorted(original.actions[0].resources)
     ref = {k:slot[k] for k in ('block_name','block_hash')}
     change = dict(action_id='pair-1', insert=ref, patch=dict(start_s=2., duration_s=4.))
-    preview = authoring.preview_reschedule(original, blocks=blocks, action_id='pair-1', changes=[change])
+    templates = Mock(wraps=blocks)
+    preview = authoring.preview_reschedule(original, blocks=templates, action_id='pair-1', changes=[change])
     starts = {s['start_s']:s for s in preview['starts']}
     assert preview['original'] is None and starts[2.]['conflicts'] and not starts[6.]['conflicts']
     assert set(starts)=={2.,3.,4.,5.,6.}
     change['patch']['start_s'] = 6.
-    def apply(value):
-        return candidate(original, source={}, name='copy', changes=[value], blocks=blocks)
+    def apply(*edits):
+        return candidate(original, source={}, name='copy', changes=list(edits), blocks=blocks)
+
     placed = apply(change)
     assert [a.start_s for a in placed.actions]==[4.,6.,8.]
     assert all(a.locked and a.block_id=='pair-1' for a in placed.actions[1:])
@@ -47,6 +51,15 @@ def test_saved_block_preview_moves_the_whole_group_and_keeps_members_fixed():
                 dict(change, insert=ref | dict(node=block.to_dict()))]:
         with pytest.raises(PlannerError):
             apply(bad)
+    second = dict(change, action_id='pair-2', patch=dict(start_s=2., duration_s=4.))
+    with pytest.raises(PlannerError, match='BLOCK_BOUNDS'):
+        apply(change, dict(second, patch=dict(start_s=7., duration_s=4.)))
+    with patch.object(ScheduleCandidate, 'clone', autospec=True, side_effect=ScheduleCandidate.clone) as copies:
+        both = apply(change, second)
+    assert original.to_dict() == before and blocks[block.name] == block.to_dict()
+    assert [a.start_s for a in both.actions] == [4., 6., 8., 2., 4.]
+    assert all(a.locked for a in both.actions[1:])
+    assert (templates.get.call_count, copies.call_count) == (1, 1)
 
 
 def test_block_contract_requires_local_configuration_and_actual_entry_state():
@@ -108,7 +121,6 @@ def test_unsealed_block_requires_real_check_and_preserves_relative_starts(mode):
 
 
 def test_preview_binds_rules_once_per_plan_and_checks_each_start():
-    from unittest.mock import patch
     from planner.domain import formula_constraints as hard, preferences as soft
 
     value = intent(2)

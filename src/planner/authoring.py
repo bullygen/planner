@@ -5,7 +5,7 @@ from pathlib import Path
 
 from planner.domain import Action, DataProduct, ExperimentIntent, MissionProject, ObservationGoal
 from planner.domain.plans import (
-    available_goals, calendar_block, edit_schedule, move_block, protected_actions,
+    _apply_changes, available_goals, calendar_block, edit_schedule as edit_schedule, move_block, protected_actions,
     repeat_constraints, schedule_approximation, validate_calendar_changes,
 )
 from planner.plugins.experiment.world.files import input_file
@@ -510,9 +510,8 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
     if source and action_id in locked:
         raise PlannerError('LOCKED_PLAN', 'Закреплённое действие или прошлое менять нельзя')
     placements = {c['action_id'] for c in changes if 'block_name' in c.get('insert', {})}
-    draft = edit_schedule(plan if placements else base,
-                          changes if program is None else [c for c in changes if 'insert' not in c],
-                          name='preview', blocks=blocks)
+    edits = changes if program is None else [c for c in changes if 'insert' not in c]
+    draft, templates = _apply_changes(plan if placements else base, edits, name='preview', blocks=blocks)
     step = draft.scenario.time_quantum_s
     movable, grid_errors = [], []
     if program is not None:
@@ -547,7 +546,7 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
                                     'actions':[action.name], 'interval_s':[]})
     if action_id in placements:
         target = next(b for b in draft.blocks if b.name == action_id)
-        _, states, slot = calendar_block(plan, target.node.name, blocks)
+        _, states, slot = templates[target.node.name]
         windows, duration = slot['windows'], slot['duration_s']
         members, goals = set(target.action_map.values()), set(target.goal_map.values())
     else:

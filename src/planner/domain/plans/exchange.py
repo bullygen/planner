@@ -3,7 +3,7 @@
 import json
 
 from planner.domain.content import content_identity, digest, json_bytes, unique_object
-from planner.domain.plans import edit_schedule, protected_actions, validate_calendar_changes
+from planner.domain.plans import _apply_changes, protected_actions, validate_calendar_changes
 from planner.errors import PlannerError
 
 MAX_SCHEDULE_BYTES = 4 * 1024**2
@@ -58,8 +58,8 @@ def _validate(plan, source, changes, movable, blocks):
                    for c in changes)):
         raise PlannerError('LOCKED_PLAN', 'Закреплённые действия и прошлое должны остаться без изменений')
     if any('block_name' in c.get('insert', {}) for c in changes):
-        edited = edit_schedule(plan, changes, name='exchange', blocks=blocks)
-        return {p.node.name:p.node.to_dict() for p in edited.blocks[len(plan.blocks):]}
+        _, templates = _apply_changes(plan, changes, name='exchange', blocks=blocks)
+        return {name: node.to_dict() for name, (node, _, _) in templates.items()}
     return {}
 
 

@@ -1,6 +1,6 @@
 """Resolve a recorded result without executing the source job or hydrating telemetry."""
 
-from planner.domain.plans import edit_schedule, validate_calendar_changes
+from planner.domain.plans import _apply_changes, validate_calendar_changes
 from planner.errors import PlannerError
 
 def recorded_output(project, publications, result, *, operation, step):
@@ -87,7 +87,7 @@ def candidate(plan, *, source, name, changes, blocks=None):
     if changes:
         if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
             raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'Для скомпилированных целей измените исходную программу действий')
-        result = edit_schedule(plan, changes, name=name, blocks=blocks)
+        result, _ = _apply_changes(plan, changes, name=name, blocks=blocks)
     else:
         result = plan.clone()
         result.name = name

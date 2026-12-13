@@ -76,19 +76,24 @@ def flatten_node(node):
     return actions
 
 
+def _walk(node, offset=0., path=(), locked=False):
+    """Время от начала блока, путь и защита с учётом всех родителей."""
+    locked = locked or node.mode != "FREE"
+    yield node, offset, path, locked
+    for child in node.children:
+        yield from _walk(child, offset + child.offset_s, (*path, child.name), locked)
+
+
 def protected_action_paths(node):
     """Режим дочернего узла действует даже внутри FREE родителя."""
-    protected = set()
+    return {"/".join((*path, action.name)) for part, _, path, locked in _walk(node)
+            if locked for action in part.actions}
 
-    def visit(current, path=(), parent_locked=False):
-        locked = parent_locked or current.mode != "FREE"
-        if locked:
-            protected.update("/".join((*path, action.name)) for action in current.actions)
-        for child in current.children:
-            visit(child, (*path, child.name), locked)
 
-    visit(node)
-    return protected
+def _placed_fields(action, placement, scenario, locked):
+    return {"name": placement.action_map[action.name], "goal_id": placement.goal_map[action.goal_id],
+            "parameters": rebind_goal_parameters(action.parameters, placement.goal_map, scenario),
+            "start_s": placement.start_s + action.start_s, "block_id": placement.name, "locked": locked}
 
 
 def template_actions_at_placement(placement, *, scenario):
@@ -106,24 +111,18 @@ def template_actions_at_placement(placement, *, scenario):
         raise PlannerError("BLOCK_CONTENT_CHANGED", "Неполное или неоднозначное соответствие целей блока")
     protected = protected_action_paths(placement.node)
     for action in sources:
-        action.set({"name": placement.action_map[action.name], "goal_id": placement.goal_map[action.goal_id],
-                    "parameters": rebind_goal_parameters(action.parameters, placement.goal_map, scenario),
-                    "start_s": placement.start_s + action.start_s,
-                    "block_id": placement.name, "locked": action.name in protected})
+        action.set(_placed_fields(action, placement, scenario, action.name in protected))
     return sources
 
 
 def contract_placements(placement, *, realized=None):
     """Контракты действуют на каждом уровне, в общей временной оси сценария."""
-    def visit(node, offset, path):
+    for node, offset, path, _ in _walk(placement.node if realized is None else realized):
         if node.contract is not None:
             local = flatten_node(node)
             yield SimpleNamespace(name="/".join((placement.name, *path)), node=node,
                 start_s=placement.start_s + offset,
                 action_map={a.name: placement.action_map["/".join((*path, a.name))] for a in local})
-        for child in node.children:
-            yield from visit(child, offset + child.offset_s, (*path, child.name))
-    yield from visit(realized if realized is not None else placement.node, 0., ())
 
 
 def realized_node(placement, actions, *, scenario):
@@ -133,14 +132,13 @@ def realized_node(placement, actions, *, scenario):
 anchor, конец определяется актуальными действиями, включая потомков.
 """
     result = placement.node.clone()
-    protected = protected_action_paths(placement.node)
     local_goals = {v: k for k, v in placement.goal_map.items()}
 
-    def update(current, offset=0., path=()):
+    for current, offset, path, locked in _walk(result):
+        if locked:
+            continue
         for action in current.actions:
             key = "/".join((*path, action.name))
-            if key in protected:
-                continue
             placed = actions[placement.action_map[key]]
             data = placed.to_dict() | {"name": action.name, "goal_id": action.goal_id,
                 "block_id": action.block_id, "locked": action.locked,
@@ -150,10 +148,6 @@ anchor, конец определяется актуальными действ�
                 action.set({k: v for k, v in data.items() if k != "type"})
             except (ValueError, TypeError) as error:
                 raise PlannerError("BLOCK_BOUNDS", "FREE действие вышло за начало узла") from error
-        for child in current.children:
-            update(child, offset + child.offset_s, (*path, child.name))
-
-    update(result)
     return result
 
 
@@ -341,20 +335,12 @@ def edit_node(node, changes, *, name):
         target[parts[-1]] = deepcopy(change["value"])
     payload.update(name=name, contract=None, provenance={"parent_version": node.name, "parent_hash": node_hash(node)})
     result = PlanNode.from_dict(payload)
-    def protected_nodes(current):
-        found = {}
-        for child in current.children:
-            if child.mode != "FREE":
-                found[child.name] = (child.mode, node_hash(child))
-            found.update(protected_nodes(child))
-        return found
-    before, after = protected_nodes(node), protected_nodes(result)
     # Полная замена children не служит обходом ограничений дочернего узла.
-    def all_nodes(current):
-        return {child.name: child for child in current.children} | {
-            key: value for child in current.children for key, value in all_nodes(child).items()}
-    for key, signature in before.items():
-        if key in all_nodes(result) and after.get(key) != signature:
+    replacements = {child.name: child for child, _, path, _ in _walk(result) if path}
+    for child, _, path, _ in _walk(node):
+        updated = replacements.get(child.name)
+        if path and child.mode != "FREE" and updated is not None and (
+                updated.mode != child.mode or node_hash(updated) != node_hash(child)):
             raise PlannerError("BLOCK_IMMUTABLE", "Замена children меняет защищённый дочерний узел")
     validate_node(result)
     return result
@@ -392,10 +378,7 @@ def block_violations(schedule, *, revalidate_configuration=False):
                 if action is None or placement.goal_map.get(source.goal_id) != action.goal_id:
                     raise PlannerError("BLOCK_CONTENT_CHANGED", "Изменено соответствие действий блока")
                 if source.name in protected:
-                    expected = source.to_dict() | {"name": target_name, "goal_id": action.goal_id,
-                        "start_s": placement.start_s + source.start_s, "block_id": placement.name, "locked": True}
-                    expected["parameters"] = rebind_goal_parameters(source.parameters, placement.goal_map,
-                                                                   schedule.scenario)
+                    expected = source.to_dict() | _placed_fields(source, placement, schedule.scenario, True)
                     if action.to_dict() != expected:
                         raise PlannerError("BLOCK_CONTENT_CHANGED", "Изменены внутренние параметры или относительные времена")
             # FREE действия проверяются в фактическом размещении с локальными
@@ -454,8 +437,6 @@ BLOCK_STATE_UNAVAILABLE. Векторные компоненты именуют�
                       for p in contract_placements(block, realized=realized_node(block, actual,
                                                                                scenario=schedule.scenario))):
         contract = placement.node.contract
-        if contract is None:
-            continue
         begin = placement.start_s
         end = begin + max(a.get_end_s() for a in flatten_node(placement.node))
 
