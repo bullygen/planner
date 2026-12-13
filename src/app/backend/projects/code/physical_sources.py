@@ -79,8 +79,13 @@ def original_builder(text, names):
     return text.replace(marker, "", 1)
 
 
-def model_rows(entity, get):
-    names = dict.fromkeys(row["input_ref"] for row in entity["data"].get("model_bindings", []))
+def model_rows(entity, get, *, partial=False):
+    rows = entity["data"].get("model_bindings", [])
+    if partial:
+        # A draft keeps unfinished links even when the model cannot be loaded yet.
+        names = dict.fromkeys(row.get("input_ref") for row in rows)
+        return {name: item for name in names if name and (item := get(name)) is not None}
+    names = dict.fromkeys(row["input_ref"] for row in rows)
     return {name: get(name) for name in names}
 
 
@@ -151,7 +156,7 @@ def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, part
         ):
             stem += "_world"
         worlds[alias] = stem
-        models = model_rows(entity, get)
+        models = model_rows(entity, get, partial=partial)
         selected = selected_files(entity, models, input_files)
         result = render_world(
             entity, models, explicit_models=True, input_file=stem + "_inputs.json", partial=partial, input_files=selected
@@ -553,9 +558,9 @@ def canonical_program(source, get):
     return with_worlds(parse(source["manifest"], source["files"]), get).document()
 
 
-def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=None):
+def with_worlds(parsed, get, *, board_snapshot=None, partial=False, input_files=None, occupied=()):
     """Keep the original calculation and validate the final Python files together."""
-    material = attach(parsed.document(), get, preserve_builder=False, partial=partial, input_files=input_files)
+    material = attach(parsed.document(), get, occupied, preserve_builder=False, partial=partial, input_files=input_files)
     if not material["manifest"].get("physical_worlds"):
         return parsed
     desc = deepcopy(material["manifest"])

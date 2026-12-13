@@ -23,8 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.append(str(Path(__file__).resolve().parents[3]))
 from fixture_api import api_session, credential
 from tests.fixtures.antenna import demo_intent, scan_pair
-from tests.planner.antenna.system_program_cases import observing_system
-from tests.planner.experiment.test_program_preferences import preference
+from tests.fixtures.observing_system import observing_system, preference
 
 
 def inputs(program):

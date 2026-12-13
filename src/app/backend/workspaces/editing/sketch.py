@@ -1,10 +1,10 @@
 """Private, incomplete drawings use the same Python authoring files as a complete experiment."""
 
 import json
-from copy import deepcopy
+from functools import cache
 
 from aps_app.projects.code.managed import generate, parse as parse_literal, source_hash
-from aps_app.projects.code.physical_sources import board_program, with_worlds
+from aps_app.projects.code.physical_sources import board_program, model_rows, with_worlds
 from aps_app.projects.code.project_source import ProjectSource, parse
 from planner.errors import PlannerError
 from planner.world_source import render_world, read_world_source, refresh_world_source
@@ -24,11 +24,8 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
     ):
         raise PlannerError("INPUT_INVALID", "Укажите мир, граф и его именованные входы")
     resolved = {key: value or (world["name"] if key == "world" else key) for key, value in bindings.items()}
-    models = {}
-    for binding in world["data"].get("model_bindings", []):
-        name = binding.get("input_ref") if isinstance(binding, dict) else None
-        if name and (item := get(name)) is not None:
-            models[name] = item
+    get = cache(get)
+    models = model_rows(world, get, partial=True)
     try:
         # Drawn objects can have no model yet. The builder reads their physical declarations individually.
         program = board_program(graph, resolved) if graph.get("steps") else generate(graph)
@@ -50,49 +47,28 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
         "positions": positions,
         "world_positions": world_positions,
     }
-    result = {}
+    stem = None
     if isinstance(program, ProjectSource):
-        # One world on the drawing board can be incomplete. Other ports can already refer to accepted worlds.
-        # Do not expand an unselected port into a second draft or require an unpublished entity.
         def available(name):
-            if name == world["name"]:
-                sketch = deepcopy(world)
-                sketch["data"]["model_bindings"] = [
-                    r for r in sketch["data"].get("model_bindings", []) if r.get("input_ref") in models
-                ]
-                return sketch
-            return get(name)
+            return world if name == world["name"] else get(name)
 
-        program = with_worlds(program, available, board_snapshot="physical_inputs.json", partial=True)
-        result.update(program.files)
+        occupied = () if resolved.get("world") == world["name"] else ("world.py",)
+        program = with_worlds(program, available, board_snapshot="physical_inputs.json", partial=True, occupied=occupied)
+        result = dict(program.files)
         context["manifest"] = program.manifest
+        worlds = program.manifest.get("physical_worlds", {})
+        stem = next((path for alias, path in worlds.items() if resolved[alias] == world["name"]), None)
     else:
-        result["main.py"] = program.text
-    main_stem = next(
-        (
-            stem
-            for alias, stem in context.get("manifest", {}).get("physical_worlds", {}).items()
-            if resolved[alias] == world["name"]
-        ),
-        "world",
-    )
-    context["stem"] = main_stem
-    physical = render_world(
-        world, models, explicit_models=True, input_file=main_stem + "_inputs.json", partial=True
-    )
-    data = physical["physical_inputs"]
-    if main_stem + "_inputs.json" in result:
-        extras = json.loads(result[main_stem + "_inputs.json"]).get("project_inputs")
-        if extras:
-            data["project_inputs"] = extras
+        result = {"main.py": program.text}
+    if stem is None:
+        # The drawing is not connected to the program yet.
+        stem = "world"
+        physical = render_world(world, models, explicit_models=True, input_file="world_inputs.json", partial=True)
+        result["world.py"] = physical["source_text"]
+        result["world_inputs.json"] = json.dumps(physical["physical_inputs"], ensure_ascii=False, indent=2)
+    context["stem"] = stem
     context["generated_program"] = source_hash(result["main.py"])
-    result.update(
-        {
-            main_stem + ".py": physical["source_text"],
-            main_stem + "_inputs.json": json.dumps(data, ensure_ascii=False, indent=2),
-            "board.json": json.dumps(context, ensure_ascii=False),
-        }
-    )
+    result["board.json"] = json.dumps(context, ensure_ascii=False)
     return {"sketch/" + name: text for name, text in result.items()}
 
 

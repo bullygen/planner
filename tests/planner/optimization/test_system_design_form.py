@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 from planner.plugins.experiment.system_search_tasks import design_candidate
 

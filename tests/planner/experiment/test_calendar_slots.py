@@ -6,7 +6,7 @@ from planner import authoring
 from planner.domain.jobs.run_outputs import candidate
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 from tests.planner.optimization.test_soft_preferences import intent, plan, rule
 
 

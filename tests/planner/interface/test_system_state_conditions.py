@@ -1,7 +1,7 @@
 """Каталоги состояния используются одинаково формой и проверкой сохранённого опыта."""
 from copy import deepcopy
 
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 
 def test_saving_state_conditions_checks_model_fields_without_running_models():

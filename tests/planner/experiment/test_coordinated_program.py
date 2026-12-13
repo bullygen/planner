@@ -142,7 +142,7 @@ def test_modified_native_physics_needs_recompilation():
 
 
 def test_common_objectives_and_seed_are_applied_to_single_input():
-    from tests.planner.antenna.system_program_cases import observing_system
+    from tests.fixtures.observing_system import observing_system
 
     planner, source, system = observing_system()
     value = deepcopy(system.data)

@@ -4,7 +4,7 @@ import json
 import subprocess
 from copy import deepcopy
 
-from tests.app.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.forms.state_conditions import state_condition_schema

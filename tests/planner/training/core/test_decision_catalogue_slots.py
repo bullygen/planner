@@ -59,7 +59,7 @@ def test_repair_uses_the_predicted_times_and_preserves_the_original_slots(monkey
 
 def test_s07_reads_a_saved_world_whose_schema_required_scan_windows(monkeypatch):
     from planner.domain import MissionProject
-    from tests.planner.antenna.system_program_cases import observing_system
+    from tests.fixtures.observing_system import observing_system
 
     root = Path(__file__).resolve().parents[4]
     monkeypatch.syspath_prepend(str(root / 'external/learning/decision_transformer'))

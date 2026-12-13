@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from tests.planner.experiment.binding_cases import prepared
+from tests.fixtures.observing_system import prepared
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.design.bindings import (

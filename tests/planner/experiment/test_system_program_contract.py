@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 from planner import MissionPlanner
 from planner.runtime.system.programs import compile_system_program

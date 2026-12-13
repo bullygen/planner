@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from tests.planner.experiment.binding_cases import prepared
+from tests.fixtures.observing_system import prepared
 from planner import MissionPlanner
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product

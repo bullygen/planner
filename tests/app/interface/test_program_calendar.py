@@ -1,6 +1,6 @@
 """Сохранение календарного времени через HTTP и обычный worker без браузера."""
 
-from tests.app.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app

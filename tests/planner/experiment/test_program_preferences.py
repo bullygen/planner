@@ -4,7 +4,7 @@ import math
 from copy import deepcopy
 
 import pytest
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system, order, preference
 
 from tests.fixtures.coordinated_cases import coordinated_system
 from planner.runtime.system.programs import compile_system_program
@@ -12,25 +12,6 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.design.bindings import bind_system
 from planner.plugins.experiment.design.programs import model_programs
-
-
-def order(before, after, *, soft=False, **gap):
-    expression = {"kind": "precedence", "before": before, "after": after, **gap}
-    if soft:
-        expression["unsatisfied_suitability"] = 0.25
-    return {
-        "name": "order",
-        "kind": "soft" if soft else "hard",
-        "expression": expression,
-        "units": {"suitability": "1"} if soft else {},
-    }
-
-
-def preference(goal, source, *, suitability=False):
-    expression = {"kind": "suitability" if suitability else "formula", "goal_ids": [goal], "source": source}
-    if not suitability:
-        expression["unsatisfied_suitability"] = 0.25
-    return {"name": "preferred", "kind": "soft", "expression": expression, "units": {"suitability": "1"}}
 
 
 def test_single_model_uses_same_physical_gap_contract_as_direct_api():

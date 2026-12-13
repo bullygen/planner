@@ -7,7 +7,7 @@ from planner.domain import Action, ScheduleCandidate
 from planner.domain.plans import edit_schedule
 from planner.errors import PlannerError
 from tests.fixtures.antenna import demo_intent
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 from tests.planner.spacecraft.system_program_cases import spacecraft_observing_system, spacecraft_pair_system
 
 from planner.runtime.system.programs import compile_system_program

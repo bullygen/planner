@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system, order, preference
 from tests.planner.spacecraft.system_program_cases import spacecraft_pair_system
 
 from planner.runtime.system.programs import compile_system_program
@@ -43,7 +43,6 @@ def test_releasing_chosen_time_keeps_the_edited_duration_and_restores_allowed_wi
 def test_insert_observation_rebuilds_rules_and_checks_all_scans():
     from planner.plugins.experiment.composition import revise_program_times
     from planner.plugins.experiment.experiment_system import system_product
-    from tests.planner.experiment.test_program_preferences import order, preference
     from tests.planner.experiment.test_system_state_conditions import condition
 
     planner, _, world = observing_system()

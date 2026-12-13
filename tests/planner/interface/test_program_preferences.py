@@ -1,6 +1,6 @@
 """Форма условий сохраняет одни ConstraintSpec, включая вложенное переключение вида."""
 
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 
 def test_conditional_reference_is_checked_at_the_selected_nested_branch():

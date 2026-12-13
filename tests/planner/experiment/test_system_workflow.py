@@ -3,6 +3,7 @@
 from copy import deepcopy
 import pytest
 
+from tests.fixtures.observing_system import observing_system
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.runtime.system.workflow import validate_workflow
 from planner.errors import PlannerError
@@ -39,7 +40,6 @@ def test_constructor_executes_saved_processing_and_preserves_physical_evaluation
 
 
 def test_bound_workflow_is_immutable_even_if_project_definition_is_changed():
-    from tests.planner.antenna.system_program_cases import observing_system
     planner, _, system = observing_system()
     configured, definition = attach_workflow(planner, system)
     bound = bind_system(planner, configured)
@@ -56,7 +56,6 @@ def test_bound_workflow_is_immutable_even_if_project_definition_is_changed():
     ({'a': {'operation':'train','obj':'@execution'}}, '1478_SYSTEM_WORKFLOW_OPERATION'),
 ])
 def test_bad_workflow_rejected_before_any_physical_call(steps, code):
-    from tests.planner.antenna.system_program_cases import observing_system
     planner, _, _ = observing_system()
     definition = PipelineDefinition(name='bad', profile=EngineProfile(name='steps'), steps=steps)
     with pytest.raises(PlannerError, match=code):
@@ -64,7 +63,6 @@ def test_bad_workflow_rejected_before_any_physical_call(steps, code):
 
 
 def test_search_variant_uses_bound_workflow_in_its_own_project(tmp_path):
-    from tests.planner.antenna.system_program_cases import observing_system
     from planner.plugins.experiment.design.search import SystemDesignEvaluator
     from planner.plugins.outer.optimization.nsga import DecisionCodec
     planner, _, system = observing_system()
@@ -94,7 +92,6 @@ def test_incompatible_channel_is_rejected_during_preparation(monkeypatch):
 
 
 def test_nested_msb_arguments_and_after_string_remain_supported():
-    from tests.planner.antenna.system_program_cases import observing_system
     planner, _, system = observing_system()
     configured, definition = attach_workflow(planner, system)
     step = definition.steps['analysis']
@@ -105,7 +102,6 @@ def test_nested_msb_arguments_and_after_string_remain_supported():
 
 
 def test_training_queue_cannot_be_hidden_in_nested_workflow_arguments():
-    from tests.planner.antenna.system_program_cases import observing_system
     planner, _, _ = observing_system()
     definition = PipelineDefinition(name='trainer', profile=EngineProfile(name='steps'), steps={
         'training':{'operation':'run_task','obj':'@execution','attributes':{'task':'training_project'}}})
@@ -114,7 +110,6 @@ def test_training_queue_cannot_be_hidden_in_nested_workflow_arguments():
 
 
 def test_selected_design_restores_the_workflow_used_by_the_search(tmp_path):
-    from tests.planner.antenna.system_program_cases import observing_system
     from planner.domain import OptimizationResult
     from planner.plugins.experiment.design.search import SystemDesignEvaluator
     from planner.plugins.outer.optimization.nsga import DecisionCodec

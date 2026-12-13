@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from fastapi.testclient import TestClient
-from tests.app.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 from aps_app.adapters.web.api import create_app
 from aps_app.jobs.job_manager import JobManager

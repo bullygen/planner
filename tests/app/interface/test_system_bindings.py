@@ -1,5 +1,5 @@
 """HTTP привязок использует опубликованные объекты и закрепляет вход через worker."""
-from tests.app.experiment.binding_cases import prepared
+from tests.fixtures.observing_system import prepared
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app

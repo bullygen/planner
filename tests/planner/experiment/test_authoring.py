@@ -2,7 +2,7 @@
 import pytest
 from astropy import units as u
 
-from tests.planner.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 
 def test_prepare_uses_the_same_program_as_explicit_model_binding():
@@ -37,6 +37,31 @@ def test_world_reads_the_mount_and_accepts_astropy_exposure():
         data = world.build().data
         assert data['observations'] == [dict(id='line', target_id=source, instrument_ids=[feed], duration_s=4)]
         assert data['mounts'] == [{'carrier_id': station, 'instrument_id': feed, **instruments[feed]['mount']}]
+
+        from planner.world_source import render_world, read_world_source
+        models = {intent.name: intent.to_dict()}
+        product = world.build().to_dict()
+        rendered = render_world(product, models, explicit_models=True)
+        code = rendered['source_text']
+        assert f"world.place(instrument={feed!r})" in code
+        assert read_world_source(code, product, models, physical_inputs=rendered['physical_inputs'])['world'] == product
+
+        draft = World.draft('layout', inputs={'items': models})
+        draft.place(station=station)
+        draft.place(instrument=feed)
+        assert draft.definition['mounts'] == data['mounts']
+        draft.place(station=station, name='alias')
+        draft.place(instrument=feed, name='mounted', on='alias')
+        assert draft.definition['mounts'][1]['carrier_id'] == 'alias'
+        other = intent.scenario.config['stations'][1]['station_id']
+        draft.place(station=other)
+        with pytest.raises(ValueError, match='SYSTEM_BINDING_OBJECT_MISSING'):
+            draft.place(instrument=feed, name='wrong', on=other)
+        assert len(draft.definition['mounts']) == 2
+
+        del product['data']['mounts'][0]['carrier_id']
+        unfinished = render_world(product, models, explicit_models=True, partial=True)
+        assert 'world.mount(' in unfinished['source_text']
 
 
 def test_receiver_uses_jansky_and_keeps_reference_identity():

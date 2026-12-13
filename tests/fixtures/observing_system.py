@@ -1,4 +1,6 @@
 """Подготовленные входы и состав для проверок привязки; физика не запускается."""
+from copy import deepcopy
+
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, system_product
@@ -26,4 +28,37 @@ def prepared():
     project.add_item(product)
     return MissionPlanner(project), source, product
 
-__test__ = False
+def observing_system():
+    planner, source, original = prepared()
+    value = deepcopy(original.data)
+    participants = [item['id'] for item in value['components'] if 'carrier' in item['roles']]
+    for item in value['components']:
+        if item['id'] in participants:
+            item['roles'].append('instrument')
+    value['observations'] = [
+        {'id':'common-first','target_id':'source','instrument_ids':participants,
+         'window_s':[60.,90.],'duration_s':20.},
+        {'id':'common-second','target_id':'source','instrument_ids':participants,
+         'window_s':[120.,155.],'duration_s':30.},
+    ]
+    system = system_product('common-program', value)
+    planner.project.add_item(system)
+    return planner, source, system
+
+def order(before, after, *, soft=False, **gap):
+    expression = {"kind": "precedence", "before": before, "after": after, **gap}
+    if soft:
+        expression["unsatisfied_suitability"] = 0.25
+    return {
+        "name": "order",
+        "kind": "soft" if soft else "hard",
+        "expression": expression,
+        "units": {"suitability": "1"} if soft else {},
+    }
+
+
+def preference(goal, source, *, suitability=False):
+    expression = {"kind": "suitability" if suitability else "formula", "goal_ids": [goal], "source": source}
+    if not suitability:
+        expression["unsatisfied_suitability"] = 0.25
+    return {"name": "preferred", "kind": "soft", "expression": expression, "units": {"suitability": "1"}}

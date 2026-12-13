@@ -319,27 +319,25 @@ def _call(method, fields, stored, shared=None):
 
 def _placements(data, models):
     """Emit native placements only if all board components, physical bindings and mounts round-trip."""
-    components, bindings = data['components'],data.get('model_bindings',[])
-    if not components or [c['id'] for c in components]!=[b['component_id'] for b in bindings]:
+    bindings = data.get('model_bindings', [])
+    if not bindings or len(bindings) != len(data['components']):
         return None
-    sketch = WorldSketch('layout',inputs={'items':models})
-    mounts = {m['instrument_id']:m for m in data['mounts']}
+    sketch = WorldSketch('layout', inputs={'items': models})
     rows = []
     try:
-        for component, binding in zip(components,bindings):
+        mounts = {m['instrument_id']: m['carrier_id'] for m in data['mounts']}
+        for component, binding in zip(data['components'], bindings):
             identity, native = component['id'], binding['object_id']
-            fields = {'model_name':binding['input_ref']}
-            if native=='spacecraft':
-                default = native
-            else:
-                role, native_id = native.split(':',1)
-                if role not in ('station','source','instrument'):
+            model = binding['input_ref']
+            fields = {'model_name': model} if len(models) > 1 else {}
+            if native != 'spacecraft':
+                role, native = native.split(':', 1)
+                if role not in ('station', 'source', 'instrument'):
                     return None
-                fields[role] = native_id
-                default = native_id
-                if role=='instrument':
-                    fields['on'] = mounts[identity]['carrier_id']
-            if identity!=default:
+                fields[role] = native
+                if role == 'instrument' and mounts[identity] != sketch._carrier_id(model, native):
+                    fields['on'] = mounts[identity]
+            if identity != native:
                 fields['name'] = identity
             sketch.place(**fields)
             generated = sketch.definition['components'][-1]
@@ -383,7 +381,7 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
         shared.owner = entity['name']
     placements = _placements(data,models) if explicit_models else None
     if placements:
-        body.extend(_call('place',{k:v for k,v in fields.items() if k!='model_name' or len(models)>1},stored) for fields in placements)
+        body.extend(_call('place', fields, stored) for fields in placements)
     for key, value in data.items():
         if key == 'schema_version' or key in clock or placements and key in ('components','mounts','model_bindings'):
             continue

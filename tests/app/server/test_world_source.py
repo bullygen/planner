@@ -525,6 +525,8 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
 
 def test_private_outline_roundtrip_before_required_fields(tmp_path):
     """The same physical and computation nodes can be completed in the mounted IDE working tree."""
+    import json
+    from aps_app.workspaces.editing.sketch import files_for_sketch, read_files
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
@@ -560,13 +562,26 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
     notes=ws.save(project,'owner',box['id'],version=edit['version'],request_key='notes',changes={
         'sketch/world.py':'# local optical bench\n'+updated,'sketch/main.py':'# radio observing sequence\n'+code})
     assert notes['status']=='saved'
+    link = {'input_ref':'unpublished', 'component_id':'station', 'object_id':'station:Ground'}
+    current['world']['data']['model_bindings'] = [link]
     another=ws.save_sketch(project,'owner',box['id'],request_key='update-my-drawing',
         **{**arguments,'version':notes['version'],'world':current['world']})
     assert another['status']=='saved'
+    assert ws.read_sketch(project,'owner',box['id'])['world']['data']['model_bindings'] == [link]
     assert '# local optical bench' in ws.read_file(project,'owner',box['id'],'sketch/world.py')['text']
     assert '# radio observing sequence' in ws.read_file(project,'owner',box['id'],'sketch/main.py')['text']
     assert ws.save_sketch(project,'owner',box['id'],request_key='update-my-drawing',
         **{**arguments,'version':notes['version'],'world':current['world']})==another
+
+    # The program can still use a published world while a different one is being drawn.
+    accepted = {**world, 'name':'published', 'data':{**world['data'], 'system_id':'array'}}
+    get = {'published': accepted}.get
+    sketch = files_for_sketch(current['world'], graph, {'world':'published'}, {}, {}, revision, get)
+    files = {path.removeprefix('sketch/'): text for path, text in sketch.items()}
+    stem = json.loads(files['board.json'])['manifest']['physical_worlds']['world']
+    assert "system_id='array'" in files[stem + '.py']
+    assert json.loads(files[stem + '_inputs.json'])['world_name'] == 'published'
+    assert read_files(files, get)['world'] == current['world']
 
 
 

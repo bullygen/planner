@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from tests.fixtures.antenna_input import custom_network
-from tests.app.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 from tests.fixtures.spacecraft_input import physical_inputs
 
 

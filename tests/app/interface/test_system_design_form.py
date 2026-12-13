@@ -3,7 +3,7 @@
 import json
 import subprocess
 
-from tests.app.antenna.system_program_cases import observing_system
+from tests.fixtures.observing_system import observing_system
 
 from planner.plugins.experiment.forms.design import design_schema
 
