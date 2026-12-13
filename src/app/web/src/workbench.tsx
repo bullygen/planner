@@ -4,7 +4,7 @@ import AuthoringLibrary, {FieldValue, type ProfileRef} from './world/authoring-l
 import WorldSource, {type PhysicalChanges} from './world/world-source.tsx';
 import {useWorkspacePreview,type BoardDraft} from './workspace/workspace-preview.ts';
 import './workbench-vendors.css';
-import { downloadText, readableName, shownJson, technicalField } from './presentation.ts';
+import { downloadText, projectLabels, readableName, shownJson, technicalField } from './presentation.ts';
 import { Activity, createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DockviewReact, themeLight } from 'dockview-react';
 import type { DockviewReadyEvent, IDockviewPanelProps } from 'dockview-react';
@@ -140,14 +140,15 @@ function Canvas() {
         const members = node.data.members as string[] | undefined;
         const key = String(step?.attributes?.task ?? step?.task ?? step?.operation ?? input?.type);
         const title = typeof input?.format_id === 'string' ? formatLabel(input.format_id) : trainingNames[key];
-        const name = readableName(work.bindings[node.id] || node.id, step ? 'Шаг' : 'Вход');
+        const name = step ? readableName(node.id,'Шаг') : work.worldActions.labelFor(work.bindings[node.id] || node.id,'Вход');
         return { ...node, type:'contract', data:{ ...node.data, input: !!(members || step),
           label: members ? node.data.label : title ?? name,
           overview: members ? `Открыть шаги (${members.length})` : title ? name : 'Параметры',
           unavailable: !!work.runtime && (members ?? [node.id]).some(id =>
             work.pipeline.steps[id] && !verbs.has(work.pipeline.steps[id].operation)) } };
       }
-      return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n').map(line=>readableName(line,'Объект')).join('\n'),
+      return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n')
+        .map(line=>line===work.bindings[node.id] ? work.worldActions.labelFor(line) : readableName(line,'Объект')).join('\n'),
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         unavailable: !!work.runtime && !!step && !verbs.has(step.operation),
         input: step ? portLabel(op?.input_port) : null,
@@ -161,7 +162,7 @@ function Canvas() {
         ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
     });
     return result;
-  }, [overview, fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch]);
+  }, [overview, fullGraph, page, work.pipeline, work.bindings, work.runtime, work.branch, work.worldActions.labelFor]);
   const outside = useMemo(() => {
     if (!grouped || !work.selected) return [];
     const inside = new Set(graph.nodes.map(n => n.id));
@@ -214,7 +215,7 @@ function Canvas() {
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
     {!graph.nodes.length && <p className="canvas-hint">Добавьте вход из проекта и операцию из палитры.</p>}
-    {goalsEntity && <GoalsTable entity={goalsEntity} close={() => setGoalsEntity(null)} />}
+    {goalsEntity && <GoalsTable entity={goalsEntity} labelFor={work.worldActions.labelFor} close={() => setGoalsEntity(null)} />}
   </div>;
 }
 
@@ -232,6 +233,7 @@ function MainBoard({api}: IDockviewPanelProps) {
 
 function Palette() {
   const work = useWork();
+  const {labelFor}=work.worldActions;
   const [search, setSearch] = useState('');
   const [object, setObject] = useState('');
   const [alias, setAlias] = useState('input');
@@ -258,16 +260,16 @@ function Palette() {
       <button onClick={() => {
         if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
         else setObject(item.name);
-      }}>{readableName(item.name,'Объект')}<small>{item.type}</small></button>
+      }}>{labelFor(item.name)}<small>{item.type}</small></button>
       {work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
         disabled={!work.editable || work.busy} onClick={() => { if (work.copyConfiguration(item)) setConfigurationOpen(true); }}>
-        Изменить {readableName(item.name,'объект')}</button>}
+        Изменить {labelFor(item.name)}</button>}
       </li>)}</ul>
     <fieldset disabled={!(work.editable || work.canRun) || work.busy}>
       <legend>Вход вычислений</legend>
       <label htmlFor="input-object">Объект</label><select id="input-object" value={object} onChange={event => setObject(event.target.value)}>
         <option value="">Выберите объект</option>{Object.values(work.branch.project.items ?? {}).filter(item => item.type !== 'PipelineDefinition').map(item =>
-          <option key={item.name} value={item.name}>{readableName(item.name,'Объект')}</option>)}</select>
+          <option key={item.name} value={item.name}>{labelFor(item.name)}</option>)}</select>
       <label>Имя входа<input value={alias} onChange={event => setAlias(event.target.value)} /></label>
       <button onClick={() => {
         if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(alias) || work.pipeline.steps[alias] || ['__proto__','constructor','prototype'].includes(alias)) {
@@ -293,7 +295,7 @@ function Palette() {
           ? 'input:'+metadata.input_form : 'type:'+item.type;
         const data={...structuredClone(item),name:modelDraft.data.name,provenance:{...metadata,derived_from:origin,physical_input_source:origin}};
         work.setFormDraft({id,data});
-      }}><option value="">Выберите сохранённую модель</option>{presets.map(item=><option key={item.name} value={item.name}>{readableName(item.name,'Объект')}</option>)}</select></label>}
+      }}><option value="">Выберите сохранённую модель</option>{presets.map(item=><option key={item.name} value={item.name}>{labelFor(item.name)}</option>)}</select></label>}
       {work.formDraft && work.runtime?.form_schemas[work.formDraft.id] && <ContractForm id={work.formDraft.id}
         descriptor={work.runtime.form_schemas[work.formDraft.id]} data={work.formDraft.data} disabled={!work.editable || work.busy}
         context={work.formContext}
@@ -315,7 +317,7 @@ function Palette() {
     </details>
     {!!work.configDrafts.length && <details><summary>Черновики конфигураций ({work.configDrafts.length})</summary>
       {work.configDrafts.map(item => <button key={item.key} onClick={() => { work.restoreConfiguration(item.key); setConfigurationOpen(true); }}>
-        Вернуть форму {readableName(item.value.data.name || work.runtime?.form_schemas[item.value.id]?.title || item.value.id,'Объект')}</button>)}
+        Вернуть форму {labelFor(item.value.data.name || work.runtime?.form_schemas[item.value.id]?.title || item.value.id)}</button>)}
     </details>}
     {error && <p role="alert">{error}</p>}
     <h2>Операции</h2>
@@ -345,7 +347,7 @@ function PipelineInspector() {
   const [parameterPort,setParameterPort]=useState(''), [parameterSource,setParameterSource]=useState('');
   useEffect(() => { setSource(step?.obj?.replace(/^@/, '') ?? ''); setError(''); setParameterPort(''); setParameterSource(''); }, [editorKey, step?.obj]);
   if (!step || !work.selected) return <section className="panel-content"><h2>Параметры</h2><p>Выберите операцию на схеме.</p>
-    {work.selected && <p>Вход: {readableName(work.bindings[work.selected],'Вход')}</p>}</section>;
+    {work.selected && <p>Вход: {work.worldActions.labelFor(work.bindings[work.selected],'Вход')}</p>}</section>;
   const descriptor = work.operations.find(item => item.operation === step.operation && item.task === (step.attributes?.task ?? step.task ?? null));
   const update = (value: Step) => work.setPipeline({ ...work.pipeline, steps: { ...work.pipeline.steps, [work.selected!]: value } });
   const parameters = { ...step.attributes, ...Object.fromEntries(Object.entries(step).filter(([key]) => !['operation', 'obj', 'after', 'attributes'].includes(key))) };
@@ -986,7 +988,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     const accepted=branch.project.items?.[entity.name];
     if(accepted)void openWorld(accepted);
   };
-  const worldActions: WorldActions = { world:shownWorld, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
+  const labelFor=useMemo(()=>projectLabels(shownBranch.project.items,shownWorld?.name),[shownBranch.project.items,shownWorld?.name]);
+  const worldActions: WorldActions = { world:shownWorld, labelFor, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
     dirty: worldDirty, start: startWorld, open: chooseWorld, update: updateWorld, applyPhysical, select: inspectWorld, addComponent,
     showModel: name => setVisibleModels(previous => previous.includes(name) ? previous : [...previous, name]), save: saveWorld,
     prepareModel: component => {
@@ -1059,7 +1062,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         </>}
         {branch.access.read_paths.includes('') && (['calendar','spatial'] as const).map(mode=>
           <button key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}>{boardTitles[mode]}</button>)}
-        {boardMode === 'world' && shownWorld && <><span>{readableName(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
+        {boardMode === 'world' && shownWorld && <><span>{labelFor(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
           <button disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
       </nav>
         {showCode && boardMode === 'world' && world && branch.access.read_paths.includes('') && <>

@@ -2,7 +2,7 @@ import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
 import type { Entity } from '../api.ts';
-import { distinctTitles } from '../presentation.ts';
+import { distinctTitles, projectLabels, readableName } from '../presentation.ts';
 import { catalogueTarget } from './goals.ts';
 import { formatLabel } from '../workflow/typed-graph.ts';
 
@@ -114,6 +114,7 @@ export function worldScienceProfile(world: World, items: Record<string, Entity>,
 export function worldProjection(world: World, pipeline: Pipeline, bindings: Record<string, string>, positions: Positions,
   items: Record<string, Entity>, visibleModels: string[] = [], engines: Record<string, any>[] = []) {
   const nodes: Node[] = [], edges: Edge[] = [];
+  const labelFor=projectLabels(items,world.name);
   const data = world.data ?? {};
   const components = (Array.isArray(data.components) ? data.components : []).filter(row => row && typeof row.id === 'string');
   const modelBindings = (Array.isArray(data.model_bindings) ? data.model_bindings : []).filter(row => row && typeof row === 'object');
@@ -136,7 +137,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const model = items[name] as any;
     const surfaces=soapSurfaces(model);
     nodes.push({ id: modelNode(name), type: 'world', position: positions[modelNode(name)] ?? { x: 10, y: 60 + index * 170 },
-      data: { kind: 'model', ref: name, label: name, subtitle: model?.scenario?.profile?.twin ? 'L3. ' + model.scenario.profile.twin : 'Вход внешней модели',
+      data: { kind: 'model', ref: name, label: labelFor(name), subtitle: model?.scenario?.profile?.twin ? 'L3. ' + model.scenario.profile.twin : 'Вход внешней модели',
         description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.scenario?.scenario ?? (typeof model?.format_id==='string' ? formatLabel(model.format_id) : 'Вход недоступен') } });
   }
   const mounted = new Map(mounts.map(m => [m.instrument_id, m.carrier_id]));
@@ -176,7 +177,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   for(const [index,name] of [...groundModels].entries()){
     const id=groundNode(name);
     nodes.push({id,type:'world',position:positions[id] ?? {x:10,y:60+(modelNames.length+index)*170},
-      data:{kind:'ground_drive',ref:name,label:'Привод наземных антенн',subtitle:'L3. antenna',description:name}});
+      data:{kind:'ground_drive',ref:name,label:'Привод наземных антенн',subtitle:'L3. antenna',description:labelFor(name)}});
   }
   for (const [index, component] of physicalComponents.entries()) {
     const bound = modelBindings.some(item => item.component_id === component.id && item.input_ref && item.object_id);
@@ -233,7 +234,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       className:'world-edge-measurement',deletable:false});
   }
   nodes.push({ id: 'world', type: 'world', position: positions.world ?? { x: 1000+offsetX, y: 70 },
-    data: { kind: 'system', label: data.system_id || world.name || 'Мир', subtitle: 'Общий состав и программа', description: 'DataProduct, ' + world.name } });
+    data: { kind: 'system', label: data.system_id || labelFor(world.name,'Мир'), subtitle: 'Общий состав и программа', description: labelFor(world.name,'Мир') } });
   const goalCount = (Array.isArray(data.observations) ? data.observations.length : 0) + (Array.isArray(data.transfers) ? data.transfers.length : 0);
   const sourceCount = new Set((Array.isArray(data.observations) ? data.observations : [])
     .map((row: any) => row?.target_id).filter((id: unknown) => typeof id === 'string')).size;
@@ -365,13 +366,17 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
         target:remap(node.id),targetHandle:'profile-in',className:'world-edge-measurement',deletable:false});
       nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + offsetX + (columns[column]+lane) * 280, y: 20 + row * 140 },
         data: { kind: step ? 'operation' : 'input', ref: node.id, reversePorts:reverse, profilePort:stage==='measurements', label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : bindings[node.id]), description: task ?? node.id } });
+          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : labelFor(bindings[node.id])), description: task ?? node.id } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));
   }
-  const known = new Set(nodes.map(node => node.id));
+  const known = new Map(nodes.map(node => [node.id, readableName(node.data.label,'Объект')]));
   const visibleEdges = edges.filter(edge => known.has(edge.source) && known.has(edge.target));
+  for (const edge of visibleEdges) {
+    const ends = known.get(edge.source)+' и '+known.get(edge.target);
+    edge.ariaLabel ??= [ends,readableName(edge.label,'')].filter(Boolean).join(', ');
+  }
   if (visibleEdges.length !== edges.length) nodes.find(node => node.id === 'world')!.data.description += ', Не разрешены связи: ' + (edges.length - visibleEdges.length);
   return { nodes, edges: visibleEdges };
 }

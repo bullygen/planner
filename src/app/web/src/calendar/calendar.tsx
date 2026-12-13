@@ -232,6 +232,11 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
           if(!plan.actions.some(a=>a.id===key) || t<visible[0] || t>=visible[1])visit([t,t+visible[1]-visible[0]]);
         }}/>)}
     <Activity mode={props.spatial?'hidden':'visible'}>
+    <div className="calendar-summary">
+    <p className="calendar-key">
+      {[...new Set([...actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
+        <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
+      {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
     <p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
     <SlotOrigin origin={plan.solver_origin} titles={titles} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
@@ -248,16 +253,13 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {plan.diagnostics.last_candidate_violations.map((v,i)=><details key={i}><summary>{v.code}, {v.activity_ids?.join(', ')}, {v.message}</summary>
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
-    <p className="calendar-key">
-      {[...new Set([...actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
-        <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
-      {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
     <div className="calendar-controls" role="group" aria-label="Действия с расписанием">
       {editable && <button aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}>Добавить слот</button>}
       <button disabled={busy || !!draft.pending || unapplied || inserting} onClick={download}>Скачать расписание</button>
       {editable && <><button disabled={!canEdit || unapplied} onClick={()=>chooser.current?.click()}>Загрузить расписание</button>
         <input ref={chooser} hidden type="file" accept=".json,application/json" aria-label="Файл расписания"
           onChange={event=>{setUpload(event.target.files?.[0] ?? null);event.target.value='';setError('');setMessage('');}}/></>}
+    </div>
     </div>
     {upload && !draft.pending && <section className="slot-form" aria-label="Загрузка расписания">
       <p>{inputFilename(upload.name)}. Будет создан отдельный план.</p>

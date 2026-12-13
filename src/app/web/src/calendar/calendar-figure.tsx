@@ -90,7 +90,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const legendBeside = legend && figureWidth >= 700;
   const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=legendBeside ? 170 : 24;
   const ctx=document.createElement('canvas').getContext('2d')!;
-  ctx.font='13px Inter, sans-serif';
+  const family=getComputedStyle(document.documentElement).fontFamily;
+  ctx.font='13px '+family;
   const selectedFields=curves.map(curve=>curve.field);
   const headings=curves.map(({field,axis})=>wrapAxisHeading(
     [[cleanField(field.label),plotSource(field,selectedFields)].filter(Boolean).join(', '),field.unit && field.unit!=='1'?'('+field.unit+')':'',axis?.note].filter(Boolean).join(' '),
@@ -104,7 +105,7 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const layout:Partial<Layout> = {
     width:figureWidth, height:innerHeight+bottomMargin+40, margin:{l:leftMargin,r:rightMargin,b:bottomMargin,t:40,pad:0},
     barmode:'overlay', bargap:.18, dragmode:'pan', hovermode:'closest', hoverdistance:14,
-    font:{family:'Inter, sans-serif',size:12,color:'#273f4d'}, paper_bgcolor:'#fff', plot_bgcolor:'#f9fbfc',
+    font:{family,size:12,color:'#202427'}, paper_bgcolor:'#fff', plot_bgcolor:'#fcfcfc',
     showlegend:legend, legend:channelLegend,
     shapes, annotations, uirevision:p.address+':'+p.step+':'+p.variant,
   };

@@ -44,7 +44,7 @@ export default function WorldFiles({actions,owner}:{actions:WorldActions;owner?:
     {query.data && !row && <p>Привязанных таблиц нет.</p>}
     {row && <fieldset disabled={!actions.editable || busy}><legend>Выбор таблицы</legend>
       <label>Назначение таблицы<select value={index(row)} onChange={ev=>setSelected(ev.target.value)}>
-        {rows.map(item=><option key={index(item)} value={index(item)}>{readableName(item.title,'Таблица модели')}{owners.size>1?', '+readableName(item.owner,'Модель'):''}</option>)}
+        {rows.map(item=><option key={index(item)} value={index(item)}>{readableName(item.title,'Таблица модели')}{owners.size>1?', '+actions.labelFor(item.owner,'Модель'):''}</option>)}
       </select></label>
       <p>Сейчас используется {row.filename ? inputFilename(row.filename) : 'исходная таблица модели'}.</p>
       <label>Зарегистрированный файл<select value={name} onChange={ev=>setName(ev.target.value)}>

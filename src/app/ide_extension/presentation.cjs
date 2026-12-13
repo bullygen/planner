@@ -29,6 +29,25 @@ function distinctTitles(items, fallback = 'Проект') {
   });
 }
 
+// Edited models can branch from the same input or continue a chain of copies.
+// Count them across the project, not just the objects visible in one selector.
+function projectLabels(items = {}, draft) {
+  const names = Object.keys(items);
+  if (draft && !Object.hasOwn(items, draft)) names.push(draft);
+  const roots = new Map(), counts = new Map();
+  const entries = names.sort().map(name => {
+    const parent = name.replace(/_copy(?:_\d+)?$/, '');
+    const root = roots.get(parent) ?? name;
+    roots.set(name, root);
+    const number = (counts.get(root) ?? -1) + 1;
+    counts.set(root, number);
+    const title = readableName(root, 'Объект') + (number ? ', копия ' + number : '');
+    return {name,title};
+  });
+  const titles = new Map(distinctTitles(entries).map(({name,title}) => [name,title]));
+  return (name, fallback = 'Объект') => titles.get(name) ?? readableName(name, fallback);
+}
+
 function technicalField(key) {
   return /(?:sha(?:1|256|512)|digest|fingerprint|(?:^|_)hash(?:$|_)|(?:^|_)(?:commit|revision|version)(?:s?$|_id$)|passport(?:$|_)|^(?:payload_refs|isactive|format_id|schema_id|data_schema|published_versions|version_policy|idempotency_key|job_id|workspace_id|request_key)$)/i.test(key);
 }
@@ -49,4 +68,4 @@ function shownJson(value) {
   },2);
 }
 
-module.exports = {distinctTitles, readableName, technicalField, shownJson};
+module.exports = {distinctTitles, projectLabels, readableName, technicalField, shownJson};

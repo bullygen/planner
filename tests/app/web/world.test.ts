@@ -2,12 +2,43 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addL2L3, attachModel, mountComponent, removeComponent, linkedWorld, worldProjection, instrumentBinding, receiverMode } from '../../../src/app/web/src/world/world.ts';
 import { newPipeline, projection } from '../../../src/app/web/src/workflow/graph.ts';
+import {inputModel} from '../../../src/app/web/src/forms/input-model.js';
+import {inputFilename} from '../../../src/app/web/src/presentation.ts';
 import type { World } from '../../../src/app/web/src/world/world.ts';
 
 const world: World = { type: 'DataProduct', name: 'world', data: { system_id: 'own-world',
   components: [{ id: 'ship', title: 'Ship', kind: 'spacecraft', roles: ['carrier'] },
     { id: 'sensor', title: 'Sensor', kind: 'receiver', roles: ['instrument', 'receiver'] }],
   mounts: [], connections: [], model_bindings: [], observations: [] } };
+
+test('model labels distinguish edited inputs on the board and in binding choices without renaming them',()=>{
+  const project=(names:string[])=>Object.fromEntries(names.map(name=>[name,{type:'ExperimentIntent',name}]));
+  const catalogue={system_inputs:{antenna:{input_type:'ExperimentIntent',scenarios:[],formats:[]}}};
+  const originals=['Радиометр','Радиометр_copy','Радиометр_copy_copy'];
+  const render=(names:string[])=>{
+    const items=project(names);
+    const before=JSON.stringify(items);
+    const graph=worldProjection(world,newPipeline('experiment'),{}, {},items,names);
+    const labels=graph.nodes.filter(n=>n.data.kind==='model').map(n=>({value:n.data.ref,label:n.data.label}));
+    assert.deepEqual(labels.map(r=>r.value),names);
+    assert.deepEqual(inputModel.projectInputs({items},catalogue),labels);
+    assert.deepEqual(inputModel.projectEntities({items},['ExperimentIntent']),labels);
+    assert.equal(JSON.stringify(items),before);
+    return labels.map(r=>r.label);
+  };
+  assert.deepEqual(render(originals),['Радиометр','Радиометр, копия 1','Радиометр, копия 2']);
+  const names=[...originals,'Радиометр_copy_2','Радиометр-abcdef01','Радиометр-abcdef01_copy'];
+  const labels=render(names);
+  assert.equal(new Set(labels).size,names.length);
+  assert.ok(labels.every(name=>!String(name).includes('_copy')&&!String(name).includes('abcdef01')));
+  assert.deepEqual(render(names.toReversed()).toReversed(),labels);
+  const scene=attachModel({...world,name:'world_copy'},'ship',originals[2]);
+  const graph=worldProjection(scene,newPipeline('experiment'),{}, {},{...project(originals),world});
+  assert.equal(graph.edges.find(e=>e.id==='binding:0')?.ariaLabel,'Радиометр, копия 2 и Ship, выбрать объект модели');
+  assert.equal(graph.nodes.find(n=>n.id==='world')?.data.description,'world, копия 1');
+  assert.equal(scene.data.model_bindings?.[0].input_ref,originals[2]);
+  assert.equal(inputFilename('data_copy/таблица_copy_2.dat'),'data_copy/таблица_copy_2.dat');
+});
 
 test('physical topology keeps identities and never interprets layout as physical geometry', () => {
   const attached = attachModel(world, 'ship', 'external-world');

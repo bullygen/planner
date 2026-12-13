@@ -1,6 +1,6 @@
 // Pure InputForm data projection used by the React fields.
 import {engineOptions} from './module-model.js';
-import {technicalField} from '../../../ide_extension/presentation.cjs';
+import {projectLabels,technicalField} from '../../../ide_extension/presentation.cjs';
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function variantSchema(rule,value) {
@@ -100,12 +100,14 @@ function inputAdapters(item, catalogue) {
     .map(([name])=>({value:name,label:name}));
 }
 function projectInputs(project, catalogue) {
+  const label=projectLabels(project?.items);
   return Object.values(project?.items || {}).filter(item=>inputAdapters(item,catalogue).length)
-    .map(item=>({value:item.name,label:item.name}));
+    .map(item=>({value:item.name,label:label(item.name)}));
 }
 function projectEntities(project, types) {
+  const label=projectLabels(project?.items);
   return Object.values(project?.items || {}).filter(item=>types.includes(item.type))
-    .map(item=>({value:item.name,label:item.name}));
+    .map(item=>({value:item.name,label:label(item.name)}));
 }
 function engineChoices(catalogue, kind) {
   return engineOptions((catalogue?.engines || []).filter(engine=>engine.kind===kind));

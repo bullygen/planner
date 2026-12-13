@@ -16,6 +16,7 @@ import PreparedOrigin from '../forms/prepared-origin.tsx';
 import SourceCollection from '../workspace/source-collection.tsx';
 
 export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
+  labelFor:(name:unknown,fallback?:string)=>string;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;
   addComponent: (kind: string, roles: string[], title: string) => void; showModel: (name: string) => void;
   save: () => Promise<void>; addWorkflow: () => void; copyModel: (entity: Entity) => void; removeComponent: (id: string) => void;
@@ -43,7 +44,7 @@ function ConnectedModels({actions}:{actions:WorldActions}){
         if(row.component_id!==carrier.id) return null;
         const input=context.project.items?.[row.input_ref], scene=input?.scenario as Record<string,any>|undefined;
         const link=twinConnection(scene,context.catalogue,row.object_id);
-        return <div key={i}><p>Вход, {readableName(row.input_ref,'Не выбран')}, {readableName(row.object_id,'Объект не выбран')}</p>
+        return <div key={i}><p>Вход, {actions.labelFor(row.input_ref,'Не выбран')}, {readableName(row.object_id,'Объект не выбран')}</p>
           <p>Исполнение L3. {link.model}</p><p>{link.oracle}</p>
           <button onClick={()=>actions.select({section:'binding',id:String(i)})}>Настроить привязку</button></div>;
       })}</section>)}
@@ -63,12 +64,12 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
   return <section className="world-palette">
     <h2>Мир и физические модели</h2>
     <label htmlFor="world-open">Сохранённый состав</label><select id="world-open" value="" onChange={event => { const item = worlds.find(item => item.name === event.target.value); if (item) actions.open(item as Entity); }}>
-      <option value="">Открыть состав проекта</option>{worlds.map(item => <option value={item.name} key={item.name}>{readableName(item.name,'Мир')}</option>)}
+      <option value="">Открыть состав проекта</option>{worlds.map(item => <option value={item.name} key={item.name}>{actions.labelFor(item.name,'Мир')}</option>)}
     </select>
     <button disabled={!actions.editable || !actions.context?.forms['input:experiment_system']} onClick={actions.start}>Создать мир</button>
     {actions.world && <>
       <WorldFiles actions={actions}/>
-      <p>{readableName(actions.world.name,'Новый состав')}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
+      <p>{actions.labelFor(actions.world.name,'Новый состав')}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
       <ConnectedModels actions={actions}/><div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
       <label htmlFor="world-model">Вход внешнего цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
@@ -178,7 +179,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
     const editor = bound && receiverMode(world,selection.id,bound,context.forms['engine:observation:'+observation]?.schema);
     return <section className="panel-content"><h2>Модель измерения прибора</h2>
       <p>{readableName(bound?.definition.title,'Прибор')}</p><p>{readableName(observation,observation ? 'Модель измерения' : 'Модель не задана или недоступна')}</p>
-      {bound && <p>Физический вход «{readableName(bound.input.name,'Модель')}»</p>}
+      {bound && <p>Физический вход «{actions.labelFor(bound.input.name,'Модель')}»</p>}
       {bound?.model?.science && <p>Обработка «{readableName(bound.model.science,'Модель обработки')}»</p>}
       {editor && <ReceiverSettings key={JSON.stringify([selection.id,context.revision,editor.parameters])} actions={actions} editor={editor}/>}
       <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
@@ -199,7 +200,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
-    return <section className="panel-content"><h2>{readableName(selection.id,'Модель')}</h2><p>{actions.privatePreview?'Параметры из открытого файла IDE.':'Сохранённый вход внешнего цифрового двойника.'}</p>
+    return <section className="panel-content"><h2>{actions.labelFor(selection.id,'Модель')}</h2><p>{actions.privatePreview?'Параметры из открытого файла IDE.':'Сохранённый вход внешнего цифрового двойника.'}</p>
       <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
       {typeof (model?.scenario as any)?.config?.description==='string' && <p>{(model?.scenario as any).config.description}</p>}
       <SurfaceInspector key={selection.id} model={model}/>

@@ -9,8 +9,8 @@ import ScenarioPicker, { type CreatedScenario } from './projects/scenario-picker
 import { PublicCatalogue, PublishedProject } from './projects/project-publication.tsx';
 import { distinctTitles, readableName } from './presentation.ts';
 import type { Published } from './projects/project-publication.tsx';
-import '@fontsource-variable/inter/wght.css';
-import '@fontsource-variable/inter/wght-italic.css';
+import '@fontsource-variable/ibm-plex-sans/wght.css';
+import '@fontsource-variable/ibm-plex-sans/wght-italic.css';
 import './style.css';
 
 const Workbench = lazy(() => import('./workbench.tsx').then(module => ({default: module.Workbench})));
