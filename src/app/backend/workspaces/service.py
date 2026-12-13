@@ -30,6 +30,13 @@ def wire(value):
     return json_bytes(value).decode()
 
 
+def _draft_inputs(snapshot):
+    def get(name):
+        item = snapshot.get_item(name)
+        return item.to_dict() if item is not None else None
+    return get
+
+
 class Workspaces(SourceMerges, PreparedInputs):
     def __init__(self, projects):
         self.projects, self.database = projects, projects.database
@@ -208,13 +215,11 @@ class Workspaces(SourceMerges, PreparedInputs):
             return row  # Keep a private unfinished Python edit intact.
         revision = self.projects._revision(connection,row['project_id'],row['applied_revision'])
         project = self.projects._snapshot(row['project_id'],revision)
-        def get(name):
-            item=project.get_item(name)
-            return item.to_dict() if item is not None else None
         current=read_source(self.projects,row['project_id'],revision,project,access,row['graph_name'],connection=connection)
         if current.get('bindings') != local['bindings']:
             return row  # Never migrate a draft whose input names have changed.
         prepared = json.loads(revision['prepared_refs'])
+        get = _draft_inputs(project)
         new = attach(local, get, paths, prepared=prepared)
         if 'physical_worlds' not in new['manifest']:
             return row
@@ -263,11 +268,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             if branch['head_revision'] != revision:
                 raise PlannerError('REVISION_CONFLICT','Проект изменился во время передачи эскиза')
             snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
-            def get(name):
-                item = snapshot.get_item(name)
-                return item.to_dict() if item is not None else None
             try:
-                changes = files_for_sketch(**drawing,revision=revision,get=get)
+                changes = files_for_sketch(**drawing, revision=revision, get=_draft_inputs(snapshot))
                 previous = {path:repository.content(row['head_commit'],path) for path in repository.files(row['head_commit'])
                             if path.startswith('sketch/')}
                 preserve_edits(previous,changes)
@@ -292,10 +294,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             try:
                 revision = json.loads(files['board.json'])['revision']
                 snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
-                def get(name):
-                    item=snapshot.get_item(name)
-                    return item.to_dict() if item is not None else None
-                return {**read_files(files,get),'version':row['version']}
+                return {**read_files(files, _draft_inputs(snapshot)), 'version': row['version']}
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
                 raise PlannerError('WORLD_SOURCE_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
 
