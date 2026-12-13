@@ -501,7 +501,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     from runpy import run_path
     from astropy.time import Time
     from aps_app.adapters.web.api import check_server_input_paths
-    from aps_app.projects.inputs.uploads import InputUpload
+    from aps_app.projects.inputs.uploads import InputUpload, download
     from aps_app.workspaces.service import Workspaces
     from planner.plugins.science.astrometry.ariadna_inputs import input_paths
     from planner.presets.geodesy import c04_orientation
@@ -532,8 +532,9 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
             rows[index] = row.replace(fields[6], f'{float(fields[6])+0.015:.7f}', 1)
     contents = ''.join(rows).encode()
     assert contents != files['eop'].read_bytes()
-    def register(name, data):
-        upload = InputUpload(projects, project, 'owner', None, len(data), 'text/plain', name)
+    def register(name, data, *, replace_sha256=None):
+        upload = InputUpload(projects, project, 'owner', None, len(data), 'text/plain', name,
+                             replace_sha256=replace_sha256)
         upload.begin()
         try:
             upload.write(data)
@@ -600,4 +601,24 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     assert copied_side['input_files']['evening/C04.cat'] == alternate
     assert 'morning/C04.cat' not in copied_side.get('registered_files', {})
     assert not (projects.store.project_path(copied) / morning['relative_path']).exists()
-    assert input_paths(config, store=projects.store, project_id=copied)['eop'].read_bytes() == contents
+    assert download(projects, copied, 'colleague', alternate['sha256'])[0].read_bytes() == contents
+
+    # Replace the owner's table under the same name, restoring the original DUT1.
+    replacement = register('evening/C04.cat', files['eop'].read_bytes() + b'\n\n', replace_sha256=alternate['sha256'])
+    owner_path, name = download(projects, project, 'owner', replacement['sha256'])
+    assert name == 'evening/C04.cat' and replacement != alternate
+    assert c04_orientation(epoch, owner_path)[0] == reference
+
+    branch = projects.read(copied, 'main', 'colleague')
+    links = projects.read_bindings(copied, 'main', 'colleague', object_name=branch['active_workflow'])['bindings']
+    copied_items = branch['project']['items']
+    model = copied_items[links['world']]['data']['model_bindings'][0]['input_ref']
+    scenario = copied_items[model]['scenario']
+    copied_delay = scenario['config']['science']['delay_model']
+    assert copied_delay == expected and scenario['epoch_utc'] == epoch
+    copied_path = input_paths(copied_delay, store=projects.store, project_id=copied)['eop']
+    assert download(projects, copied, 'colleague', alternate['sha256']) == (copied_path, 'evening/C04.cat')
+    assert copied_path.read_bytes() == contents
+    orientation, _ = c04_orientation(scenario['epoch_utc'], copied_path, file_refs=copied_delay['file_refs'])
+    assert orientation == measured
+    record_testsuite_property('copied_dut1_s', orientation['dut1_s'])
