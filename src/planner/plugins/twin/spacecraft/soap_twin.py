@@ -119,6 +119,7 @@ class SoapTwin:
 
     IMPLEMENTATION_FILES = {
         'project_files': 'soap_storage.py',
+        'schema_validation': '../../../ports/schema.py',
         "units": 'telemetry/units.py', "routine_monitor": 'telemetry/routine_monitor.py',
                             "svlbi_sequence": '../../scheduler/spacecraft/observation_sequence.py',
                             "svlbi_receivers": 'radio/receiver_modes.py',

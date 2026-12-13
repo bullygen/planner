@@ -203,7 +203,8 @@ def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
                     start_s=5., duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
     action.parameters['soap'] = {'kind': 'stop'}
     assert not idle_hold_actions([action], source.scenario.config)
-    for invalid in ({}, {'additional_power_w': -1.}, {'additional_power_w': float('nan')}, {'additional_power_w': True}):
+    for invalid in ({}, {'additional_power_w': -1.}, {'additional_power_w': float('nan')},
+                    {'additional_power_w': True}, {'additional_power_w': 10**400}):
         source.scenario.config['transition']['idle_hold_parameters'] = invalid
         with pytest.raises(PlannerError, match='IDLE_HOLD_CONFIG_INVALID'):
             idle_hold_actions([action], source.scenario.config)
@@ -222,6 +223,11 @@ def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     first = callback.replay([(-1, 0, 2)], 2)
     second = callback.replay([(-1., 0., 2.)], 2.)
     assert first == second and model.calls and callback.native_evaluations == 1
+    goal = source.goals.get_items()[0]
+    assert callback.aligned(first['final_state'], goal)
+    for bad in ([10**400, 0, 0, 0], [10**200, 0, 0, 0]):
+        assert not callback.aligned({**first['final_state'], 'quaternion_wxyz': bad}, goal)
+    assert not callback.aligned({**first['final_state'], 'angular_velocity_body_rad_s': [10**200, 0, 0]}, goal)
     with pytest.raises(PlannerError, match='GDS_STATE_INVALID'):
         callback.replay([(-1.1, 0., 2.)], 2.)
     # В размещениях есть только цели. Отрицательный индекс поворота допустим лишь в журнале.

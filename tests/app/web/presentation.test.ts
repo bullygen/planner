@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stepLabel, fileChoices, inputFilename, distinctTitles, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
+import {stepLabel, fileChoices, inputFilename, distinctTitles, planStatus, runTitle, schedulerTitle, searchStop, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
 import {inputModel} from '../../../src/app/web/src/forms/input-model.js';
 
 test('display retains scientific values and removes technical fields from nested records',()=>{
@@ -21,6 +21,22 @@ test('display retains scientific values and removes technical fields from nested
   const keys=['alpha','Подбор-abcdef01','Подбор-1234abcd','deadbeef','Подбор-1234abcd'];
   const titles=solverTitles(keys,{oneOf:[{const:'alpha',title:'Метод из описания'}]});
   assert.deepEqual(keys.map(key=>titles.get(key)),['Метод из описания','Подбор','Подбор (2)','Внешний алгоритм','Подбор (2)']);
+  const methods=solverTitles(['alpha','beta','special'],{oneOf:[
+    {const:'alpha',title:'Поиск'}, {const:'beta',title:'Поиск'},
+  ]});
+  assert.deepEqual([...methods.values()],['Поиск','Поиск (2)','special']);
+  assert.equal(runTitle({operation:'run_pipeline',object_name:'workflow'}),'Расчёт');
+  assert.equal(runTitle({operation:'run_training_pipeline',object_name:'workflow'}),'Обучение');
+  assert.equal(runTitle({operation:'run_pipeline',object_name:'workflow_test'}),'workflow_test');
+  assert.equal(runTitle({operation:'run_script',object_name:'workflow'}),'workflow');
+  assert.equal(runTitle({operation:'run_pipeline',object_name:'system_gds'}),'system_gds');
+  assert.equal(schedulerTitle('system_gds'),'GDS для системы');
+  assert.equal(schedulerTitle('my_system_gds'),'my_system_gds');
+  assert.equal(searchStop('physical_check_budget'),'Исчерпан бюджет физических проверок');
+  assert.equal(searchStop('Проверку прервал оператор.'),'Проверку прервал оператор.');
+  assert.equal(searchStop('my_gds_finished'),'my_gds_finished');
+  assert.deepEqual(['DRAFT','FEASIBLE','INFEASIBLE','PARTIAL','TIMEOUT'].map(planStatus),
+    ['Черновик','План допустим','План недопустим','Неполный план','Время поиска истекло']);
   assert.equal(projects[0].title, 'Приёмник-abcdef01');
   const measured = {revision:1, sefd_jy:1800};
   const choices = inputModel.parameterChoices({parameter_registry:measured}, ['choice','path'],

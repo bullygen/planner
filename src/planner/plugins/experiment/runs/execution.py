@@ -132,10 +132,10 @@ class ExperimentMatrix(ScenarioTask):
         family.validate(protocol)
         definition = protocol.to_dict()
         task = RunTrainingExperimentCase.TASK if family.execution_kind == 'trainer' else RunExperimentCase.TASK
-        return {'protocol_hash': protocol.content_hash, 'execution_kind': family.execution_kind,
+        return {'protocol_hash': definition['protocol_hash'], 'execution_kind': family.execution_kind,
             'requests': [{'operation': 'run_task', 'object_name': obj.name,
                           'attributes': {'task': task, 'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': seed},
-                          'run_key': run_key(protocol.content_hash, case['case_id'], method['method_id'], seed)}
+                          'run_key': run_key(definition['protocol_hash'], case['case_id'], method['method_id'], seed)}
                          for case in definition['inputs']['cases'] for method in definition['methods']
                          for seed in definition['uncertainty']['seeds']]}
 

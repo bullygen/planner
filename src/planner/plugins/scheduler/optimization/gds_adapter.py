@@ -27,6 +27,7 @@ class GdsScheduler:
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
     IMPLEMENTATION_FILES: ClassVar = {"contiguous": "contiguous.py", "dynamics_contract": '../../../ports/dynamics.py',
+                            'schema_validation': '../../../ports/schema.py',
                             'antenna_instruments': '../../experiment/antenna/instruments.py',
                             'instrument_measurement_contract': '../../../domain/simulation/science.py',
                             "dynamic_result_contract": '../../../domain/simulation/dynamics.py',

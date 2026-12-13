@@ -9,6 +9,7 @@ from copy import deepcopy
 
 from planner.domain import Action
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.plugins.training.graph_transformer.environment.masks import hard_mask
 from planner.plugins.training.graph_transformer.model.graph import (
     FEATURE_SCHEMA,
@@ -65,13 +66,8 @@ def state_features(intent, actions, current_state, identity, *, plugins):
     features = current_state['features']
     if set(features) != set(STATE_FEATURES):
         request_error('current_state должен явно содержать все decoder features, неизвестные — null')
-    for value in features.values():
-        try:
-            valid = value is None or type(value) in (int, float) and math.isfinite(value)
-        except OverflowError:
-            valid = False
-        if not valid:
-            request_error('Decoder features должны быть конечными числами или null')
+    if any(value is not None and not finite_number(value) for value in features.values()):
+        request_error('Decoder features должны быть конечными числами или null')
     initial = prefix_state(intent, actions, plugins=plugins)
     earliest = max(initial[2 * STATE_FEATURES.index('elapsed_s')], intent.scenario.config.get('past_until_s', 0.))
     time = features['elapsed_s']

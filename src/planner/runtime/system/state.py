@@ -4,13 +4,13 @@
 отсчёты — из её обычного физического исполнения.
 """
 
-import math
 from copy import deepcopy
 
 from planner.domain.rules.expressions import validate_expression
 from planner.domain.simulation.routine_conditions import TIME_NAMES, condition_spec
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter
+from planner.ports.schema import finite_number
 
 OPERATORS = (">=", ">", "<=", "<", "==", "!=")
 
@@ -20,11 +20,7 @@ def native_state_rule(spec, *, selector=None, sandbox=True):
     expression = spec["expression"]
     if expression["kind"] == "threshold":
         value = expression["value"]
-        try:
-            valid = type(value) in (float, int) and math.isfinite(value)
-        except OverflowError:
-            valid = False
-        if expression["operator"] not in OPERATORS or not valid:
+        if expression["operator"] not in OPERATORS or not finite_number(value):
             raise PlannerError("SYSTEM_STATE_CONDITION_INVALID", "Нужны сравнение и конечный порог")
         source = f"value {expression['operator']} {value!r}"
         fields, units = {"value": expression["field"]}, {"value": expression["unit"]}

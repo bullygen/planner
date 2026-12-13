@@ -16,6 +16,7 @@ class LearnedScheduler:
     """Project-scoped выбор immutable ModelRegistryEntry по имени, без dynamic code."""
 
     IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
+                            'schema_validation': '../../../ports/schema.py',
                             'block_moves': '../../../domain/plans/__init__.py',
                             'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
                             'inference': '../../training/graph_transformer/inference/engine.py',

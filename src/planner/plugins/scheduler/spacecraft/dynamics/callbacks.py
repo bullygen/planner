@@ -12,11 +12,11 @@ import math
 from copy import deepcopy
 
 import gds
-import numpy as np
 from scipy.spatial.transform import Rotation
 
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 from planner.plugins.scheduler.optimization.statistics import count_gds
 
@@ -85,14 +85,11 @@ class SpacecraftCallbacks:
             raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужна конфигурация переходов")
         grid = transition.get("duration_grid_s")
         def positive(value):
-            try:
-                return type(value) in (int, float) and math.isfinite(value) and value > 0
-            except OverflowError:
-                return False
+            return finite_number(value) and value > 0
         if grid is not None and (not isinstance(grid, (list, tuple)) or not grid or not all(positive(value) for value in grid)):
             raise PlannerError("TRANSITION_GRID_INVALID", "Нужна конечная положительная сетка сроков")
         self.grid = sorted(set(float(v) for v in (grid or ())))
-        if any(not math.isfinite(v) or v <= 0 or abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
+        if any(abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
             raise PlannerError("TRANSITION_GRID_INVALID", "Сетка slew должна состоять из положительных кратных time_quantum_s")
         # Физический срок лежит на базовой сетке исполнения, а локальный GDS
         # резервирует ceil(seconds / slot_seconds) слотов. Отбрасывать короткий
@@ -354,13 +351,13 @@ class SpacecraftCallbacks:
         quaternion, rate = state.get("quaternion_wxyz"), state.get("angular_velocity_body_rad_s")
         if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
                 or not isinstance(rate, (list, tuple)) or len(rate) != 3
-                or any(type(value) not in (int, float) or not math.isfinite(value) for value in (*quaternion, *rate))
-                or abs(math.sqrt(sum(value * value for value in quaternion)) - 1.) > 1e-6):
+                or not all(map(finite_number, (*quaternion, *rate)))
+                or abs(math.hypot(*quaternion) - 1.) > 1e-6):
             return False
         error = (Rotation.from_quat(goal.parameters["target_quaternion_wxyz"], scalar_first=True).inv() *
                  Rotation.from_quat(quaternion, scalar_first=True)).magnitude()
         return bool(error <= goal.parameters["pointing_tolerance_rad"] and
-                    np.linalg.norm(rate) <= self.scenario.config["transition"]["angular_rate_tolerance_rad_s"])
+                    math.hypot(*rate) <= self.scenario.config["transition"]["angular_rate_tolerance_rad_s"])
 
     def _first_settled_sample(self, telemetry, goal, earliest_s):
         """Find a common native output timestamp satisfying both pointing tolerances."""

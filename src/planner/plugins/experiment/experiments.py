@@ -52,11 +52,10 @@ class MetricDefinition:
         return {key: getattr(self, key) for key in self.__dataclass_fields__}
 
 
-def _validated(data):
+def _validated(value):
     """Структура и межполевые связи; научная истинность гипотезы этим не доказывается."""
-    if not isinstance(data, dict):
+    if not isinstance(value, dict):
         raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Нужен JSON объект протокола")
-    value = deepcopy(data)
     expected_hash = value.pop("protocol_hash", None)
     validate_science_data(value, packaged_validator(__package__, PROTOCOL_FORMAT),
         code="EXPERIMENT_PROTOCOL_INVALID", invalid_json="Протокол должен быть конечными JSON данными",
@@ -147,8 +146,7 @@ def _validated(data):
         raise PlannerError("EXPERIMENT_METHOD_INVALID", "Ablation должна быть объявленным методом")
     if not set(value["aggregation"]["plots"]) <= set(metric_map):
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "График требует объявленной метрики")
-    identity = digest(value)
-    if expected_hash is not None and expected_hash != identity:
+    if expected_hash is not None and expected_hash != digest(value):
         raise PlannerError("EXPERIMENT_PROTOCOL_CHANGED", "Содержимое изменено после фиксации протокола")
     return value
 
@@ -177,7 +175,7 @@ class ExperimentProtocol:
 
     @property
     def content_hash(self):
-        return digest(json.loads(self._canonical))
+        return digest(self._canonical.encode())
 
     def to_dict(self):
         return {**json.loads(self._canonical), "protocol_hash": self.content_hash}

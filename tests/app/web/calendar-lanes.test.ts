@@ -7,9 +7,11 @@ test('moving an action preserves its key and distinguishes simultaneous manoeuvr
   const actions=['slew-to-point-1','slew-to-point-2'].map((id,i)=>({id,start_s:i*5,duration_s:2,activities}));
   const titles=actionTitles(actions,{'slew-to-point-1':{start_s:5,duration_s:2}});
   assert.deepEqual(titles,[
-    {id:'slew-to-point-1',title:'5 с, Поворот (slew)'},
-    {id:'slew-to-point-2',title:'5 с, Поворот (slew) (2)'},
+    {id:'slew-to-point-1',title:'5 с, Поворот'},
+    {id:'slew-to-point-2',title:'5 с, Поворот (2)'},
   ]);
+  assert.deepEqual(['hold','track','slew','scan_motion','stop','dump'].map(mode=>activityStyle(mode).short),
+    ['Удерж.','Вед.','Пов.','Скан.','Гаш.','Разгр.']);
   const member={id:'slot-1:second',block_id:'slot-1',kind:'science_scan',start_s:85,duration_s:20};
   assert.equal(actionTitles([member],{})[0].title,'85 с, действие блока');
   const point={id:'point-2',kind:'point',start_s:48,duration_s:4,activities:[

@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {ReactFlow, Position, type Node, type Edge} from '@xyflow/react';
 import {request} from '../api.ts';
-import {readableName} from '../presentation.ts';
+import {planStatus, readableName, schedulerTitle} from '../presentation.ts';
 
 export type SolverOrigin={engine:string|null; version:string|null; methods:string[]; compiled:boolean; candidates_only?:boolean; network_available:boolean; partial:boolean; edited:boolean; empty:unknown;
   learned?:{model_id:string;mode:string|null;fallback:boolean|null;reason:string|null;repair_calls:number|null};
@@ -20,7 +20,7 @@ const fmt=(v:number|null|undefined)=>v==null?'не записано':v.toLocaleS
 
 export function SlotOrigin({origin,draft,titles}:{origin:SolverOrigin;draft:boolean;titles:ReadonlyMap<string,string>}){
   const calls=origin.methods.map(m=>titles.get(m)).join(', ');
-  const name=origin.engine==='gds' ? 'GDS' : readableName(origin.engine ?? '','поставщик не записан');
+  const name=schedulerTitle(origin.engine);
   const display=origin.methods.length===1 && (origin.methods[0]==='solve_gds' && origin.engine==='gds' ||
     origin.methods[0]==='scipy.optimize.linear_sum_assignment') ? calls : [name,calls].filter(Boolean).join(', ');
   return <div className="slot-origin" aria-label="Происхождение расписания">
@@ -30,8 +30,8 @@ export function SlotOrigin({origin,draft,titles}:{origin:SolverOrigin;draft:bool
       {origin.learned.repair_calls!=null && ', вызовы ремонта: '+origin.learned.repair_calls}</span>}
     {origin.external && <span>Внешняя модель, {readableName(origin.external.module,'модуль обработки')}, {readableName(origin.external.model,'обучения')}
       {origin.external.fallback && ', возврат к базовому решателю: '+readableName(origin.external.fallback,'причина не записана')}
-      {origin.external.repaired && ', исходное предложение '+readableName(origin.external.initial_status,'без оценки')+', выполнен ремонт'}</span>}
-    {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов':'Старты рассчитаны'} asc-gds{origin.partial?' (часть вариантов)':''}</span>}
+      {origin.external.repaired && ', исходная оценка «'+planStatus(origin.external.initial_status)+'», выполнен ремонт'}</span>}
+    {origin.compiled && <span>{origin.learned || origin.external || origin.candidates_only?'Варианты стартов GDS':'Начало действий рассчитано в GDS'}{origin.partial?' (часть вариантов)':''}</span>}
     {Boolean(origin.empty) && <span>Допустимых стартов нет</span>}
   </div>;
 }

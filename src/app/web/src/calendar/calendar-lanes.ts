@@ -82,12 +82,12 @@ export type DriveInterval = {action_id:string;actor:string;mode:string;basis:str
 
 export const activityStyles:Record<string,{label:string;short:string;color:string}>={
   block:{label:'Блок расписания',short:'Блок',color:'#54468a'},
-  hold:{label:'Удержание ориентации КА (lock)',short:'lock',color:'#365f91'},
-  track:{label:'Ведение антенной (lock)',short:'lock',color:'#287a69'},
-  slew:{label:'Поворот (slew)',short:'slew',color:'#76569a'},
-  scan_motion:{label:'Сканирование платформой',short:'scan',color:'#3f7184'},
-  stop:{label:'Гашение вращения (stop)',short:'stop',color:'#676975'},
-  dump:{label:'Разгрузка маховиков (dump)',short:'dump',color:'#b04f32'},
+  hold:{label:'Удержание ориентации КА',short:'Удерж.',color:'#365f91'},
+  track:{label:'Ведение антенной',short:'Вед.',color:'#287a69'},
+  slew:{label:'Поворот',short:'Пов.',color:'#76569a'},
+  scan_motion:{label:'Сканирование платформой',short:'Скан.',color:'#3f7184'},
+  stop:{label:'Гашение вращения',short:'Гаш.',color:'#676975'},
+  dump:{label:'Разгрузка маховиков',short:'Разгр.',color:'#b04f32'},
   stabilize:{label:'Стабилизация КА',short:'стаб.',color:'#6b7651'},
   settle:{label:'Успокоение антенны',short:'уст.',color:'#87745d'},
   mount_acquire:{label:'Наведение передающей антенны',short:'навед.',color:'#a24d38'},

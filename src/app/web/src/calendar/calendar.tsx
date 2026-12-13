@@ -6,7 +6,7 @@ import { budgetErrors, environmentError } from '../workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from '../workflow/submission.ts';
 import type { RJSFSchema } from '@rjsf/utils';
 import { solverField } from '../../generated/validators.ts';
-import { downloadText, inputFilename, stepLabel, readableName, when, shownJson, solverTitles } from '../presentation.ts';
+import { distinctTitles, downloadText, inputFilename, planStatus, runTitle, schedulerTitle, searchStop, stepLabel, readableName, when, shownJson, solverTitles } from '../presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
@@ -240,7 +240,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {[...new Set([...actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
         <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
       {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
-    <p><strong>{plan.status}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
+    <p><strong>{planStatus(plan.status)}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
     <SlotOrigin origin={plan.solver_origin} titles={titles} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
     <details><summary>Период отображения</summary><label>Часовой пояс<select value={zone} onChange={e => setZone(e.target.value)}>
@@ -252,7 +252,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Нарушения последнего кандидата ({plan.diagnostics.last_candidate_violation_count})</summary>
       {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
         <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
-      {plan.diagnostics.stop_reason==='physical_check_budget' && <p>Исчерпан бюджет физических проверок{plan.diagnostics.physical_checks!=null && ', '+plan.diagnostics.physical_checks}.</p>}
+      {plan.diagnostics.stop_reason==='physical_check_budget' && <p>{searchStop(plan.diagnostics.stop_reason)}{plan.diagnostics.physical_checks!=null && ', '+plan.diagnostics.physical_checks}.</p>}
       {plan.diagnostics.last_candidate_violations.map((v,i)=><details key={i}><summary>{v.code}, {v.activity_ids?.join(', ')}, {v.message}</summary>
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
@@ -342,11 +342,11 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
       <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{stepLabel(row.step)} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
     {Object.keys(plan.diagnostics).length>0 && <details><summary>Диагностика L2</summary>
-      {plan.diagnostics.engine && <p>Планировщик — {readableName(plan.diagnostics.engine.name, 'Внешний планировщик')}</p>}
+      {plan.diagnostics.engine && <p>Планировщик — {schedulerTitle(plan.diagnostics.engine.name)}</p>}
       {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
       {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS — {plan.diagnostics.gds_grid_cells}</p>}
       {plan.diagnostics.solver_calls && <p>Выполненные алгоритмы — {plan.diagnostics.solver_calls.map(key=>titles.get(key)).join(', ')}</p>}
-      {plan.diagnostics.stop_reason && <p>{readableName(plan.diagnostics.stop_reason,'Поиск остановлен')}</p>}
+      {plan.diagnostics.stop_reason && <p>{searchStop(plan.diagnostics.stop_reason)}</p>}
       {plan.diagnostics.gds_counters && <details><summary>Счётчики GDS</summary><pre>{shownJson(plan.diagnostics.gds_counters)}</pre></details>}
       {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {readableName(row.station_id ?? row.action_id,'Участник')}</summary>
         <pre>{shownJson(row.entry_state)}</pre></details>)}</details>}
@@ -393,12 +393,14 @@ export default function Calendar(props: Props) {
     getNextPageParam:page=>page.next_offset ?? undefined });
   const choices=outputs.data?.pages.flatMap(page=>page.outputs) ?? [];
   const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
-  const runs=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
+  const runs=distinctTitles((jobs.data?.pages.flatMap(page=>page.runs) ?? []).map(run=>({
+    id:run.id, title:runTitle(run)+' ('+when(run.created_at)+')'+(allBranches?', '+readableName(run.branch_id,'ветвь'):''),
+  })), 'Задание');
   return <div className="calendar-pane">
     <header><h2 id="calendar-title">{props.spatial?'Карта и орбита':'Расписание'}</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
-      {runs.map(r=><option key={r.id} value={r.id}>{readableName(r.object_name)} ({when(r.created_at)}){allBranches && ', ' + readableName(r.branch_id, 'ветвь')}</option>)}</select></label>
+      {runs.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
       {jobs.hasNextPage && <button onClick={()=>void jobs.fetchNextPage()}>Ещё задания</button>}
       {job && state.data?.status==='COMPLETE' &&
         <button onClick={()=>props.openResult(job)}>Открыть результат</button>}

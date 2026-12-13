@@ -9,14 +9,11 @@ Reference: Yates et al., https://arxiv.org/abs/2007.08564, section II.
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number as is_finite
 
 
 def finite_number(value, field):
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    if not valid:
+    if not is_finite(value):
         raise PlannerError('FRESHNESS_INPUT_INVALID', 'Нужно конечное числовое значение', field=field)
     return float(value)
 

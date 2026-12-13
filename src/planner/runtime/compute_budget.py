@@ -5,12 +5,12 @@ accounting. Строгие серверные RAM/CPU quota остаются в 
 """
 
 import json
-import math
 import os
 import threading
 import time
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import atomic_json
 
 DEFAULT_LIMITS = {"wall_time_s": 86400., "cpu_time_s": 345600., "rss_bytes": 8 * 1024**3,
@@ -33,12 +33,8 @@ def validate_limits(config):
     """Проверка единиц/типов без ограничения значений прежними defaults."""
     if not isinstance(config, dict) or set(config) - DEFAULT_LIMITS.keys():
         raise PlannerError("COMPUTE_BUDGET_INVALID", "Неизвестное поле вычислительного бюджета")
-    try:
-        invalid = any(type(value) not in (int, float) or not math.isfinite(value)
-                      or (value < 0 if key == 'simulator_calls' else value <= 0) for key, value in config.items())
-    except OverflowError:
-        invalid = True
-    if invalid:
+    if any(not finite_number(value) or (value < 0 if key == 'simulator_calls' else value <= 0)
+           for key, value in config.items()):
         raise PlannerError("COMPUTE_BUDGET_INVALID", "Нужны положительные конечные пределы; simulator_calls допускает ноль")
     if any(key in config and int(config[key]) != config[key] for key in ("rss_bytes", "simulator_calls", "cpu_count")):
         raise PlannerError("COMPUTE_BUDGET_INVALID", "RAM, CPU и число запусков задаются целыми числами")

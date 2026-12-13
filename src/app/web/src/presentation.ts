@@ -26,6 +26,39 @@ export function fileChoices<T extends {filename: string}>(files: T[]) {
   return distinctTitles(files.map(file => ({...file, title: inputFilename(file.filename)})), 'Данные');
 }
 
+export function runTitle({operation, object_name}: {operation: string; object_name: string}) {
+  if (object_name === 'workflow') {
+    if (operation === 'run_pipeline') return 'Расчёт';
+    if (operation === 'run_training_pipeline') return 'Обучение';
+  }
+  return readableName(object_name, 'Задание');
+}
+
+const planStates = new Map([
+  ['DRAFT', 'Черновик'], ['FEASIBLE', 'План допустим'], ['INFEASIBLE', 'План недопустим'],
+  ['PARTIAL', 'Неполный план'], ['TIMEOUT', 'Время поиска истекло'],
+]);
+
+export function planStatus(status: string | null) {
+  return planStates.get(status ?? '') ?? readableName(status, 'Без оценки');
+}
+
+export function schedulerTitle(engine: string | null) {
+  if (engine === 'system_gds') return 'GDS для системы';
+  return engine === 'gds' ? 'GDS' : readableName(engine, 'Планировщик не указан');
+}
+
+export function searchStop(reason: string) {
+  switch (reason) {
+    case 'physical_check_budget': return 'Исчерпан бюджет физических проверок';
+    case 'empty_required_domain': return 'Для обязательной цели нет допустимого времени начала';
+    case 'block_placement_rejected': return 'Размещение блока отклонено';
+    case 'gds_finished_without_feasible': return 'GDS завершил поиск без допустимого плана';
+    case 'gds_finished': return 'GDS завершил поиск';
+    default: return readableName(reason, 'Поиск остановлен');
+  }
+}
+
 export function solverTitles(keys: string[], field?: Pick<RJSFSchema, 'oneOf'> | boolean) {
   const names = new Map([['scipy.optimize.linear_sum_assignment', 'Линейное назначение SciPy']]);
   if (field && typeof field === 'object') {

@@ -9,6 +9,7 @@ from copy import deepcopy
 
 from planner.domain import Action
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def generated_control(item):
@@ -72,7 +73,7 @@ SOAP stop гасит скорость и удерживает текущую о�
         return []
     power = parameters.get("additional_power_w") if isinstance(parameters, dict) else None
     if (not isinstance(parameters, dict) or set(parameters) - {"additional_power_w"}
-            or type(power) not in (int, float) or not math.isfinite(power) or power < 0):
+            or not finite_number(power) or power < 0):
         raise PlannerError("IDLE_HOLD_CONFIG_INVALID", "Укажите конечную неотрицательную additional_power_w для удержания")
     generated, previous_end = [], max(start_s, configuration.get("past_until_s", 0.))
     names = {action.name for action in actions}

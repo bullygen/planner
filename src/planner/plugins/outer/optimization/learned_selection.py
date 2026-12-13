@@ -10,6 +10,7 @@ from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
 from planner.plugins.training.core import control_progress
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.plugins.training.graph_transformer.environment.teachers import (
     prepare_teacher,
     run_teacher,
@@ -19,17 +20,12 @@ from planner.plugins.training.graph_transformer.model.graph import build_graph
 
 def preference_vector(preferences, objective_specs):
     """Явные веса в обратных единицах objectives; None сохраняет crowding."""
-    import math
     if preferences is None:
         return None
     names = [spec['name'] for spec in objective_specs]
-    try:
-        valid = (isinstance(preferences, dict) and bool(preferences) and set(preferences) <= set(names)
-                 and all(type(value) in (int, float) and math.isfinite(value) and value >= 0 for value in preferences.values())
-                 and any(preferences.values()))
-    except OverflowError:
-        valid = False
-    if not valid:
+    if (not isinstance(preferences, dict) or not preferences.keys() <= set(names)
+            or any(not finite_number(value) or value < 0 for value in preferences.values())
+            or not any(preferences.values())):
         raise PlannerError('MODEL_PREFERENCE_REQUIRED', 'Задайте конечные неотрицательные веса известных objectives')
     return [preferences.get(name, 0.) for name in names]
 

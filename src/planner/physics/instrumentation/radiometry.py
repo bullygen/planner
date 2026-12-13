@@ -10,6 +10,7 @@ https://www.gb.nrao.edu/~jmaddale/Education/ObservingTechniques.pdf
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def radiometer_sigma(*, sefd_jy, bandwidth_hz, integration_s, polarizations, efficiency,
@@ -21,14 +22,10 @@ def radiometer_sigma(*, sefd_jy, bandwidth_hz, integration_s, polarizations, eff
     The polarization convention assumes an unpolarized source, with 1 or 2
     independent, equally sensitive measurements of its flux density.
     """
-    fields = {"sefd_jy": sefd_jy, "bandwidth_hz": bandwidth_hz, "integration_s": integration_s,
-              "efficiency": efficiency}
+    fields = [sefd_jy, bandwidth_hz, integration_s, efficiency]
     if reference_integration_s is not None:
-        fields["reference_integration_s"] = reference_integration_s
-    try:
-        valid = all(type(value) in (int, float) and math.isfinite(value) and value > 0 for value in fields.values())
-    except OverflowError:
-        valid = False
+        fields.append(reference_integration_s)
+    valid = all(finite_number(value) and value > 0 for value in fields)
     if not valid or type(polarizations) is not int or polarizations not in (1, 2) or efficiency > 1:
         raise PlannerError("RADIOMETER_INPUT_INVALID", "Нужны положительные SEFD/B/t, npol=1/2 и 0<eta<=1")
     inverse_root_time = 1 / math.sqrt(integration_s)

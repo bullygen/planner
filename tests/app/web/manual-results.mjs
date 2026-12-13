@@ -141,12 +141,45 @@ try{
     assert.ok(legend.length && legend.slice(1).every((item,i)=>Math.abs(item.x-legend[0].x)<2 && item.top>=legend[i].bottom-1));
     const query={...(output.step===null?{}:{step:output.step}),...(output.variant===undefined?{}:{variant:output.variant})};
     const published=await get(job+'/calendar',query);
+    if(scenario==='S05'){
+      const selected=await panel.getByRole('combobox',{name:/Задание ветви/}).locator('option:checked').innerText();
+      const origin=await panel.locator('.slot-origin').innerText();
+      const labels=await panel.locator('.calendar-key .action-kind').allTextContents();
+      const plotText=await fig.evaluate(el=>{
+        const bars=el.data.find(trace=>trace.name==='Действия');
+        return [...bars.text,...bars.hovertext,...el.layout.annotations.map(note=>note.text),
+          ...Array.from(el.querySelectorAll('.shapelayer title'),title=>title.textContent)];
+      });
+      assert.equal(published.status,'FEASIBLE');
+      assert.equal(published.solver_origin.engine,'system_gds');
+      const status=await panel.locator('.calendar-key + p strong').innerText();
+      const displayed=[selected,status,origin,...labels,...plotText].join('\n');
+      assert.doesNotMatch(displayed,/\b(?:workflow|system_gds|FEASIBLE|lock|slew|dump|scan|stop|asc-gds)\b/);
+      if(record.graph==='workflow')assert.match(selected,/^Расчёт \(/);
+      assert.equal(status,'План допустим');
+      assert.match(origin,/GDS для системы/);
+      for(const name of ['Удержание ориентации КА','Ведение антенной','Поворот']){
+        assert.ok(labels.includes(name) && plotText.some(text=>text?.includes(', '+name+', ')),name);
+      }
+    }
     const plot=job+'/calendar/series', catalog=await get(plot,query);
     const intervals=await fig.evaluate(el=>el.data.filter(v=>v.type==='bar').flatMap(v=>v.x.map((duration,i)=>[Number(v.base?.[i]),Number(duration)])).filter(([a,b])=>Number.isFinite(a)&&b>0));
     assert.ok(intervals.length,'Требуются опубликованные интервалы наблюдений');info.intervalCount=intervals.length;
     const expected=published.actions.flatMap(r=>[[r.start_s,r.duration_s],...(r.activities??[]).map(a=>[a.start_s??r.start_s,a.duration_s??r.duration_s])]);
     assert.ok(expected.some(([a,b])=>intervals.some(([x,y])=>Math.abs(a-x)<1e-5 && Math.abs(b-y)<1e-5)),'Интервал должен относиться к выбранному расчёту');
     if(phase!=='plots')await capture('schedule');
+    if(scenario==='S05' && phase==='calendar'){
+      const edit=panel.getByText('Правка и проверка',{exact:true});
+      const details=panel.getByText('Диагностика L2',{exact:true});
+      await edit.click();
+      await details.click();
+      const diagnostic=await details.locator('..').innerText();
+      assert.doesNotMatch(diagnostic,/\b(?:system_gds|physical_check_budget|gds_finished|gds_finished_without_feasible|empty_required_domain|block_placement_rejected)\b/);
+      if(published.diagnostics.stop_reason==='physical_check_budget')
+        assert.match(diagnostic,/Исчерпан бюджет физических проверок/);
+      await details.click();
+      await edit.click();
+    }
     if(scenario==='S02' && phase==='calendar'){
       const hold=published.actions.find(a=>a.kind==='attitude_hold');
       const request=published.actions.find(a=>!a.locked);

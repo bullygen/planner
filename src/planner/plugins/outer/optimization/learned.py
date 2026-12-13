@@ -48,6 +48,7 @@ class LearnedOuterOptimizer:
     """Sparse graph L1 vector predictions направляют NSGA offspring preselection."""
 
     IMPLEMENTATION_FILES = {**OuterOptimizer.IMPLEMENTATION_FILES,
+                            'schema_validation': '../../../ports/schema.py',
                             'model_contract': '../../training/graph_transformer/model/contracts.py',
                             'inference': '../../training/graph_transformer/inference/engine.py', 'search': 'nsga.py',
                             'request_contract': '../../training/graph_transformer/inference/request_contract.py',

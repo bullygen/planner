@@ -124,6 +124,9 @@ def test_engine_descriptions_do_not_load_builtin_registration():
     script = """
 import sys
 sys.path.insert(0, sys.argv[1])
+from planner.ports.schema import finite_number
+assert finite_number(0) and not finite_number(10**400)
+assert 'jsonschema' not in sys.modules and 'referencing' not in sys.modules
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 spec = GdsScheduler().spec
 assert spec.plugin_id == 'gds' and spec.implementation_digest

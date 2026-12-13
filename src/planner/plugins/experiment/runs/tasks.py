@@ -11,7 +11,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.runs.export import archive_export, export_saved
 from planner.plugins.experiment.runs.results import (
     analysis_product,
-    compare_runs,
+    _compare_validated,
     read_analysis,
     read_run,
 )
@@ -95,7 +95,7 @@ class AnalyzeExperiment(ScenarioTask):
                 record = read_run(protocol, self.planner.materialize(self.planner.project.get_item(name)))
                 sources.append({"name": name, "record_hash": record["record_hash"]})
                 yield record
-        report = compare_runs(protocol, records())
+        report = _compare_validated(protocol, records())
         self.planner.engine_context.check()
         return self.keep(analysis_product(report, protocol_name=obj.name, run_sources=sources))
 

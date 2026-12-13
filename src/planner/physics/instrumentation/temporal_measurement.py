@@ -7,14 +7,11 @@ unknown. This scalar model does not supply a source or detector calibration.
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def _finite(value):
-    try:
-        valid = type(value) in (int, float) and math.isfinite(value)
-    except OverflowError:
-        valid = False
-    if not valid:
+    if not finite_number(value):
         raise PlannerError('TEMPORAL_MEASUREMENT_INVALID', 'Нужно конечное числовое значение')
     return float(value)
 

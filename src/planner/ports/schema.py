@@ -5,14 +5,14 @@ import math
 from functools import lru_cache
 from importlib.resources import files
 
-from jsonschema import Draft202012Validator
-from referencing import Registry
-
 from planner.errors import PlannerError
 
 
 @lru_cache(maxsize=32)
 def packaged_validator(package, name):
+    from jsonschema import Draft202012Validator
+    from referencing import Registry
+
     schema = json.loads(files(package).joinpath('schemas', name + '.json').read_text(encoding='utf-8'))
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema, registry=Registry())

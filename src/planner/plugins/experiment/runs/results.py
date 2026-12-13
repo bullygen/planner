@@ -14,6 +14,7 @@ from planner.physics.units import convert_value, physical_unit
 from planner.plugins.experiment.experiments import RUN_FORMAT
 from planner.plugins.experiment.experiments import SCOPES
 from planner.plugins.experiment.experiments import ExperimentProtocol
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -24,7 +25,8 @@ def run_key(protocol_hash, case_id, method_id, seed):
 def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, status,
                metrics, verified_scopes, checks, resource_usage, provenance):
     """Проверить сопоставимость предоставленного исхода; это не запуск модели."""
-    protocol = ExperimentProtocol.from_dict(protocol.to_dict())
+    if type(protocol) is not ExperimentProtocol:
+        protocol = ExperimentProtocol.from_dict(protocol.to_dict())
     definition = protocol.to_dict()
     case = next((case for case in definition["inputs"]["cases"] if case["case_id"] == case_id), None)
     methods = {method["method_id"] for method in definition["methods"]}
@@ -37,10 +39,11 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
     if (not isinstance(verified_scopes, (list, tuple)) or any(scope not in SCOPES for scope in verified_scopes)
             or len(set(verified_scopes)) != len(verified_scopes)):
         raise PlannerError("EXPERIMENT_RUN_INVALID", "Нужны явные виды проведённых проверок")
-    if not isinstance(metrics, dict) or not set(metrics) <= {metric.metric_id for metric in protocol.metrics}:
+    metric_specs = protocol.metrics
+    if not isinstance(metrics, dict) or not set(metrics) <= {metric.metric_id for metric in metric_specs}:
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "Результат содержит незаявленные метрики")
     normalized = {}
-    for metric in protocol.metrics:
+    for metric in metric_specs:
         raw = metrics.get(metric.metric_id)
         entry = {"value": None, "unit": metric.unit, "status": "UNKNOWN", "scope": metric.scope,
                  "source_value": None, "source_unit": None, "source_ref": None, "reason": "not_reported",
@@ -94,13 +97,11 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
     if not isinstance(resource_usage, dict) or set(resource_usage) != usage_fields:
         raise PlannerError("EXPERIMENT_USAGE_INVALID", "Измеренные ресурсы задаются явно, неизвестные — null")
     for key, value in resource_usage.items():
-        try:
-            valid = value is None or type(value) in (int, float) and math.isfinite(value) and value >= 0
-        except OverflowError:
-            valid = False
-        if not valid:
+        if value is None:
+            continue
+        if not finite_number(value) or value < 0:
             raise PlannerError("EXPERIMENT_USAGE_INVALID", "Неверное измерение ресурса", field=key)
-        if value is not None and key not in ("wall_time_s", "cpu_time_s") and type(value) is not int:
+        if key not in ("wall_time_s", "cpu_time_s") and type(value) is not int:
             raise PlannerError("EXPERIMENT_USAGE_INVALID", "Байты и вызовы задаются целыми числами", field=key)
     limits = {"wall_time_s": "wall_time_s", "cpu_time_s": "cpu_time_s", "peak_rss_bytes": "rss_bytes",
               "peak_gpu_vram_bytes": "gpu_vram_bytes", "simulator_calls": "simulator_calls", "disk_bytes": "disk_bytes"}
@@ -124,12 +125,12 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
     for key in ("model_identity", "hardware_identity"):
         if key in provenance and (not isinstance(provenance[key], str) or not provenance[key].strip()):
             raise PlannerError("EXPERIMENT_RUN_INVALID", "Нужен непустой идентификатор", field=key)
-    data = {"schema_version": RUN_FORMAT, "protocol_hash": protocol.content_hash,
+    data = {"schema_version": RUN_FORMAT, "protocol_hash": definition["protocol_hash"],
             "case_id": case_id, "method_id": method_id, "seed": seed, "family_id": case["family_id"], "split": case["split"],
             "input_hash": observed_input_hash, "status": status, "metrics": normalized,
-            "verified_scopes": list(verified_scopes), "checks": deepcopy(checks),
+            "verified_scopes": list(verified_scopes), "checks": checks,
             "resource_usage": deepcopy(resource_usage), "provenance": deepcopy(provenance)}
-    data["run_key"] = run_key(protocol.content_hash, case_id, method_id, seed)
+    data["run_key"] = run_key(definition["protocol_hash"], case_id, method_id, seed)
     try:
         data["record_hash"] = digest(data)
     except (TypeError, ValueError, OverflowError, RecursionError) as error:
@@ -151,12 +152,11 @@ def validate_run(protocol, record):
     if set(record["metrics"]) != {metric.metric_id for metric in protocol.metrics}:
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "Сохранённый результат должен явно содержать все метрики")
     value = deepcopy(record)
-    expected = value.pop("record_hash", None)
     try:
-        identity = digest(value)
+        identity = digest({k: v for k, v in value.items() if k != "record_hash"})
     except (TypeError, ValueError, OverflowError, RecursionError) as error:
         raise PlannerError("EXPERIMENT_RUN_INVALID", "Повреждён JSON результата") from error
-    if expected != identity or value.get("protocol_hash") != protocol.content_hash:
+    if value["record_hash"] != identity or value.get("protocol_hash") != protocol.content_hash:
         raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Результат изменён или относится к другому протоколу")
     raw = {key: {"value": row["source_value"], "unit": row["source_unit"], "source_ref": row["source_ref"],
                  "reason": row["reason"], "identifiable": row["identifiable"], "predicted": row["predicted"]}
@@ -171,7 +171,7 @@ def validate_run(protocol, record):
     for key, row in value["metrics"].items():
         if any(row[field] != rebuilt["metrics"][key][field] for field in ("status", "value", "unit", "scope")):
             raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Подменена доступность метрики", metric=key)
-    return deepcopy(record)
+    return value
 
 
 def run_product(protocol, record, *, name="experiment-run"):
@@ -192,26 +192,30 @@ def read_run(protocol, product):
 
 def compare_runs(protocol, records):
     """Парные оценки, раздельные splits, явная условность при неполных исходах."""
+    return _compare_validated(protocol, (validate_run(protocol, record) for record in records))
+
+
+def _compare_validated(protocol, records):
     from planner.physics.statistics.statistics import family_interval
     definition = protocol.to_dict()
     runs = {}
-    for record in records:
-        value = validate_run(protocol, record)
+    for value in records:
         if value["run_key"] in runs:
             raise PlannerError("EXPERIMENT_DUPLICATE_RUN", "Нельзя выбирать лучший из повторов той же ячейки матрицы")
         runs[value["run_key"]] = value
+    metric_specs = protocol.metrics
     comparisons = []
     splits = sorted({case["split"] for case in definition["inputs"]["cases"]})
     for split in splits:
         cases = [case for case in definition["inputs"]["cases"] if case["split"] == split]
         for pair in definition["aggregation"]["baseline_pairings"]:
-            for metric in protocol.metrics:
+            for metric in metric_specs:
                 grouped, rejected, paired = defaultdict(list), Counter(), []
                 expected = len(cases) * len(definition["uncertainty"]["seeds"])
                 for case in cases:
                     for seed in definition["uncertainty"]["seeds"]:
-                        baseline = runs.get(run_key(protocol.content_hash, case["case_id"], pair["baseline"], seed))
-                        candidate = runs.get(run_key(protocol.content_hash, case["case_id"], pair["candidate"], seed))
+                        baseline = runs.get(run_key(definition["protocol_hash"], case["case_id"], pair["baseline"], seed))
+                        candidate = runs.get(run_key(definition["protocol_hash"], case["case_id"], pair["candidate"], seed))
                         if baseline is None or candidate is None:
                             rejected["missing_run"] += 1
                             continue
@@ -248,7 +252,7 @@ def compare_runs(protocol, records):
                     "improvement": statistic, "pairs": paired,
                     "noise_pairing": definition["uncertainty"]["pairing"]})
     expected_runs = len(definition["methods"]) * len(definition["inputs"]["cases"]) * len(definition["uncertainty"]["seeds"])
-    return {"schema_version": "experiment-analysis-1.0", "protocol_hash": protocol.content_hash,
+    return {"schema_version": "experiment-analysis-1.0", "protocol_hash": definition["protocol_hash"],
             "record_hashes": [value["record_hash"] for value in runs.values()],
             "expected_runs": expected_runs, "recorded_runs": len(runs),
             "matrix_complete": len(runs) == expected_runs,
