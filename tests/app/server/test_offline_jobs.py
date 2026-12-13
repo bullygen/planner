@@ -274,11 +274,14 @@ def test_process_requires_installed_wheels_and_scrubs_environment(attempt, monke
     monkeypatch.setenv('APS_DATABASE_URL', 'postgresql://invalid.invalid/no-job-access')
     monkeypatch.setenv('APS_SECRET_TEST', 'must not inherit')
     monkeypatch.setenv('PYTHONPATH', '/nonexistent-checkout')
+    runtime = os.environ.get('MISSION_PLANNER_SOAP_ROOT', str(Path('external/spacecraft/soap_runtime').resolve()))
+    monkeypatch.setenv('MISSION_PLANNER_SOAP_ROOT', runtime)
     from aps_app.jobs import offline_process
     prepare = offline_process.prepare_process
     def inspected(*args, **kwargs):
         value = prepare(*args, **kwargs)
-        assert not {'APS_DATABASE_URL', 'APS_SECRET_TEST', 'PYTHONPATH'} & value[1].keys()
+        assert not {'APS_DATABASE_URL', 'APS_SECRET_TEST', 'PYTHONPATH', 'MISSION_PLANNER_DATA'} & value[1].keys()
+        assert value[1].get('MISSION_PLANNER_SOAP_ROOT') == runtime
         assert value[0][1] == '-I'
         return value
     monkeypatch.setattr(offline_process, 'prepare_process', inspected)

@@ -161,7 +161,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                 applied_hash = ''
             elif source.get('format_id') == 'aps-project-source-2.0':
                 from aps_app.projects.code.physical_sources import attach
-                source = attach(source,lambda name:snapshot.get_item(name).to_dict())
+                source = attach(source, lambda name: snapshot.get_item(name).to_dict(),
+                                prepared=json.loads(original['prepared_refs']))
                 files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
                 from aps_app.projects.code.embedded import replace
                 from aps_app.projects.code.project_source import symbol
@@ -210,16 +211,19 @@ class Workspaces(SourceMerges, PreparedInputs):
         def get(name):
             item=project.get_item(name)
             return item.to_dict() if item is not None else None
-        new = attach(local,get,paths)
+        current=read_source(self.projects,row['project_id'],revision,project,access,row['graph_name'],connection=connection)
+        if current.get('bindings') != local['bindings']:
+            return row  # Never migrate a draft whose input names have changed.
+        prepared = json.loads(revision['prepared_refs'])
+        new = attach(local, get, paths, prepared=prepared)
         if 'physical_worlds' not in new['manifest']:
             return row
         changes={path:text for path,text in new['files'].items() if local['files'].get(path)!=text}
         changes[MANIFEST]=wire(new['manifest'])
         commit=repository.prepare_files(changes,base=row['head_commit'],actor=row['user_id'],request_id='physical-worlds')
-        current=read_source(self.projects,row['project_id'],revision,project,access,row['graph_name'],connection=connection)
         updated={'head_commit':commit,'version':row['version']+1,'updated_at':time.time()}
         if current.get('bundle_hash')==row['applied_source_hash']:
-            updated['applied_source_hash']=attach(current,get,paths).get('bundle_hash',row['applied_source_hash'])
+            updated['applied_source_hash']=attach(current,get,paths,prepared=prepared).get('bundle_hash',row['applied_source_hash'])
         connection.execute(update(workspaces).where(workspaces.c.id==row['id']).values(**updated))
         return row|updated
 

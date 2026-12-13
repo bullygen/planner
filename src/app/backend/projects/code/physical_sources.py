@@ -104,9 +104,14 @@ def bind_additional(files, worlds, other):
         files[path] = json.dumps(inputs, ensure_ascii=False, indent=2) + "\n"
 
 
-def attach(source, get, occupied=(), *, preserve_builder=True, partial=False, input_files=None):
+def attach(source, get, occupied=(), *, prepared=(), preserve_builder=True, partial=False, input_files=None):
     """Expand a legacy program at its accepted revision, without executing its builder."""
     if source.get("format_id") != "aps-project-source-2.0" or source["manifest"].get("physical_worlds"):
+        return source
+    # A personal generator already supplies the editable physics. Wrapping its
+    # builder would change the pinned program and override the generated inputs.
+    inputs = source["manifest"]["sections"]["program"]["inputs"]
+    if any("prepared" in row and source["bindings"][alias] in prepared for alias, row in inputs.items()):
         return source
     desc = deepcopy(source["manifest"])
     role = desc["sections"].get("project")

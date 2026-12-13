@@ -184,7 +184,10 @@ function activate(context) {
         }
         drafts.push(path); continue;
       }
-      if (document.getText() === text) continue;
+      if (document.getText() === text) {
+        if (document.isDirty && (!(await document.save()) || document.getText() !== text)) drafts.push(path);
+        continue;
+      }
       if (document.isDirty || document.getText() !== before) { drafts.push(path); continue; }
       updates.push({ document, version: document.version, text, path });
       edits.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(before.length)), text);

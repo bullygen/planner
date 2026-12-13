@@ -160,7 +160,7 @@ def prepare_ide(fixture, case):
             ['world = "screen-trial-v2"', 'world = "screen-tilted"'],
         ],
         'synchronized': [
-            ['"entity":"screen-trial-v2"', '"entity":"screen-tilted"'],
+            ["'world': 'screen-trial-v2'", "'world': 'screen-tilted'"],
             ['world = project.get_item("screen-trial-v2")', 'world = project.get_item("screen-tilted")'],
         ],
     }

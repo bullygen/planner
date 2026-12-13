@@ -190,6 +190,7 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation():
 def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(tmp_path):
     import runpy
     from aps_app.projects.code.preparation import parameters
+    from aps_app.projects.code.physical_sources import attach
     from aps_app.projects.code.embedded import declaration
     path=Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py'
     source=path.read_text()
@@ -209,6 +210,13 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     assert changed.get_item('new-telescope').scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
     assert description['sections']['program']['inputs']['world']['entity']=='new-world'
     assert 'Координата центра правой секции' in files['main.py']
+    program = parse(description, files).document()
+    def get(name):
+        return changed.get_item(name).to_dict()
+    assert attach(program, get, prepared={'new-world', 'screen-reference'}) == program
+    assert attach(program, get, prepared={'new-world'}) == program
+    upgraded = attach(program, get, prepared={'unrelated'})
+    assert set(upgraded['manifest']['physical_worlds']) == {'world', 'reference'}
     with pytest.raises(ValueError,match='центральную полосу'):
         functions['make_project'](right_y_m=0.,compact=True)
 

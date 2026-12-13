@@ -84,7 +84,7 @@ try {
     'workbench.secondarySideBar.defaultVisibility': 'hidden', 'editor.autoSurround': 'never', 'editor.autoClosingQuotes': 'never',
     'chat.disableAIFeatures': true, 'chat.agent.enabled': false,
     'github.gitAuthentication': false,
-    ...(live ? {'git.enabled': false, 'npm.autoDetect': 'off', 'typescript.disableAutomaticTypeAcquisition': true} : {}),
+    ...(live || generatorCase ? {'git.enabled': false, 'npm.autoDetect': 'off', 'typescript.disableAutomaticTypeAcquisition': true} : {}),
     ...(live && process.argv.includes('--manual-save') ? {'files.autoSave':'off'} : {}),
     'chat.instructionsFilesLocations': { '.github/instructions': false, '.claude/rules': false },
     'chat.promptFilesLocations': { '.github/prompts': false },
@@ -240,28 +240,48 @@ try {
       project: meta.project_id, parent: before.head_commit, commit, message: 'Проверка истории из IDE', diff: true, browser: browser.version() }, null, 2));
   } else if (generatorCase) {
     const file = 'main.py';
-    let expected = await readFile(path.join(meta.folder, file), 'utf8');
+    const receipt = JSON.parse(await readFile(generatorCase.receipt, 'utf8'));
+    assert.deepEqual([meta.project_id,meta.branch,meta.workspace_id], [receipt.project_id,receipt.branch,receipt.workspace]);
+    const workspace = '/api/v1/projects/'+meta.project_id+'/workspaces/'+meta.workspace_id;
+    async function checkFiles(version) {
+      const current = await readJson(page, workspace);
+      assert.equal(current.version, version);
+      const files = {};
+      for (const name of [file, 'aps-project.json']) {
+        const {text} = await readJson(page, workspace+'/file', {path:name,revision:current.head_commit});
+        assert.ok((await readFile(path.join(meta.folder, name))).equals(Buffer.from(text)), name+' differs from Git');
+        files[name] = text;
+      }
+      return files;
+    }
+    let expected = (await checkFiles(meta.version))[file];
     for (const fragment of generatorCase.expected ?? []) assert.ok(expected.includes(fragment));
     for (const [before, after] of generatorCase.replacements) {
       assert.equal(expected.split(before).length, 2, 'Expected one source location for the edit');
-      await replaceInEditor(file, before, after);
-      expected = expected.replace(before, after);
+      expected = expected.replace(before, () => after);
     }
     const savedVersion = meta.version + (generatorCase.replacements.length ? 1 : 0);
     if (generatorCase.replacements.length) {
+      // Paste the complete edit once, so intermediate inconsistent bindings are never saved.
+      await openFile(file);
+      await frame.locator('.monaco-editor .overflow-guard:visible').first().click({ position: { x: 160, y: 30 } });
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.evaluate(text => navigator.clipboard.writeText(text), expected);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Control+v');
+      await page.keyboard.press('Control+s');
+      await expect.poll(async () => (await readFile(path.join(meta.folder, file), 'utf8')) === expected).toBe(true);
       await command('APS: Сохранить файл на сервере');
       await workspaceSaved(savedVersion, 15000);
       // The Git commit is visible before the extension has reconciled the open documents.
       await expect(frame.locator('.statusbar')).not.toContainText('команда…', {timeout:20000});
     }
-    const workspace = '/api/v1/projects/'+meta.project_id+'/workspaces/'+meta.workspace_id;
-    const saved = await page.evaluate(async addr => (await (await fetch(addr)).json()).text, workspace+'/file?path=main.py');
+    const saved = (await checkFiles(savedVersion))[file];
     for (const [before, after] of generatorCase.synchronized ?? []) {
       assert.equal(expected.split(before).length, 2);
       expected = expected.replace(before, after);
     }
     assert.equal(saved===expected, true, 'Free code or comments changed on save');
-    if (generatorCase.synchronized?.length) await expect.poll(async()=>await readFile(path.join(meta.folder,file),'utf8')===expected).toBe(true);
     await command('APS: Закрепить генератор объекта');
     for (const [prompt,value] of [['Имя подготовленного объекта проекта',generatorCase.object],
                                    ['Название программы',generatorCase.script]]) {

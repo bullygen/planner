@@ -79,13 +79,14 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       writeFileSync(path.join(root, name), text);
       const document = { uri: uri(path.join(root, name)), text, getText() { return this.text; }, isDirty: false,
         version: 1, positionAt(offset) { return offset; },
-        async save() { this.isDirty = false; return true; } };
+        async save() { writeFileSync(this.uri.fsPath, this.text); this.isDirty = false; return true; } };
       documents.set(name, document);
     }
     const commands = new Map(), storage = new Map(), calls = [], errors = [], shown = [];
     let hasManifest = true;
     const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {}, project_manifest: 'aps-project.json' };
     const canonical = '# accepted PROJECT_CODE\n' + files['src/main.py'];
+    const accepted = { 'src/main.py': canonical, 'aps-project.json': files['aps-project.json'] + '\n' };
     const blob = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0').update(text).digest('hex');
     class Client {
       constructor() { this.base = 'https://aps.example/workspace/one'; }
@@ -113,7 +114,9 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
         state.applied_revision = state.base_revision = 'accepted';
         if (rewritten) {
           state.head_commit = 'canonical';
-          state.files['src/main.py'] = { git_blob: blob(canonical) };
+          for (const [name,text] of Object.entries(accepted)) state.files[name] = { git_blob: blob(text) };
+          Object.assign(documents.get('aps-project.json'), { isDirty: true, version: 2,
+            text: mode === 'with a concurrent draft' ? '{"private":true}' : accepted['aps-project.json'] });
           if (mode === 'with a concurrent draft')
             Object.assign(documents.get('src/main.py'), { text: '# later edit', isDirty: true, version: 2 });
         }
@@ -121,11 +124,11 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       }
       async revision(commit) {
         assert.equal(commit, 'canonical');
-        return { commit, parent: 'saved', changes: [{ path: 'src/main.py', before: true, after: true }] };
+        return { commit, parent: 'saved', changes: Object.keys(accepted).map(path => ({ path, before: true, after: true })) };
       }
       async file(name, commit) {
-        assert.equal(name, 'src/main.py'); assert.ok(['saved', 'canonical'].includes(commit));
-        return { text: commit === 'saved' ? files[name] : canonical };
+        assert.ok(name in accepted && ['saved', 'canonical'].includes(commit));
+        return { text: commit === 'saved' ? files[name] : accepted[name] };
       }
       async run(s, bindings, budget, environment, key) {
         calls.push(['run', s.version, bindings, budget, environment, key]);
@@ -183,11 +186,17 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       await commands.get('aps.runGraph')();
       assert.match(errors.pop(), /отличается от принятой/);
       assert.equal(documents.get('src/main.py').getText(), '# later edit');
+      assert.equal(documents.get('aps-project.json').getText(), '{"private":true}');
+      assert.equal(readFileSync(path.join(root, 'aps-project.json'), 'utf8'), files['aps-project.json']);
       assert.equal(calls.filter(call => call[0] === 'run').length, 0);
       return;
     }
     assert.deepEqual(errors, []);
-    if (rewritten) assert.equal(documents.get('src/main.py').getText(), canonical);
+    if (rewritten) for (const [name,text] of Object.entries(accepted)) {
+      assert.equal(documents.get(name).getText(), text);
+      assert.equal(documents.get(name).isDirty, false);
+      assert.equal(readFileSync(path.join(root, name), 'utf8'), text);
+    }
     assert.deepEqual(Object.keys(calls[0][1]).sort(), ['aps-project.json', 'src/main.py', 'world.py']);
     await commands.get('aps.selectNode')();
     assert.equal(shown[0][0], path.join(root, 'src/main.py'));

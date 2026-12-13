@@ -28,7 +28,8 @@ def prepare_process(store, jobs, job, directory, limits, requirements, marker, *
     attempt = directory / 'attempts' / str(job['fencing_token'])
     inputs, work = attempt / 'input', attempt / 'work'
     prepare_bundle(store, jobs, job, inputs, control=control)
-    environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ') if key in os.environ}
+    environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'MISSION_PLANNER_SOAP_ROOT')
+                   if key in os.environ}
     environment.update(MISSION_PLANNER_JOB_MARKER=marker,
         MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(aps_app.PACKAGE_ROOT),
         APS_EXPECTED_PLANNER_ROOT=str(Path(planner.__file__).resolve().parent),
