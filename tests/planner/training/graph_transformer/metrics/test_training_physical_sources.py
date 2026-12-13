@@ -16,7 +16,6 @@ from planner.plugins.training.graph_transformer.metrics.physical_labels import c
 from planner.plugins.twin.antenna.antenna_label_sources import sources as antenna_sources
 from planner.plugins.twin.label_sources import empty_sources, origin, state_field
 from planner.plugins.twin.spacecraft.telemetry.label_sources import sources as spacecraft_sources
-from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 
 
@@ -116,7 +115,7 @@ def test_unknown_instrument_exports_only_explicit_vector_and_does_not_alias_inpu
 
 def test_episode_keeps_component_origin_and_rejects_undeclared_or_changed_metric(ready_episode):
     from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-    value, _ = ready_episode.make(ready_episode.labels)
+    value = ready_episode.make(ready_episode.labels)
     descriptor = value['label_sources']['resource:memory_bytes']
     assert descriptor['unit'] == 'byte' and descriptor['origin']['producer'] == 'laboratory.storage'
     assert descriptor['fidelity'] == 'literal_fixture'
@@ -138,7 +137,7 @@ def test_objective_keeps_producer_while_declared_units_are_converted(ready_episo
     labels['provenance']['plan_hash'] = schedule_hash(data.plan)
     labels['objectives'] = {'cold': 2.}
     labels['physical_label_sources'][kind]['heat'] = origin('laboratory.thermal', 'heat', 'J', 'calibrated_model')
-    value, _ = data.make(labels)
+    value = data.make(labels)
     descriptor = value['label_sources']['objective:cold']
     assert descriptor['unit'] == 'kJ' and descriptor['origin']['unit'] == 'J'
     assert descriptor['origin']['producer'] == 'laboratory.thermal' and descriptor['fidelity'] == 'calibrated_model'
@@ -154,7 +153,7 @@ def test_sources_survive_manifest_model_and_cannot_merge_different_producers(rea
     )
     from tests.fixtures.training import contract_inputs
     first, second = {}, {}
-    episode, _ = ready_episode.make(ready_episode.labels)
+    episode = ready_episode.make(ready_episode.labels)
     add_sources(first, episode)
     changed = deepcopy(episode)
     changed['label_sources']['resource:memory_bytes']['origin']['producer'] = 'another.storage'
@@ -218,5 +217,3 @@ def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(read
     with pytest.raises(PlannerError, match='LABEL_SOURCE_MISSING'):
         validate_dataset_manifest(bad)
     assert data.calls == [('twin', 42), ('twin', 43)]
-
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

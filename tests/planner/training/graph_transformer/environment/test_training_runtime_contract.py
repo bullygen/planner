@@ -18,7 +18,7 @@ from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.environment import runtime
 from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
+from tests.fixtures.dataset import LaboratoryDomain
 
 
 @pytest.fixture

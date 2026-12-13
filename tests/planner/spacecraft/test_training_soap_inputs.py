@@ -7,8 +7,11 @@ from types import SimpleNamespace as NS
 import pytest
 from soap_adapter.payload import prepare_payload, validate_payload
 
-from tests.fixtures.dataset import FixtureTrainingDomain
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
+from tests.fixtures.dataset import (
+    FixtureTrainingDomain,
+    input_factory as input_factory,
+    manifest_factory as manifest_factory,
+)
 
 from planner.plugins.training.core.storage import publish_json
 from planner.plugins.training.graph_transformer.data.instance_contract import (
@@ -87,5 +90,3 @@ def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_fac
     assert all(str(tmp_path/'sandbox') in path for path in prepared['filenames']['output'].values())
     prepared['control_systems']['reaction_wheels']['parameters'][0]['dump_speed'] = 99.
     assert restored.to_dict() == original and intent.to_dict() == original
-
-from tests.fixtures.dataset import manifest_factory  # noqa: F401 - pytest fixture dependency

@@ -15,7 +15,7 @@ from planner.plugins.training.graph_transformer.environment.registry import trai
 from planner.plugins.training.graph_transformer.metrics.rollout_provenance import passport
 from planner.storage.local_project_store import digest
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
+from tests.fixtures.dataset import LaboratoryDomain
 from tests.planner.training.graph_transformer.environment.test_training_teacher_contract import teacher_fixture
 from tests.planner.training.graph_transformer.workflow.test_training_active_learning import collect
 from tests.planner.training.graph_transformer.workflow.test_training_workflow_contract import workflow

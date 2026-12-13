@@ -306,5 +306,3 @@ def test_msb_rejects_other_intent_and_conflicting_argument_sources(outer_protoco
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
         data.planner.propose(data.intent, request=data.request(), configuration={})
     assert not data.loads and not data.events
-
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import input_factory  # noqa: F401 - pytest fixture dependency

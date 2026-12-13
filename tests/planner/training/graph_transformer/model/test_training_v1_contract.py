@@ -12,7 +12,6 @@ from planner.plugins.training.graph_transformer.inference import engine as infer
 from planner.plugins.training.graph_transformer.learning import optimization
 from planner.plugins.training.graph_transformer.learning import trainer as learning
 from tests.fixtures.training_inputs import smoke_training_configuration
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 
 
 def test_pure_rl_is_not_a_training_stage():

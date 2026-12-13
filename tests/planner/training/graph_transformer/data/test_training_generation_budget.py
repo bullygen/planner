@@ -7,7 +7,6 @@ import pytest
 from planner.domain import ScenarioGeneratorConfig
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.data.generation import generation_size
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 
 
 def configuration():

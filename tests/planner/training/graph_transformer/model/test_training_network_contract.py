@@ -17,7 +17,6 @@ from planner.plugins.training.graph_transformer.model.network import (
     PlannerNetwork,
     SparseAttentionLayer,
 )
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 
 
 def tiny_model(goals=4, heads=()):

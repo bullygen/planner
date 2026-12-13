@@ -1,4 +1,6 @@
 """Training §43: готовые малые записи; без генератора задач, solver, L3/L4/train."""
+from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace as NS
 
 import pytest
@@ -7,18 +9,27 @@ from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry
 from planner.domain import (
+    Action,
     EngineProfile,
     EngineSpec,
     ExperimentIntent,
     Goals,
+    ObservationGoal,
     ScenarioSnapshot,
+    ScheduleCandidate,
     TeacherPlans,
 )
 
+from planner.domain.plans import schedule_hash
 from planner.plugins.training.core.storage import publish_json, publish_records, read_json
 from planner.plugins.training.graph_transformer.data.episode_contract import canonical_fields
-from planner.plugins.training.graph_transformer.data.episodes import pack_masks
+from planner.plugins.training.graph_transformer.data.episodes import episode_record, pack_masks
 from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
+from planner.plugins.training.graph_transformer.environment.adapters import (
+    AntennaTrainingDomain,
+    SpacecraftTrainingDomain,
+    binding,
+)
 from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
     FEATURE_SCHEMA,
@@ -63,7 +74,6 @@ class FixtureTrainingDomain:
         return {'temperature_k': row['temperature_k']} if 'temperature_k' in row else {}
 
     def hard_mask(self, intent, prefix, **kwargs):
-        from planner.domain import Action
         selected = {action.goal_id for action in prefix}
         start = max((action.get_end_s() for action in prefix), default=0.)
         actions = [None if goal.name in selected else Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id,
@@ -136,3 +146,84 @@ def manifest_factory(tmp_path, monkeypatch):
         teacher = TeacherPlans(name=prefix, instances_ref=instance_ref, artifacts=[plan_ref], configuration={'fixture': True})
         return planner.build_dataset(teacher, max_pairs_per_instance=0), teacher
     return planner, make
+
+
+class LaboratoryDomain(FixtureTrainingDomain):
+    """Тестовый прибор использует только собственные явные физические поля."""
+
+    def input_bindings(self, intent):
+        return [binding('initial_state', ['temperature_k'], ['scenario', 'config', 'initial_temperature_k']),
+                binding('resources', ['capacity'], ['scenario', 'config', 'capacity'])]
+
+
+def make_input(planner, scenario='laboratory', config=None, adapter=None):
+    if adapter is None:
+        adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
+                   'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[scenario]
+    planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={scenario: adapter}),)
+    for engine in planner.registry.engines.values():
+        engine.spec.scenarios = [scenario]
+    scene = ScenarioSnapshot(name='input', scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
+        frame='fixture-frame', config=config or {'initial_temperature_k': 12., 'capacity': {'samples': 3}},
+        profile=EngineProfile(name='profile', scheduler='fixture-scheduler', twin='fixture-twin'))
+    goals = Goals(name='goals')
+    for name in ('z', 'a'):
+        goals.add(ObservationGoal(name=name, target_id=name, kind='sample', duration_s=1.))
+    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
+    record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
+    return intent, record
+
+
+@pytest.fixture
+def input_factory(manifest_factory):
+    planner = manifest_factory[0]
+    return planner, partial(make_input, planner)
+
+
+@pytest.fixture
+def ready_episode(manifest_factory, monkeypatch):
+    return episode_fixture(manifest_factory[0], monkeypatch)
+
+
+def episode_fixture(planner, monkeypatch):
+    """План/маски/состояния задаются буквально; проверяем только их транспорт."""
+    from planner.plugins.training.graph_transformer.data import episodes
+    scene = ScenarioSnapshot(name='laboratory', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
+        horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='fixture', scheduler='fixture-scheduler', twin='fixture-twin'), config={})
+    goals = Goals(name='goals')
+    for name in ('one', 'two'):
+        goals.add(ObservationGoal(name=name, kind='sample', target_id=name, duration_s=1.))
+    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
+    actions = [Action(name='two', goal_id='two', target_id='two', kind='sample', start_s=2., duration_s=1.),
+               Action(name='control', goal_id='control', target_id='control', kind='control', start_s=1., duration_s=1.),
+               Action(name='one', goal_id='one', target_id='one', kind='sample', start_s=0., duration_s=1.)]
+    plan = ScheduleCandidate(name='plan', scenario=scene, goals=goals, actions=actions, status='FEASIBLE')
+    instance = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
+    instance_ref = publish_json(planner, 'training-instance', instance)
+    record = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train',
+              'instance_ref': instance_ref.to_dict(), 'seed': 42, 'generator_id': 'fixture',
+              'generator': {'plugin_version': '7.0'}, 'generator_parameters': {'iterations': 3},
+              'actions': [action.to_dict() for action in actions], 'label_scope': 'structural_only'}
+    masks = [[True, False, False], [False, True, False], [False, False, True]]
+    state = [0., 0.] * len(STATE_FEATURES)
+    state[:4] = [0., 1., 10., 1.]
+    monkeypatch.setattr(episodes, 'restore_plan', lambda *args: (instance, intent, plan))
+    monkeypatch.setattr(episodes, 'hard_mask', lambda intent, prefix, **kwargs: {'mask': masks[len(prefix)]})
+    monkeypatch.setattr(episodes, 'prefix_state', lambda *args, **kwargs: list(state))
+
+    def make(labels=None):
+        reference = publish_json(planner, 'teacher-plan', record)
+        row = {key: record[key] for key in ('plan_id', 'instance_id', 'family_id', 'split')}
+        row['reference'] = reference.to_dict()
+        if labels is not None:
+            row['evaluation_ref'] = publish_json(planner, 'expensive-label', labels).to_dict()
+        return episode_record(planner, row)
+
+    labels = {'simulation_success': False, 'status': 'simulation_failure', 'physical_outcome': {'memory_bytes': 12.},
+              'physical_label_sources': {'schema_version': 'physical-label-sources-1.0', 'execution': {}, 'telemetry': {},
+                  'state': {'memory_bytes': {'path': ['memory_bytes'], 'producer': 'laboratory.storage',
+                      'quantity': 'used', 'unit': 'byte', 'fidelity': 'literal_fixture'}}},
+              'science': None, 'objectives': None, 'state_features': [], 'full_native_calls': 0,
+              'violations': [{'code': 'FIXTURE_FAILURE'}],
+              'provenance': {'instance_hash': instance_ref.sha256, 'plan_hash': schedule_hash(plan), 'seed': 42}}
+    return NS(planner=planner, make=make, record=record, labels=labels, state=state, graph=instance['graph'], plan=plan)

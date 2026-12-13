@@ -13,9 +13,7 @@ from planner.plugins.training.graph_transformer.data.batches import rollouts as 
 from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
 from planner.plugins.training.graph_transformer.metrics.science_labels import metadata, summarize
 from planner.storage.payloads import hydrate
-from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 
 
 def literal(dataset, *, kind='validated_science_outcome'):
@@ -225,7 +223,7 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
         'provenance': {'training_labels': {'metrics': {'measured': {'producer': 'laboratory.literal',
             'quantity': 'duration', 'unit': 'ms', 'fidelity': 'fixture', 'label_kind': 'fast_estimate'}}}}}, objectives={'measured': 2.})
     labels['provenance']['plan_hash'] = schedule_hash(data.plan)
-    episode, _ = data.make(labels)
+    episode = data.make(labels)
     descriptor = episode['label_sources']['objective:measured']
     assert descriptor['origin']['unit'] == 'ms' and descriptor['unit'] == 's'
     assert descriptor['label_kind'] == 'fast_estimate' and descriptor['tier'] == 'expensive'
@@ -235,7 +233,7 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
         validate_episode(forged)
     first = {}; add_sources(first, episode)
     labels['science']['provenance']['training_labels']['metrics']['measured']['label_kind'] = 'validated_science_outcome'
-    other, _ = data.make(labels)
+    other = data.make(labels)
     second = {}; add_sources(second, other)
     with pytest.raises(PlannerError, match='LABEL_SOURCE_CONFLICT'):
         merge_sources(first, second)

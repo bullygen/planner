@@ -48,5 +48,3 @@ def test_distinct_actions_are_retained_and_selected_without_inventing_physics(te
         assert rows[1]['simulate'] is (plans[1]['status'] == 'FEASIBLE')
         assert not rows[1].get('evaluation_ref')
     assert data.intent.to_dict() == original
-
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

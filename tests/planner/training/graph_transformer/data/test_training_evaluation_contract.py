@@ -31,7 +31,7 @@ from planner.plugins.training.graph_transformer.data.batches.production import (
     select_simulation_batch,
     solve_teacher,
 )
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
+from tests.fixtures.dataset import LaboratoryDomain
 from tests.planner.training.graph_transformer.environment.test_training_teacher_contract import ReadyTeacher
 
 

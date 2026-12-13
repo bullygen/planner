@@ -7,76 +7,15 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from planner.domain import (
-    Action,
-    EngineProfile,
-    ExperimentIntent,
-    Goals,
-    ObservationGoal,
-    ScenarioSnapshot,
-    ScheduleCandidate,
-)
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 from planner.plugins.training.core.storage import by_role, iter_records, publish_json, read_json
 
 from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
 from planner.plugins.training.graph_transformer.data.episodes import pack_masks, unpack_masks
 
-from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
-from tests.fixtures.dataset import fixture_registry
-
-
-@pytest.fixture
-def episode_case(manifest_factory, monkeypatch):
-    return episode_fixture(manifest_factory[0], monkeypatch)
-
-
-def episode_fixture(planner, monkeypatch):
-    """План/маски/состояния задаются буквально; проверяем только их транспорт."""
-    from planner.plugins.training.graph_transformer.data import episodes
-    scene = ScenarioSnapshot(name='laboratory', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
-        horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='fixture', scheduler='fixture-scheduler', twin='fixture-twin'), config={})
-    goals = Goals(name='goals')
-    for name in ('one', 'two'):
-        goals.add(ObservationGoal(name=name, kind='sample', target_id=name, duration_s=1.))
-    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
-    actions = [Action(name='two', goal_id='two', target_id='two', kind='sample', start_s=2., duration_s=1.),
-               Action(name='control', goal_id='control', target_id='control', kind='control', start_s=1., duration_s=1.),
-               Action(name='one', goal_id='one', target_id='one', kind='sample', start_s=0., duration_s=1.)]
-    plan = ScheduleCandidate(name='plan', scenario=scene, goals=goals, actions=actions, status='FEASIBLE')
-    from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
-    instance = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
-    instance_ref = publish_json(planner, 'training-instance', instance)
-    record = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train',
-              'instance_ref': instance_ref.to_dict(), 'seed': 42, 'generator_id': 'fixture',
-              'generator': {'plugin_version': '7.0'}, 'generator_parameters': {'iterations': 3},
-              'actions': [action.to_dict() for action in actions], 'label_scope': 'structural_only'}
-    masks = [[True, False, False], [False, True, False], [False, False, True]]
-    state = [0., 0.] * len(STATE_FEATURES)
-    state[:4] = [0., 1., 10., 1.]
-    monkeypatch.setattr(episodes, 'restore_plan', lambda *args: (instance, intent, plan))
-    monkeypatch.setattr(episodes, 'hard_mask', lambda intent, prefix, **kwargs: {'mask': masks[len(prefix)]})
-    monkeypatch.setattr(episodes, 'prefix_state', lambda *args, **kwargs: list(state))
-
-    def make(labels=None):
-        reference = publish_json(planner, 'teacher-plan', record)
-        row = {key: record[key] for key in ('plan_id', 'instance_id', 'family_id', 'split')}
-        row['reference'] = reference.to_dict()
-        if labels is not None:
-            row['evaluation_ref'] = publish_json(planner, 'expensive-label', labels).to_dict()
-        return build_episode(planner, row)
-
-    labels = {'simulation_success': False, 'status': 'simulation_failure', 'physical_outcome': {'memory_bytes': 12.},
-              'physical_label_sources': {'schema_version': 'physical-label-sources-1.0', 'execution': {}, 'telemetry': {},
-                  'state': {'memory_bytes': {'path': ['memory_bytes'], 'producer': 'laboratory.storage',
-                      'quantity': 'used', 'unit': 'byte', 'fidelity': 'literal_fixture'}}},
-              'science': None, 'objectives': None, 'state_features': [], 'full_native_calls': 0,
-              'violations': [{'code': 'FIXTURE_FAILURE'}],
-              'provenance': {'instance_hash': instance_ref.sha256, 'plan_hash': schedule_hash(plan), 'seed': 42}}
-    return NS(planner=planner, make=make, record=record, labels=labels, state=state, graph=instance['graph'], plan=plan)
+from tests.fixtures.dataset import episode_fixture, fixture_registry
 
 
 @pytest.fixture(scope='module')
@@ -89,9 +28,9 @@ def episode_sample(tmp_path_factory):
         return sample.make(), sample.graph
 
 
-def test_canonical_episode_keeps_plan_generator_and_unknown_results(episode_case):
-    value = episode_case.make()
-    assert validate_episode(value, graph=episode_case.graph) is value
+def test_canonical_episode_keeps_plan_generator_and_unknown_results(ready_episode):
+    value = ready_episode.make()
+    assert validate_episode(value, graph=ready_episode.graph) is value
     assert value['generator']['engine_version'] == '7.0'
     assert value['generator']['parameters'] == {'iterations': 3}
     assert value['teacher_actions'] == [0, 1, 2]
@@ -106,10 +45,10 @@ def test_canonical_episode_keeps_plan_generator_and_unknown_results(episode_case
 
 
 @pytest.mark.parametrize('outcome', [None, False, True])
-def test_unavailable_failed_and_successful_simulation_remain_distinct(episode_case, outcome):
-    labels = deepcopy(episode_case.labels)
+def test_unavailable_failed_and_successful_simulation_remain_distinct(ready_episode, outcome):
+    labels = deepcopy(ready_episode.labels)
     labels['simulation_success'] = outcome
-    value = episode_case.make(labels)
+    value = ready_episode.make(labels)
     assert value['simulation_success'] is outcome
     assert value['simulation_summary']['status'] == labels['status']
     assert value['violations'] == [{'code': 'FIXTURE_FAILURE'}]
@@ -121,48 +60,48 @@ def test_unavailable_failed_and_successful_simulation_remain_distinct(episode_ca
     assert value['science_evaluation'] is None
 
 
-def test_science_is_referenced_and_does_not_become_a_fast_objective(episode_case):
-    labels = deepcopy(episode_case.labels)
+def test_science_is_referenced_and_does_not_become_a_fast_objective(ready_episode):
+    labels = deepcopy(ready_episode.labels)
     labels.update(simulation_success=True, science={'fidelity': 'synthetic', 'metrics': {'measured': 2.}, 'inference': {'covariance': [[.2]]}},
                   objectives={'measured': 2., 'missing': None, 'flag': True})
     labels['science']['provenance'] = {'training_labels': {'metrics': {'measured': {
         'producer': 'laboratory.ready', 'quantity': 'measured', 'unit': '1', 'fidelity': 'synthetic',
         'label_kind': 'validated_science_outcome'}}}}
-    episode_case.plan.scenario.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': '1', 'direction': 'max'}]
-    labels['provenance']['plan_hash'] = schedule_hash(episode_case.plan)
-    value = episode_case.make(labels)
+    ready_episode.plan.scenario.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': '1', 'direction': 'max'}]
+    labels['provenance']['plan_hash'] = schedule_hash(ready_episode.plan)
+    value = ready_episode.make(labels)
     source = value['science_evaluation']
     assert source['reference'] == value['evaluation_ref'] and source['field'] == 'science'
-    assert read_json(episode_case.planner, source['reference'])[source['field']] == labels['science']
+    assert read_json(ready_episode.planner, source['reference'])[source['field']] == labels['science']
     assert 'inference' not in source
     assert value['objective_vector_fast'] == {'duration_s': 3.}
     assert value['metrics']['objective:measured'] == 2.
     assert 'objective:missing' not in value['metrics'] and 'objective:flag' not in value['metrics']
 
 
-def test_saved_measured_states_require_the_same_action_sequence(episode_case):
-    labels = deepcopy(episode_case.labels)
-    labels['state_features'] = [list(episode_case.state) for _ in range(3)]
+def test_saved_measured_states_require_the_same_action_sequence(ready_episode):
+    labels = deepcopy(ready_episode.labels)
+    labels['state_features'] = [list(ready_episode.state) for _ in range(3)]
     labels['state_goal_ids'] = ['one', 'two']
     labels['state_features'][0][8:10] = [19., 1.]  # battery_charge_ah
-    value = episode_case.make(labels)
+    value = ready_episode.make(labels)
     assert value['initial_state']['battery_charge_ah'] == 19.
     labels['state_goal_ids'].reverse()
     with pytest.raises(PlannerError, match='TRAINING_EPISODE_SOURCE_MISMATCH'):
-        episode_case.make(labels)
+        ready_episode.make(labels)
 
 
 @pytest.mark.parametrize('field', ['instance_hash', 'plan_hash', 'seed'])
-def test_wrong_label_provenance_is_rejected(episode_case, field):
-    labels = deepcopy(episode_case.labels)
+def test_wrong_label_provenance_is_rejected(ready_episode, field):
+    labels = deepcopy(ready_episode.labels)
     labels['provenance'][field] = 'wrong'
     with pytest.raises(PlannerError, match='TRAINING_EPISODE_SOURCE_MISMATCH'):
-        episode_case.make(labels)
+        ready_episode.make(labels)
 
 
-def test_structurally_valid_but_physically_rejected_plan_is_not_a_policy_target(episode_case):
-    episode_case.record.update(label_scope='physical', status='INFEASIBLE')
-    value = episode_case.make()
+def test_structurally_valid_but_physically_rejected_plan_is_not_a_policy_target(ready_episode):
+    ready_episode.record.update(label_scope='physical', status='INFEASIBLE')
+    value = ready_episode.make()
     assert value['structural_feasible']
     assert value['provenance']['physical_teacher_status'] == 'INFEASIBLE'
     assert not any(value['policy_eligible'])
@@ -172,16 +111,16 @@ def test_structurally_valid_but_physically_rejected_plan_is_not_a_policy_target(
         validate_episode(value)
 
 
-def test_old_generator_metadata_is_explicitly_unknown_not_current_version(episode_case):
-    episode_case.record['generator'] = {}
-    del episode_case.record['generator_parameters']
-    value = episode_case.make()
+def test_old_generator_metadata_is_explicitly_unknown_not_current_version(ready_episode):
+    ready_episode.record['generator'] = {}
+    del ready_episode.record['generator_parameters']
+    value = ready_episode.make()
     assert value['generator']['engine_version'] is value['generator']['parameters'] is None
     assert value['provenance']['generator_metadata'] == 'incomplete_archive'
-    episode_case.record['generator'] = {'model_hash': 'a'*64}
-    episode_case.record['generator_parameters'] = {'search': {'beam_width': 2}}
-    episode_case.record['perturbation'] = {'kind': 'drop', 'seed': 11}
-    value = episode_case.make()
+    ready_episode.record['generator'] = {'model_hash': 'a'*64}
+    ready_episode.record['generator_parameters'] = {'search': {'beam_width': 2}}
+    ready_episode.record['perturbation'] = {'kind': 'drop', 'seed': 11}
+    value = ready_episode.make()
     assert value['generator']['engine_version'] == 'sha256:' + 'a'*64
     assert value['generator']['parameters']['perturbation'] == {'kind': 'drop', 'seed': 11}
 
@@ -243,25 +182,25 @@ def test_empty_or_ragged_masks_are_rejected(rows):
         pack_masks(rows)
 
 
-def test_teacher_records_capture_actual_generator_configuration(episode_case, monkeypatch):
+def test_teacher_records_capture_actual_generator_configuration(ready_episode, monkeypatch):
     from planner.domain import TrainingInstances
     from planner.plugins.training.core.storage import publish_records
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
-    source = episode_case.record
-    index, _ = publish_records(episode_case.planner, 'instances-index', [{
+    source = ready_episode.record
+    index, _ = publish_records(ready_episode.planner, 'instances-index', [{
         'instance_id': source['instance_id'], 'family_id': source['family_id'], 'split': 'train',
         'reference': source['instance_ref']}])
     class ReadyScheduler:
         def __init__(self, physical_checks):
             assert physical_checks is False
-            self.spec = episode_case.planner.registry.get('scheduler', 'fixture-scheduler').spec.clone()
+            self.spec = ready_episode.planner.registry.get('scheduler', 'fixture-scheduler').spec.clone()
             self.spec.plugin_version = 'saved-version'
         def plan(self, intent):
-            return episode_case.plan
-    episode_case.planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyScheduler(False)
+            return ready_episode.plan
+    ready_episode.planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyScheduler(False)
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': 'version'})
-    teachers = dataset.solve_teacher(episode_case.planner, TrainingInstances(name='ready', artifacts=[index]), restarts=2)
-    plans = [read_json(episode_case.planner, row['reference']) for row in iter_records(episode_case.planner, by_role(teachers, 'plans-index'))]
+    teachers = dataset.solve_teacher(ready_episode.planner, TrainingInstances(name='ready', artifacts=[index]), restarts=2)
+    plans = [read_json(ready_episode.planner, row['reference']) for row in iter_records(ready_episode.planner, by_role(teachers, 'plans-index'))]
     assert len(plans) == 2
     assert [plan['generator_parameters']['restart'] for plan in plans] == [0, 1]
     assert all(plan['generator_version'] == 'saved-version' for plan in plans)
@@ -282,27 +221,27 @@ def test_bad_mask_is_rejected_before_unpacked_allocation(monkeypatch, mask):
         unpack_masks(mask)
 
 
-def test_bad_episode_is_rejected_before_tensor_creation(episode_case, monkeypatch):
+def test_bad_episode_is_rejected_before_tensor_creation(ready_episode, monkeypatch):
     from planner.plugins.training.graph_transformer.learning import trainer as learning
-    value = episode_case.make()
+    value = ready_episode.make()
     value['teacher_actions'][0] = 100
     def forbidden(*args, **kwargs):
         pytest.fail('Tensor/model allocation must not occur')
     monkeypatch.setattr(learning, 'tensor_graph', forbidden)
     with pytest.raises(PlannerError, match='TRAINING_EPISODE_INVALID'):
-        learning.episode_forward(episode_case.planner, forbidden, {}, value)
+        learning.episode_forward(ready_episode.planner, forbidden, {}, value)
 
 
-def test_teacher_forcing_forwards_whole_episode_once(episode_case, monkeypatch):
+def test_teacher_forcing_forwards_whole_episode_once(ready_episode, monkeypatch):
     from planner.plugins.training.graph_transformer.learning import trainer as learning
-    value = episode_case.make()
+    value = ready_episode.make()
     calls = []
     monkeypatch.setattr(learning, 'tensor_graph', lambda *args: {'ready': True})
     monkeypatch.setattr(learning, 'tensor_states', lambda states, *args: states)
     def model(graph, states, prefix, masks):
         calls.append((graph, states, prefix.tolist(), masks.tolist()))
         return {'fixture': True}
-    output, targets = learning.episode_forward(episode_case.planner, model,
+    output, targets = learning.episode_forward(ready_episode.planner, model,
         {'normalization': {}, 'type_vocabulary': [], 'head_label_sources': {
             head: {'source': origin, 'counts': {'train': 1}} for head, origin in value['label_sources'].items()}}, value, policy=True)
     assert output == {'fixture': True} and targets.tolist() == [0, 1, 2]
@@ -327,12 +266,12 @@ def test_prefix_index_contains_only_identity_step_and_split(manifest_factory):
     assert Counter((row['episode_id'], row['step_index'], row['split']) for row in prefixes) == Counter(expected)
 
 
-def test_episode_artifact_survives_transfer_without_reading_physics(episode_case, tmp_path):
-    value = episode_case.make(episode_case.labels)
-    ref = publish_json(episode_case.planner, 'training-episode', value)
-    store = episode_case.planner.artifact_store
-    store.save(episode_case.planner.project.name, episode_case.planner.project)
-    archive = store.export_bundle(episode_case.planner.project.name, tmp_path/'episode.tar.gz')
+def test_episode_artifact_survives_transfer_without_reading_physics(ready_episode, tmp_path):
+    value = ready_episode.make(ready_episode.labels)
+    ref = publish_json(ready_episode.planner, 'training-episode', value)
+    store = ready_episode.planner.artifact_store
+    store.save(ready_episode.planner.project.name, ready_episode.planner.project)
+    archive = store.export_bundle(ready_episode.planner.project.name, tmp_path/'episode.tar.gz')
     restored = store.import_bundle('copy', archive)
     context = NS(artifact_store=store, project=restored)
     assert validate_episode(read_json(context, ref)) == value

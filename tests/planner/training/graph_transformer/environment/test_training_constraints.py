@@ -18,8 +18,6 @@ from planner.domain.hierarchy import configuration_hash, node_hash, template_act
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture
 from tests.planner.training.graph_transformer.environment.test_training_teacher_contract import teacher_fixture
 from tests.planner.training.graph_transformer.inference.test_training_inference_modes import GUIDED, TEACHER, policy_fixture
@@ -285,7 +283,7 @@ def test_imitation_cannot_reenable_forbidden_teacher_target(ready_episode, monke
     from planner.plugins.training.graph_transformer.data.episodes import pack_masks
     from planner.plugins.training.graph_transformer.learning import trainer as learning
     data = ready_episode
-    episode, _ = data.make()
+    episode = data.make()
     rows = [[False, not empty, False], [False, True, False], [False, False, True]]
     episode['valid_action_masks'] = pack_masks(rows)
     episode['policy_eligible'][0] = False

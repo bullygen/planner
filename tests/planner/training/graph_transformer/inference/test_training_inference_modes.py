@@ -319,7 +319,6 @@ def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mo
     assert result.objectives == ({'score': 7.} if success else {})
     assert result.twin is not None and result.twin.success is success
 
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency
 
 
 def test_training_snapshot_cannot_propose_for_a_production_intent(runtime_fixture):

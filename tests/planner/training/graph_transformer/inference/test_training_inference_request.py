@@ -237,5 +237,4 @@ def test_json_sorted_keys_preserve_explicit_action_dictionary_and_prefix(protoco
     result = data.planner.propose(data.intent, request=transported)
     assert [action.goal_id for action in result.actions] == ['z', 'a']
 
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture  # noqa: F401 - pytest fixture dependency

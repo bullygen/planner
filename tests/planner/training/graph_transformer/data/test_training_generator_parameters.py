@@ -18,7 +18,6 @@ from planner.plugins.training.graph_transformer.data.generation import (
     generation_size,
 )
 from planner.plugins.training.graph_transformer.data.instance_contract import read_instance
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory as input_factory
 
 
 def configuration(intent=None):

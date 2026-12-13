@@ -8,6 +8,11 @@ import pytest
 from soap_adapter.output_info import COLUMNS, parse_output_info
 from soap_adapter.outputs import inspect_artifacts
 from soap_adapter.simulator import SoapSimulator
+from tests.fixtures.dataset import (
+    LaboratoryDomain,
+    input_factory as input_factory,
+    manifest_factory as manifest_factory,
+)
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
 
 from planner.domain import DynamicConstraintFeedback, Violation
@@ -186,7 +191,6 @@ def test_summary_survives_public_training_stages_and_episode_reference(ready_eva
     from dataclasses import replace
 
     from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import rows
-    from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain
     data = ready_evaluation
     data.success = False
     tables(tmp_path)
@@ -216,6 +220,3 @@ def test_summary_survives_public_training_stages_and_episode_reference(ready_eva
         assert saved['action_outcomes']['records'][0]['isObserved'] is True
         assert not any('fuel_raw' in key or 'row_index' in key for key in episode['metrics'])
     assert len([call for call in data.calls if call[0] == 'twin']) == 2
-
-from tests.fixtures.dataset import manifest_factory  # noqa: F401 - pytest fixture dependency
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

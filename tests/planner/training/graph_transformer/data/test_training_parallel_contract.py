@@ -11,7 +11,7 @@ from planner.plugins.training.graph_transformer.data import episodes
 from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
 
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain
+from tests.fixtures.dataset import LaboratoryDomain
 
 REAL_EPISODE_RECORD = episodes.episode_record
 
@@ -135,5 +135,3 @@ def test_manifest_aggregation_failure_does_not_publish_partial_dataset(manifest_
     assert combined.manifest['episode_count'] == base.manifest['episode_count'] + delta.manifest['episode_count']
     assert read_json(planner, by_role(combined, 'dataset-manifest')) == combined.manifest
     assert not list(planner.run_directory.glob('training-partitions-*.sqlite*'))
-
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import input_factory  # noqa: F401 - pytest fixture dependency

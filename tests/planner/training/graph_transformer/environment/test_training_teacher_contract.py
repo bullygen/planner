@@ -22,7 +22,7 @@ from planner.plugins.training.graph_transformer.data.batches.production import (
 )
 
 from planner.plugins.training.graph_transformer.environment.teachers import prepare_teacher
-from tests.planner.training.graph_transformer.data.test_training_instance_contract import LaboratoryDomain, input_factory
+from tests.fixtures.dataset import LaboratoryDomain
 
 
 class ReadyTeacher:

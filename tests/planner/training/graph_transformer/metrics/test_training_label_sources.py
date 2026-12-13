@@ -14,7 +14,6 @@ from planner.plugins.training.graph_transformer.metrics.label_sources import (
     merge_sources,
     trained_usage,
 )
-from tests.planner.training.graph_transformer.data.test_training_episode_contract import ready_episode
 from tests.fixtures.benchmark import register_with_literal_benchmark
 from tests.fixtures.training import complete_contract, contract_inputs
 
@@ -26,14 +25,14 @@ def science_episode(data, fidelity):
         'score': {'producer': 'laboratory.score', 'quantity': 'score', 'unit': '1', 'fidelity': fidelity,
                   'label_kind': 'fast_estimate' if fidelity == 'proxy' else 'validated_science_outcome'}}}}}, objectives={'score': 2.})
     labels['provenance']['plan_hash'] = schedule_hash(data.plan)
-    return data.make(labels)[0]
+    return data.make(labels)
 
 
 @pytest.mark.parametrize('success', [None, False, True])
 def test_fast_and_physical_labels_have_separate_sources(ready_episode, success):
     labels = deepcopy(ready_episode.labels)
     labels['simulation_success'] = success
-    value, _ = ready_episode.make(labels)
+    value = ready_episode.make(labels)
     assert value['fast_labels'] == {'l2_feasible': True, 'constraint_score': None, 'estimated_duration': 3., 'estimated_objectives': {}}
     assert value['expensive_labels']['simulation_success'] is success
     sources = value['label_sources']
@@ -65,7 +64,7 @@ def test_proxy_science_remains_proxy_and_cannot_merge_into_another_fidelity(read
 
 @pytest.mark.parametrize('damage', ['source', 'expensive', 'missing', 'unknown_metric'])
 def test_episode_rejects_forged_or_missing_label_origin(ready_episode, damage):
-    value, _ = ready_episode.make()
+    value = ready_episode.make()
     if damage == 'source': value['label_sources']['duration_s']['tier'] = 'expensive'
     elif damage == 'expensive': value['expensive_labels']['simulation_success'] = True
     elif damage == 'missing': del value['label_sources']['duration_s']
@@ -94,7 +93,7 @@ def test_manifest_sources_count_each_split_and_survive_dataset_merge(manifest_fa
 
 def test_source_mismatch_precedes_tensor_allocation(ready_episode, monkeypatch):
     from planner.plugins.training.graph_transformer.learning import trainer as learning
-    value, _ = ready_episode.make()
+    value = ready_episode.make()
     manifest = {'head_label_sources': {}}
     def forbidden(*args, **kwargs): pytest.fail('No tensors or model call expected')
     monkeypatch.setattr(learning, 'tensor_graph', forbidden)
@@ -106,7 +105,7 @@ def test_loss_reports_only_available_heads_without_updating_any_weights(ready_ep
     import torch
 
     from planner.plugins.training.graph_transformer.learning import trainer as learning
-    value, _ = ready_episode.make()
+    value = ready_episode.make()
     output = {name: torch.zeros((1, 3)) for name in ('l1_values', 'l2_values')}
     monkeypatch.setattr(learning, 'episode_forward', lambda *args, **kwargs: (output, None))
     loss, metrics = learning.episode_loss(None, NS(regression_heads=['duration_s']),
