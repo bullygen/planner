@@ -100,6 +100,15 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
     assert projected == original.replace("'sefd': 1000.0 * u.Jy", "'sefd': 1650.0 * u.Jy")
     changes = [list(op[1:]) for op in SequenceMatcher(None, original.split('\n'), projected.split('\n')).get_opcodes() if op[0] != 'equal']
     assert proposal['line_changes']['world.py'] == changes
+
+    # The goals table sends observations, with no draft for the underlying detector.
+    board['models'] = {}
+    board['world']['data']['observations'][0]['duration_s'] = 6
+    owner.post(url,json={**context,'side':'board','client_id':'board','seq':2,'board':{'worlds':{'world':board}}}).raise_for_status()
+    preview = owner.get(url, params={**context,'side':'editor','after':proposal['cursor']}).json()['files']['world.py']
+    assert 'world.observe_goals(' in preview
+    assert preview.count("'exposure': 6.0 * u.s") == 1
+    assert preview.count("'exposure': 4.0 * u.s") == 2
     assert state()==start
     assert owner.get(ws+'/file', params={'path':'world.py'}).json()['text']==original
     assert owner.get(ws).json()['current_project_revision']==created['revision']

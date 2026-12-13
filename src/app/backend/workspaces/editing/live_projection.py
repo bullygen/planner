@@ -8,7 +8,7 @@ from aps_app.workspaces.source.sync import synchronized_changes
 from aps_app.projects.code.physical_sources import model_rows, preserve_json_numbers, refresh
 from aps_app.workspaces.source.git import MAX_FILES, MAX_TREE, text_file
 from planner.errors import PlannerError
-from planner.world_source import read_world_source
+from planner.world_source import edited_models, read_world_source
 
 
 def private_worlds(parsed, snapshot):
@@ -118,9 +118,11 @@ def board_projection(service, row, board, snapshot, base_bindings):
             def model(key):
                 return snapshot.get_item(key).to_dict()
             initial_models = model_rows(base, model)
-            world = merge_fields(base, private[alias]['world'], preserve_json_numbers(base, world))
-            models = merge_fields(initial_models, private[alias]['models'],
-                                 preserve_json_numbers(initial_models, models, physical_models=True))
+            world = preserve_json_numbers(base, world)
+            drafts = {**initial_models, **preserve_json_numbers(initial_models, models, physical_models=True)}
+            drafts.update(edited_models(base, world, drafts.__getitem__))
+            world = merge_fields(base, private[alias]['world'], world)
+            models = merge_fields(initial_models, private[alias]['models'], drafts)
         # Two roles may refer to a common model; conflicting edits are incomplete.
         for key, entity in [(name, world), *models.items()]:
             if key in entities and entities[key] != entity:

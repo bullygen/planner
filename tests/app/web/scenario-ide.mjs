@@ -8,7 +8,7 @@ import {readJson} from './browser-read.mjs';
 export async function checkScenarioIDE(root='http://127.0.0.1:8080',scenario='S02',route='editor',local=null){
 const evidence=scenario==='S01' && process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
 if(!evidence && !['S02','S08'].includes(scenario))throw Error('Для S01 сначала выполните world-files.mjs с каталогом результатов');
-if(!['editor','board','publish-field','edge','board-edge','reference','shared'].includes(route))throw Error('Неизвестный маршрут');
+if(!['editor','board','publish-field','edge','board-edge','reference','shared','goal'].includes(route))throw Error('Неизвестный маршрут');
 const timings={};
 const started=()=>performance.now(), elapsed=start=>Math.round(performance.now()-start);
 const soon={timeout:8000,intervals:[40]};
@@ -293,13 +293,29 @@ try {
       expect((await readJson(board,base)).revision).not.toBe(accepted);
     }
   }
+  const goals=board.getByRole('dialog',{name:'Программа действий'});
+  const exposure=goals.getByLabel(/Длительность наблюдения/);
+  async function openGoal(){
+    await btn(board,'Программа действий').click();
+    await btn(goals,'Открыть цель point-0').click();
+    await expect(exposure).toBeVisible();
+  }
   if(route==='board'||route==='publish-field')await reverseField();
   else if(route==='edge' || route==='board-edge')await projectedLink();
   else {
     let charAt,rendered;
     const role=route==='reference'?'reference':'world';
-    await selectModel(role);
-    if(scenario==='S02'){
+    if(route!=='goal')await selectModel(role);
+    if(route==='goal'){
+      await btn(board,'Мир и модели').click();
+      await openGoal();
+      await expect(exposure).toHaveValue('4');
+      const entry="'name': 'point-0',";
+      const extra="'exposure': 5000 * u.ms,";
+      charAt=await edit('world.py',entry,entry+'\n                '+extra,',',',\n'+extra);
+      await expect(exposure).toHaveValue('5',soon);rendered=started();
+      await btn(goals,'Закрыть таблицу целей').click();
+    }else if(scenario==='S02'){
       await details();await scientificValue(1000);
       charAt=await edit('world.py','1000.0 * u.Jy','1.8 * u.kJy');
       await scientificValue(1800);rendered=started();
@@ -354,6 +370,10 @@ try {
       const world=items[bindings[route==='reference'?'reference':'world']];
       const detector=world.data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
       const config=items[detector.input_ref].scenario.config;
+      if(route==='goal')return {model:detector.input_ref,
+        value:world.data.observations.find(row=>row.id==='point-0').duration_s,
+        native:items[detector.input_ref].goals.items['point-0'].duration_s,
+        sibling:items[detector.input_ref].goals.items['point-1'].duration_s};
       if(scenario==='S02')return {model:detector.input_ref,value:config.science.radiometer.parameter_registry.parameters.find(row=>row.parameter_id==='sefd').value};
       return {value:route==='shared'?items[detector.input_ref].provenance.screen.width_m:config.soap_payload.geometry.polygons.parameters[1].position[1],
         bound:world.data.optimization?.variables?.[0]?.targets?.[0]?.input_ref===detector.input_ref,
@@ -362,7 +382,16 @@ try {
     await btn(board,'Мир и модели').click();
     await expect(board.locator('.world-canvas .react-flow__node[data-id='+JSON.stringify('model:'+physical.model)+']')).toBeVisible({timeout:15000});
     const visibleAt=performance.now(),boardUpdateMs=Math.round(visibleAt-appliedAt);
-    if(scenario==='S02'){
+    if(route==='goal'){
+      expect([physical.value,physical.native,physical.sibling]).toEqual([5,5,4]);
+      await openGoal();
+      await expect(exposure).toHaveValue('5');
+      await exposure.fill('6');
+      const start=started();
+      await expect.poll(asText,soon).toContain("'exposure': 6.0 * u.s");
+      timings.boardGoalToMonacoMs=elapsed(start);
+      expect((await readJson(board,base)).revision).toBe(changed.revision);
+    }else if(scenario==='S02'){
       expect(Math.abs(physical.value-1800)).toBeLessThan(1e-9);
       await btn(board,'Python мира').click();
       const python=board.getByLabel('Код мира на Python');
