@@ -3,8 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from tests.planner.experiment.test_experiment_protocol import definition
-from tests.planner.experiment.test_experiment_protocol import observation
+from tests.fixtures.experiment import definition, observation
 from tests.planner.spacecraft.test_packet_observation import infer
 from tests.planner.spacecraft.test_packet_observation import packet_plan
 from tests.planner.spacecraft.test_solar_observation import generate

@@ -11,8 +11,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from tests.planner.experiment.test_experiment_protocol import definition
-from tests.planner.experiment.test_experiment_protocol import observation
+from tests.fixtures.experiment import definition, observation
 
 from planner import MissionPlanner
 from planner.errors import PlannerError

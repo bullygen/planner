@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
-from planner.plugins.experiment.runs.results import run_key, run_product, run_record
+from planner.plugins.experiment.runs.results import USAGE_UNITS, run_key, run_product, run_record
 from planner.plugins.experiment.experiments import PROTOCOL_FORMAT, read_protocol
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
@@ -26,6 +26,12 @@ def select_cell(product, attributes):
     if case is None or method is None or type(attributes['seed']) is not int or attributes['seed'] not in definition['uncertainty']['seeds']:
         raise PlannerError('EXPERIMENT_RUN_INVALID', 'Ячейка отсутствует в протоколе')
     return protocol, case, method
+
+
+def _limits(protocol):
+    budget = protocol.to_dict()['compute_budget']
+    return ({key: budget[key] for key in ('wall_time_s', 'cpu_time_s', 'cpu_count', 'rss_bytes', 'simulator_calls')},
+            {key: budget[key] for key in ('blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes')})
 
 
 def family_for(registry, protocol):
@@ -59,14 +65,12 @@ class RunExperimentCase(ScenarioTask):
     @classmethod
     def submission_budget(cls, obj, attributes):
         protocol, _, _ = select_cell(obj, attributes)
-        budget = protocol.to_dict()['compute_budget']
-        return {key: budget[key] for key in ('wall_time_s', 'cpu_time_s', 'cpu_count', 'rss_bytes', 'simulator_calls')}
+        return _limits(protocol)[0]
 
     @classmethod
     def execution_requirements(cls, obj, attributes):
         protocol, _, _ = select_cell(obj, attributes)
-        budget = protocol.to_dict()['compute_budget']
-        return {key: budget[key] for key in ('blas_threads', 'gpu_count', 'gpu_vram_bytes', 'disk_bytes')}
+        return _limits(protocol)[1]
 
     def run_dataproduct(self, obj, attributes):
         product = self.planner.materialize(obj)
@@ -77,35 +81,38 @@ class RunExperimentCase(ScenarioTask):
         submitted = json.loads((directory / 'request.json').read_text())
         if submitted['operation'] != 'run_task' or submitted['object_name'] != obj.name or submitted['execution_kind'] != self.EXECUTION_KIND:
             raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запрос worker не соответствует протоколу')
-        expected = self.submission_budget(product, attributes)
+        if type(self) in (RunExperimentCase, RunTrainingExperimentCase):
+            expected, requirements = _limits(protocol)
+        else:
+            # An external task can override either admission hook.
+            expected = self.submission_budget(product, attributes)
+            requirements = self.execution_requirements(product, attributes)
         if any(submitted['attributes']['compute_budget'].get(key) != value for key, value in expected.items()):
             raise PlannerError('TASK_BUDGET_CONFLICT', 'Исполнитель получил другой бюджет')
-        if submitted.get('execution_requirements') != self.execution_requirements(product, attributes):
+        if submitted.get('execution_requirements') != requirements:
             raise PlannerError('TASK_BUDGET_CONFLICT', 'Процессные требования отличаются от протокола')
         family = family_for(self.planner.registry, protocol)
         if family.execution_kind != self.EXECUTION_KIND:
             raise PlannerError('EXPERIMENT_QUEUE_MISMATCH', 'Семейству нужна другая очередь')
         family.validate(protocol)
-        source_hash = digest(case['snapshot'])
-        outcome = family.run_case(self.planner, protocol, deepcopy(case), deepcopy(method), attributes['seed'])
-        if source_hash != case['input_hash']:
-            raise PlannerError('EXPERIMENT_INPUT_CHANGED', 'Исходный snapshot изменился')
+        # select_cell returns private copies from the verified protocol. Keep
+        # their identity separate from the data the family is free to change.
+        cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=attributes['seed'])
+        source_hash = case['input_hash']
+        outcome = family.run_case(self.planner, protocol, case, method, cell['seed'])
         # Normalize immediately with explicitly unknown final process resources;
         # the collector later binds the supervisor's completed receipt.
         if not isinstance(outcome, dict) or set(outcome) != {'status', 'metrics', 'verified_scopes', 'checks', 'provenance'}:
             raise PlannerError('EXPERIMENT_OUTCOME_INVALID', 'Исполнитель вернул неверный контракт исхода')
-        unknown_usage = dict.fromkeys(('wall_time_s', 'cpu_time_s', 'peak_rss_bytes', 'peak_gpu_vram_bytes', 'simulator_calls', 'disk_bytes'))
-        run_record(protocol, case_id=case['case_id'], method_id=method['method_id'], seed=attributes['seed'],
-                   observed_input_hash=source_hash, resource_usage=unknown_usage, **outcome)
-        value = {'schema_version': OUTCOME_FORMAT, 'protocol_hash': protocol.content_hash,
-            'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': attributes['seed'],
+        record = run_record(protocol, **cell, observed_input_hash=source_hash, resource_usage=dict.fromkeys(USAGE_UNITS), **outcome)
+        value = {'schema_version': OUTCOME_FORMAT, 'protocol_hash': protocol.content_hash, **cell,
             'input_hash': source_hash, 'job_id': directory.name, 'outcome': deepcopy(outcome),
             'resource_status': 'awaiting_supervisor_receipt'}
         value['outcome_hash'] = digest(value)
         return self.keep(DataProduct(name='experiment-case', format_id=OUTCOME_FORMAT, data=value,
             data_schema={'type': 'object', 'required': ['outcome_hash', 'protocol_hash', 'job_id', 'outcome']},
             provenance={'outcome_hash': value['outcome_hash'], 'protocol_hash': protocol.content_hash,
-                        'run_key': run_key(protocol.content_hash, case['case_id'], method['method_id'], attributes['seed'])}))
+                        'run_key': record['run_key']}))
 
 
 class RunTrainingExperimentCase(RunExperimentCase):
@@ -178,6 +185,7 @@ class CollectExperimentRun(ScenarioTask):
         source = MissionProject.from_dict(json.loads((directory / 'input-project.json').read_text()))
         original = self.planner.materialize(source.get_item(request['object_name']))
         protocol, case, method = select_cell(original, request['attributes'])
+        cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=request['attributes']['seed'])
         if protocol.content_hash != read_protocol(self.planner.materialize(obj)).content_hash:
             raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск выполнен по другой версии протокола')
         manifest = json.loads((directory / 'manifest.json').read_text()) if (directory / 'manifest.json').is_file() else None
@@ -193,9 +201,8 @@ class CollectExperimentRun(ScenarioTask):
             expected = raw.pop('outcome_hash', None)
             if expected != digest(raw) or expected != product.provenance.get('outcome_hash') or raw['job_id'] != job_id:
                 raise PlannerError('EXPERIMENT_RESULT_CHANGED', 'Содержимое результата изменилось')
-            if any(raw[key] != expected for key, expected in {'protocol_hash': protocol.content_hash,
-                   'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': request['attributes']['seed'],
-                   'input_hash': case['input_hash']}.items()):
+            identity = dict(cell, protocol_hash=protocol.content_hash, input_hash=case['input_hash'])
+            if any(raw[key] != expected for key, expected in identity.items()):
                 raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Результат относится к другой ячейке')
             outcome = raw['outcome']
         environment = receipt.get('environment')
@@ -205,15 +212,11 @@ class CollectExperimentRun(ScenarioTask):
         if environment is not None:
             outcome['provenance']['hardware_identity'] = environment['hardware_identity']
         for metric in protocol.metrics:
-            if metric.metric_id.startswith('compute:'):
-                key = metric.metric_id.removeprefix('compute:')
-                unit = {'wall_time_s': 's', 'cpu_time_s': 's', 'peak_rss_bytes': 'byte', 'peak_gpu_vram_bytes': 'byte',
-                        'simulator_calls': '1', 'disk_bytes': 'byte'}.get(key)
-                if unit:
-                    outcome['metrics'][metric.metric_id] = {'value': receipt['resource_usage'][key], 'unit': unit,
-                        'source_ref': 'execution-receipt:' + receipt_hash}
-        record = run_record(protocol, case_id=case['case_id'], method_id=method['method_id'], seed=request['attributes']['seed'],
-                            observed_input_hash=case['input_hash'], resource_usage=receipt['resource_usage'], **outcome)
+            key = metric.metric_id.removeprefix('compute:')
+            if metric.metric_id.startswith('compute:') and key in USAGE_UNITS:
+                outcome['metrics'][metric.metric_id] = {'value': receipt['resource_usage'][key], 'unit': USAGE_UNITS[key],
+                                                        'source_ref': 'execution-receipt:' + receipt_hash}
+        record = run_record(protocol, **cell, observed_input_hash=case['input_hash'], resource_usage=receipt['resource_usage'], **outcome)
         result = run_product(protocol, record)
         result.artifacts = {'execution_receipt': store.put_artifact_file(job['project_id'], receipt_path,
             role='execution-receipt', media_type='application/json')}

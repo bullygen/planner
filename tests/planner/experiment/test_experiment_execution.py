@@ -1,42 +1,12 @@
 """Existing queue, fixed budgets, real small antenna pipeline and bound evidence."""
 
 import json
-from copy import deepcopy
 
 import pytest
-from tests.planner.experiment.test_experiment_protocol import definition
+from tests.fixtures.experiment import definition, protocol_definition
 
 from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
 from planner.errors import PlannerError
-from tests.fixtures.antenna import demo_intent
-
-
-def protocol_definition():
-    value = definition()
-    value.update(protocol_id='antenna-queue-contract', experiment_family='intent_evaluation', scenario_id='antennaarray',
-        hypothesis='An already feasible small case is unaffected by an unused repair allowance',
-        scientific_goal='Pipeline contract with declared synthetic antenna inputs, not mission validation')
-    # Два последовательных наблюдения достаточны для проверки сохранённого
-    # плана, физического исполнения и привязки receipt. Масштаб поиска
-    # проверяется отдельно; бюджет этого контрактного теста остаётся 30 s.
-    intent = demo_intent(scan_count=2)
-    value['inputs']['cases'] = [{'case_id': 'small', 'family_id': 'synthetic-family', 'split': 'test',
-                                'snapshot': {'intent': intent.to_dict()}}]
-    value['uncertainty'].update(seeds=[17], families=['synthetic-family'])
-    value['partitions']['test'] = ['synthetic-family']
-    value['methods'] = [{'method_id': name, 'configuration': {'scheduler': 'gds', 'repair_limit': repairs,
-                         'gds': {'iterations': 4, 'restarts': 1, 'repair_steps': 8}}}
-                        for name, repairs in [('reference', 0), ('candidate', 1)]]
-    value['metrics'] = [
-        {'metric_id': 'objective:scheduled_time', 'label': 'Scheduled scan time', 'definition': 'Total scheduled science-scan duration after L2/L3 validation',
-         'unit': 's', 'direction': 'max', 'scope': 'model_feasible', 'kind': 'engineering', 'required': True, 'requires_identifiable': False},
-        {'metric_id': 'compute:wall_time_s', 'label': 'Worker wall time', 'definition': 'Complete worker process lifetime',
-         'unit': 's', 'direction': 'min', 'scope': 'structural', 'kind': 'compute', 'required': True, 'requires_identifiable': False}]
-    value['aggregation']['plots'] = ['objective:scheduled_time']
-    value['fidelity_policy']['required_checks'] = ['structural', 'dynamics', 'compute_budget']
-    value['compute_budget'].update(wall_time_s=30., cpu_time_s=30., rss_bytes=512 * 1024**2, disk_bytes=16 * 1024**2)
-    value['artifact_policy']['formats'] = ['json', 'csv']
-    return value
 
 
 def test_zero_native_budget_is_an_enforced_limit(tmp_path):
@@ -78,6 +48,40 @@ def test_scoped_reproduction_budget_preserves_outer_counters_and_restores_contex
 def test_method_cannot_override_declared_pairing_seed():
     from planner.plugins.experiment.experiments import ExperimentProtocol
     from planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
-    value = deepcopy(protocol_definition()); value['methods'][0]['configuration']['gds']['seed'] = 99
+    value = protocol_definition(); value['methods'][0]['configuration']['gds']['seed'] = 99
     with pytest.raises(PlannerError, match='EXPERIMENT_METHOD_INVALID'):
         IntentEvaluationFamily().validate(ExperimentProtocol.from_dict(value))
+
+
+def test_worker_checks_one_cell_and_respects_custom_limits(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from planner.plugins.experiment.experiments import ExperimentProtocol, protocol_product
+    from planner.plugins.experiment.runs import execution
+
+    product = protocol_product(ExperimentProtocol.from_dict(definition()))
+    cell = dict(case_id='a1', method_id='candidate', seed=1)
+    task = execution.RunExperimentCase
+    planner = SimpleNamespace(run_directory=tmp_path, materialize=lambda p: p,
+                              registry=SimpleNamespace(application_plugins=lambda: ()))
+    request = dict(operation='run_task', object_name=product.name, execution_kind='worker',
+                   attributes=dict(cell, compute_budget=task.submission_budget(product, cell)),
+                   execution_requirements=task.execution_requirements(product, cell))
+    (tmp_path / 'request.json').write_text(json.dumps(request))
+    # No family is installed. Budget checks must finish before the lookup.
+    with patch.object(execution, 'select_cell', wraps=execution.select_cell) as select:
+        with pytest.raises(PlannerError, match='EXPERIMENT_FAMILY_UNAVAILABLE'):
+            task(planner).run_dataproduct(product, cell)
+        assert select.call_count == 1
+
+    class LargerBudget(task):
+        @classmethod
+        def submission_budget(cls, obj, attributes):
+            return super().submission_budget(obj, attributes) | {'cpu_count': 2}
+
+    with pytest.raises(PlannerError, match='TASK_BUDGET_CONFLICT'):
+        LargerBudget(planner).run_dataproduct(product, cell)
+    request['execution_requirements']['unexpected'] = 1
+    (tmp_path / 'request.json').write_text(json.dumps(request))
+    with pytest.raises(PlannerError, match='TASK_BUDGET_CONFLICT'):
+        task(planner).run_dataproduct(product, cell)

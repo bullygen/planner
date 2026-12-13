@@ -6,52 +6,10 @@ import pytest
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.plugins.experiment.runs.results import compare_runs
-from planner.plugins.experiment.runs.results import read_run
-from planner.plugins.experiment.runs.results import run_product
-from planner.plugins.experiment.runs.results import run_record
-from planner.plugins.experiment.runs.results import validate_run
-from planner.plugins.experiment.experiments import ExperimentProtocol
-from planner.plugins.experiment.experiments import protocol_product
-from planner.plugins.experiment.experiments import read_protocol
+from planner.plugins.experiment.runs.results import compare_runs, read_run, run_product, validate_run
+from planner.plugins.experiment.experiments import ExperimentProtocol, protocol_product, read_protocol
+from tests.fixtures.experiment import definition, observation
 from planner.storage.local_project_store import digest
-
-
-def definition():
-    return {"schema_version": "experiment-protocol-1.0", "protocol_id": "laboratory-study", "revision": 1,
-        "parent_protocol_hash": None, "hypothesis": "Literal candidate reduces declared duration",
-        "experiment_family": "laboratory", "scenario_id": "laboratory", "scientific_goal": "Contract fixture, not a physical claim",
-        "baseline_methods": ["reference"], "methods": [{"method_id": name, "configuration": {}} for name in ("reference", "candidate")],
-        "inputs": {"catalogue": None, "orbit": None, "ground_network": None, "cases": [
-            {"case_id": name, "family_id": family, "split": "test", "snapshot": {"literal": i, "source_kind": "synthetic"}}
-            for i, (name, family) in enumerate((("a1", "a"), ("a2", "a"), ("b1", "b")))]},
-        "parameter_registry": {}, "decision_variables": [], "constraints": [],
-        "uncertainty": {"seeds": [1, 2], "families": ["a", "b"], "failure_strata": [], "parameter_intervals": [],
-                        "pairing": "deterministic_inputs", "independence_assumption": "Declared independent synthetic families"},
-        "metrics": [{"metric_id": "duration", "label": "Duration", "definition": "Literal test duration, no simulated physics",
-                     "unit": "s", "direction": "min", "scope": "science_evaluated", "kind": "science",
-                     "required": True, "requires_identifiable": True}],
-        "fidelity_policy": {"levels": ["scientific_model"], "required_checks": ["independent_check", "compute_budget"], "promotion_rules": []},
-        "partitions": {"train": [], "validation": [], "test": ["a", "b"], "ood_test": [], "hidden_benchmark": []},
-        "compute_budget": {"wall_time_s": 10., "cpu_time_s": 10., "cpu_count": 1, "rss_bytes": 1024**2,
-                           "gpu_count": 0, "gpu_vram_bytes": 0, "simulator_calls": 0, "disk_bytes": 1024**2, "blas_threads": 1},
-        "resume_policy": "restart_case", "aggregation": {"confidence": .95, "independent_unit": "family",
-            "baseline_pairings": [{"baseline": "reference", "candidate": "candidate"}], "ablations": [],
-            "plots": ["duration"], "failure_policy": "report_separately"},
-        "artifact_policy": {"formats": ["csv", "json", "tex", "svg", "pdf", "png"], "retain_failure_cases": True, "plotting_code": True}}
-
-
-def observation(protocol, case_id="a1", method_id="reference", seed=1, *, value=10., unit="s", **changes):
-    case = next(row for row in protocol.to_dict()["inputs"]["cases"] if row["case_id"] == case_id)
-    values = {"case_id": case_id, "method_id": method_id, "seed": seed, "observed_input_hash": case["input_hash"],
-        "status": "VALID", "metrics": {"duration": {"value": value, "unit": unit,
-            "source_ref": "literal-fixture", "identifiable": True}}, "verified_scopes": ["science_evaluated"],
-        "checks": {"independent_check": {"status": "VALID", "source_ref": "literal-check"}},
-        "resource_usage": {"wall_time_s": 1., "cpu_time_s": .1, "peak_rss_bytes": 1024,
-                           "peak_gpu_vram_bytes": 0, "simulator_calls": 0, "disk_bytes": 1024},
-        "provenance": {"source_kind": "synthetic", "model_identity": "literal-model-v1", "hardware_identity": "fixture"}}
-    values.update(changes)
-    return run_record(protocol, **values)
 
 
 def test_protocol_roundtrip_hash_and_revision_are_immutable():
@@ -146,7 +104,12 @@ def test_pairing_uses_family_means_not_correlated_repeats():
         for seed in (1, 2):
             records.extend([observation(protocol, case, "reference", seed),
                             observation(protocol, case, "candidate", seed, value=10. - improvement)])
-    analysis = compare_runs(protocol, records)
+    from unittest.mock import patch
+    from planner.plugins.experiment import experiments
+    fresh = ExperimentProtocol.from_dict(protocol.to_dict())
+    with patch.object(experiments, "MetricDefinition", wraps=experiments.MetricDefinition) as metric:
+        analysis = compare_runs(fresh, records)
+        assert metric.call_count <= 1
     comparison = analysis["comparisons"][0]
     assert analysis["matrix_complete"]
     assert comparison["complete_pairs"] == comparison["expected_pairs"] == 6

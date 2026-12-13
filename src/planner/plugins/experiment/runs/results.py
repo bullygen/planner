@@ -7,15 +7,18 @@ CI строится по средним независимых семейств,
 import math
 from collections import Counter, defaultdict
 from copy import deepcopy
+from itertools import product
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
-from planner.plugins.experiment.experiments import RUN_FORMAT
-from planner.plugins.experiment.experiments import SCOPES
-from planner.plugins.experiment.experiments import ExperimentProtocol
+from planner.plugins.experiment.experiments import RUN_FORMAT, SCOPES, ExperimentProtocol
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
+
+
+USAGE_UNITS = {"wall_time_s": "s", "cpu_time_s": "s", "peak_rss_bytes": "byte",
+               "peak_gpu_vram_bytes": "byte", "simulator_calls": "1", "disk_bytes": "byte"}
 
 
 def run_key(protocol_hash, case_id, method_id, seed):
@@ -93,8 +96,7 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
             raise PlannerError("EXPERIMENT_RUN_INVALID", "Неверный статус проверки", check=name)
         if check["status"] == "VALID" and (not isinstance(check.get("source_ref"), str) or not check["source_ref"].strip()):
             raise PlannerError("EXPERIMENT_RUN_INVALID", "Проверка VALID требует источник evidence", check=name)
-    usage_fields = {"wall_time_s", "cpu_time_s", "peak_rss_bytes", "peak_gpu_vram_bytes", "simulator_calls", "disk_bytes"}
-    if not isinstance(resource_usage, dict) or set(resource_usage) != usage_fields:
+    if not isinstance(resource_usage, dict) or resource_usage.keys() != USAGE_UNITS.keys():
         raise PlannerError("EXPERIMENT_USAGE_INVALID", "Измеренные ресурсы задаются явно, неизвестные — null")
     for key, value in resource_usage.items():
         if value is None:
@@ -103,22 +105,17 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
             raise PlannerError("EXPERIMENT_USAGE_INVALID", "Неверное измерение ресурса", field=key)
         if key not in ("wall_time_s", "cpu_time_s") and type(value) is not int:
             raise PlannerError("EXPERIMENT_USAGE_INVALID", "Байты и вызовы задаются целыми числами", field=key)
-    limits = {"wall_time_s": "wall_time_s", "cpu_time_s": "cpu_time_s", "peak_rss_bytes": "rss_bytes",
-              "peak_gpu_vram_bytes": "gpu_vram_bytes", "simulator_calls": "simulator_calls", "disk_bytes": "disk_bytes"}
-    exceeded = [key for key, target in limits.items() if resource_usage[key] is not None
-                and resource_usage[key] > definition["compute_budget"][target]]
+    budget = definition["compute_budget"]
+    exceeded = [key for key in USAGE_UNITS if resource_usage[key] is not None
+                and resource_usage[key] > budget[key.removeprefix("peak_")]]
     usage_complete = all(value is not None for value in resource_usage.values())
     checks = deepcopy(checks)
     checks["compute_budget"] = {"status": "INVALID" if exceeded else "VALID" if usage_complete else "UNKNOWN",
                                "source_ref": "resource_usage:" + digest(resource_usage), "exceeded": exceeded}
-    if exceeded:
+    required = {checks.get(name, {}).get("status") for name in definition["fidelity_policy"]["required_checks"]}
+    if exceeded or "INVALID" in required:
         status = "INVALID"
-    elif not usage_complete and status == "VALID":
-        status = "UNKNOWN"
-    required_checks = definition["fidelity_policy"]["required_checks"]
-    if any(checks.get(name, {}).get("status") == "INVALID" for name in required_checks):
-        status = "INVALID"
-    elif status == "VALID" and any(checks.get(name, {}).get("status") != "VALID" for name in required_checks):
+    elif status == "VALID" and (not usage_complete or required - {"VALID"}):
         status = "UNKNOWN"
     if not isinstance(provenance, dict):
         raise PlannerError("EXPERIMENT_RUN_INVALID", "Нужен паспорт фактического исполнения")
@@ -200,58 +197,59 @@ def _compare_validated(protocol, records):
     definition = protocol.to_dict()
     runs = {}
     for value in records:
-        if value["run_key"] in runs:
+        # validate_run already checked the full run key against this protocol.
+        cell = (value["case_id"], value["method_id"], value["seed"])
+        if cell in runs:
             raise PlannerError("EXPERIMENT_DUPLICATE_RUN", "Нельзя выбирать лучший из повторов той же ячейки матрицы")
-        runs[value["run_key"]] = value
-    metric_specs = protocol.metrics
+        runs[cell] = value
     comparisons = []
-    splits = sorted({case["split"] for case in definition["inputs"]["cases"]})
-    for split in splits:
-        cases = [case for case in definition["inputs"]["cases"] if case["split"] == split]
-        for pair in definition["aggregation"]["baseline_pairings"]:
-            for metric in metric_specs:
-                grouped, rejected, paired = defaultdict(list), Counter(), []
-                expected = len(cases) * len(definition["uncertainty"]["seeds"])
-                for case in cases:
-                    for seed in definition["uncertainty"]["seeds"]:
-                        baseline = runs.get(run_key(definition["protocol_hash"], case["case_id"], pair["baseline"], seed))
-                        candidate = runs.get(run_key(definition["protocol_hash"], case["case_id"], pair["candidate"], seed))
-                        if baseline is None or candidate is None:
-                            rejected["missing_run"] += 1
-                            continue
-                        if baseline["status"] != "VALID" or candidate["status"] != "VALID":
-                            rejected["run_not_valid"] += 1
-                            continue
-                        model = baseline["provenance"].get("model_identity")
-                        if not model or model != candidate["provenance"].get("model_identity"):
-                            rejected["model_not_comparable"] += 1
-                            continue
-                        if metric.kind == "compute":
-                            hardware = baseline["provenance"].get("hardware_identity")
-                            if not hardware or hardware != candidate["provenance"].get("hardware_identity"):
-                                rejected["hardware_not_comparable"] += 1
-                                continue
-                        left, right = baseline["metrics"][metric.metric_id], candidate["metrics"][metric.metric_id]
-                        if left["status"] != "VALID" or right["status"] != "VALID":
-                            rejected["metric_unavailable"] += 1
-                            continue
-                        delta = right["value"] - left["value"]
-                        if not math.isfinite(delta):
-                            rejected["numeric_range_exceeded"] += 1
-                            continue
-                        improvement = -delta if metric.direction == "min" else delta
-                        grouped[case["family_id"]].append(improvement)
-                        paired.append({"case_id": case["case_id"], "seed": seed, "family_id": case["family_id"],
-                                       "baseline": left["value"], "candidate": right["value"], "delta": delta,
-                                       "improvement": improvement})
-                means = [math.fsum(value / len(values) for value in values) for _, values in sorted(grouped.items())]
-                statistic = family_interval(means, definition["aggregation"]["confidence"])
-                comparisons.append({**pair, "metric_id": metric.metric_id, "unit": metric.unit, "split": split,
-                    "direction": metric.direction, "expected_pairs": expected, "complete_pairs": len(paired),
-                    "excluded": dict(rejected), "conditional_on_joint_validity": len(paired) != expected,
-                    "improvement": statistic, "pairs": paired,
-                    "noise_pairing": definition["uncertainty"]["pairing"]})
-    expected_runs = len(definition["methods"]) * len(definition["inputs"]["cases"]) * len(definition["uncertainty"]["seeds"])
+    seeds = definition["uncertainty"]["seeds"]
+    by_split = defaultdict(list)
+    for case in definition["inputs"]["cases"]:
+        by_split[case["split"]].append(case)
+    for split, cases in sorted(by_split.items()):
+        expected = len(cases) * len(seeds)
+        for pair, metric in product(definition["aggregation"]["baseline_pairings"], protocol.metrics):
+            grouped, rejected, paired = defaultdict(list), Counter(), []
+            for case, seed in product(cases, seeds):
+                baseline = runs.get((case["case_id"], pair["baseline"], seed))
+                candidate = runs.get((case["case_id"], pair["candidate"], seed))
+                if baseline is None or candidate is None:
+                    rejected["missing_run"] += 1
+                    continue
+                if baseline["status"] != "VALID" or candidate["status"] != "VALID":
+                    rejected["run_not_valid"] += 1
+                    continue
+                model = baseline["provenance"].get("model_identity")
+                if not model or model != candidate["provenance"].get("model_identity"):
+                    rejected["model_not_comparable"] += 1
+                    continue
+                if metric.kind == "compute":
+                    hardware = baseline["provenance"].get("hardware_identity")
+                    if not hardware or hardware != candidate["provenance"].get("hardware_identity"):
+                        rejected["hardware_not_comparable"] += 1
+                        continue
+                left, right = baseline["metrics"][metric.metric_id], candidate["metrics"][metric.metric_id]
+                if left["status"] != "VALID" or right["status"] != "VALID":
+                    rejected["metric_unavailable"] += 1
+                    continue
+                delta = right["value"] - left["value"]
+                if not math.isfinite(delta):
+                    rejected["numeric_range_exceeded"] += 1
+                    continue
+                improvement = -delta if metric.direction == "min" else delta
+                grouped[case["family_id"]].append(improvement)
+                paired.append({"case_id": case["case_id"], "seed": seed, "family_id": case["family_id"],
+                               "baseline": left["value"], "candidate": right["value"], "delta": delta,
+                               "improvement": improvement})
+            means = [math.fsum(value / len(values) for value in values) for _, values in sorted(grouped.items())]
+            statistic = family_interval(means, definition["aggregation"]["confidence"])
+            comparisons.append({**pair, "metric_id": metric.metric_id, "unit": metric.unit, "split": split,
+                "direction": metric.direction, "expected_pairs": expected, "complete_pairs": len(paired),
+                "excluded": dict(rejected), "conditional_on_joint_validity": len(paired) != expected,
+                "improvement": statistic, "pairs": paired,
+                "noise_pairing": definition["uncertainty"]["pairing"]})
+    expected_runs = len(definition["methods"]) * len(definition["inputs"]["cases"]) * len(seeds)
     return {"schema_version": "experiment-analysis-1.0", "protocol_hash": definition["protocol_hash"],
             "record_hashes": [value["record_hash"] for value in runs.values()],
             "expected_runs": expected_runs, "recorded_runs": len(runs),

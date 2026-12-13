@@ -8,6 +8,7 @@ import json
 import math
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import cached_property
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
@@ -62,21 +63,20 @@ def _validated(value):
         invalid_schema="Протокол не соответствует схеме")
     if type(value["revision"]) is not int:
         raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "revision должна быть целым числом")
-    methods = [item["method_id"] for item in value["methods"]]
-    baseline = value["baseline_methods"]
-    if len(set(methods)) != len(methods) or len(set(baseline)) != len(baseline) or not set(baseline) <= set(methods):
+    methods = {item["method_id"] for item in value["methods"]}
+    baseline = set(value["baseline_methods"])
+    if len(methods) != len(value["methods"]) or len(baseline) != len(value["baseline_methods"]) or not baseline <= methods:
         raise PlannerError("EXPERIMENT_METHOD_INVALID", "Нужны уникальные методы и baseline из их состава")
     metrics = [MetricDefinition(**row) for row in value["metrics"]]
-    if len({metric.metric_id for metric in metrics}) != len(metrics):
-        raise PlannerError("EXPERIMENT_METRIC_INVALID", "Повтор идентификатора метрики")
-    value["metrics"] = [metric.to_dict() for metric in metrics]
     metric_map = {metric.metric_id: metric for metric in metrics}
+    if len(metric_map) != len(metrics):
+        raise PlannerError("EXPERIMENT_METRIC_INVALID", "Повтор идентификатора метрики")
     for rule in value["fidelity_policy"]["promotion_rules"]:
         if rule["metric_id"] not in metric_map or not finite_number(rule["threshold"]):
             raise PlannerError("EXPERIMENT_FIDELITY_INVALID", "Неизвестная метрика или порог уточнения")
         convert_value(rule["threshold"], rule["unit"], metric_map[rule["metric_id"]].unit, field=rule["metric_id"])
-    for key, record in value["parameter_registry"].items():
-        value["parameter_registry"][key] = ParameterRegistry.from_dict(record).to_dict()
+    registries = {k: ParameterRegistry.from_dict(v) for k, v in value["parameter_registry"].items()}
+    value["parameter_registry"] = {k: registry.to_dict() for k, registry in registries.items()}
     case_ids, family_splits, input_families = set(), {}, {}
     for case in value["inputs"]["cases"]:
         if case["case_id"] in case_ids:
@@ -87,14 +87,12 @@ def _validated(value):
             raise PlannerError("EXPERIMENT_INPUT_CHANGED", "Snapshot не соответствует объявленному hash")
         case["input_hash"] = identity
         family = case["family_id"]
-        previous = family_splits.setdefault(family, case["split"])
-        if previous != case["split"] or case["split"] not in SPLITS:
+        if family_splits.setdefault(family, case["split"]) != case["split"] or case["split"] not in SPLITS:
             raise PlannerError("EXPERIMENT_SPLIT_LEAKAGE", "Одно семейство не может пересекать splits")
-        previous_family = input_families.setdefault(identity, family)
-        if previous_family != family:
+        if input_families.setdefault(identity, family) != family:
             raise PlannerError("EXPERIMENT_SPLIT_LEAKAGE", "Одинаковый snapshot нельзя выдать за независимые семейства")
     declared = value["uncertainty"]["families"]
-    if len(set(declared)) != len(declared) or set(declared) != set(family_splits):
+    if len(declared) != len(family_splits) or set(declared) != family_splits.keys():
         raise PlannerError("EXPERIMENT_CASE_INVALID", "Матрица families должна совпадать со случаями")
     seen = set()
     for split, families in value["partitions"].items():
@@ -103,7 +101,7 @@ def _validated(value):
         if any(family_splits.get(family) != split for family in families):
             raise PlannerError("EXPERIMENT_SPLIT_LEAKAGE", "Partition не соответствует case split")
         seen.update(families)
-    if seen != set(family_splits):
+    if seen != family_splits.keys():
         raise PlannerError("EXPERIMENT_SPLIT_LEAKAGE", "Каждое семейство должно иметь явный split")
     seeds = value["uncertainty"]["seeds"]
     if len(set(seeds)) != len(seeds) or any(type(seed) is not int for seed in seeds):
@@ -120,10 +118,10 @@ def _validated(value):
     for interval in value["uncertainty"]["parameter_intervals"]:
         if not all(finite_number(interval[key]) for key in ("lower", "upper")) or interval["lower"] > interval["upper"]:
             raise PlannerError("EXPERIMENT_UNCERTAINTY_INVALID", "Неверный интервал параметра")
-        registry = value["parameter_registry"].get(interval["registry_id"])
+        registry = registries.get(interval["registry_id"])
         if registry is None:
             raise PlannerError("EXPERIMENT_UNCERTAINTY_INVALID", "Паспорт интервала отсутствует")
-        record = ParameterRegistry.from_dict(registry).get(interval["parameter_id"])
+        record = registry.get(interval["parameter_id"])
         convert_value(interval["lower"], interval["unit"], record.unit, field=record.parameter_id)
         convert_value(interval["upper"], interval["unit"], record.unit, field=record.parameter_id)
     budget = value["compute_budget"]
@@ -142,7 +140,7 @@ def _validated(value):
     for pair in pairings:
         if pair["baseline"] not in baseline or pair["candidate"] not in methods or pair["candidate"] == pair["baseline"]:
             raise PlannerError("EXPERIMENT_METHOD_INVALID", "Неверная пара baseline/candidate")
-    if not set(value["aggregation"]["ablations"]) <= set(methods):
+    if not set(value["aggregation"]["ablations"]) <= methods:
         raise PlannerError("EXPERIMENT_METHOD_INVALID", "Ablation должна быть объявленным методом")
     if not set(value["aggregation"]["plots"]) <= set(metric_map):
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "График требует объявленной метрики")
@@ -173,14 +171,14 @@ class ExperimentProtocol:
                 raise
             raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Нужен конечный JSON протокола") from error
 
-    @property
+    @cached_property
     def content_hash(self):
         return digest(self._canonical.encode())
 
     def to_dict(self):
         return {**json.loads(self._canonical), "protocol_hash": self.content_hash}
 
-    @property
+    @cached_property
     def metrics(self):
         return tuple(MetricDefinition(**row) for row in json.loads(self._canonical)["metrics"])
 
@@ -189,7 +187,7 @@ class ExperimentProtocol:
         if set(changes) & {"protocol_hash", "protocol_id", "revision", "parent_protocol_hash", "schema_version"}:
             raise PlannerError("EXPERIMENT_REVISION_INVALID", "Идентичностью версии управляет revised()")
         data = json.loads(self._canonical)
-        data.update(deepcopy(changes))
+        data.update(changes)
         data.update(revision=data["revision"] + 1, parent_protocol_hash=self.content_hash)
         return type(self).from_dict(data)
 
