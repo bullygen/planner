@@ -264,12 +264,12 @@ def check(root=ROOT, *, book=None):
     if book in (None, 'planner') and (docs / 'planner/TUTORIALS.md').is_file() and (docs / 'planner/TUTORIALS.md').read_text() != tutorial_index(root):
         errors.append('TUTORIALS.md не соответствует текущим Python-примерам')
     source_roots = [docs / name / 'sources' for name in BOOK_SECTIONS if book is None or name == book]
-    for source_root in source_roots:
-        for path in (source_root / 'project').rglob('*'):
-            if path.is_file() and not re.fullmatch(r'\d{8}_[^/]+\.md', path.name):
-                errors.append('Имя исходного документа: ' + str(path.relative_to(root)))
+    # Local originals stay outside the book. Only references from published chapters have a naming contract.
+    def project_source(path):
+        return any(path.is_relative_to(source / 'project') for source in source_roots)
+
     pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
-    chapters = set((docs if book is None else docs / book).rglob('*.md'))
+    chapters = {path for path in (docs if book is None else docs / book).rglob('*.md') if not project_source(path)}
     entry_guides = {
         'planner': ('README.md', 'tutorials/README.md', 'external/README.md', 'external/spacecraft/soap_adapter/README.md'),
         'app': ('docs/README.md', 'src/app/ide_extension/README.md', 'tests/README.md'),
@@ -278,8 +278,6 @@ def check(root=ROOT, *, book=None):
         if book is None or book == owner:
             chapters.update(root / name for name in names if (root / name).is_file())
     for path in sorted(chapters):
-        if any(path.is_relative_to(source / 'project') for source in source_roots):
-            continue  # Предоставленные исходники сохраняются без редакторских изменений.
         text = path.read_text()
         relative = path.relative_to(docs) if path.is_relative_to(docs) else path.relative_to(root)
         errors.extend(f'{relative}: {error}' for error in math_format_errors(text))
@@ -300,8 +298,11 @@ def check(root=ROOT, *, book=None):
             if uri.scheme or uri.netloc or not uri.path or uri.path.startswith('/'):
                 continue
             target = (path.parent / unquote(uri.path)).resolve()
-            optional = any(target.is_relative_to(source / group) for source in source_roots for group in ('articles', 'project'))
-            if not target.exists() and not optional:
+            if project_source(target):
+                if not re.fullmatch(r'\d{8}_[^/]+\.md', target.name):
+                    errors.append(f'{relative}: Имя исходного документа: {match[1]}')
+                continue
+            if not target.exists() and not any(target.is_relative_to(source / 'articles') for source in source_roots):
                 errors.append(f'{relative}: отсутствует {match[1]}')
     if errors:
         raise ValueError('\n'.join(errors))

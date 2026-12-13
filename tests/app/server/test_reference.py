@@ -70,3 +70,27 @@ def test_reference_payload_corruption_is_not_served(tmp_path):
     (tmp_path / 'manifest.json').write_text(json.dumps(manifest))
     with pytest.raises(PlannerError, match='REFERENCE_INTEGRITY'):
         ReferenceBook(tmp_path)
+
+
+def test_project_source_names_apply_only_to_links_in_the_book(tmp_path):
+    from scripts.checks.documentation import check
+
+    docs = tmp_path / 'docs'
+    sources = docs / 'app/sources'
+    originals = sources / 'project'
+    originals.mkdir(parents=True)
+    for name in ('README.md', 'app/README.md', 'app/PROGRESS.md'):
+        (docs / name).write_text('# Руководство\n')
+    index = sources / 'README.md'
+    index.write_text('[Задание](project/20261118_конструктор.md)\n')
+    before = check(tmp_path, book='app')
+    note = originals / 'Личная заметка.md'
+    note.write_text('[Черновик](не-опубликован.md)\n')
+    assert check(tmp_path, book='app') == before
+    for target in ('Личная%20заметка.md', 'unknown.md'):
+        index.write_text(f'[Задание](project/{target})\n')
+        with pytest.raises(ValueError, match='Имя исходного документа'):
+            check(tmp_path, book='app')
+    index.write_text('[Глава](../guide/missing.md)\n')
+    with pytest.raises(ValueError, match='отсутствует'):
+        check(tmp_path, book='app')
