@@ -35,4 +35,16 @@ python3 scripts/local_check.py -- python3 scripts/app/check_web.py test
 python3 scripts/local_check.py -- build/tools/node-v26.13.1-linux-x64/bin/node --test --test-concurrency=1 tests/app/web/workspace-*.test.cjs
 ```
 
-Для проверки выбора научного файла запустите `tests/app/web/world-files.mjs` через Node под тем же ограничителем ресурсов. Передайте номер опыта, адрес сервера и путь к исходной таблице C04. В S03 Chromium меняет таблицу на карточке станции и читает сохранённый `world.py`. S01 проверяет палитру мира, S09 — совместную модель интерферометра.
+Для проверки выбора научного файла запустите `tests/app/web/world-files.mjs` через Node под тем же ограничителем ресурсов. Передайте номер опыта, адрес сервера и путь к исходной таблице C04. В S03 Chromium меняет таблицу на карточке станции и читает сохранённый `world.py`. S09 проверяет совместную модель интерферометра. В S01 проверка вставляет имя одного из двух одноимённых файлов в Python и сверяет содержимое независимой копии.
+
+Для проверки той же таблицы в открытом code-server задайте адрес сервера и путь к C04 в переменных `APS` и `C04`. Укажите путь к Node в `NODE`. Временный каталог содержит данные сессии.
+
+```bash
+(
+  set -e
+  evidence=$(mktemp -d)
+  trap 'rm -rf -- "$evidence"' EXIT
+  python3 scripts/local_check.py -- env APS_BROWSER_EVIDENCE_DIRECTORY="$evidence" "$NODE" tests/app/web/world-files.mjs S01 "$APS" "$C04"
+  python3 scripts/local_check.py -- env APS_BROWSER_EVIDENCE_DIRECTORY="$evidence" "$NODE" tests/app/web/scenario-ide.mjs "$APS" S01
+)
+```

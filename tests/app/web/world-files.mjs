@@ -48,10 +48,15 @@ try{
   await btn('Сменить проект').click();
   const card=page.locator('[data-project-id="'+made.project_id+'"]');
   await card.getByRole('button',{name:'Входные файлы',exact:true}).click();
-  await page.getByLabel('Научный файл').setInputFiles({name:'C04.cat',mimeType:'text/plain',buffer:Buffer.from(content)});
-  const logical='Измерения/C04.cat';await page.getByLabel('Имя файла в проекте').fill(logical);
-  const uploading=posted('/inputs');await btn('Загрузить файл').click();
-  const upload=await uploading;assert.ok(upload.ok(),String(upload.status()));const first=await upload.json();
+  const paste=scenario==='S01', morning='Утро/C04.cat', logical=paste?'Вечер/C04.cat':'Измерения/C04.cat';
+  async function register(name,buffer){
+    await page.getByLabel('Научный файл').setInputFiles({name:'C04.cat',mimeType:'text/plain',buffer});
+    await page.getByLabel('Имя файла в проекте').fill(name);
+    const uploading=posted('/inputs');await btn('Загрузить файл').click();
+    const upload=await uploading;assert.ok(upload.ok(),String(upload.status()));return upload.json();
+  }
+  if(paste)await register(morning,Buffer.concat([await readFile(c04),Buffer.from('\n')]));
+  const first=await register(logical,Buffer.from(content));
   await btn('Заменить этот файл').click();
   await page.getByLabel('Научный файл').setInputFiles({name:'new.cat',mimeType:'text/plain',buffer:Buffer.from(content+'\n')});
   await expect(page.getByLabel('Имя файла в проекте')).toHaveValue(logical);
@@ -61,6 +66,13 @@ try{
   assert.notDeepEqual(first,alternate);
   await expect(page.getByRole('link',{name:'Скачать файл'})).toHaveAttribute('href',new RegExp(alternate.sha256+'$'));
   assert.notDeepEqual(alternate,old.eop);
+  if(paste){
+    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+    await expect(btn(morning)).toBeVisible();
+    await btn(logical).click();
+    await btn('Скопировать имя для Python').click();
+    await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(logical);
+  }
   await btn('К проектам').click();await page.getByLabel('Рабочая ветвь').fill(made.branch_id);
   await card.getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();await btn('Мир и модели').click();
   const objects=page.getByRole('tab',{name:'Объекты',exact:true});
@@ -78,9 +90,28 @@ try{
   }
   await properties.getByText('Таблицы физической модели',{exact:true}).click();
   await properties.getByLabel('Назначение таблицы').selectOption({label:'Ориентация Земли (C04)'});
-  await properties.getByLabel('Зарегистрированный файл').selectOption(logical);
+  const choice=properties.getByLabel('Зарегистрированный файл');
   assert.deepEqual(await findTechnicalLabels(page),[]);
-  await properties.getByRole('button',{name:'Применить таблицу к миру'}).click();
+  const code=page.getByLabel('Код мира на Python');
+  if(paste){
+    for(const name of [morning,logical])await expect(choice.locator('option',{hasText:name})).toHaveCount(1);
+    await btn('Python мира').click();
+    await expect(code).toBeEditable();
+    const source=await code.inputValue(), prefix="'eop': world.input_file('";
+    assert.equal(source.split(prefix).length,2);
+    const start=source.indexOf(prefix)+prefix.length, end=source.indexOf("'",start);
+    assert.ok(end>start);
+    await code.focus();
+    await code.evaluate((field,range)=>field.setSelectionRange(...range),[start,end]);
+    await page.keyboard.press('Control+v');
+    await expect(code).toHaveValue(source.slice(0,start)+logical+source.slice(end));
+    const parsed=page.waitForResponse(r=>r.url().endsWith('/world-preview') && r.request().postDataJSON()?.source_text);
+    await btn('Применить к миру').click();
+    const preview=await parsed;assert.ok(preview.ok(),String(preview.status()));
+  }else{
+    await choice.selectOption(logical);
+    await properties.getByRole('button',{name:'Применить таблицу к миру'}).click();
+  }
   const worldSave=page.locator('.board-modes').getByRole('button',{name:'Сохранить мир',exact:true});
   await expect(worldSave).toBeEnabled();
   const saving=posted('/configure');await worldSave.click();const saved=await saving;
@@ -88,7 +119,7 @@ try{
   const after=(await readJson(page,base)).project.items;
   assert.deepEqual(references(after[newWorld],after),{...old,eop:alternate});
   assert.deepEqual(references(after[made.world],after),old);
-  await btn('Python мира').click();const code=page.getByLabel('Код мира на Python');
+  if(!await code.isVisible())await btn('Python мира').click();
   await expect.poll(()=>code.inputValue()).toContain("world.input_file('"+logical+"')");
   await btn('Вычисления').click();
   // Open the IDE while the graph's new binding is still on its way from the server.
@@ -120,6 +151,31 @@ try{
   const file=await readJson(page,'/api/v1/projects/'+made.project_id+'/workspaces/'+box.id+'/file',{path:'world.py'});
   assert.ok(file.text.includes("world.input_file('"+logical+"')"));
   assert.equal((file.text.match(/world\.input_file\(/g)??[]).length,5);
+  if(paste){
+    await btn('Сменить проект').click();
+    await card.getByRole('button',{name:'История проекта'}).click();
+    await page.getByLabel('Ветвь проекта').selectOption(made.branch_id);
+    await expect(page.getByLabel('Состояние проекта')).toHaveValue(accepted.revision);
+    await page.getByText('Форк в мой проект',{exact:true}).click();
+    await page.getByLabel('Название копии').fill('Независимые измерения');
+    const forking=posted('/forks');await btn('Создать независимый проект').click();
+    const fork=await forking;assert.ok(fork.ok(),String(fork.status()));
+    const copy=await fork.json();assert.equal(copy.source_revision,accepted.revision);
+    const target='/api/v1/projects/'+copy.project_id;
+    const snapshot=await readJson(page,target+'/branches/main'), items=snapshot.project.items;
+    const eop=references(items[newWorld],items).eop;
+    assert.deepEqual(eop,alternate);
+    const {inputs}=await readJson(page,target+'/inputs');
+    assert.ok(inputs.some(row=>row.filename===logical && row.reference.sha256===eop.sha256));
+    assert.ok(!inputs.some(row=>row.filename===morning));
+    await btn('Сменить проект').click();
+    const copied=page.locator('[data-project-id="'+copy.project_id+'"]');
+    await copied.getByRole('button',{name:'Входные файлы'}).click();
+    await btn(logical).click();
+    const download=page.waitForEvent('download');
+    await page.getByRole('link',{name:'Скачать файл'}).click();
+    assert.deepEqual(await readFile(await (await download).path()),Buffer.from(content+'\n'));
+  }
   const measured={scenario,selected:logical,otherRolesPreserved:4,graph,pythonFile:'world.py',epoch:start.data.epoch_utc,dut1Shift_s:.015};
   const evidence=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
   if(evidence){

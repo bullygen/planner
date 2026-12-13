@@ -6,14 +6,16 @@ import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
 export async function checkScenarioIDE(root='http://127.0.0.1:8080',scenario='S02',route='editor',local=null){
-if(!['S02','S08'].includes(scenario))throw Error('Выберите S02 или S08');
+const evidence=scenario==='S01' && process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
+if(!evidence && !['S02','S08'].includes(scenario))throw Error('Для S01 сначала выполните world-files.mjs с каталогом результатов');
 if(!['editor','board','publish-field','edge','board-edge','reference','shared'].includes(route))throw Error('Неизвестный маршрут');
 const timings={};
 const started=()=>performance.now(), elapsed=start=>Math.round(performance.now()-start);
 const soon={timeout:8000,intervals:[40]};
 if(local && new URL(root).hostname!=='aps.localhost')throw Error('Локальный проверочный сервер использует aps.localhost');
 const browser=await chromium.launch({args:['--disable-dev-shm-usage','--host-resolver-rules=MAP *.localhost 127.0.0.1']});
-const ctx=await browser.newContext({viewport:{width:1600,height:1000},ignoreHTTPSErrors:!!local});
+const ctx=await browser.newContext({viewport:{width:1600,height:1000},ignoreHTTPSErrors:!!local,
+  storageState:evidence?join(evidence,'S01-session.json'):undefined});
 const board=await ctx.newPage(), editor=await ctx.newPage();
 const btn=(page,name)=>page.getByRole('button',{name,exact:true});
 const events=await ctx.newCDPSession(board);
@@ -22,7 +24,12 @@ let lease,diagnose;
 try {
   await board.goto(root+'/workbench/');
   let saved;
-  if(local){
+  if(evidence){
+    const receipt=JSON.parse(await readFile(join(evidence,'S01-file-choice.json'),'utf8'));
+    saved={project_id:receipt.project,branch_id:receipt.branch,graph:receipt.graph,selected:receipt.selected};
+    await board.getByLabel('Рабочая ветвь').fill(saved.branch_id);
+    await btn(board.locator('[data-project-id="'+saved.project_id+'"]'),'Открыть рабочую ветвь').click();
+  }else if(local){
     saved=JSON.parse(await readFile(local,'utf8'));
     await board.getByLabel('Имя пользователя').fill('route-owner');
     await board.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
@@ -91,6 +98,13 @@ try {
     await editor.keyboard.press('Enter');
     await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
     return original;
+  }
+  if(evidence){
+    const call="world.input_file('"+saved.selected+"')";
+    await position('world.py',call);
+    await expect(frame.locator('.view-line').filter({hasText:call})).toBeVisible();
+    console.log(JSON.stringify({scenario,file:'world.py',selected:saved.selected,editor:'Monaco'}));
+    return;
   }
   async function edit(name,before,after,oldValue=before,newValue=after){
     const original=await position(name,before,oldValue);
