@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 from msb_arch import Super
 
-from tests.planner.runtime.test_evaluation_measurements import setup
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
 from planner import MissionPlanner
 from planner.runtime.registry import EngineRegistry
@@ -14,6 +13,7 @@ from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
+from tests.fixtures.measurement_engines import setup
 
 
 class ReadFixture(ScenarioTask):

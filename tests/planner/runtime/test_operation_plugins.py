@@ -2,28 +2,10 @@
 
 import pytest
 from planner import MissionPlanner
-from planner.domain import DataProduct, MissionProject
+from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.integration import (
-    ApplicationPlugin,
-    OperationDescriptor,
-    PlannerOperation,
-    object_schema,
-)
-
-
-class Double(PlannerOperation):
-    OPERATION = 'laboratory__double'
-
-    def _laboratory__double_dataproduct(self, obj, attributes):
-        return self.keep(DataProduct(name='doubled', format_id='laboratory-result-1.0',
-                                     data={'value': obj.data['value'] * attributes['factor']}))
-
-
-CONTRACT = OperationDescriptor(id=Double.OPERATION, provider_id='laboratory', provider_version='0.1.0',
-    role='analysis', input_types=(DataProduct,), result_types=(DataProduct,),
-    input_formats=('laboratory-input-1.0',), result_formats=('laboratory-result-1.0',),
-    parameters_schema=object_schema({'factor': {'type': 'integer', 'default': 2}}), permissions=('write',))
+from planner.integration import ApplicationPlugin, PlannerOperation
+from tests.fixtures.operation_plugins import CONTRACT, Double
 
 
 def test_installed_namespace_and_required_descriptors_cannot_be_bypassed():

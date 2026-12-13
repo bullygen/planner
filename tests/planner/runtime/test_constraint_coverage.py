@@ -2,27 +2,12 @@
 
 import pytest
 
-from planner.domain import (ConstraintSpec, DynamicConstraintFeedback, EngineProfile,
-    ExperimentIntent, Goals, MissionProject, PlanEvaluation, RoutineDefinition, ScenarioSnapshot,
-    ScheduleCandidate, TwinRunResult, Violation)
+from planner.domain import (ConstraintSpec, DynamicConstraintFeedback, ExperimentIntent, Goals,
+    MissionProject, PlanEvaluation, RoutineDefinition, TwinRunResult, Violation)
 from planner.domain.plans.constraint_coverage import coverage_report
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-
-
-def fixture():
-    """Пустые метаданные; выставленный fixture check_level не запускает twin."""
-    rule = ConstraintSpec(name="duration-rule", kind="hard", expression={"kind": "formula", "source": "duration > 0"},
-                          owner="engineer", evidence_refs=["requirement:duration"], approval_state="released")
-    scenario = ScenarioSnapshot(frame="ICRF", name="original", scenario="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
-        horizon_s=10., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="profile"),
-        config={"constraints": [rule.to_dict()]})
-    project = MissionProject(name="coverage")
-    project.add_item(scenario)
-    plan = ScheduleCandidate(name="plan", scenario=scenario.clone(), goals=Goals(name="goals"),
-                             status="FEASIBLE", diagnostics={"check_level": "dynamics"})
-    plan.checked_hash = schedule_hash(plan)
-    return project, scenario, rule, plan
+from tests.fixtures.procedures import coverage_input as fixture
 
 
 def test_libraries_remain_inactive_and_incomplete_routines_are_reported():

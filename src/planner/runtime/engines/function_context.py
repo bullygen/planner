@@ -20,6 +20,7 @@ from planner.domain import (
 from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
+from planner.ports.operation import declared_defaults
 from planner.ports.runtime_budget import check_budget, consume_simulator_call
 from planner.storage.local_project_store import digest
 
@@ -293,8 +294,7 @@ def module_settings(scene, name, overrides):
 def _parameters(schema, supplied):
     if not isinstance(supplied, dict):
         raise PlannerError('MODULE_PARAMETERS_INVALID', 'Параметры должны быть JSON объектом')
-    values = {name: deepcopy(field['default']) for name, field in schema.get('properties', {}).items() if 'default' in field}
-    values.update(deepcopy(supplied))
+    values = deepcopy({**declared_defaults(schema.get('properties', {})), **supplied})
     try:
         json.dumps(values, allow_nan=False)
         Draft202012Validator(schema, registry=Registry()).validate(values)

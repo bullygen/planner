@@ -2,21 +2,9 @@
 
 import pytest
 
-from planner.runtime.extensions import ApplicationPlugin, validate_plugins
-
-from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.ports.tasks import ScenarioTask
-
-
-class LabCopy(ScenarioTask):
-    TASK = 'laboratory_copy'
-    RESULT_TYPES = (DataProduct,)
-
-    def run_dataproduct(self, obj, attributes):
-        result = obj.clone()
-        result.data = {'copied': True}
-        return self.keep(result)
+from planner.runtime.extensions import ApplicationPlugin, validate_plugins
+from tests.fixtures.laboratory import LabCopy
 
 
 @pytest.mark.parametrize('attributes', [{'EXECUTION_KIND': 'gpu'}, {'EXECUTION_KIND': None},

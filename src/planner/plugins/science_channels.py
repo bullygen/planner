@@ -44,18 +44,21 @@ def validate_channels(channels, *, primary=None):
         raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Первый канал должен совпадать с основным L4 профилем задачи')
 
 
+def _configure_channel(scene, channel):
+    scene.profile.observation, scene.profile.science = channel['observation'], channel['science']
+    if 'domain' in channel:
+        scene.scenario = channel['domain']
+    if 'science_config' in channel:
+        scene.config['science'] = deepcopy(channel['science_config'])
+
+
 def channel_engines(registry, scenario, channels):
     """Resolve all pairs before generating data; no Python entry points from JSON."""
     validate_channels(channels)
     engines = []
     for row in channels:
         selection = scenario.clone()
-        selection.profile.observation = row['observation']
-        selection.profile.science = row['science']
-        if 'domain' in row:
-            selection.scenario = row['domain']
-        if 'science_config' in row:
-            selection.config['science'] = deepcopy(row['science_config'])
+        _configure_channel(selection, row)
         engines.append((registry.resolve('observation', selection), registry.resolve('science', selection)))
     return engines
 
@@ -67,6 +70,10 @@ def execution_view(execution, channel):
     The caller supplies every selection and scientific assumption; dependencies
     are not inserted automatically. The complete parent remains unchanged.
     """
+    return _execution_view(execution, channel)
+
+
+def _execution_view(execution, channel, source_hash=None, plan_hash=None):
     if not {'goal_ids', 'domain', 'science_config'} & channel.keys():
         return execution
     from planner.domain import Goals
@@ -75,27 +82,19 @@ def execution_view(execution, channel):
     result.schedule.status = 'DRAFT'
     if 'goal_ids' in channel:
         ids = set(channel['goal_ids'])
-        if not ids <= {goal.name for goal in execution.schedule.goals.get_items()}:
+        selected = [goal for goal in result.schedule.goals.get_items() if goal.name in ids]
+        if ids != {goal.name for goal in selected}:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Выбрана неизвестная цель анализа')
         result.schedule.goals = Goals(name='analysis-goals')
-        for goal in execution.schedule.goals.get_items():
-            if goal.name in ids:
-                result.schedule.goals.add(goal.clone())
+        result.schedule.goals.add(selected, copy_items=False)
         result.schedule.actions = [a for a in result.schedule.actions if a.goal_id in ids]
         result.executed_actions = [a for a in result.executed_actions if a.goal_id in ids]
         # These are data selections, not newly checked physical plans or block placements.
         result.schedule.blocks = []
-        result.schedule.checked_hash = None
-        result.schedule.status = 'DRAFT'
-    scene = result.schedule.scenario
-    scene.profile.observation, scene.profile.science = channel['observation'], channel['science']
-    if 'domain' in channel:
-        scene.scenario = channel['domain']
-    if 'science_config' in channel:
-        scene.config['science'] = deepcopy(channel['science_config'])
+    _configure_channel(result.schedule.scenario, channel)
     result.provenance['analysis_selection'] = {'channel': deepcopy(channel),
-        'parent_execution': execution.name, 'parent_execution_hash': execution.fingerprint(),
-        'parent_schedule_hash': schedule_hash(execution.schedule), 'physical_reexecution': False}
+        'parent_execution': execution.name, 'parent_execution_hash': source_hash or execution.fingerprint(),
+        'parent_schedule_hash': plan_hash or schedule_hash(execution.schedule), 'physical_reexecution': False}
     return result
 
 
@@ -132,8 +131,8 @@ class AnalyzeExecutionChannels(ScenarioTask):
         if execution is None:
             raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
         cls.validate_for_scenario(context.registry, execution.schedule.scenario, attributes)
-        known = {goal.name for goal in execution.schedule.goals.get_items()}
-        if any('goal_ids' in row and not set(row['goal_ids']) <= known for row in attributes['channels']):
+        selected = {name for row in attributes['channels'] for name in row.get('goal_ids', ())}
+        if selected and not selected <= {goal.name for goal in execution.schedule.goals.get_items()}:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Выбрана неизвестная цель анализа')
 
     @classmethod
@@ -150,13 +149,16 @@ class AnalyzeExecutionChannels(ScenarioTask):
         value = self.planner.materialize(obj)
         if value.twin is None:
             raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
-        return self.run_twinrunresult(value.twin, attributes)
+        return self._analyze(value.twin, attributes, materialized=True)
 
     def run_twinrunresult(self, obj, attributes):
-        if not {'channels'} <= set(attributes) or set(attributes) - {'channels', 'seed'}:
+        return self._analyze(obj, attributes, materialized=False)
+
+    def _analyze(self, obj, attributes, *, materialized):
+        if set(attributes) - {'channels', 'seed'} or 'channels' not in attributes:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
         self.planner.engine_context.check()
-        execution = self.planner.materialize(obj)
+        execution = obj if materialized else self.planner.materialize(obj)
         scene = execution.schedule.scenario
         seed = attributes.get('seed', scene.seed)
         if type(seed) is not int or seed < 0:
@@ -165,11 +167,11 @@ class AnalyzeExecutionChannels(ScenarioTask):
         engines = channel_engines(self.planner.registry, scene, channels)
         source_hash = execution.fingerprint()
         plan_hash = schedule_hash(execution.schedule)
-        views = [execution_view(execution, channel) for channel in channels]
+        views = [_execution_view(execution, channel, source_hash, plan_hash) for channel in channels]
         rows = []
         for channel, view, (observer, estimator) in zip(channels, views, engines, strict=True):
             self.planner.engine_context.check()
-            analysis_hash = schedule_hash(view.schedule)
+            analysis_hash = plan_hash if view is execution else schedule_hash(view.schedule)
             with measure_engine_calls() as calls:
                 from planner.runtime.engines.science import run_science
                 data = run_science(observer, 'generate', view, seed=seed)
@@ -192,13 +194,14 @@ class AnalyzeExecutionChannels(ScenarioTask):
             self.planner.engine_context.check()
             science = self.planner.materialize(self.planner.infer(saved))
             eligibility = getattr(estimator, 'evaluation_status', lambda scenario, result: {})(data.scenario, science)
-            check = science_check(science, 'science:' + science.name + ':' + science.fingerprint(), evaluation_status=eligibility)
+            science_hash = science.fingerprint()
+            check = science_check(science, 'science:' + science.name + ':' + science_hash, evaluation_status=eligibility)
             supported = getattr(observer.generate, '__aps_measured_stage__', None) == 'l4_synthetic_runs'
             rows.append({**channel, 'status': check['status'], 'check': check, 'fidelity': science.fidelity,
                 'workflow_status': 'COMPLETE',
                 'workflow_placeholder': bool(estimator.spec.capabilities.get('workflow_placeholder')),
                 'dataset_name': saved.name, 'dataset_hash': saved.fingerprint(), 'science_name': science.name,
-                'science_hash': science.fingerprint(), 'metrics': deepcopy(science.metrics),
+                'science_hash': science_hash, 'metrics': deepcopy(science.metrics),
                 'metric_units': deepcopy(science.metric_units),
                 'generation_counter_supported': supported,
                 'l4_synthetic_runs': int(calls['l4_synthetic_runs']['attempts']) if supported else None})

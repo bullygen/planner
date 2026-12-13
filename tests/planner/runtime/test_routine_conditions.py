@@ -14,7 +14,7 @@ def rule(source="elapsed >= 1", *, fields=None, units=None, state_source="clock"
 
 
 def spacecraft_result(condition, phase="abort"):
-    from tests.planner.runtime.test_routines import fixture
+    from tests.fixtures.procedures import routine_input as fixture
     intent, _, _ = fixture("spacecraft")
     scenario = intent.scenario
     scenario.horizon_s = 4.
@@ -83,8 +83,8 @@ def test_units_and_non_boolean_scores_are_rejected():
 
 
 def test_factory_rejects_other_scenario_state_and_unknown_station():
-    from tests.planner.runtime.test_routines import fixture
-    from tests.planner.runtime.test_routines import instantiate
+    from tests.fixtures.procedures import routine_input as fixture
+    from tests.fixtures.procedures import instantiate
     intent, definition, engines = fixture()
     definition.abort_conditions = ["condition"]
     for condition in (rule("x > 0", fields={"x": "charge"}, units={"x": "A h"}, state_source="spacecraft_resources"),
@@ -173,8 +173,8 @@ def test_native_gds_checks_conditions_after_transition_not_during_domain_compila
 
 
 def test_compiler_requires_runtime_condition_capability():
-    from tests.planner.runtime.test_routines import fixture
-    from tests.planner.runtime.test_routines import instantiate
+    from tests.fixtures.procedures import routine_input as fixture
+    from tests.fixtures.procedures import instantiate
     intent, definition, _ = fixture()
     definition.abort_conditions = ["condition"]
     engines = SimpleNamespace(resolve=lambda kind, scenario: SimpleNamespace(spec=SimpleNamespace(

@@ -44,8 +44,8 @@ def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model
 
 @pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
 def test_cooling_recovery_is_rejected_at_routine_compilation(scenario):
-    from tests.planner.runtime.test_routines import fixture
-    from tests.planner.runtime.test_routines import instantiate
+    from tests.fixtures.procedures import routine_input as fixture
+    from tests.fixtures.procedures import instantiate
     intent, definition, registry = fixture(scenario)
     definition.kind = 'cooling_recovery'
     before = intent.to_dict()

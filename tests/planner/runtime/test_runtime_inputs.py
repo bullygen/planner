@@ -3,7 +3,7 @@
 import pytest
 from msb_arch.errors import HandlerError
 
-from tests.planner.runtime.test_functional_modules import action, planner_for
+from tests.fixtures.operation_plugins import action, planner_for
 from planner.domain import DataProduct, ScheduleCandidate
 from planner.integration import Module
 from planner.plugins.scheduler.checker import check_schedule

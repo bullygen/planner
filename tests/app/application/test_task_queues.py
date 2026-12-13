@@ -12,16 +12,7 @@ from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import ProjectStore
-
-
-class LabCopy(ScenarioTask):
-    TASK = 'laboratory_copy'
-    RESULT_TYPES = (DataProduct,)
-
-    def run_dataproduct(self, obj, attributes):
-        result = obj.clone()
-        result.data = {'copied': True}
-        return self.keep(result)
+from tests.fixtures.laboratory import LabCopy
 
 
 class LabTrainerCopy(LabCopy):

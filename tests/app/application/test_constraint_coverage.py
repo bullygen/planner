@@ -1,22 +1,6 @@
 """§9.2: отчёт по сохранённым метаданным без физических расчётов."""
 
-from planner.domain import ConstraintSpec, EngineProfile, Goals, MissionProject, ScenarioSnapshot, ScheduleCandidate
-from planner.domain.plans import schedule_hash
-
-
-def fixture():
-    """Пустые метаданные; выставленный fixture check_level не запускает twin."""
-    rule = ConstraintSpec(name="duration-rule", kind="hard", expression={"kind": "formula", "source": "duration > 0"},
-                          owner="engineer", evidence_refs=["requirement:duration"], approval_state="released")
-    scenario = ScenarioSnapshot(frame="ICRF", name="original", scenario="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
-        horizon_s=10., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="profile"),
-        config={"constraints": [rule.to_dict()]})
-    project = MissionProject(name="coverage")
-    project.add_item(scenario)
-    plan = ScheduleCandidate(name="plan", scenario=scenario.clone(), goals=Goals(name="goals"),
-                             status="FEASIBLE", diagnostics={"check_level": "dynamics"})
-    plan.checked_hash = schedule_hash(plan)
-    return project, scenario, rule, plan
+from tests.fixtures.procedures import coverage_input as fixture
 
 
 def test_http_report_requires_login_and_is_available_to_viewer(tmp_path):

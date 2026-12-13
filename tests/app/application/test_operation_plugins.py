@@ -9,27 +9,10 @@ from planner import MissionPlanner
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.integration import (
-    ApplicationPlugin,
-    OperationDescriptor,
-    PlannerOperation,
-    object_schema,
-)
+from planner.integration import ApplicationPlugin
 from planner.storage.local_project_store import ProjectStore
+from tests.fixtures.operation_plugins import CONTRACT, Double
 
-
-class Double(PlannerOperation):
-    OPERATION = 'laboratory__double'
-
-    def _laboratory__double_dataproduct(self, obj, attributes):
-        return self.keep(DataProduct(name='doubled', format_id='laboratory-result-1.0',
-                                     data={'value': obj.data['value'] * attributes['factor']}))
-
-
-CONTRACT = OperationDescriptor(id=Double.OPERATION, provider_id='laboratory', provider_version='0.1.0',
-    role='analysis', input_types=(DataProduct,), result_types=(DataProduct,),
-    input_formats=('laboratory-input-1.0',), result_formats=('laboratory-result-1.0',),
-    parameters_schema=object_schema({'factor': {'type': 'integer', 'default': 2}}), permissions=('write',))
 PLUGIN = ApplicationPlugin(name='laboratory', operations=((Double, CONTRACT),))
 
 

@@ -36,6 +36,19 @@ def test_normalization_is_repeatable_portable_and_preserves_inputs():
     assert attributes == {'duration': 3., 'unit': 's'} and obj.to_dict() == original
     assert restored.data['unknown_measurement'] is None
 
+    detector = object_schema({'samples': True, 'unit': {'default': 's'}})
+    clock = object_schema({'samples': True, 'unit': {'default': 'ms'}, 'obsolete': False})
+    contract = descriptor(parameters_schema=object_schema({
+        'detectors': {'type': 'array', 'items': detector}, 'clock': clock}))
+    shared = {'samples': [1.]}
+    result = contract.validate_request(obj, {'detectors': [shared, shared], 'clock': shared})
+    first, second = result['detectors']
+    first['samples'].append(2.)
+    assert second == {'samples': [1.], 'unit': 's'}
+    assert result['clock'] == {'samples': [1.], 'unit': 'ms'} and shared == {'samples': [1.]}
+    with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
+        contract.validate_request(obj, {'clock': {'obsolete': 1}})
+
 
 @pytest.mark.parametrize('attributes', [
     {}, {'duration': 3., 'unit': 'ms'}, {'duration': True, 'unit': 's'},
@@ -120,6 +133,9 @@ def test_same_verb_can_declare_different_input_contracts():
                                                                          required=('count',))})
     window = TimeWindow(name='window', start_s=0., end_s=1.)
     assert contract.validate_request(window, {'count': 2}) == {'count': 2}
+    contract.validate_literals({'count': '@previous'}, deferred=iter(['count']))
+    with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
+        contract.validate_request(window, {'count': '@previous'})
     with pytest.raises(PlannerError):
         contract.validate_request(window, {'duration': 3., 'unit': 's'})
 

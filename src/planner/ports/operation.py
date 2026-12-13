@@ -60,18 +60,27 @@ def object_schema(properties=None, *, required=(), error_code=None):
             **({'x-error-code': error_code} if error_code else {})}
 
 
+def declared_defaults(fields):
+    """Return the declared values at this level. The caller copies them before use."""
+    return {key: rule['default'] for key, rule in fields.items() if isinstance(rule, dict) and 'default' in rule}
+
+
 def _defaults(value, schema):
     """Apply only declared defaults; never invent missing units or measured values."""
-    result = deepcopy(value)
-    if isinstance(result, dict):
-        for name, child in schema.get('properties', {}).items():
-            if name not in result and 'default' in child:
-                result[name] = deepcopy(child['default'])
-            if name in result:
-                result[name] = _defaults(result[name], child)
-    elif isinstance(result, list) and isinstance(schema.get('items'), dict):
-        result = [_defaults(item, schema['items']) for item in result]
-    return result
+    if value is None or type(value) in (str, bool, int, float):
+        return value
+    if isinstance(schema, dict):
+        if isinstance(value, list) and isinstance(schema.get('items'), dict):
+            return [_defaults(item, schema['items']) for item in value]
+        if isinstance(value, dict) and (fields := schema.get('properties')):
+            # One input may supply several fields with different defaults.
+            result = value.copy() if type(value) is dict else deepcopy(value)
+            for name, default in declared_defaults(fields).items():
+                result.setdefault(name, default)
+            for name, item in result.items():
+                result[name] = _defaults(item, fields.get(name))
+            return result
+    return deepcopy(value)
 
 
 def _validate(value, schema, code):
@@ -221,11 +230,11 @@ class OperationDescriptor:
         and selects the exact input overload before dispatch.
         """
         errors = []
+        deferred = set(deferred)
         for schema in (self.parameters_schema, *self.parameter_variants.values()):
-            schema = deepcopy(schema)
-            for key in deferred:
-                if key in schema.get('properties', {}):
-                    schema['properties'][key] = {}
+            fields = schema.get('properties', {})
+            if pending := deferred.intersection(fields):
+                schema = {**schema, 'properties': fields | {key: {} for key in pending}}
             try:
                 _validate(_defaults(attributes, schema), schema,
                           schema.get('x-error-code', '0797_OPERATION_PARAMETERS_INVALID'))

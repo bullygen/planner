@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from tests.app.application.test_functional_modules import PARAMETERS, solve
+from tests.fixtures.operation_plugins import PARAMETERS, solve
 from planner.runtime import extensions
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job

@@ -4,37 +4,12 @@ from copy import deepcopy
 import pytest
 
 from planner import MissionPlanner
-from planner.domain import Action, MissionProject
+from planner.domain import MissionProject
 from planner.errors import PlannerError
-from planner.integration import Module, notebook_plugins, plugin
+from planner.integration import Module, plugin
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from tests.fixtures.antenna import demo_intent
-
-
-def action(intent, start):
-    goal = intent.goals.get_items()[0]
-    return Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
-        start_s=start, duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
-
-
-def solve(intent, context):
-    """Разместить один скан в явно заданное время."""
-    return [action(intent, context.parameters['start_s'])]
-
-
-PARAMETERS = {'type': 'object', 'properties': {'start_s': {'type': 'number', 'default': 60., 'minimum': 0}},
-              'additionalProperties': False}
-
-
-def planner_for(modules, *, directory=None, **plugin_options):
-    intent = demo_intent(scan_count=1)
-    for module in modules:
-        key = {'L1': 'outer', 'L2': 'scheduler', 'L3': 'twin',
-               'L4.generate': 'observation', 'L4.infer': 'science'}[module.level]
-        setattr(intent.scenario.profile, key, module.name)
-    project = MissionProject(name='functional-modules')
-    project.add_item(intent)
-    return MissionPlanner(project, plugins=notebook_plugins(*modules, **plugin_options), run_directory=directory), intent
+from tests.fixtures.operation_plugins import PARAMETERS, action, planner_for, solve
 
 
 def test_one_function_gets_plan_check_repair_and_selected_twin():
@@ -51,7 +26,7 @@ def test_one_function_gets_plan_check_repair_and_selected_twin():
 
 
 def bridge(query, context):
-    """Единственная связь двух API: аргументы callback -> типовая программа -> ответ L3."""
+    """Собрать из аргументов callback программу наблюдений и получить ответ L3."""
     start, = query.args
     trial = context.schedule([action(context.source, start)])
     return context.simulate(trial).success
@@ -233,10 +208,18 @@ def test_entry_point_can_export_plugin_object_without_a_factory(monkeypatch):
 
 def test_supported_modes_and_declared_defaults_are_not_mutated():
     schema = deepcopy(PARAMETERS)
+    schema['properties'].update(samples=True, obsolete=False)
+    original = deepcopy(schema)
     module = Module('one-function', 'L2', solve, ('antennaarray',), parameters=schema)
     planner, intent = planner_for([module])
-    planner.schedule(intent)
-    assert schema == PARAMETERS
+    with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
+        module.use(intent, obsolete=2)
+    samples = [1.]
+    module.use(intent, samples=samples)
+    samples.append(2.)
+    plan = planner.schedule(intent)
+    assert plan.diagnostics['module']['parameters'] == {'samples': [1.], 'start_s': 60.}
+    assert schema == original
     outer = Module('one-optimizer', 'L1', optimize, ('antennaarray',))
     assert set(outer.engine().spec.capabilities['optimizer_modes']) == {'pareto'}
 

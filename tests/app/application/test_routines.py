@@ -1,36 +1,6 @@
 """Применение процедур: метаданные, малые domains GDS и подменённый L3; без миссий."""
 
-from types import SimpleNamespace
-
-from planner.domain import EngineProfile, ExperimentIntent, Goals, RoutineDefinition, ScenarioSnapshot
-
-
-SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
-    "properties": {"duration_s": {"type": "number", "exclusiveMinimum": 0},
-                   "action_parameters": {"type": "object"}, "resources": {"type": "array", "items": {"type": "string"}}},
-    "required": ["duration_s"], "additionalProperties": False}
-
-
-def fixture(scenario="antennaarray"):
-    """Никакой генерации каталога, эфемерид или SOAP sandbox."""
-    antenna = scenario == "antennaarray"
-    profile = EngineProfile(name="profile", twin="antenna" if antenna else "soap",
-        observation="eop" if antenna else "single_dish", science="fisher" if antenna else "single_dish_completion")
-    snapshot = ScenarioSnapshot(frame="ICRF", name="snapshot", scenario=scenario, epoch_utc="2026-10-09T00:00:00Z",
-        horizon_s=10., time_quantum_s=1., profile=profile, config={"sources": [
-            {"source_id": "target", "ra_rad": 0., "dec_rad": 0., "frame": "ICRF"}],
-            "stations": [{"station_id": "station", "initial_state": {"az_deg": 0., "el_deg": 30.}}],
-            "scan_duration_range_s": [1., 10.]})
-    intent = ExperimentIntent(name="intent", scenario=snapshot, goals=Goals(name="goals"))
-    routine = RoutineDefinition(name="routine", kind="science_scan" if antenna else "engineering_hold",
-        compiler_id="antenna_scan" if antenna else "soap_action", scenarios=[scenario], parameters_schema=SCHEMA,
-        nominal_duration_model="explicit_duration_s", resource_effect_model="station_occupancy" if antenna else "spacecraft_resources",
-        state_effect_model="antenna_drive_v3" if antenna else "soap_attitude",
-        simulator_action="antenna_track" if antenna else "stop", science_hook="eop" if antenna else None,
-        effects={"resources": ["station" if antenna else "spacecraft"]})
-    engines = SimpleNamespace(resolve=lambda kind, context: SimpleNamespace(spec=SimpleNamespace(
-        plugin_id=getattr(context.profile, kind), capabilities={"routine_conditions": True})))
-    return intent, routine, engines
+from tests.fixtures.procedures import routine_input as fixture
 
 
 def test_routine_instantiation_is_queued_under_worker_budget(tmp_path):
