@@ -43,3 +43,4 @@ __pycache__/
 /src/planner/build-source.json
 .pytest_cache/
 .ruff_cache/
+/docs/personal/

@@ -1,3 +1,18 @@
+import X from 'lucide-react/icons/x';
+import {MenuButton} from '../menu-button.tsx';
+import CalendarPlus from 'lucide-react/icons/calendar-plus';
+import CalendarRange from 'lucide-react/icons/calendar-range';
+import Check from 'lucide-react/icons/check';
+import Download from 'lucide-react/icons/download';
+import FileChartColumn from 'lucide-react/icons/file-chart-column';
+import ListChecks from 'lucide-react/icons/list-checks';
+import ListPlus from 'lucide-react/icons/list-plus';
+import Lock from 'lucide-react/icons/lock';
+import RefreshCw from 'lucide-react/icons/refresh-cw';
+import Save from 'lucide-react/icons/save';
+import Undo from 'lucide-react/icons/undo';
+import Upload from 'lucide-react/icons/upload';
+import Wrench from 'lucide-react/icons/wrench';
 import { requestId } from '../request-id.ts';
 import { Activity, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -248,8 +263,8 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       <option>UTC</option><option>Местное время</option></select></label>
       <label>От, с<input type="number" value={left} onChange={e => setLeft(e.target.value)} /></label>
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
-      <button onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
-        visit([a,b]); } else setError('Проверьте границы периода.'); }}>Показать период</button></details></div>
+      <MenuButton icon={CalendarRange} label="Показать период" onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
+        visit([a,b]); } else setError('Проверьте границы периода.'); }}/></details></div>
     {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Нарушения последнего кандидата ({plan.diagnostics.last_candidate_violation_count})</summary>
       {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
         <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
@@ -258,9 +273,9 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
     <div className="calendar-controls" role="group" aria-label="Действия с расписанием">
-      {editable && <button aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}>Добавить слот</button>}
-      <button disabled={busy || !!draft.pending || unapplied || inserting} onClick={download}>Скачать расписание</button>
-      {editable && <><button disabled={!canEdit || unapplied} onClick={()=>chooser.current?.click()}>Загрузить расписание</button>
+      {editable && <MenuButton icon={CalendarPlus} label="Добавить слот" aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}/>}
+      <MenuButton icon={Download} label="Скачать расписание" disabled={busy || !!draft.pending || unapplied || inserting} onClick={download}/>
+      {editable && <><MenuButton icon={Upload} label="Загрузить расписание" disabled={!canEdit || unapplied} onClick={()=>chooser.current?.click()}/>
         <input ref={chooser} hidden type="file" accept=".json,application/json" aria-label="Файл расписания"
           onChange={event=>{setUpload(event.target.files?.[0] ?? null);event.target.value='';setError('');setMessage('');}}/></>}
     </div>
@@ -270,12 +285,12 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {!!Object.keys(draft.edits).length && <p><strong>Правки в этой вкладке будут заменены.</strong> Скачайте черновик, если хотите его сохранить.</p>}
       <div className="calendar-controls">
         <label>Название нового плана<input value={draft.name} disabled={!ready} onChange={e=>retain({...draft,name:e.target.value})}/></label>
-        <button disabled={!ready || !draft.name.trim()} onClick={()=>void submit('save',upload)}>Сохранить из файла</button>
-        <button disabled={busy} onClick={()=>setUpload(null)}>Отменить загрузку</button>
+        <MenuButton icon={Save} label="Сохранить из файла" disabled={!ready || !draft.name.trim()} onClick={()=>void submit('save',upload)}/>
+        <MenuButton icon={X} label="Отменить загрузку" disabled={busy} onClick={()=>setUpload(null)}/>
       </div>
     </section>}
     {inserting && <section className="slot-form" aria-label="Новый слот">
-      <button onClick={()=>setInserting(false)}>Отменить добавление</button>
+      <MenuButton icon={X} label="Отменить добавление" onClick={()=>setInserting(false)}/>
       {slots.data && ready && <SlotForm quantum={plan.quantum_s} horizon={plan.horizon_s} labels={plan.resource_labels ?? {}}
         start={slotStart} setStart={setSlotStart}
         slots={slots.data.slots.filter(s=>'block_name' in s || s.repeat ||
@@ -314,9 +329,9 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       {actions.map(a => <option key={a.id} value={a.id}>{actionTitle(a.id)}</option>)}</select></label><span>{readableName(action.target_label ?? action.target ?? action.goal,'Цель')}</span>
       <label>Начало, с<input type="number" step={plan.quantum_s} disabled={!canEdit || action.locked} value={start} onChange={e => setStart(e.target.value)} /></label>
       <label>Длительность, с<input type="number" step="any" disabled={!canEdit || action.locked || !!action.block_id} value={duration} onChange={e => setDuration(e.target.value)} /></label>
-      <button disabled={!canEdit || action.locked} onClick={() => edit(id,typed)}>{action.locked ? 'Закреплено' : 'Применить к черновику'}</button>
+      <MenuButton icon={action.locked ? Lock : Check} label={action.locked ? 'Закреплено' : 'Применить к черновику'} disabled={!canEdit || action.locked} onClick={() => edit(id,typed)}/>
       {unapplied && interval && <button onClick={()=>{setStart(String(interval.start_s));setDuration(String(interval.duration_s));setCursor(interval.start_s);}}>Вернуть время</button>}
-      {draft.previous && <button disabled={!canEdit} onClick={undo}>{undoInsert?'Отменить вставку':'Отменить перенос'}</button>}
+      {draft.previous && <MenuButton icon={Undo} label={undoInsert?'Отменить вставку':'Отменить перенос'} disabled={!canEdit} onClick={undo}/>}
       {!plan.program_source && !action.locked && !action.block_id && interval && <label><input type="checkbox" disabled={!canEdit} checked={!!draft.edits[id]?.locked} onChange={e=>{
         if(e.target.checked) edit(id,{...typed,locked:true});
         else { const {locked: _, ...timing}=draft.edits[id]; const edits={...draft.edits};
@@ -331,7 +346,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         choose={time=>{setStart(String(time));setCursor(time);}} movable={draft.movable ?? []} allow={movable=>retain({...draft,movable})}/>}
     {unapplied && <p>Примените время к черновику или верните прежнее значение.</p>}
     {Object.keys(draft.edits).length>0 && <p>Изменено действий: {Object.keys(draft.edits).length}. Графики, диагностика и оценки L1–L4 относятся к исходному расчёту.
-      <button disabled={!canEdit} onClick={() => retain({...draft, edits:{}, previous:undefined, movable:[]})}>Сбросить правки</button></p>}
+      <MenuButton icon={Undo} label="Сбросить правки" disabled={!canEdit} onClick={() => retain({...draft, edits:{}, previous:undefined, movable:[]})}/></p>}
     {Object.keys(draft.edits).length>0 && <details><summary>Изменения в черновике</summary>
       {Object.entries(draft.edits).map(([key,v])=><p key={key}>{v.insert && 'block_name' in v.insert ? 'Блок «'+readableName(v.insert.block_name,'Сеанс')+'»' : actionTitle(key)}
         {v.insert && !actions.some(a=>a.id===key) && slots.isSuccess && ' (недоступен)'}, начало {v.start_s} с, длительность {v.duration_s} с{v.locked && ', закреплено'}{' '}
@@ -355,10 +370,10 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     {plan.program_source && <p>Исходная программа — {readableName(plan.program_source,'программа опыта')}. Правка задаёт точное время заявки. Остальные заявки сохраняют начало, пока вы не разрешите их перенос.</p>}
     {editable && <><div className="calendar-controls"><label>Название плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
-      <button disabled={!canSave} onClick={() => void submit('save')}>Сохранить план</button>
-      <button disabled={!canSave || !canRun} onClick={() => void submit('check')}>{programEdit ? 'Пересобрать и проверить программу' : 'Проверить в очереди'}</button>
-      {!programEdit && <button disabled={!canSave || !canRun} onClick={() => void submit('evaluate')}
-        title="Проверить выбранные времена, повторить исполнение L3 и доступные измерения L4">Проверить и пересчитать</button>}</div>
+      <MenuButton icon={Save} label="Сохранить план" disabled={!canSave} onClick={() => void submit('save')}/>
+      <MenuButton icon={ListChecks} label={programEdit ? 'Пересобрать и проверить программу' : 'Проверить в очереди'} disabled={!canSave || !canRun} onClick={() => void submit('check')}/>
+      {!programEdit && <MenuButton icon={RefreshCw} label="Проверить и пересчитать" disabled={!canSave || !canRun} onClick={() => void submit('evaluate')}
+        title="Проверить выбранные времена, повторить исполнение L3 и доступные измерения L4"/>}</div>
       {!programEdit && plan.program_source && !scopes.length && <p>Для изменения программы выберите заявку, укажите её начало и примените правку к черновику.</p>}
       {!programEdit && !!scopes.length && <details><summary>Ремонт расписания</summary><div className="calendar-controls">
         {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
@@ -368,7 +383,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
         {scope !== 'global' && <label>Начало ремонта, с<input type="number" value={repairStart} onChange={e => setRepairStart(e.target.value)} /></label>}
         {(scope === 'local' || scope === 'window') && <label>Конец ремонта, с<input type="number" value={repairEnd} onChange={e => setRepairEnd(e.target.value)} /></label>}
         {scope==='local' && (action?.locked || draft.edits[id]?.locked) && <p>Выбранное действие закреплено. Для переноса соседей выберите «Свободные действия в окне».</p>}
-        <button disabled={!canSave || !canRun || scope==='local' && (!action || action.locked || draft.edits[id]?.locked)} onClick={() => void submit('repair')}>Ремонт в очереди</button></div></details>}
+        <MenuButton icon={Wrench} label="Ремонт в очереди" disabled={!canSave || !canRun || scope==='local' && (!action || action.locked || draft.edits[id]?.locked)} onClick={() => void submit('repair')}/></div></details>}
       {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущие данные ветви</button>}
       {draft.pending && <button disabled={busy} onClick={() => void submit(draft.pending!.mode)}>Повторить неподтверждённое действие</button>}</>}
     </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
@@ -402,15 +417,15 @@ export default function Calendar(props: Props) {
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
-      {jobs.hasNextPage && <button onClick={()=>void jobs.fetchNextPage()}>Ещё задания</button>}
+      {jobs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё задания" onClick={()=>void jobs.fetchNextPage()}/>}
       {job && state.data?.status==='COMPLETE' &&
-        <button onClick={()=>props.openResult(job)}>Открыть результат</button>}
+        <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={()=>props.openResult(job)}/>}
       {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Выход расписания<select aria-label="Выход расписания"
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
           {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
-      {outputs.hasNextPage && <button onClick={()=>void outputs.fetchNextPage()}>Ещё варианты</button>}</div>
+      {outputs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё варианты" onClick={()=>void outputs.fetchNextPage()}/>}</div>
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>readableName(k,'Оценка')+' '+v.toLocaleString('ru-RU',{maximumSignificantDigits:7})+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
     <label><input type="checkbox" checked={allBranches} onChange={event => setAllBranches(event.target.checked)} />
       Задания всех ветвей</label>

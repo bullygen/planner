@@ -2,7 +2,11 @@ import {useEffect, useRef, useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ApiError,request} from '../../api.ts';
 import {requestId} from '../../request-id.ts';
-import {inputFilename, runTitle, shownJson} from '../../presentation.ts';
+import {useLocalPython} from './local.ts';
+import Monitor from 'lucide-react/icons/monitor';
+import Server from 'lucide-react/icons/server';
+import Square from 'lucide-react/icons/square';
+import {downloadText, inputFilename, runTitle, shownJson} from '../../presentation.ts';
 import JobLog from '../../workflow/job-log.tsx';
 import type {Workspace} from '../browser-editor.tsx';
 import {analysis,datedTitle,type Input} from './analysis.ts';
@@ -26,14 +30,22 @@ export async function configuration(base:string,workspace:Workspace,path:string)
   throw Error('Проверьте '+path+'. Нужен объект JSON.');
 }
 
-export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refresh,lock}:{
-  base:string;workspace:Workspace;project:string;path:string;blocked:boolean;
+export function useRuns({base,workspace,project,path,source,blocked,chosen,bytes,refresh,lock}:{
+  base:string;workspace:Workspace;project:string;path:string;source?:string;blocked:boolean;
   chosen:Record<string,Input>;bytes:number;refresh:()=>Promise<void>;lock:(value:boolean)=>void;
 }){
-  const [pane,show]=useState<'result'|'jobs'|null>(null);
+  const [pane,show]=useState<'result'|'jobs'|'local'|null>(null);
+  const local=useLocalPython(base);
+  const last=local.last;
+  function preview(){
+    if(source===undefined || !path.endsWith('.py'))return;
+    show('local');
+    void local.run(path,source,chosen);
+  }
   const manifest=path==='script.json';
   const queries=useQueryClient();
   function update(){
+    local.clear();
     void queries.invalidateQueries({queryKey:['script-inputs',base]});
     void queries.invalidateQueries({queryKey:['script-files',project]});
     void queries.invalidateQueries({queryKey:['script-outputs',base]});
@@ -46,7 +58,7 @@ export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refres
   const state=useQuery({queryKey:['editor-job',base,id],enabled:!!id,queryFn:()=>request<Result>(base+'/jobs/'+id),
     refetchInterval:q=>terminal.has(q.state.data?.status??'')?false:800});
   const status=state.data?.status;
-  const report=useQuery({queryKey:['editor-result',base,id],enabled:status==='COMPLETE',
+  const report=useQuery({queryKey:['editor-result',base,id],enabled:pane==='result' && status==='COMPLETE',
     queryFn:()=>request<Result>(base+'/jobs/'+id+'?result=true')});
   useEffect(()=>{if(status==='COMPLETE'){update();void history.refetch();}},[id,status]);
   async function run(script:boolean) {
@@ -84,11 +96,14 @@ export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refres
   const problem=error||history.error?.message||state.error?.message||report.error?.message;
   const script=manifest||path.endsWith('.py');
   const current=history.data?.jobs.find(row=>row.id===id);
-  const toggle=(choice:'result'|'jobs')=>show(pane===choice?null:choice);
+  const toggle=(choice:'result'|'jobs'|'local')=>show(pane===choice?null:choice);
   const actions=<>
     <Tool icon={PanelsTopLeft} label="Запустить расчёт" disabled={blocked||!!pending.current||!workspace.graph_name} onClick={()=>void run(false)}/>
-    <Tool icon={Play} label={manifest?'Запустить по script.json':'Выполнить скрипт'} shortcut="Ctrl+Enter"
-      className="ide-icon run-script" disabled={blocked||!!pending.current||!script} onClick={()=>void run(true)}/>
+    <Tool icon={Server} label={manifest?'Запустить по script.json':'Выполнить скрипт на сервере'} shortcut="Ctrl+Shift+Enter"
+      disabled={blocked||!!pending.current||!script} onClick={()=>void run(true)}/>
+    {last?.running?<Tool icon={Square} label="Остановить локальный расчёт" onClick={local.stop}/>:
+      <Tool icon={Play} label="Выполнить в браузере" shortcut="Ctrl+Enter" className="ide-icon run-script"
+        disabled={!path.endsWith('.py')||source===undefined} onClick={preview}/>}
   </>;
   useEffect(()=>{
     function key(event:KeyboardEvent){
@@ -97,20 +112,34 @@ export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refres
       // CodeMirror maps Ctrl+Enter to inserting a line. Handle it before the editor.
       event.preventDefault();
       event.stopPropagation();
-      if(!blocked&&!pending.current)void run(true);
+      if(event.repeat)return;
+      if(!manifest&&!event.shiftKey)preview();
+      else if(!blocked&&!pending.current)void run(true);
     }
     window.addEventListener('keydown',key,true);
     return ()=>window.removeEventListener('keydown',key,true);
   });
   const panel=<section className={'ide-output'+(pane?' expanded':'')} aria-label="Результаты IDE">
     <div className="output-tabs">
+      <button aria-pressed={pane==='local'} onClick={()=>toggle('local')}><Monitor size={15}/>В браузере</button>
       <button aria-pressed={pane==='result'} onClick={()=>toggle('result')}><SquareTerminal size={15}/>Вывод</button>
       <button aria-pressed={pane==='jobs'} onClick={()=>toggle('jobs')}><ListOrdered size={15}/>Задания</button>
-      {status && <span className="job-state"><Activity size={14}/>{labels[status]??'В очереди'}</span>}
+      {pane!=='local' && status && <span className="job-state"><Activity size={14}/>{labels[status]??'В очереди'}</span>}
       <Tool icon={RotateCw} label="Обновить задания" onClick={()=>void history.refetch()}/>
       <Tool icon={pane?ChevronDown:ChevronUp} label={pane?'Свернуть вывод':'Развернуть вывод'} onClick={()=>show(pane?null:'result')}/>
     </div>
-    {pane && <div className="output-content">
+    {pane==='local' && <div className="output-content local-output">
+      {last?<><div className="output-heading">{inputFilename(last.path)}
+        {last.report && <button className="ide-icon" title="Скачать локальный отчёт" aria-label="Скачать локальный отчёт"
+          onClick={()=>downloadText('report.json',last.report!,'application/json')}><Download size={15}/></button>}
+      </div>
+      {last.error && <pre role="alert">{last.error}</pre>}
+      {last.output && <pre>{last.output}</pre>}
+      {last.preview && <pre>{last.preview}</pre>}
+      {!last.output&&!last.error&&!last.report && <p>Готово. Для вывода используйте print().</p>}</>:
+      <p>Откройте скрипт Python и нажмите Ctrl+Enter.</p>}
+    </div>}
+    {pane && pane!=='local' && <div className="output-content">
       {pending.current && <button onClick={()=>void run(false)}>Повторить отправку</button>}
       {problem && <p role="alert">{problem}</p>}
       {!id && !problem && <p>Здесь появятся результаты расчётов и скриптов.</p>}

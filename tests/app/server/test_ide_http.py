@@ -43,3 +43,13 @@ def test_workbench_styles_authorized_only_for_this_page(tmp_path, monkeypatch):
             assert "script-src 'self';" in policy and page.headers['cache-control'] == 'no-store'
             nonces.add(nonce)
         assert len(nonces) == 2
+
+
+def test_browser_python_cannot_connect_to_the_network_or_load_other_scripts(tmp_path):
+    with TestClient(create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])) as client:
+        response = client.get('/workbench/local-python.js')
+        assert response.status_code == 200
+        policy = response.headers['Content-Security-Policy']
+        assert "default-src 'none'" in policy and "connect-src 'none'" in policy
+        assert "worker-src 'none'" in policy and "script-src 'wasm-unsafe-eval';" in policy
+        assert "script-src 'self';" in client.get('/workbench/').headers['Content-Security-Policy']

@@ -1,3 +1,4 @@
+import {inspectMenu,captureMenu} from './menu-icons.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 import {readJson} from './browser-read.mjs';
 // Inspect the actual text and options shown in the selected scenario. Request values retain their identity.
@@ -5,10 +6,10 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
-const [id,root='http://127.0.0.1:8080']=process.argv.slice(2);
+const [id,root='http://127.0.0.1:8080',width='1600']=process.argv.slice(2);
 assert.match(id,/^S0[1-9]$/);
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:{width:1600,height:1000}});
+const page=await browser.newPage({viewport:{width:Number(width),height:width==='1366'?768:width==='1920'?1080:1000}});
 page.setDefaultTimeout(7500);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const tab=name=>page.getByRole('tab',{name,exact:true});
@@ -47,8 +48,13 @@ try {
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await btn('Зарегистрироваться').click();
   await expect(btn('Создать проект')).toBeVisible();
+  await inspectMenu(page,'.project-groups button',true);
+  await inspectMenu(page,'.project-home > button,.project-home > form button');
   await inspect('Проекты');
   await btn('Загрузить готовый сценарий').click();await inspect('Список опытов');
+  await expect(page.locator('.scenario-picker li')).toHaveCount(9);
+  await inspectMenu(page,'.scenario-picker button');
+  await captureMenu(page,'scenarios');
   const prepared=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+id+'\\.')}).click();
   const response=await prepared;assert.ok(response.ok(),await response.text());const scenario=await response.json();
@@ -59,6 +65,10 @@ try {
   for(const name of ['Новый граф','Создать копию графа','Сохранить граф'])await expect(btn(name)).toHaveCount(0);
   const world=page.locator('.world-canvas');
   await expect(world.locator('[data-id^="component:"]').first()).toBeVisible();
+  await inspectMenu(page,'.work-header > button,.work-header nav button,.project-switch button',true);
+  await inspectMenu(page,'nav.board-modes button',true);
+  if(id==='S02')expect(await page.locator('.project-switch strong').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await captureMenu(page,'world');
   await inspect('Мир');
   await tab('Объекты').click();await expect(btn('Создать мир')).toBeEnabled({timeout:18000});
   await inspect('Объекты мира');
@@ -116,6 +126,8 @@ try {
     }
   }
   await btn('Вычисления').click();await inspect('Вычисления');
+  await inspectMenu(page,'nav.board-modes button',true);
+  await captureMenu(page,'workflow');
   for(const name of ['Объекты','Запуск','Выполнение','Агент']){
     await tab(name).click();await inspect(name);
     if(name==='Агент'){
@@ -174,6 +186,7 @@ try {
   await expect(calendar).toBeVisible();
   await expect(page.locator('dialog:modal')).toHaveCount(0);
   await expect(btn('Расписание')).toHaveAttribute('aria-pressed','true');
+  await inspectMenu(page,'nav.board-modes button',true);
   await inspect('Расписание');
   await btn('Мир и модели').click();await expect(calendar).toBeHidden();
   await btn('Расписание').click();await expect(calendar).toBeVisible();
@@ -186,11 +199,15 @@ try {
   await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toBeVisible();
   await inspect('Объекты и методы текущего проекта');
   await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();await inspect('IDE');
+  await expect(page.locator('.hosted-ide .cm-content')).toBeVisible();
+  await inspectMenu(page,'.ide-commandbar [role=toolbar] :is(button,a)',true);
+  await captureMenu(page,'ide');
   await btn('Сменить проект').click();
   const project=page.locator('.project-list li[data-project-id="'+scenario.project_id+'"]');
   for(const name of ['История проекта','Участники и доступ','Входные файлы']){
     await project.getByRole('button',{name,exact:true}).click();
     await expect(btn('К проектам')).toBeVisible();
+    await inspectMenu(page,'.projects > header button');
     if(name==='Участники и доступ'){
       const chooser=page.locator('.project-members').getByRole('button',{name:/^Выбрать /}).first();
       await expect(chooser.or(page.getByText('Пользователей для добавления не найдено.',{exact:true}))).toBeVisible();

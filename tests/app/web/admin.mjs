@@ -1,3 +1,4 @@
+import {inspectMenu,captureMenu} from './menu-icons.mjs';
 // Use the private installed-wheel server fixture. Never change real accounts.
 import {spawn} from 'node:child_process';
 import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -21,6 +22,9 @@ try {
   const button=(page,name)=>page.getByRole('button',{name,exact:true});
   async function login(page,user,password){
     await page.goto(origin+'/workbench/');
+    await expect(button(page,'Войти')).toBeVisible();
+    await inspectMenu(page,'.login button');
+    if(page===admin)await captureMenu(page,'login');
     await page.getByLabel('Имя пользователя').fill(user);
     await page.getByLabel('Пароль',{exact:true}).fill(password);
     await button(page,'Войти').click();
@@ -28,6 +32,7 @@ try {
   }
   await login(admin,'route-owner','bounded-browser-route-password');
   await expect(button(admin,'Администрирование')).toBeVisible();
+  await inspectMenu(admin,'.projects > header > button',true);
   await button(admin,'Администрирование').click();
   await button(admin,'Добавить пользователя').click();
   const dialog=admin.getByRole('dialog');
@@ -58,15 +63,21 @@ try {
   await mutation(admin,branch,{revision:copy.revision,branch_id:'review'});
   await mutation(admin,branch+'/review/configure',{base_revision:copy.revision,
     entity:{type:'DataProduct',name:'receiver',format_id:'observation',data:{example:4}}});
+  await inspectMenu(member,'.project-list li[data-project-id] button',true);
+  await captureMenu(member,'projects');
   await button(member,'Создать мой вариант').click();
   await expect(button(member,'Конструктор')).toBeVisible();
   await expect(row).toContainText('Лунный эксперимент',{timeout:14000});
+  await inspectMenu(admin,'.admin nav button',true);
+  await inspectMenu(admin,'.admin .actions button');
+  await captureMenu(admin,'admin-users');
   await button(admin,'Проекты').click();
   await button(admin,'Контрольный эксперимент').click();
   const history=admin.getByLabel('Изменения проекта');
   await expect(history).toContainText('Создана копия проекта');
   await expect(history).toContainText('Изменены параметры');
   await expect(history).toContainText('route-owner');
+  await captureMenu(admin,'admin-projects');
   if (process.env.APS_SCREENSHOT) {
     await mkdir('build/screenshots',{recursive:true});
     await admin.screenshot({path:'build/screenshots/admin-projects-'+width+'.png'});

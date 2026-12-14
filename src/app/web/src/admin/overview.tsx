@@ -1,3 +1,13 @@
+import {MenuButton} from '../menu-button.tsx';
+import ChevronLeft from 'lucide-react/icons/chevron-left';
+import ChevronRight from 'lucide-react/icons/chevron-right';
+import Folders from 'lucide-react/icons/folders';
+import KeyRound from 'lucide-react/icons/key-round';
+import ListPlus from 'lucide-react/icons/list-plus';
+import Pencil from 'lucide-react/icons/pencil';
+import Trash2 from 'lucide-react/icons/trash-2';
+import UserPlus from 'lucide-react/icons/user-plus';
+import Users from 'lucide-react/icons/users';
 import {useState} from 'react';
 import {useQuery, useInfiniteQuery} from '@tanstack/react-query';
 import {flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel,
@@ -31,9 +41,9 @@ function Directory<T>({rows, columns, label}:{rows:T[];columns:ColumnDef<T>[];la
       <td key={cell.id}>{flexRender(cell.column.columnDef.cell,cell.getContext())}</td>)}</tr>)}</tbody></table>
     {!table.getRowModel().rows.length && <p>Нет записей на этой странице.</p>}
     {(table.getPageCount()>1||table.getCanPreviousPage())&& <footer>
-      <button disabled={!table.getCanPreviousPage()} onClick={()=>table.previousPage()}>Назад</button>
+      <MenuButton icon={ChevronLeft} label="Назад" disabled={!table.getCanPreviousPage()} onClick={()=>table.previousPage()}/>
       {table.getState().pagination.pageIndex+1} из {table.getPageCount()}
-      <button disabled={!table.getCanNextPage()} onClick={()=>table.nextPage()}>Далее</button>
+      <MenuButton icon={ChevronRight} label="Далее" disabled={!table.getCanNextPage()} onClick={()=>table.nextPage()}/>
     </footer>}
   </section>;
 }
@@ -48,7 +58,7 @@ function Changes({project,author}:{project:Project;author:(id:string)=>string}) 
     {history.error&&<p role="alert">{history.error.message}</p>}
     <ol>{history.data?.pages.flat().map((entry,index)=><li key={index}><small>{when(entry.created)}</small>
       <strong>{author(entry.author)}</strong> · {entry.action}</li>)}</ol>
-    {history.hasNextPage&&<button disabled={history.isFetching} onClick={()=>void history.fetchNextPage()}>Показать ещё</button>}
+    {history.hasNextPage&&<MenuButton icon={ListPlus} label="Показать ещё" disabled={history.isFetching} onClick={()=>void history.fetchNextPage()}/>}
   </section>;
 }
 
@@ -78,10 +88,10 @@ export default function Administration({me}:{me:string}) {
       <div>Независимые копии<strong>{projects.filter(p=>p.source_project).length}</strong></div>
     </div>
     <nav aria-label="Кабинет администратора">
-      <button aria-pressed={tab==='accounts'} onClick={()=>setTab('accounts')}>Пользователи</button>
-      <button aria-pressed={tab==='projects'} onClick={()=>setTab('projects')}>Проекты</button>
+      <MenuButton icon={Users} label="Пользователи" aria-pressed={tab==='accounts'} onClick={()=>setTab('accounts')}/>
+      <MenuButton icon={Folders} label="Проекты" aria-pressed={tab==='projects'} onClick={()=>setTab('projects')}/>
       {tab==='accounts' && <><label><input type="checkbox" checked={online} onChange={e=>setOnline(e.target.checked)}/>Только вошедшие</label>
-        <button className="primary" onClick={()=>setAction({mode:'create'})}>Добавить пользователя</button></>}
+        <MenuButton icon={UserPlus} label="Добавить пользователя" className="primary" onClick={()=>setAction({mode:'create'})}/></>}
     </nav>
     {overview.error&& <p role="alert">Не удалось обновить данные. {overview.error.message}</p>}
     {tab==='accounts'?<>
@@ -93,9 +103,9 @@ export default function Administration({me}:{me:string}) {
           {header:'Открытые проекты',accessorFn:u=>u.open_projects.map(title).join(' '),cell:({row:{original:u}})=>u.open_projects.length?u.open_projects.map(link):'Нет'},
           {header:'Действия',cell:({row:{original:u}})=>
             u.user_id===me?<small>Свой пароль можно сменить в шапке.</small>:<div className="actions">
-              <button onClick={()=>setAction({mode:'rename',user:u})}>Переименовать</button>
-              <button onClick={()=>setAction({mode:'reset',user:u})}>Сбросить пароль</button>
-              <button onClick={()=>setAction({mode:'delete',user:u})}>Удалить</button></div>}
+              <MenuButton icon={Pencil} label="Переименовать" compact onClick={()=>setAction({mode:'rename',user:u})}/>
+              <MenuButton icon={KeyRound} label="Сбросить пароль" compact onClick={()=>setAction({mode:'reset',user:u})}/>
+              <MenuButton icon={Trash2} label="Удалить" compact onClick={()=>setAction({mode:'delete',user:u})}/></div>}
         ]}/>
       <small>Учитываются действующие сеансы. После закрытия вкладки отметка проекта исчезает в течение 90 секунд.</small>
     </>:<div className="project-audit">

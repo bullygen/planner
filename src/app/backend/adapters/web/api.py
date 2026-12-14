@@ -180,6 +180,13 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                                  "Referrer-Policy": "same-origin",
                                  "Cache-Control": "private, max-age=31536000, immutable" if immutable_asset else "no-store",
                                  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'" + editor_styles + "; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+        if request.url.path in ('/workbench/pyodide.asm.wasm', '/workbench/python_stdlib.zip',
+                                '/workbench/pyodide-lock.json', '/workbench/numpy.whl', '/workbench/local-python.js'):
+            response.headers["Cache-Control"] = "private, no-cache"
+        if request.url.path == '/workbench/local-python.js':
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; "
+                "worker-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         return response
 
     def authorize(request, role="viewer", *, mutation=False, capability=None):

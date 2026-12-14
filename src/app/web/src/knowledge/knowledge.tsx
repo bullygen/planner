@@ -1,3 +1,14 @@
+import FolderOpen from 'lucide-react/icons/folder-open';
+import FilePlus from 'lucide-react/icons/file-plus';
+import Pencil from 'lucide-react/icons/pencil';
+import Save from 'lucide-react/icons/save';
+import Plus from 'lucide-react/icons/plus';
+import Boxes from 'lucide-react/icons/boxes';
+import Clock from 'lucide-react/icons/clock';
+import ListChecks from 'lucide-react/icons/list-checks';
+import Database from 'lucide-react/icons/database';
+import ChartLine from 'lucide-react/icons/chart-line';
+import GraduationCap from 'lucide-react/icons/graduation-cap';
 import { requestId } from '../request-id.ts';
 import {readableName, shownJson} from '../presentation.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +42,7 @@ type Pending = { path: string; body: SaveBody; key: string };
 type Draft = { path: string; markdown: string; baseCommit: string | null; subject: string; pending?: Pending | null };
 
 const groups = ['Объекты и приборы', 'Действия и время', 'Условия и ограничения', 'Данные и доставка', 'Научные оценки', 'Поиск и обучение'];
+const groupIcons = [Boxes, Clock, ListChecks, Database, ChartLine, GraduationCap];
 const roleGroups: Record<string, string> = { inspection: groups[0], configuration: groups[0], simulation: groups[1],
   scheduling: groups[1], constraints: groups[2], project: groups[3], export: groups[3], science: groups[4],
   observation: groups[4], optimization: groups[5], training: groups[5] };
@@ -181,25 +193,28 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
   }
   return <main className="knowledge">
     <aside className="knowledge-navigation"><h2>Документация</h2>
-      <button aria-pressed={contextOpen && !reference} onClick={() => { view.current++; onCloseTarget(); setContextOpen(true); setReference(null); }}>Текущий проект</button>
+      <button title="Текущий проект" aria-pressed={contextOpen && !reference} onClick={() => { view.current++; onCloseTarget(); setContextOpen(true); setReference(null); }}><FolderOpen aria-hidden="true"/>Текущий проект</button>
       <label>Поиск по справке<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-      <ReferenceNavigation project={project} query={docSearch} onSelect={target => { view.current++; onCloseTarget(); setReference(target); }} />
-      <div className="knowledge-groups">{groups.map(name => <button key={name} aria-pressed={group === name}
-        onClick={() => setGroup(current => current === name ? null : name)}>{name}</button>)}</div>
+      <ReferenceNavigation project={project} query={docSearch} current={reference?.id} onSelect={target => { view.current++; onCloseTarget(); setContextOpen(false); setReference(target); }} />
+      <h3>Операции</h3>
+      <div className="knowledge-groups">{groups.map((name,i) => {
+        const Icon=groupIcons[i];
+        return <button key={name} title={name} aria-pressed={group === name}
+          onClick={() => setGroup(current => current === name ? null : name)}><Icon aria-hidden="true"/>{name}</button>;
+      })}</div>
       {(group || search) && <ul>{matches.map(item => <li key={item.id}><button disabled={editing || busy} onClick={() => { view.current++; onCloseTarget(); setContextOpen(false); setReference(null); setSubject(item.id); setArticle(null); }}>
         {readableName(item.id,'Операция')}</button></li>)}</ul>}
       <h3>Статьи проекта</h3><small>Общие для ветвей этого проекта</small>
       {!fullRead && <p>Для общих статей нужно чтение всего проекта.</p>}
       {index.error && <p role="alert">{String(index.error)}</p>}
       <ul>{readable && index.data?.pages.map(name => <li key={name}><button disabled={editing || busy} onClick={() => void open(name)}>{name}</button></li>)}</ul>
-      <button disabled={!writable || editing || busy} onClick={() => edit(true)}>Новая статья</button>
+      <button disabled={!writable || editing || busy} onClick={() => edit(true)} title="Новая статья"><FilePlus aria-hidden="true"/>Новая статья</button>
       <p role="status">{readable && (syncNames[index.data?.sync_status ?? ''] ?? 'Проверка состояния Git…')}</p>
       {readable && index.data?.remote && <small>Ветка: {index.data.remote.branch}</small>}
     </aside>
     <section className="knowledge-article" data-commit={article?.commit} hidden={!!target || reference !== null || contextOpen || (!readable && (!!article || editing))}>
       <h1>{editing ? 'Редактирование статьи' : article?.path ?? readableName(contract?.id, 'От описания к действию')}</h1>
-      {!article && !contract && !editing && <p>Выберите предметную группу или найдите операцию. Контракт берётся из установленного окружения;
-        статьи проекта объясняют его применение и сохраняют авторские уточнения.</p>}
+      {!article && !contract && !editing && <p>Откройте папку слева и выберите страницу. Для поиска по операциям выберите группу или введите запрос. Собственные инструкции можно сохранить в статьях проекта.</p>}
       {message && <p role="status">{message}</p>}
       {editing && readable ? <>
         <label>Путь статьи<input value={path} onChange={event => setPath(event.target.value)} disabled={!!article} /></label>
@@ -217,12 +232,12 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           <button onClick={() => { setBaseCommit(conflict.current_commit); setConflict(null); pending.current = null;
             setMessage('Исходный текст обновлён. Проверьте итоговый текст и сохраните его.'); }}>Взять за основу текущий текст</button>
         </section>}
-        <button disabled={busy || !!conflict || !writable} onClick={() => void save()}>{pending.current && !busy ? 'Повторить отправку статьи' : 'Сохранить статью'}</button>
+        <button disabled={busy || !!conflict || !writable} className="doc-action" title="Сохранить статью" onClick={() => void save()}><Save aria-hidden="true"/>{pending.current && !busy ? 'Повторить отправку статьи' : 'Сохранить статью'}</button>
       </> : readable && article && <>
         {article.review_required && <p role="alert">Контракт изменился. Проверьте описание.</p>}
         <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
           rehypePlugins={[[rehypeKatex, { output: 'mathml' }]]}>{article.markdown}</Markdown></div>
-        <button disabled={!writable || busy} onClick={() => edit(false)}>Редактировать статью</button>
+        <button disabled={!writable || busy} onClick={() => edit(false)} className="doc-action" title="Редактировать статью"><Pencil aria-hidden="true"/>Редактировать статью</button>
         <ArticleHistory key={article.path} project={project} path={article.path} head={article.commit} canEdit={writable && !busy}
           onRestore={(previous, anchor) => {
             view.current++; setPath(previous.path); setSubject(previous.subject?.id ?? ''); setMarkdown(previous.markdown);
@@ -235,7 +250,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           <dt>Входы</dt><dd>{contract.input_types.join(', ')}</dd><dt>Результаты</dt><dd>{contract.result_types.join(', ')}</dd></dl>
         <p>Контракт установлен. Научная проверка и готовность входных данных здесь не подтверждаются.</p>
         <details><summary>Параметры из контракта</summary><pre>{shownJson(contract.parameters_schema)}</pre></details>
-        <button onClick={() => onAdd(contract.id)}>Добавить в вычисления</button>
+        <button onClick={() => onAdd(contract.id)} className="doc-action" title="Добавить в вычисления"><Plus aria-hidden="true"/>Добавить в вычисления</button>
       </section>}
     </section>
     {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Статья на момент запуска">

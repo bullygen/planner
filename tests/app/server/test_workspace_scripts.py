@@ -143,3 +143,30 @@ def test_script_pins_named_inputs_before_submit_and_keeps_old_bytes(rig):
     for key, expected in [('before', data), ('after', data + b'new')]:
         ref = ArtifactRef.from_dict(items[key]['data']['inputs'][name])
         assert service.store.read_artifact(project, ref) == expected
+
+
+def test_local_input_is_private_revision_bound_and_never_accepts_raw_artifacts(rig):
+    from aps_app.projects.inputs.uploads import InputUpload
+    import base64
+
+    service, workspaces, project, workspace, config = rig
+    service.set_member(project, 'owner', 'other', role='editor')
+    file = InputUpload(service, project, 'owner', None, 3, 'application/octet-stream', 'table.csv')
+    try:
+        file.begin()
+        file.write(b'1,2')
+        selected = dict(filename='table.csv', sha256=file.finish()['sha256'])
+    finally:
+        file.close()
+
+    def read(source, user='owner'):
+        return workspaces.local_inputs(project, user, workspace['id'], inputs={'raw': source}, results={})
+
+    assert base64.b64decode(read(selected)['raw']['bytes']) == b'1,2'
+    with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
+        read(selected, 'other')
+    with pytest.raises(PlannerError, match='SCRIPT_INPUT_FORBIDDEN'):
+        read(config['inputs']['input'])
+    with pytest.raises(PlannerError, match='REVISION_CONFLICT'):
+        read(dict(selected, sha256='0'*64))
+    assert workspaces.read(project, 'owner', workspace['id'])['version'] == workspace['version']

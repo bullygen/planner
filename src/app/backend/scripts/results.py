@@ -1,5 +1,6 @@
 """Resolve named analysis inputs from project revisions and published jobs."""
 
+import base64
 import re
 from itertools import islice
 
@@ -77,7 +78,7 @@ def _payloads(value):
             yield from _payloads(child)
 
 
-def freeze_result(store, project, publications, result, operation, *, step, variant):
+def freeze_result(store, project, publications, result, operation, *, step, variant, inline=False):
     """Publish only the selected value and the external fields needed to read it."""
     script = operation == 'run_script' and getattr(result, 'format_id', None) == RESULT
     owner, value = recorded_output(project, publications, result, operation=operation, step=None if script else step)
@@ -94,11 +95,14 @@ def freeze_result(store, project, publications, result, operation, *, step, vari
         return result.artifacts[step], origin
     elif hasattr(value, 'to_dict'):
         value = value.to_dict()
-    return _freeze(store, project.name, value, origin)
+    return _freeze(store, project.name, value, origin, inline)
 
 
-def _freeze(store, project, value, origin):
+def _freeze(store, project, value, origin, inline):
     origin['payloads'] = [ref.to_dict() for ref in artifact_references(list(_payloads(value)))]
+    if inline:
+        # Browser reads must not leave new artifacts in project storage.
+        return json_bytes(value), origin
     for ref in origin['payloads']:
         store.artifact_path(project, reference(ref))
     return store.put_artifact(project, json_bytes(value), role='analysis-input'), origin
@@ -161,12 +165,14 @@ def file_selection(value):
         return value['filename'], value['sha256']
 
 
-def resolve(projects, project, selected, inputs, base_revision):
+def resolve(projects, project, selected, inputs, base_revision, *, inline=False):
     if (not isinstance(inputs, dict) or not isinstance(selected, dict) or len(inputs)+len(selected)>64
             or inputs.keys() & selected.keys()):
         raise PlannerError('SCRIPT_INPUT_INVALID', 'Задайте до 64 разных имён файлов и результатов')
     refs, origins = {}, {}
     named = {k: item for k, v in inputs.items() if (item := file_selection(v))}
+    if inline and len(named) != len(inputs):
+        raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Выберите файл по имени в проекте')
     with projects.database.transaction() as connection:
         if named:
             from aps_app.projects.inputs.uploads import registered_files
@@ -189,13 +195,35 @@ def resolve(projects, project, selected, inputs, base_revision):
                 key = spec['manual_schedule']
                 if spec['revision'] != base_revision or not isinstance(key, str) or key not in manual:
                     raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Заново выберите правку расписания из текущей ветви')
-                refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key].to_dict()}, spec.copy())
+                refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key].to_dict()}, spec.copy(), inline)
                 continue
             if (set(spec) - {'job_id', 'revision', 'step', 'variant'}
                     or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))
                     or any(spec.get(key) is not None and not isinstance(spec[key], str) for key in ('step', 'variant'))):
                 raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')
             args = _output(projects, project, connection, spec['job_id'], spec['revision'])
-            refs[name], origin = freeze_result(projects.store, *args, step=spec.get('step'), variant=spec.get('variant'))
+            refs[name], origin = freeze_result(projects.store, *args, step=spec.get('step'), variant=spec.get('variant'), inline=inline)
             origins[name] = {**spec, **origin}
     return {**inputs, **refs}, origins
+
+
+def browser_inputs(projects, project, revision, inputs, results):
+    """Only send the chosen published bytes. No code, jobs or revision changes."""
+    refs, origins = resolve(projects, project, results, inputs, revision, inline=True)
+    remaining = 16 * 1024**2
+
+    def encode(ref):
+        nonlocal remaining
+        remaining -= len(ref) if isinstance(ref, bytes) else ref.size_bytes
+        if remaining < 0:
+            raise PlannerError('SCRIPT_INPUT_INVALID', 'Для данных свыше 16 МиБ запустите скрипт на сервере')
+        data = ref if isinstance(ref, bytes) else projects.store.read_artifact(project, ref)
+        return base64.b64encode(data).decode('ascii')
+
+    response = {}
+    for key, item in refs.items():
+        ref = reference(item) if isinstance(item, dict) else item
+        response[key] = dict(bytes=encode(ref),
+            result=key in origins and (isinstance(ref, bytes) or ref.media_type == 'application/json'),
+            payloads={r['sha256']: encode(reference(r)) for r in origins.get(key, {}).get('payloads', [])})
+    return response

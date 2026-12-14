@@ -1,3 +1,8 @@
+import {MenuButton} from '../menu-button.tsx';
+import ChartLine from 'lucide-react/icons/chart-line';
+import ListFilter from 'lucide-react/icons/list-filter';
+import PanelsTopLeft from 'lucide-react/icons/panels-top-left';
+import Rows3 from 'lucide-react/icons/rows-3';
 import {dragInterval,calendarLanes, activityStyle, basisLabels, type LaneAction, type PickedActivity, type DriveInterval} from './calendar-lanes.ts';
 import {calendarClock} from './calendar-clock.ts';
 import {slotTime, type Member} from './calendar-draft.ts';
@@ -404,7 +409,7 @@ function Figure({props,curves,toolbar,children}:{props:Props;curves:Curve[];tool
       event.preventDefault();
     }}/><div ref={toolsRef} className={'below-schedule'+(curves.length?' between-tracks':'')}>
       <div className="calendar-data-controls">
-        <button aria-expanded={pickingLanes} onClick={()=>setPickingLanes(!pickingLanes)}>Дорожки</button>
+        <MenuButton icon={Rows3} label="Дорожки" aria-expanded={pickingLanes} onClick={()=>setPickingLanes(!pickingLanes)}/>
         {toolbar}
       </div>
       {pickingLanes && <LanePicker choices={scene.choices} hidden={hidden} change={next=>{
@@ -475,9 +480,9 @@ export default function CalendarFigure(props:Props){
     .filter(x=>selected.includes(x.id) && (x.id!==networkPanel||props.networkAvailable));
   const toggle=(id:string)=>setOpened(old=>old.includes(id)?old.filter(v=>v!==id):[...old,id]);
   const toolbar=<>
-    <button aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}>Выбрать данные</button>
-    {plotCount>0 && <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>Графики ({plotCount})</button>}
-    {panels.map(x=><button key={x.id} aria-expanded={opened.includes(x.id)} onClick={()=>toggle(x.id)}>{x.name}</button>)}
+    <MenuButton icon={ListFilter} label="Выбрать данные" aria-expanded={choosing} onClick={()=>setChoosing(!choosing)}/>
+    {plotCount>0 && <MenuButton icon={ChartLine} label={'Графики ('+plotCount+')'} aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}/>}
+    {panels.map(x=><MenuButton icon={PanelsTopLeft} label={x.name} key={x.id} aria-expanded={opened.includes(x.id)} onClick={()=>toggle(x.id)}/>)}
   </>;
   return <section aria-label="Интерактивное расписание">
     <Figure props={props} curves={curves} toolbar={toolbar}>

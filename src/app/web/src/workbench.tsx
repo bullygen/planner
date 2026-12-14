@@ -1,3 +1,13 @@
+import {MenuButton} from './menu-button.tsx';
+import CalendarDays from 'lucide-react/icons/calendar-days';
+import Earth from 'lucide-react/icons/earth';
+import FileCode from 'lucide-react/icons/file-code';
+import ListChecks from 'lucide-react/icons/list-checks';
+import Network from 'lucide-react/icons/network';
+import Orbit from 'lucide-react/icons/orbit';
+import PanelsTopLeft from 'lucide-react/icons/panels-top-left';
+import Play from 'lucide-react/icons/play';
+import Save from 'lucide-react/icons/save';
 import {FolderOpen, BookOpen, Workflow, CodeXml, GitBranch} from './workspace/editor/icons.ts';
 import { requestId } from './request-id.ts';
 import GraphSource from './workflow/graph-source.tsx';
@@ -1036,7 +1046,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
           schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
           onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className={'workbench-shell'+(space==='code'?' ide-workbench':'')}>
-    <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack} title="Сменить проект" aria-label="Сменить проект"><FolderOpen size={17}/></button></div>
+    <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack} title="Сменить проект" aria-label="Сменить проект"><FolderOpen size={17} aria-hidden="true"/></button></div>
       <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')} title="Документация"><BookOpen size={16} aria-hidden="true"/>Документация</button>
         <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')} title="Конструктор"><Workflow size={16} aria-hidden="true"/>Конструктор</button>
         <button aria-pressed={space === 'code'} onClick={() => setSpace('code')} title="IDE"><CodeXml size={16} aria-hidden="true"/>IDE</button></nav><span className="branch-title"><GitBranch size={15}/>{branchName}</span>
@@ -1046,7 +1056,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
 
       {space === 'constructor' && <>
       <ScenarioPicker onOpen={onOpenScenario} />
-      <button disabled={!!peer || !canRun || busy || !saved || !!unassigned.length || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}>Запустить</button>
+      <MenuButton icon={Play} label="Запустить" className="run-project" disabled={!!peer || !canRun || busy || !saved || !!unassigned.length || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}/>
       </>}
     </header>
     <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Документация проекта' : space === 'code' ? 'IDE проекта' : 'Конструктор проекта')}
@@ -1057,8 +1067,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
       {branch.protected && <strong> Исходная ветвь защищена. Создайте свой вариант в списке проектов.</strong>}
     </div>
     {space==='constructor' && (privateView.view || privateView.message) && <div className="live-preview-controls">
-      {privateView.view && <><button aria-pressed={!!peer} onClick={()=>setPreviewMode('editor')}>Предпросмотр из IDE</button>
-        <button aria-pressed={!peer} onClick={()=>setPreviewMode('mine')}>Моя доска</button></>}
+      {privateView.view && <><MenuButton icon={CodeXml} label="Предпросмотр из IDE" aria-pressed={!!peer} onClick={()=>setPreviewMode('editor')}/>
+        <MenuButton icon={PanelsTopLeft} label="Моя доска" aria-pressed={!peer} onClick={()=>setPreviewMode('mine')}/></>}
       {privateView.message && <span role="status">{privateView.message}</span>}
     </div>}
     {space==='constructor' && boardMode==='world' && worldIssues.length > 0 &&
@@ -1070,21 +1080,21 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
       {graphDrafts.map((value, index) => <button key={value.key} disabled={busy} onClick={() => restoreGraph(value)}>Вернуть черновик {index + 1}</button>)}
     </details>}
     {space === 'constructor' && <>
-      <nav className="board-modes" aria-label="Режим доски"><button aria-pressed={boardMode === 'world'} onClick={() => setBoardMode('world')}>Мир и модели</button>
-        <button aria-pressed={boardMode === 'pipeline'} onClick={() => setBoardMode('pipeline')}>Вычисления</button>
+      <nav className="board-modes" aria-label="Режим доски"><MenuButton icon={Earth} label="Мир и модели" aria-pressed={boardMode === 'world'} onClick={() => setBoardMode('world')}/>
+        <MenuButton icon={Network} label="Вычисления" aria-pressed={boardMode === 'pipeline'} onClick={() => setBoardMode('pipeline')}/>
         {(boardMode === 'pipeline' || boardMode === 'world' && world) && branch.access.read_paths.includes('') &&
-          <button aria-pressed={showCode} onClick={()=>setShowCode(!showCode)}>{boardMode === 'world' ? 'Python мира' : 'Python вычислений'}</button>}
+          <MenuButton icon={FileCode} label={boardMode === 'world' ? 'Python мира' : 'Python вычислений'} aria-pressed={showCode} onClick={()=>setShowCode(!showCode)}/>}
         {boardMode === 'pipeline' && <>
-          <button disabled={!canEdit || !dirty || busy || usesDraftWorld || !!unassigned.length || !Object.keys(pipeline.steps).length}
-            onClick={() => void saveGraph()}>Сохранить вычисления</button>
+          <MenuButton icon={Save} label="Сохранить вычисления" disabled={!canEdit || !dirty || busy || usesDraftWorld || !!unassigned.length || !Object.keys(pipeline.steps).length}
+            onClick={() => void saveGraph()}/>
           {!!unassigned.length && <small>Назначьте объекты всем входам.</small>}
           {usesDraftWorld && <small>Заполните и сохраните мир, чтобы сохранить вычисления.</small>}
         </>}
         {branch.access.read_paths.includes('') && (['calendar','spatial'] as const).map(mode=>
-          <button key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}>{boardTitles[mode]}</button>)}
+          <MenuButton icon={mode==='calendar'?CalendarDays:Orbit} label={boardTitles[mode]} key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}/>)}
         {boardMode === 'world' && shownWorld && <><span>{labelFor(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
-          <button onClick={worldActions.openGoals}>Программа действий</button>
-          <button disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}>Сохранить мир</button></>}
+          <MenuButton icon={ListChecks} label="Программа действий" onClick={worldActions.openGoals}/>
+          <MenuButton icon={Save} label="Сохранить мир" disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}/></>}
       </nav>
       {goalsOpen && shownWorld && boardMode==='world' &&
         <GoalsTable entity={shownWorld} actions={worldActions} close={()=>setGoalsOpen(false)}/>}

@@ -31,3 +31,5 @@ src/app/web/dist
 src/app/web/generated
 src/app/backend/web_assets
 src/app/backend/reference_data
+docs/personal
+docs/agents

@@ -111,6 +111,10 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     data = root / 'data'
     data.mkdir()
     (data / 'saved-project').write_text('keep')
+    private = ('personal', 'agents', 'app/sources/project', 'planner/sources/articles')
+    for folder in private:
+        (root / 'docs' / folder).mkdir(parents=True)
+        (root / 'docs' / folder / 'private.md').write_text('local only')
     receipt = installer.install(state, data, soap=soap, build_jobs=3, science=False)
     active = (state / 'active').resolve()
     assert active != old and old.is_dir() and (data / 'saved-project').read_text() == 'keep'
@@ -118,6 +122,7 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     assert receipt['data_root'] == str(data) and receipt['soap'] == soap
     assert receipt['documentation'] == {'format': 'markdown', 'path': str(active / 'docs')}
     assert (active / 'docs/README.md').read_text() == '# Руководство\n'
+    assert all(not (active / 'docs' / folder).exists() for folder in private)
     for book in ('planner', 'app'):
         assert (active / 'docs' / book / 'README.md').read_text() == '# ' + book + '\n'
     args = [c[0] for c in calls]
@@ -510,6 +515,9 @@ def test_ppwms_default_prepares_verified_inputs_and_certifies_runtime(fake_build
     assert args[inputs][1:] == ['-I', 'deploy/container/container_inputs.py', str(data)]
     assert next(i for i, cmd in enumerate(args) if 'ariadna-wheel' in cmd) < inputs
     assert inputs < next(i for i, cmd in enumerate(args) if 'soap' in cmd)
+    training = str(root / 'external/dependency_manifests/requirements-training-cpu.lock')
+    assert any('install' in cmd and training in cmd for cmd in args[:inputs])
+    assert any('DecisionTransformerModel' in cmd[-1] and 'import torch' in cmd[-1] for cmd in args[:inputs])
 
 
 def test_failed_science_inputs_leave_existing_install_and_database_intact(fake_build):
@@ -591,3 +599,43 @@ def test_docker_and_podman_share_image_context():
     assert 'APS_SCRIPT_EXECUTOR=sandbox' not in science
     assert 'APS_SCRIPT_EXECUTOR=sandbox' in connected
     assert 'code-server' not in runtime and 'AS workspace' not in runtime
+
+
+def test_ppwms_verifies_each_scenario_and_deduplicates_shared_inputs(tmp_path, monkeypatch):
+    from aps_app.projects.inputs import scenarios
+    from soap_adapter import payload
+    from types import SimpleNamespace
+    inputs = load('container_inputs')
+    expected = {'size_bytes': 3, 'sha256': hashlib.sha256(b'abc').hexdigest()}
+    seen = []
+    calls = []
+
+    def snapshot(key):
+        seen.append(key)
+        return key, {'files': {'ephemeris': expected}, 'id': key}, {}
+
+    def files(data, entry):
+        rows = [(data / 'table.cat', SimpleNamespace(to_dict=lambda: expected))]
+        if entry['id'] == 'S09':
+            rows.append((data / 'extra.cat', SimpleNamespace(to_dict=lambda: expected)))
+        return rows
+
+    monkeypatch.setattr(scenarios, 'load', snapshot)
+    monkeypatch.setattr(scenarios, 'input_files', files)
+    monkeypatch.setattr(payload, 'DEFAULT_INPUT_FILES', {})
+    monkeypatch.setattr(inputs, 'ensure', lambda path, *_: calls.append(path.name))
+    verify = inputs.verify
+    def checking(path, ref):
+        calls.append(path.name)
+        verify(path, ref)
+
+    monkeypatch.setattr(inputs, 'verify', checking)
+    (tmp_path / 'table.cat').write_bytes(b'abc')
+    with pytest.raises((RuntimeError, FileNotFoundError), match='extra.cat'):
+        inputs.install_inputs(tmp_path)
+    assert set(seen) == set(scenarios.SCENARIOS)
+    assert calls == [inputs.EPHEMERIS, 'table.cat', 'extra.cat']
+    (tmp_path / 'extra.cat').write_bytes(b'abc')
+    calls.clear()
+    inputs.install_inputs(tmp_path)
+    assert calls == [inputs.EPHEMERIS, 'table.cat', 'extra.cat']

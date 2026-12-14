@@ -1,3 +1,6 @@
+import {MenuButton} from '../menu-button.tsx';
+import Orbit from 'lucide-react/icons/orbit';
+import Scan from 'lucide-react/icons/scan';
 import {useEffect,useRef,useState} from 'react';
 import {distinctTitles,readableName} from '../presentation.ts';
 import type * as Cesium from 'cesium';
@@ -81,7 +84,7 @@ export default function OrbitView({tracks,time,onTime,trackId,onTrack}:{tracks:T
     <h4>Орбита аппарата</h4><div className="orbit-globe" ref={host} data-ready={ready}/>
     {error&&<p role="alert">{error}</p>}
     {track&&<>{tracks.length>1&&<label>Траектория<select value={track.output} onChange={e=>onTrack(e.target.value)}>{names.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>}
-      <div className="calendar-data-controls"><button onClick={()=>frame(true)}>Земля и траектория</button><button onClick={()=>frame(false)}>Выделенный участок</button></div>
+      <div className="calendar-data-controls"><MenuButton icon={Orbit} label="Земля и траектория" onClick={()=>frame(true)}/><MenuButton icon={Scan} label="Выделенный участок" onClick={()=>frame(false)}/></div>
       <p>{names.find(n=>n.id===track.output)?.title}, {track.source_frame} ({track.source_unit}), пересчёт в {track.frame} (м). Эпоха {track.epoch_utc}.</p>
       {track.direction_itrs&&<small>Стрелка показывает направление телескопа в выбранном отсчёте. Длина условная.</small>}
       {track.recorded_links.length>0&&<p>Связь со станциями — {track.recorded_links.map(l=>readableName(l.station,'Станция')).join(', ')}</p>}

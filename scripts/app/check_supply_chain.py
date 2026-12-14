@@ -88,13 +88,19 @@ def main():
             *[name for name in archive.namelist() if "/third_party/" in name],
         ]
         shipped = json.loads(archive.read(inventory))["packages"]
+        numpy = json.loads((ROOT / "src/app/web/toolchain.json").read_bytes())["numpy"]
+        assert hashlib.sha256(archive.read("aps_app/web_assets/numpy.whl")).hexdigest() == numpy["sha256"]
+        assert any(item["name"] == "numpy" for item in shipped)
         assert shipped and archive.read(notices[1])
         receipts = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in notices}
     lock = json.loads((ROOT / "src/app/web/package-lock.json").read_bytes())
     web = []
     checksums = {(v.get("integrity"), v.get("version")) for v in lock["packages"].values()}
     for item in shipped:
-        assert item["integrity"] and (item["integrity"], item["version"]) in checksums, item["name"]
+        if item["name"] == "numpy":
+            assert item["integrity"] == "sha256-" + numpy["sha256"] and item["version"] == numpy["version"]
+        else:
+            assert item["integrity"] and (item["integrity"], item["version"]) in checksums, item["name"]
         if not item["development"]:
             web.append(
                 {key: item[key] for key in ("name", "version", "license", "selected_license", "integrity")}

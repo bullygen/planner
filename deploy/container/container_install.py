@@ -135,9 +135,16 @@ def install(state, data, *, soap=True, build_jobs=2, science=True):
         plugin_wheel = build_provider_wheel(plugin, 'asc_aps_decision_transformer')
         run(python, '-m', 'pip', 'install', '-r', plugin / 'requirements-extra.lock', plugin_wheel)
         run(python, '-I', '-c', 'import ariadna, ariadna_data, aps_decision_transformer; '
-            'from transformers import DecisionTransformerModel')
+            'import torch, numpy; from transformers import DecisionTransformerModel; '
+            'torch.from_numpy(numpy.empty(0))')
     run(python, '-m', 'pip', 'check')
-    shutil.copytree(REPOSITORY / 'docs', release / 'docs')
+    # Keep local material out of the installation even in checkouts made before docs/personal.
+    def private_notes(folder, names):
+        if Path(folder).name == 'sources':
+            return {'project', 'articles'}
+        return {'personal', 'agents'}
+
+    shutil.copytree(REPOSITORY / 'docs', release / 'docs', ignore=private_notes)
     check_revision = ['--expected-planner-revision', revision] if science else []
     runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', *check_revision, capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:

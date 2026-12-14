@@ -57,7 +57,25 @@ try {
       await follow('Соберите мир и подключите модели');
       await expect(reader.locator('> .subtle')).toHaveText('docs/app/guide/experiment.md');
     }
+    const tree = page.getByRole('navigation', { name: 'Файлы документации' });
+    await expect(tree).toBeVisible();
+    const publicFiles = (await Array.fromAsync(glob('docs/**/*.md'))).filter(name =>
+      !name.includes('/agents/') && !name.includes('/personal/') && !/\/sources\/(articles|project)\//.test(name));
+    const links = await tree.locator('[data-document]').evaluateAll(nodes => nodes.map(node => node.dataset.document));
+    assert.deepEqual(links.sort(), publicFiles.sort());
+    await tree.locator('[data-folder="docs/app"] > summary').click();
+    await tree.locator('[data-folder="docs/app/guide"] > summary').click();
+    await tree.locator('[data-document="docs/app/guide/code.md"]').click();
+    await expect(reader.locator('> .subtle')).toHaveText('docs/app/guide/code.md');
+    await expect(tree.locator('[aria-current=page]')).toHaveAttribute('data-document','docs/app/guide/code.md');
+    for (const width of [1366, 1920]) {
+      await page.setViewportSize({width,height:width===1366 ? 768 : 1080});
+      await expect(tree.locator('[aria-current=page]')).toBeInViewport();
+      await page.screenshot({path:path.join(output,'docs-'+width+'.png')});
+    }
+    await page.setViewportSize({width:1366,height:768});
     await experiment();
+    await expect(tree.locator('[aria-current=page]')).toHaveAttribute('data-document','docs/app/guide/experiment.md');
     await search.fill('planner');
     await expect(matches).toHaveCount(30);
     const count = Number((await navigation.locator(':scope > small').innerText()).split(':').at(-1));

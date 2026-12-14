@@ -603,6 +603,12 @@ class Workspaces(SourceMerges, PreparedInputs):
         ref = reference(output['artifacts'][name])
         return self.projects.store.artifact_path(project, ref), ref.media_type
 
+    def local_inputs(self, project, actor, workspace, *, inputs, results):
+        from aps_app.scripts.results import browser_inputs
+        with self.database.transaction() as connection:
+            row = self._access(connection, project, actor, workspace)
+        return browser_inputs(self.projects, project, row['base_revision'], inputs, results)
+
     def script_inputs(self, project, actor, workspace, *, job_id=None, offset=0, limit=20):
         from aps_app.scripts.results import page
         with self.database.transaction() as connection:

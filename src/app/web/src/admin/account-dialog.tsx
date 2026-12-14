@@ -1,3 +1,8 @@
+import X from 'lucide-react/icons/x';
+import {MenuButton} from '../menu-button.tsx';
+import Save from 'lucide-react/icons/save';
+import Trash2 from 'lucide-react/icons/trash-2';
+import UserPlus from 'lucide-react/icons/user-plus';
 import {useEffect, useRef, useState} from 'react';
 import {request} from '../api.ts';
 
@@ -45,8 +50,8 @@ export function AccountDialog({action,close,done}:{action:Action;close:()=>void;
       {mode==='delete'&& <p>Пользователь потеряет доступ. Проекты и история изменений сохранятся.</p>}
       {mode!=='create'&& <p>{mode==='self'?'Войдите снова после смены пароля.':'Все сеансы пользователя завершатся.'}</p>}
       {error&& <p role="alert">{error}</p>}
-      <footer><button type="button" disabled={busy} onClick={close}>Отмена</button>
-        <button disabled={busy}>{mode==='create'?'Создать':mode==='delete'?'Удалить':'Сохранить'}</button></footer>
+      <footer><MenuButton icon={X} label="Отмена" type="button" disabled={busy} onClick={close}/>
+        <MenuButton icon={mode==='create'?UserPlus:mode==='delete'?Trash2:Save} label={mode==='create'?'Создать':mode==='delete'?'Удалить':'Сохранить'} disabled={busy}/></footer>
     </form>
   </dialog>;
 }

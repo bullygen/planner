@@ -1,3 +1,9 @@
+import {MenuButton} from '../menu-button.tsx';
+import Folders from 'lucide-react/icons/folders';
+import RefreshCw from 'lucide-react/icons/refresh-cw';
+import Save from 'lucide-react/icons/save';
+import UserMinus from 'lucide-react/icons/user-minus';
+import UserPlus from 'lucide-react/icons/user-plus';
 import {readableName} from '../presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -59,9 +65,9 @@ function EditMember({ person, existing, roles, root, onSaved }: {
     <PathFields label="Область чтения" paths={policy.read_paths} onChange={read_paths => setPolicy({ ...policy, read_paths })} />
     {policy.capabilities.includes('edit') && <PathFields label="Область записи" paths={policy.write_paths}
       onChange={write_paths => setPolicy({ ...policy, write_paths })} />}
-    <button disabled={busy} onClick={() => void save()}>{existing ? 'Сохранить права' : 'Добавить участника'}</button>
+    <MenuButton icon={existing ? Save : UserPlus} label={existing ? 'Сохранить права' : 'Добавить участника'} disabled={busy} onClick={() => void save()}/>
     {existing && (removing ? <><button disabled={busy} onClick={() => void save(true)}>Подтвердить отзыв доступа</button>
-      <button onClick={() => setRemoving(false)}>Отмена</button></> : <button onClick={() => setRemoving(true)}>Отозвать доступ</button>)}
+      <button onClick={() => setRemoving(false)}>Отмена</button></> : <MenuButton icon={UserMinus} label="Отозвать доступ" onClick={() => setRemoving(true)}/>)}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
@@ -80,7 +86,7 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
     void queries.invalidateQueries({ queryKey: ['project-members', project] });
     void queries.invalidateQueries({ queryKey: ['member-candidates', project] });
   }
-  return <main className="projects project-members"><header><h1>{title}, Доступ</h1><button onClick={onBack}>К проектам</button></header>
+  return <main className="projects project-members"><header><h1>{title}, Доступ</h1><MenuButton icon={Folders} label="К проектам" onClick={onBack}/></header>
     {roster.error || candidates.error ? <p role="alert">{String(roster.error ?? candidates.error)}</p> : <>
       <h2>Участники проекта</h2>
       <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{accountName(row)}, {roleNames[row.policy.role]}
@@ -94,7 +100,7 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
       {candidates.hasNextPage && <button onClick={() => void candidates.fetchNextPage()}>Ещё пользователи</button>}
       {person && roster.data && <EditMember key={person.id + (editing?.etag ?? '')} root={root} person={person} existing={editing}
         roles={roster.data.pages[0].roles} onSaved={() => { setMessage('Список участников обновлён'); refresh(); }} />}
-      <button onClick={() => { setMessage(''); refresh(); }}>Обновить список</button>
+      <MenuButton icon={RefreshCw} label="Обновить список" onClick={() => { setMessage(''); refresh(); }}/>
       {message && <p role="status">{message}</p>}
     </>}
   </main>;

@@ -1,3 +1,8 @@
+import {MenuButton} from '../menu-button.tsx';
+import FileChartColumn from 'lucide-react/icons/file-chart-column';
+import Folders from 'lucide-react/icons/folders';
+import GitBranch from 'lucide-react/icons/git-branch';
+import GitFork from 'lucide-react/icons/git-fork';
 import { when, readableName, shownJson, technicalField } from '../presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -29,7 +34,7 @@ function RevisionRuns({ project, branch, revision }: { project: string; branch: 
     {listing.isPending ? <p>Загрузка…</p> : !runs.length && <p>Заданий нет.</p>}
     {runs.map(run => <p key={run.id} data-run={run.id}>{run.operation}, {run.status}, {readableName(run.object_name)}, {when(run.created_at)}
 
-      {run.status === 'COMPLETE' && <button onClick={() => setJob(run.id)}>Открыть результат</button>}</p>)}
+      {run.status === 'COMPLETE' && <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={() => setJob(run.id)}/>}</p>)}
     {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё задания</button>}
     {result.error ? <p role="alert">{String(result.error)}</p> : result.data?.revision === revision &&
       <SavedResult result={result.data.result} />}
@@ -114,7 +119,7 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
     </details>}
     {snapshot.data.access.capabilities.includes('fork') && <form onSubmit={e => { e.preventDefault(); void fork(); }}>
       <label>Имя новой ветви<input value={name} required maxLength={80} pattern={branchPattern.source} onChange={e => setName(e.target.value)} /></label>
-      <button disabled={busy}>Создать ветвь из этого состояния</button></form>}
+      <MenuButton icon={GitFork} label="Создать ветвь из этого состояния" disabled={busy}/></form>}
     {error && <p role="alert">{error}</p>}
     {snapshot.data.access.read_paths.includes('') && snapshot.data.access.capabilities.includes('fork.project') &&
       <ForkForm key={revision} project={project} revision={revision} user={user} onCopy={onCopy} />}
@@ -135,13 +140,13 @@ export default function ProjectHistory({ project, title, canPublish, user, onBac
       '/branches?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
   const all = listing.data?.pages.flatMap(page => page.branches) ?? [];
   const selected = all.find(row => row.id === branch) ?? all[0];
-  return <main className="projects project-history"><header><h1>{title}, История</h1><button onClick={onBack}>К проектам</button></header>
+  return <main className="projects project-history"><header><h1>{title}, История</h1><MenuButton icon={Folders} label="К проектам" onClick={onBack}/></header>
     {listing.error ? <p role="alert">{String(listing.error)}</p> : selected && <>
       <label>Ветвь проекта<select value={selected.id} onChange={e => setBranch(e.target.value)}>
         {all.map(row => <option key={row.id} value={row.id}>{readableName(row.id,'Ветвь')}, {readableName(row.owner_name ?? row.owner,'Участник')}</option>)}
       </select></label>
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё ветви</button>}
-      <button onClick={() => onOpen(selected.id)}>Открыть ветвь</button>
+      <MenuButton icon={GitBranch} label="Открыть ветвь" onClick={() => onOpen(selected.id)}/>
       <BranchHistory key={selected.id} project={project} branch={selected} branches={all} canPublish={canPublish} user={user} onOpen={onOpen} onCopy={onCopy} />
     </>}
   </main>;

@@ -15,6 +15,10 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
     from scripts.app.build_reference import ROOT, source_files
 
     book = ReferenceBook()
+    public = {page.as_posix() for page in Path('docs').rglob('*.md')
+              if 'agents' not in page.parts and 'personal' not in page.parts and '/sources/project/' not in page.as_posix()
+              and '/sources/articles/' not in page.as_posix()}
+    assert public == {name for name in book.entries if name.startswith('docs/')}
     assert set(book.entries) == {path.relative_to(ROOT).as_posix() for path in source_files()}
     expected = {path.as_posix() for path in Path('tutorials').rglob('*.py')}
     actual = {row['id'] for row in book.index(book='tutorials', limit=200)['entries'] if row['kind'] == 'tutorial'}
@@ -27,8 +31,11 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
         assert value['sha256'] == hashlib.sha256(original).hexdigest()
         assert value['execution_status'] == 'NOT_EXECUTED'
     assert book.read('docs/planner/TUTORIALS.md')['links']['../../tutorials/antenna/01_hierarchy.py']['id'] == 'tutorials/antenna/01_hierarchy.py'
-    assert not any(key.startswith(('docs/agents/', '.codex/agents/'))
-                   or '/sources/project/' in key or key.endswith('PROGRESS.md') for key in book.entries)
+    from scripts.app.build_reference import resolve_link
+    for private in ('agents', 'personal'):
+        assert resolve_link('docs/README.md', f'{private}/notes.md', set()) == {'kind':'unavailable'}
+    assert not any(key.startswith(('docs/agents/', 'docs/personal/', '.codex/agents/'))
+                   or '/sources/project/' in key or '/sources/articles/' in key for key in book.entries)
 
 
 def test_search_download_and_installed_source_require_project_access(clients):
@@ -50,7 +57,7 @@ def test_search_download_and_installed_source_require_project_access(clients):
     assert source.status_code == 200, source.text
     assert source.json()['kind'] == 'library_source' and 'class MissionPlanner' in source.json()['content']
     for identifier in ('../../AGENTS.md', '/etc/passwd', 'src/planner/../../app/pyproject.toml',
-                       'docs/agents/SESSION.md', '.codex/agents/aps_research.toml'):
+                       'docs/agents/SESSION.md', 'docs/personal/README.md', '.codex/agents/aps_research.toml'):
         assert owner.get(url + '/document', params={'id': identifier}).status_code == 404
     assert owner.get(url + '/document', params={'id': row['id'], 'snapshot': 'old'}).status_code == 409
 

@@ -77,7 +77,7 @@ def ensure(target, expected, checkout):
 
 
 def install_inputs(data):
-    from aps_app.projects.inputs.scenarios import input_files, load
+    from aps_app.projects.inputs.scenarios import SCENARIOS, input_files, load
     from soap_adapter.paths import soap_data_root
     from soap_adapter.payload import DEFAULT_INPUT_FILES
 
@@ -85,11 +85,23 @@ def install_inputs(data):
     lock = json.loads((external / 'dependency_manifests/soap-assets.lock.json').read_text())['assets']
     checkout = external / 'spacecraft/soap/Files'
     ephemeris = data / 'projects/model-inputs/models/ariadna' / EPHEMERIS
-    snapshot = load('S01')[1]
-    ensure(ephemeris, snapshot['files']['ephemeris'], checkout)
-    for path, ref in input_files(data, snapshot):
-        if path != ephemeris:
-            verify(path, ref.to_dict())
+    checked = {}
+    for key in SCENARIOS:
+        snapshot = load(key)[1]
+        # Resolve paths only after the ephemeris required by this scenario is present.
+        expected = snapshot['files'].get('ephemeris')
+        if expected and ephemeris not in checked:
+            ensure(ephemeris, expected, checkout)
+            checked[ephemeris] = (expected['size_bytes'], expected['sha256'])
+        for path, ref in input_files(data, snapshot):
+            expected = ref.to_dict()
+            signature = (expected['size_bytes'], expected['sha256'])
+            if path in checked:
+                if checked[path] != signature:
+                    raise RuntimeError(f'{key} требует другую версию файла {path.name}. Проверьте комплект сценариев.')
+                continue
+            verify(path, expected)
+            checked[path] = signature
     for name in DEFAULT_INPUT_FILES.values():
         ensure(soap_data_root(data) / 'Files' / name, lock['Files/' + name], checkout)
 

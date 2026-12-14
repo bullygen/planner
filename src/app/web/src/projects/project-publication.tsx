@@ -1,3 +1,9 @@
+import {MenuButton} from '../menu-button.tsx';
+import BookOpen from 'lucide-react/icons/book-open';
+import Folders from 'lucide-react/icons/folders';
+import GitFork from 'lucide-react/icons/git-fork';
+import Globe from 'lucide-react/icons/globe';
+import Lock from 'lucide-react/icons/lock';
 import { distinctTitles, readableName, shownJson } from '../presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,8 +62,8 @@ export function PublicationSettings({ project, revision }: { project: string; re
   return <section aria-label="Публикация проекта" data-revision={state.data?.revision}><h3>Публикация проекта</h3>
     <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранный снимок опубликован' : 'Опубликован другой снимок') : 'Приватный проект'}</p>
     <p>Пользователи этой установки APS смогут открыть выбранный снимок и код вычислений.</p>
-    <button disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}>Опубликовать выбранный снимок</button>
-    {state.data?.revision && <button disabled={busy} onClick={() => void change(null)}>Снять публикацию</button>}
+    <MenuButton icon={Globe} label="Опубликовать выбранный снимок" disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}/>
+    {state.data?.revision && <MenuButton icon={Lock} label="Снять публикацию" disabled={busy} onClick={() => void change(null)}/>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
@@ -79,7 +85,7 @@ export function ForkForm({ project, revision, user, onCopy }: { project: string;
   }
   return <details><summary>Форк в мой проект</summary><p>Копию сможете открыть вы и приглашённые участники. Вы станете владельцем.</p>
     <form onSubmit={e => { e.preventDefault(); void submit(); }}><label>Название копии<input required maxLength={256} value={title}
-      disabled={busy} onChange={e => setTitle(e.target.value)} /></label><button disabled={busy}>Создать независимый проект</button></form>
+      disabled={busy} onChange={e => setTitle(e.target.value)} /></label><MenuButton icon={GitFork} label="Создать независимый проект" disabled={busy}/></form>
     {error && <p role="alert">{error}</p>}</details>;
 }
 export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (project: Published) => void }) {
@@ -90,7 +96,7 @@ export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (p
     {listing.error ? <p role="alert">{String(listing.error)}</p> : <>
       <ul className="project-list">{distinctTitles(listing.data?.pages.flatMap(p => p.projects) ?? []).map(row => <li key={row.id}>
         <div><strong>{row.title}</strong></div>
-        <button onClick={() => onOpen(row)}>Открыть публикацию</button></li>)}</ul>
+        <MenuButton icon={BookOpen} label="Открыть публикацию" onClick={() => onOpen(row)}/></li>)}</ul>
       {listing.data && !listing.data.pages[0].projects.length && <p>{search ? 'По этому запросу публикаций нет.' : 'Опубликованных проектов нет.'}</p>}
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё публикации</button>}
     </>}
@@ -104,7 +110,7 @@ export function PublishedProject({ info, user, onBack, onCopy }: { info: Publish
   const view = useQuery({ queryKey: ['published', info.id, info.revision, access.data?.scope_key], enabled: !!access.data && !access.error,
     queryFn: () => request<{ project: Branch['project']; soap_tables?: Branch['soap_tables']; title: string; revision: string;
       full_read: boolean; active_workflow: string | null }>(root), gcTime: 0 });
-  return <main className="projects project-history"><header><h1>Опубликованный проект</h1><button onClick={onBack}>К проектам</button></header>
+  return <main className="projects project-history"><header><h1>Опубликованный проект</h1><MenuButton icon={Folders} label="К проектам" onClick={onBack}/></header>
     {access.error || view.error ? <p role="alert">{String(access.error ?? view.error)}</p> : view.data && <><h2>{view.data.title}</h2>
 
       <details><summary>Снимок конфигурации</summary><pre>{shownJson(view.data.project)}</pre></details>

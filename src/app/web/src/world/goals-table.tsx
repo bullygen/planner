@@ -1,3 +1,9 @@
+import X from 'lucide-react/icons/x';
+import {MenuButton} from '../menu-button.tsx';
+import Download from 'lucide-react/icons/download';
+import ListChecks from 'lucide-react/icons/list-checks';
+import PanelRightClose from 'lucide-react/icons/panel-right-close';
+import Telescope from 'lucide-react/icons/telescope';
 import {downloadText, readableName, shownJson} from '../presentation.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Entity } from '../api.ts';
@@ -35,17 +41,17 @@ export default function GoalsTable({ entity, close, actions, labelFor=actions?.l
   }
   return <dialog ref={dialog} className="goals-dialog" aria-labelledby="goals-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header><div><h2 id="goals-title">Программа действий</h2><span>{labelFor(entity.name,'Мир')}, заданий {rows.length}, источников {sources.length}</span></div>
-      <button autoFocus onClick={close} aria-label="Закрыть таблицу целей">Закрыть ×</button></header>
+      <MenuButton icon={X} label="Закрыть таблицу целей" compact autoFocus onClick={close}/></header>
     <nav className="board-modes" role="tablist" aria-label="Программа и каталог">
-      <button role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}>Задания</button>
-      <button role="tab" aria-selected={tab === 'sources'} aria-pressed={tab === 'sources'} onClick={() => { setTab('sources'); setPage(0); }}>Источники</button>
+      <MenuButton icon={ListChecks} label="Задания" role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}/>
+      <MenuButton icon={Telescope} label="Источники" role="tab" aria-selected={tab === 'sources'} aria-pressed={tab === 'sources'} onClick={() => { setTab('sources'); setPage(0); }}/>
     </nav>
     <div className="goals-toolbar">{tab === 'goals' ? <><label>Поиск целей<input value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
       <label>Вид цели<select value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}><option value="">Все виды</option>
         {[...new Set(rows.map(row => row.kind))].map(value => <option key={value}>{value}</option>)}</select></label>
       {targetFilter && <button onClick={() => setTargetFilter(null)}>Снять фильтр источника: {readableName(targetFilter,'Источник')}</button>}</>
       : <label>Поиск источников<input value={sourceQuery} onChange={event => { setSourceQuery(event.target.value); setPage(0); }} /></label>}
-      <button onClick={download}>Скачать выбранную таблицу JSON</button></div>
+      <MenuButton icon={Download} label="Скачать выбранную таблицу JSON" onClick={download}/></div>
     <p className="subtle">Для одного источника можно задать несколько наблюдений. Коллекцию можно создать в Python. Открытие таблицы не запускает расчёт.</p>
     {tab === 'goals' ? <>
     <div className="goals-body"><div className="goals-table-scroll"><table><caption>Наблюдения и другие цели, найдено {matches.length}</caption>
@@ -57,7 +63,7 @@ export default function GoalsTable({ entity, close, actions, labelFor=actions?.l
           onClick={() => { setSelected(row.key); setSourceId(row.value.target_id); }}>
             {readableName(bySource.get(row.value.target_id)?.title ?? row.target,'Источник')}</button> : row.target}</td><td>{row.participants}</td><td className="numeric">{row.window}</td><td className="numeric">{row.duration}</td>
       </tr>)}</tbody></table>{!matches.length && <p>Нет целей, соответствующих фильтру.</p>}</div>
-      {chosen && <aside className="goal-details window-content"><header><h3>{readableName(chosen.id,'Действие')}</h3><button onClick={() => setSelected(null)}>Скрыть описание</button></header>
+      {chosen && <aside className="goal-details window-content"><header><h3>{readableName(chosen.id,'Действие')}</h3><MenuButton icon={PanelRightClose} label="Скрыть описание" onClick={() => setSelected(null)}/></header>
         {chosenSource && chosen.value.target_id === chosenSource.id && <section aria-label="Объект наблюдения">
           <h4>{readableName(chosenSource.title,'Источник')}, {readableName(chosenSource.id,'Источник')}</h4>
           {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre> : <p>Описание объекта недоступно.</p>}
@@ -81,7 +87,7 @@ export default function GoalsTable({ entity, close, actions, labelFor=actions?.l
         <td>{source.bindings.length ? source.bindings.map((binding, i) => <div key={i}>{labelFor(binding.input_ref,'Модель')} / {readableName(binding.object_id,'Объект')}</div>) : 'Описание не входит в выбранную коллекцию'}</td>
         <td><button aria-label={'Задания источника ' + readableName(source.id,'Без имени')} onClick={() => { setTargetFilter(source.id); setQuery(''); setKind(''); setTab('goals'); setPage(0); }}>{source.requests}</button></td>
       </tr>)}</tbody></table>{!sourceMatches.length && <p>Нет источников, соответствующих фильтру.</p>}</div>
-      {chosenSource && <aside className="goal-details window-content"><header><h3>{readableName(chosenSource.title,'Источник')}</h3><button onClick={() => setSourceId(null)}>Скрыть описание</button></header>
+      {chosenSource && <aside className="goal-details window-content"><header><h3>{readableName(chosenSource.title,'Источник')}</h3><MenuButton icon={PanelRightClose} label="Скрыть описание" onClick={() => setSourceId(null)}/></header>
         <p>ID: {readableName(chosenSource.id,'Источник')}, заданий: {chosenSource.requests}</p>
         {chosenSource.component ? <pre>{shownJson(chosenSource.component)}</pre>
           : <p>Есть ссылка из задания; описание объекта не входит в выбранную коллекцию или недоступно.</p>}

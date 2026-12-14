@@ -64,7 +64,7 @@ def notices():
         selected_license = {'(MPL-2.0 OR Apache-2.0)': 'Apache-2.0',
                             '(MIT OR Apache-2.0)': 'MIT', '(Apache-2.0 OR MIT)': 'MIT'}.get(license_id, license_id)
         if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1', '(MIT AND Zlib)'}
-                and not (selected_license == 'MPL-2.0' and metadata.get('dev'))):
+                and not (selected_license == 'MPL-2.0' and (metadata.get('dev') or package['name'] == 'pyodide'))):
             raise RuntimeError(f'License needs review: {relative}: {license_id}')
         found = [path for path in directory.iterdir() if path.is_file() and path.name.lower().startswith(('license', 'licence', 'copying'))]
         row = {'name': package['name'], 'version': package['version'], 'license': license_id,
@@ -74,6 +74,36 @@ def notices():
         packages.append(row)
         texts.append(f'{row["name"]} {row["version"]} — {license_id}\n' + '\n'.join(path.read_text(errors='replace') for path in found))
     return {'format_id': 'aps-web-dependencies-1.0', 'packages': packages}, '\n\n'.join(texts) + '\n'
+
+
+def build_browser_python():
+    """Package the runtime and a matching NumPy wheel. No external runtime requests."""
+    source = WEB / 'node_modules/pyodide'
+    target = WEB / 'dist'
+    version = json.loads((source / 'package.json').read_text())['version']
+    for name in ('pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'):
+        shutil.copyfile(source / name, target / name)
+    scripts = (source / 'pyodide.js', source / 'pyodide.asm.js', WEB / 'src/workspace/editor/local-worker.js')
+    (target / 'local-python.js').write_bytes(b'\n'.join(path.read_bytes() for path in scripts))
+    numpy = json.loads((source / 'pyodide-lock.json').read_text())['packages']['numpy']
+    expected = json.loads((WEB / 'toolchain.json').read_text())['numpy']
+    if any(numpy[key] != value for key, value in expected.items()):
+        raise RuntimeError('Check the NumPy version and checksum after changing Pyodide')
+    wheel = source / numpy['file_name']
+    if not wheel.exists() or checksum(wheel) != numpy['sha256']:
+        url = f"https://cdn.jsdelivr.net/pyodide/v{version}/full/{wheel.name}"
+        with urlopen(url, timeout=30) as response:
+            data = response.read(16 * 1024**2)
+        if hashlib.sha256(data).hexdigest() != numpy['sha256']:
+            raise RuntimeError('NumPy wheel does not match the Pyodide package lock')
+        wheel.write_bytes(data)
+    shutil.copyfile(wheel, target / 'numpy.whl')
+    return {
+        'name': 'numpy', 'version': numpy['version'], 'license': 'BSD-3-Clause',
+        'selected_license': 'BSD-3-Clause', 'integrity': 'sha256-' + numpy['sha256'],
+        'resolved': f"https://cdn.jsdelivr.net/pyodide/v{version}/full/{wheel.name}",
+        'development': False, 'license_files': {},
+    }
 
 
 def main():
@@ -138,6 +168,15 @@ def run_action(action, *, planner_python=None):
         for directory in ('Workers','Assets','ThirdParty'):
             shutil.copytree(cesium/directory,destination/directory)
         sbom, licenses = notices()
+        sbom['packages'].append(build_browser_python())
+        licenses += ('\nPyodide (MPL-2.0) https://www.mozilla.org/MPL/2.0/\n'
+                     'Source: https://github.com/pyodide/pyodide/tree/' +
+                     json.loads((WEB / 'node_modules/pyodide/package.json').read_text())['version'] +
+                     '\nPython: https://docs.python.org/3/license.html\n')
+        import zipfile
+        with zipfile.ZipFile(WEB / 'dist/numpy.whl') as wheel:
+            licenses += '\n'.join(wheel.read(n).decode() for n in wheel.namelist()
+                                   if '.dist-info/' in n and 'LICENSE' in n)
         (WEB / 'dist/dependencies.json').write_text(json.dumps(sbom, indent=2) + '\n')
         (WEB / 'dist/THIRD_PARTY_NOTICES.txt').write_text(licenses)
         # This generated directory belongs only to this build routine.

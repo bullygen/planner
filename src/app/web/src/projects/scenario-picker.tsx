@@ -1,3 +1,7 @@
+import X from 'lucide-react/icons/x';
+import {MenuButton} from '../menu-button.tsx';
+import FlaskConical from 'lucide-react/icons/flask-conical';
+import Library from 'lucide-react/icons/library';
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { request } from '../api.ts';
@@ -24,7 +28,7 @@ export default function ScenarioPicker({ onOpen }: { onOpen: (project: CreatedSc
   }
 
   return <>
-    <button type="button" onClick={() => { setError(''); setOpened(true); dialog.current?.showModal(); }}>Загрузить готовый сценарий</button>
+    <MenuButton icon={Library} label="Загрузить готовый сценарий" type="button" onClick={() => { setError(''); setOpened(true); dialog.current?.showModal(); }}/>
     <dialog ref={dialog} className="scenario-picker" aria-labelledby={titleId}
       onCancel={event => { if (loading) event.preventDefault(); }} onClose={() => setOpened(false)}>
       <h2 id={titleId}>Новый проект из сценария</h2>
@@ -32,11 +36,11 @@ export default function ScenarioPicker({ onOpen }: { onOpen: (project: CreatedSc
       {catalogue.isPending && <p role="status">Загрузка сценариев…</p>}
       {catalogue.error && <p role="alert">{String(catalogue.error)}</p>}
       <ul>{catalogue.data?.map(item => <li key={item.id}>
-        <button type="button" disabled={!!loading} onClick={() => void create(item.id)}>{item.id}. {item.title}</button>
+        <MenuButton icon={FlaskConical} label={item.id+'. '+item.title} type="button" disabled={!!loading} onClick={() => void create(item.id)}/>
       </li>)}</ul>
       {loading && <p role="status">Подготовка проекта {loading}…</p>}
       {error && <p role="alert">{error}</p>}
-      <button type="button" disabled={!!loading} onClick={() => dialog.current?.close()}>Отмена</button>
+      <MenuButton icon={X} label="Отмена" type="button" disabled={!!loading} onClick={() => dialog.current?.close()}/>
     </dialog>
   </>;
 }

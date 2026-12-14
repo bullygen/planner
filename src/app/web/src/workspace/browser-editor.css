@@ -43,7 +43,7 @@
 .output-tabs { padding:0 10px; flex:none; height:34px; }
 .output-tabs>button:not(.ide-icon) { background:none; display:flex; align-items:center; gap:6px; border:0; border-bottom:2px solid transparent; padding:0 6px; height:100%; font-size:13px; color:#53687d; }
 .output-tabs>button[aria-pressed=true] { color:#145b91; border-bottom-color:#2474b4; }
-.output-tabs>button:nth-child(2) { margin-right:auto; }
+.output-tabs>button:nth-child(3) { margin-right:auto; }
 .output-content { flex:1; min-height:0; overflow:auto; padding:10px 16px; }
 .output-content pre { margin:6px 0; padding:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .output-content .job-row { display:flex; justify-content:space-between; border:0; border-bottom:1px solid var(--divider); background:white; width:100%; }
@@ -52,3 +52,4 @@
 .ide-status { flex:none; background:#eaf3fb; padding:0 14px; display:flex; align-items:center; gap:7px; font-size:12px; height:25px; color:#2d5477; }
 .ide-status span { margin-left:auto; }
 .blank-editor { display:flex; gap:6px; align-items:center; margin:4rem auto; }
+.editor-proposal button { display:inline-flex; align-items:center; gap:5px; }

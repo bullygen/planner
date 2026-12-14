@@ -214,7 +214,9 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const selected=links[path]?.chosen??{};
   const loading=catalogue.isLoading||!!catalogue.error;
   const disabled=busy||!editable||!!pending;
-  const runs=useRuns({base,workspace,project,path,blocked:disabled||loading||dirty||stale||!branch.access.capabilities.includes('run'),
+  const source=showBoard?proposal![path]:changes[path]??file.data?.text;
+  const runs=useRuns({base,workspace,project,path,source:disabled||loading?undefined:source,
+    blocked:disabled||loading||dirty||stale||!branch.access.capabilities.includes('run'),
     chosen:selected,bytes:links[path]?.bytes??0,refresh,lock:setBusy});
   function bind(chosen:Record<string,Input>,bytes:number){
     const value=setLinks(links,path,chosen,bytes);
@@ -381,15 +383,15 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     {board?.message && <p>{board.message}</p>}
     {incoming && incoming.length>0 && <div className="editor-proposal">Предпросмотр из конструктора
       {incoming.map(p=><button key={p} onClick={()=>setPath(p)}>{p}</button>)}
-      <button disabled={busy||incoming.some(p=>p in changes)} onClick={()=>{draft({...changes,...proposal});ignore(board!.cursor);}}>Принять с доски</button>
-      <button onClick={()=>ignore(board!.cursor)}>Скрыть</button>
+      <button title="Принять с доски" disabled={busy||incoming.some(p=>p in changes)} onClick={()=>{draft({...changes,...proposal});ignore(board!.cursor);}}><Check size={15} aria-hidden="true"/>Принять с доски</button>
+      <button title="Скрыть" onClick={()=>ignore(board!.cursor)}><X size={15} aria-hidden="true"/>Скрыть</button>
       {incoming.some(p=>p in changes)&&'Сохраните местные изменения перед объединением.'}</div>}
     {catalogue.error && <p role="alert">{catalogue.error.message}</p>}
     <div className="ide-document" inert={disabled}>
       {!path ? <button className="blank-editor" onClick={newAnalysis}><FilePlus2 size={18}/>Создать скрипт анализа</button> :
         (file.data||path in changes) && <PythonFile key={head_commit+path+(showBoard?board!.cursor:'')} path={path}
           editor={editor} buffers={buffers.current} selection={selection} line={showBoard?board?.line_changes?.[path]?.[0]?.[2]:undefined}
-          initial={showBoard?proposal![path]:changes[path]??file.data?.text??''} edit={edit} />}
+          initial={source??''} edit={edit} />}
     </div>
     {runs.panel}
     <div className="ide-status" role="status">

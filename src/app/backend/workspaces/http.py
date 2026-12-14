@@ -164,6 +164,12 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         return private_answer(service.script_inputs(project_id, actor, workspace_id,
                                                    job_id=job_id, offset=offset, limit=limit))
 
+    @app.post(prefix + '/{workspace_id}/local-inputs')
+    async def local_inputs(project_id: str, workspace_id: str, request: Request):
+        actor = preview_actor(request, workspace_id=workspace_id, edit=True)
+        body = await json_body(request, 'inputs', 'results')
+        return private_answer(await run_in_threadpool(service.local_inputs, project_id, actor, workspace_id, **body))
+
     @app.post(prefix + '/{workspace_id}/scripts')
     async def apply_script(project_id: str, workspace_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']

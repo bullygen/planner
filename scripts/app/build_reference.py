@@ -17,12 +17,19 @@ LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 
 def source_files():
-    paths = [ROOT / 'README.md', ROOT / 'docs/README.md', ROOT / 'tutorials/README.md']
-    for book in ('planner', 'app'):
-        for path in (ROOT / 'docs' / book).rglob('*.md'):
-            relative = path.relative_to(ROOT / 'docs' / book)
-            if path.name == 'PROGRESS.md' or relative.parts[0] == 'sources' and relative != Path('sources/README.md'):
-                continue
+    paths = [ROOT / 'README.md', ROOT / 'tutorials/README.md']
+    docs = ROOT / 'docs'
+    if (ROOT / '.git').exists():
+        tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', 'docs/*.md'], cwd=ROOT)
+        manuals = (ROOT / os.fsdecode(name) for name in tracked.split(b'\0') if name)
+    else:
+        manuals = docs.rglob('*.md')
+    for path in manuals:
+        relative = path.relative_to(docs)
+        if ('agents' in relative.parts or relative.parts[0] == 'personal'
+                or relative.parts[1:3] in (('sources', 'project'), ('sources', 'articles'))):
+            continue
+        if path.is_file():
             paths.append(path)
     paths.extend((ROOT / 'tutorials').rglob('*.py'))
     provider=ROOT/'external/learning/decision_transformer'
@@ -35,6 +42,8 @@ def resolve_link(source, uri, known):
     if parsed.scheme or parsed.netloc:
         return {'kind': 'external' if parsed.scheme in {'https', 'http', 'mailto'} else 'unavailable', 'href': uri}
     target = posixpath.normpath(posixpath.join(posixpath.dirname(source), unquote(parsed.path))) if parsed.path else source
+    if target.startswith(('docs/agents/', 'docs/personal/')):
+        return {'kind': 'unavailable'}
     if target.endswith('/'):
         target += 'README.md'
     if target not in known and target + '/README.md' in known:
@@ -80,7 +89,7 @@ def build():
         raise RuntimeError('Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
     manifest = {'format_id': 'aps-reference-book-1.0',
         'source_commit': commit,
-        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs/planner', 'docs/app',
+        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs', ':(exclude)docs/agents',
             'tutorials','external/learning/decision_transformer'], cwd=ROOT)) if checkout else None,
         'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
         'tutorial_execution': 'not_run_by_packaging'}

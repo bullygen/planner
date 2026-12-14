@@ -33,3 +33,15 @@ def test_site_password_and_precedence(tmp_path):
         bootstrap(tmp_path, mounted=mounted)
     mounted.write_text('mounted-by-operator')
     assert bootstrap(tmp_path, mounted=mounted) == mounted
+
+
+def test_ppwms_hint_points_to_private_file_without_printing_secret(tmp_path):
+    repo = tmp_path / 'repository'
+    state = repo / 'build/container'
+    state.mkdir(parents=True)
+    file = service['bootstrap_password'](state, mounted=tmp_path / 'absent')
+    hint = service['bootstrap_hint'](file, repo)
+    assert 'Файлы и результаты' in hint and 'repository/build/container/bootstrap_admin_password' in hint
+    assert file.read_text().strip() not in hint
+    assert 'PPWMS' not in service['bootstrap_hint'](tmp_path / 'secrets/bootstrap_admin_password', repo)
+    assert 'PPWMS' not in service['bootstrap_hint'](file, tmp_path / 'aps')

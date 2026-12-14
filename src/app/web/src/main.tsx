@@ -1,3 +1,23 @@
+import X from 'lucide-react/icons/x';
+import {MenuButton} from './menu-button.tsx';
+import Files from 'lucide-react/icons/files';
+import FolderHeart from 'lucide-react/icons/folder-heart';
+import FolderOpen from 'lucide-react/icons/folder-open';
+import FolderPlus from 'lucide-react/icons/folder-plus';
+import Folders from 'lucide-react/icons/folders';
+import GitBranch from 'lucide-react/icons/git-branch';
+import GitFork from 'lucide-react/icons/git-fork';
+import Globe from 'lucide-react/icons/globe';
+import History from 'lucide-react/icons/history';
+import KeyRound from 'lucide-react/icons/key-round';
+import ListPlus from 'lucide-react/icons/list-plus';
+import LogIn from 'lucide-react/icons/log-in';
+import LogOut from 'lucide-react/icons/log-out';
+import MailOpen from 'lucide-react/icons/mail-open';
+import ShieldUser from 'lucide-react/icons/shield-user';
+import Trash2 from 'lucide-react/icons/trash-2';
+import UserPlus from 'lucide-react/icons/user-plus';
+import Users from 'lucide-react/icons/users';
 import { lazy, Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -35,11 +55,9 @@ function Login({ onLogin }: { onLogin: (value: Session) => void }) {
       {register && <small>Для имени подойдут латинские буквы, цифры, точка, дефис и подчёркивание.</small>}
       <label>Пароль<input type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : undefined} required value={password} onChange={event => setPassword(event.target.value)} /></label>
       {register && <small>Пароль должен содержать не менее 12 символов.</small>}
-      {error && <p role="alert">{error}</p>}<button disabled={busy}>{register ? 'Зарегистрироваться' : 'Войти'}</button>
+      {error && <p role="alert">{error}</p>}<MenuButton icon={register ? UserPlus : LogIn} label={register ? 'Зарегистрироваться' : 'Войти'} disabled={busy}/>
     </form>
-    <button type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); setPassword(''); }}>
-      {register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'}
-    </button>
+    <MenuButton icon={register ? LogIn : UserPlus} label={register ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'} type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); setPassword(''); }}/>
   </main>;
 }
 
@@ -135,9 +153,9 @@ function Application() {
   const inAdmin = user.role==='admin' && admin;
   const header = <header><h1>{inAdmin?'Администрирование':'Проекты APS'}</h1>
     <span>{readableName(user.username, 'Пользователь')}</span>
-    {user.role==='admin' && <button onClick={()=>setAdmin(!admin)}>{inAdmin?'Проекты APS':'Администрирование'}</button>}
-    <button onClick={()=>setPassword(true)}>Сменить пароль</button>
-    <button onClick={()=>void request('/api/session/logout', {}).then(signedOut)}>Выйти</button>
+    {user.role==='admin' && <MenuButton icon={inAdmin ? Folders : ShieldUser} label={inAdmin?'Проекты APS':'Администрирование'} onClick={()=>setAdmin(!admin)}/>}
+    <MenuButton icon={KeyRound} label="Сменить пароль" compact onClick={()=>setPassword(true)}/>
+    <MenuButton icon={LogOut} label="Выйти" compact onClick={()=>void request('/api/session/logout', {}).then(signedOut)}/>
     {password && <AccountDialog action={{mode:'self'}} close={()=>setPassword(false)} done={signedOut}/>}
   </header>;
   if (inAdmin) return <main className="projects project-home">{header}
@@ -145,8 +163,8 @@ function Application() {
   </main>;
   return <main className="projects project-home">{header}
     <nav aria-label="Каталоги проектов" className="project-groups">
-      {[['all', 'Доступные'], ['own', 'Мои'], ['invited', 'По приглашению'], ['public', 'Публичные']].map(([id, name]) =>
-        <button key={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setError(''); }}>{name}</button>)}
+      {([['all', 'Доступные', Folders], ['own', 'Мои', FolderHeart], ['invited', 'По приглашению', MailOpen], ['public', 'Публичные', Globe]] as const).map(([id, name, icon]) =>
+        <MenuButton icon={icon} label={name} key={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setError(''); }}/>)}
     </nav>
     <label>Найти проект<input type="search" maxLength={256} placeholder="Название или ID" value={search} onChange={e => setSearch(e.target.value)} /></label>
     {filter === 'public' ? <PublicCatalogue search={term} onOpen={setPublication} /> : <>
@@ -155,27 +173,27 @@ function Application() {
       void request('/api/v1/projects', { title }).then(() => { setTitle(''); setSearch(''); setFilter('own'); void queries.invalidateQueries({ queryKey: ['projects'] }); })
         .catch(reason => setError(String(reason))).finally(() => setBusy(false)); }}>
       <label>Название проекта<input value={title} required onChange={event => setTitle(event.target.value)} /></label>
-      <button disabled={busy}>Создать проект</button>
+      <MenuButton icon={FolderPlus} label="Создать проект" disabled={busy}/>
     </form>
     <label>Рабочая ветвь<input value={branchName} required maxLength={80} pattern={branchPattern.source} onChange={event => setBranchName(event.target.value)} /></label>
     {!validBranch && <p role="alert">Начните имя ветви с латинской буквы или цифры. Далее можно добавить дефис или подчёркивание.</p>}
     {error && <p role="alert">{error}</p>}{projects.error && <p role="alert">{String(projects.error)}</p>}
     <ul className="project-list">{listed.map(project => <li key={project.id} data-project-id={project.id} data-source-revision={project.source_revision}>
-      <div><strong>{project.title}</strong>
+      <div className="project-name"><strong>{project.title}</strong>
         {project.source_project && <small>Независимая копия проекта</small>}</div>
-      <button onClick={() => setOpened({ id: project.id, branch: 'main' })}>Открыть проект</button>
-      <button onClick={() => setHistory(project)}>История проекта</button>
-      {project.is_owner && <button onClick={() => setMembers(project)}>Участники и доступ</button>}
-      {project.can_read_inputs && <button onClick={() => setInputProject(project.id)}>Входные файлы</button>}
-      <button disabled={busy || !validBranch} onClick={() => void fork(project.id)}>Создать мой вариант</button>
-      <button disabled={!validBranch} onClick={() => setOpened({ id: project.id, branch: branchName })}>Открыть рабочую ветвь</button>
+      <MenuButton icon={FolderOpen} label="Открыть проект" compact onClick={() => setOpened({ id: project.id, branch: 'main' })}/>
+      <MenuButton icon={History} label="История проекта" compact onClick={() => setHistory(project)}/>
+      {project.is_owner && <MenuButton icon={Users} label="Участники и доступ" compact onClick={() => setMembers(project)}/>}
+      {project.can_read_inputs && <MenuButton icon={Files} label="Входные файлы" compact onClick={() => setInputProject(project.id)}/>}
+      <MenuButton icon={GitFork} label="Создать мой вариант" compact disabled={busy || !validBranch} onClick={() => void fork(project.id)}/>
+      <MenuButton icon={GitBranch} label="Открыть рабочую ветвь" compact disabled={!validBranch} onClick={() => setOpened({ id: project.id, branch: branchName })}/>
       {project.is_owner && (deleting === project.id ? <div role="group" aria-label="Удаление проекта">
         <p>Удалить «{project.title}»? Участники потеряют доступ. Независимые копии сохранятся.</p>
-        <button disabled={busy} onClick={() => setDeleting(null)}>Отмена</button>
-        <button disabled={busy} onClick={() => void removeProject(project.id)}>Удалить</button>
-      </div> : <button disabled={busy} onClick={() => {setError(''); setDeleting(project.id);}}>Удалить проект</button>)}
+        <MenuButton icon={X} label="Отмена" disabled={busy} onClick={() => setDeleting(null)}/>
+        <MenuButton icon={Trash2} label="Удалить" disabled={busy} onClick={() => void removeProject(project.id)}/>
+      </div> : <MenuButton icon={Trash2} label="Удалить проект" compact disabled={busy} onClick={() => {setError(''); setDeleting(project.id);}}/>)}
     </li>)}</ul>
-    {projects.hasNextPage && <button onClick={() => void projects.fetchNextPage()}>Ещё доступные проекты</button>}
+    {projects.hasNextPage && <MenuButton icon={ListPlus} label="Ещё доступные проекты" onClick={() => void projects.fetchNextPage()}/>}
     {!projects.isPending && !projects.error && !listed.length && <p>{search ? 'По этому запросу проектов нет.' : 'В этой группе пока нет проектов.'}</p>}
     </>}
   </main>;

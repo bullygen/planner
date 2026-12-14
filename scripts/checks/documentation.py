@@ -241,7 +241,7 @@ def check(root=ROOT, *, book=None):
     docs = root / 'docs'
     errors = tutorial_issues(root) if book in (None, 'planner') else []
     for item in docs.iterdir():
-        if (item.is_dir() and item.name not in SECTIONS or
+        if (item.is_dir() and item.name not in SECTIONS | {'personal'} or
                 item.is_file() and item.name not in ROOT_FILES | OPTIONAL_ROOT_FILES):
             errors.append(f'Не предусмотрено в корне docs: {item.name}')
     for forbidden in ('previous_docs', 'archive', 'archives'):
@@ -269,7 +269,7 @@ def check(root=ROOT, *, book=None):
         return any(path.is_relative_to(source / 'project') for source in source_roots)
 
     pattern = re.compile(r'(?<!!)\[[^\]]+\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
-    chapters = {path for path in (docs if book is None else docs / book).rglob('*.md') if not project_source(path)}
+    chapters = {path for path in (docs if book is None else docs / book).rglob('*.md') if not path.is_relative_to(docs / 'personal') and not project_source(path)}
     entry_guides = {
         'planner': ('README.md', 'tutorials/README.md', 'external/README.md', 'external/spacecraft/soap_adapter/README.md'),
         'app': ('docs/README.md', 'src/app/ide_extension/README.md', 'tests/README.md'),
@@ -347,7 +347,7 @@ def check_katex(module, root=ROOT, *, book=None):
     blocks = []
     docs = root / 'docs'
     for path in sorted((docs if book is None else docs / book).rglob('*.md')):
-        if 'sources' in path.relative_to(docs).parts:
+        if path.is_relative_to(docs / 'personal') or 'sources' in path.relative_to(docs).parts:
             continue
         prose = re.sub(r'```.*?```|~~~.*?~~~|`+[^`\n]+`+',
                        lambda match: '\n' * match[0].count('\n'), path.read_text(), flags=re.DOTALL)

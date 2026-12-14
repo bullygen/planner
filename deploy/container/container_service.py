@@ -60,6 +60,16 @@ def bootstrap_password(state, *, mounted=Path('/run/secrets/bootstrap_admin_pass
     return path
 
 
+def bootstrap_hint(secret, repository):
+    if repository.name == 'repository' and secret == repository / 'build/container/bootstrap_admin_password':
+        location = ('В защищённом контейнере PPWMS откройте «Файлы и результаты», '
+                    'затем «Репозиторий». Путь к файлу первого входа admin '
+                    'repository/build/container/bootstrap_admin_password.')
+    else:
+        location = f'Пароль для первого входа admin хранится в {secret}.'
+    return location + ' При обновлении пароль в БД сохраняется.'
+
+
 def service_environment(data_root, public_host, marker, *, state):
     """HTTP на явно запрошенном адресе; общие бюджеты видят текущую cgroup."""
     env = {key: value for key, value in os.environ.items()
@@ -220,7 +230,7 @@ def main(argv=None):
         environment = service_environment(data, public_host, uuid.uuid4().hex, state=state)
         secret = bootstrap_password(state)
         environment['APS_BOOTSTRAP_ADMIN_FILE'] = str(secret)
-        print(f'Пароль для первого входа admin хранится в {secret}. При обновлении пароль в БД сохраняется.', flush=True)
+        print(bootstrap_hint(secret, Path(__file__).resolve().parents[2]), flush=True)
         commands = role_commands(sys.executable, data, args.host, args.port)
         # The isolated interpreter loads the deployment helper from this checkout.
         publisher = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'host/host-publish-port.py'))

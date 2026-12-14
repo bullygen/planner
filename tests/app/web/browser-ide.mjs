@@ -110,6 +110,13 @@ try {
     await expect(page.locator('.world-canvas .react-flow__node[data-id="model:'+detector+'"]')).toBeVisible();
     await button('IDE').click();
   }
+  const localRun=button('Выполнить в браузере');
+  const localOutput=page.locator('.local-output');
+  const starts=[],downloads=[];
+  page.on('request',r=>{
+    if(r.url().endsWith('/local-inputs'))downloads.push(r.url());
+    if(r.method()==='POST' && /\/(scripts|jobs)$/.test(r.url())) starts.push(r.url());
+  });
   const tree = name=>page.getByRole('treeitem',{name,exact:true});
   if (compute && !['analysis','report'].includes(stage)) {
     const queued=posted('/jobs');
@@ -148,6 +155,17 @@ try {
     await tree('backup.py').press('Delete');
     await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
     await expect(tree('backup.py')).toHaveCount(0);
+    await edit('sensor.py','# Проверка проводника\nimport numpy as np\nprint(int(np.arange(7).sum()))');
+    await localRun.click();
+    await expect(localOutput).toContainText('21',{timeout:14000});
+    await edit('sensor.py','# Проверка проводника\nwhile True: pass');
+    await editor.press('Control+Enter');
+    await button('Остановить локальный расчёт').click();
+    await expect(localOutput).toContainText('Остановлено');
+    await edit('sensor.py','# Проверка проводника\nprint(7 * 6)');
+    await editor.press('Control+Enter');
+    await expect(localOutput).toContainText('42',{timeout:14000});
+    expect(starts).toEqual([]);
   }
   if(!compute||stage==='analysis'){
     await button('Создать скрипт анализа').click();
@@ -177,9 +195,13 @@ try {
       await button('IDE').click();
       await tree('analysis.py').click();
       await expect(page.locator('.ide-data-link')).toHaveCount(2);
-      await expect(button('Выполнить скрипт')).toBeEnabled();
+      await localRun.click();
+      await expect(localOutput).toContainText('опыт1',{timeout:14000});
+      await expect(localOutput).toContainText('опыт2');
+      expect(starts).toEqual([]);
+      await expect(button('Выполнить скрипт на сервере')).toBeEnabled();
       const queued=posted('/scripts/jobs');
-      await editor.press('Control+Enter');
+      await button('Выполнить скрипт на сервере').click();
       const response=await queued;
       if(!response.ok()) throw Error(await response.text());
       const job=await response.json();
@@ -189,6 +211,17 @@ try {
   if(compute && ['analysis','report'].includes(stage)){
     if(stage==='report'){
       await tree('analysis.py').click();
+      await expect(editor).toHaveAttribute('aria-label','analysis.py');
+      await expect(page.locator('.ide-data-link')).toHaveCount(2);
+      for(let i=0;i<2;i++){
+        await localRun.click();
+        await expect(localOutput).toContainText('опыт2',{timeout:14000});
+      }
+      expect(downloads).toHaveLength(1);
+      expect(await localOutput.locator('pre').last().textContent()).toContain('\n  "опыт1"');
+      expect(starts).toEqual([]);
+      if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY)
+        await page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,'ide-local.png')});
       await button('Вывод').click();
     }
     await expect(page.locator('.analysis-report')).toContainText('опыт1',{timeout:15000});

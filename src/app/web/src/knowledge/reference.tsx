@@ -1,3 +1,10 @@
+import BookOpen from 'lucide-react/icons/book-open';
+import BookMarked from 'lucide-react/icons/book-marked';
+import FileCode from 'lucide-react/icons/file-code';
+import Files from 'lucide-react/icons/files';
+import Download from 'lucide-react/icons/download';
+import Copy from 'lucide-react/icons/copy';
+import ManualTree from './manual-tree.tsx';
 import { requestId } from '../request-id.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -14,8 +21,8 @@ type ReferenceLink = { kind: 'reference' | 'external' | 'unavailable'; id?: stri
 type ReferenceDocument = ReferenceEntry & { content: string; project_entry_file?: string; description: string; imports: string[];
   snapshot: string; source_commit: string | null; planner_version: string; execution_status: string; links: Record<string, ReferenceLink> };
 
-export function ReferenceNavigation({ project, query, onSelect }: {
-  project: string; query: string; onSelect: (target: ReferenceTarget) => void;
+export function ReferenceNavigation({ project, query, current, onSelect }: {
+  project: string; query: string; current?: string; onSelect: (target: ReferenceTarget) => void;
 }) {
   const result = useInfiniteQuery({
     queryKey: ['reference-search', project, query], enabled: query.length >= 2, initialPageParam: 0,
@@ -27,10 +34,10 @@ export function ReferenceNavigation({ project, query, onSelect }: {
     },
   });
   return <section className="reference-navigation"><h3>Руководства и примеры</h3>
-    <button onClick={() => onSelect({ id: 'docs/planner/README.md' })}>Руководство planner</button>
-    <button onClick={() => onSelect({ id: 'docs/planner/TUTORIALS.md' })}>Туториалы planner</button>
-    <button onClick={() => onSelect({ id: 'docs/app/README.md' })}>Руководство приложения</button>
-    {query.length >= 2 && <>
+    <button onClick={() => onSelect({ id: 'docs/planner/README.md' })} title="Руководство planner"><BookOpen aria-hidden="true"/>Руководство planner</button>
+    <button onClick={() => onSelect({ id: 'docs/planner/TUTORIALS.md' })} title="Туториалы planner"><FileCode aria-hidden="true"/>Туториалы planner</button>
+    <button onClick={() => onSelect({ id: 'docs/app/README.md' })} title="Руководство приложения"><BookMarked aria-hidden="true"/>Руководство приложения</button>
+    {query.length < 2 ? <ManualTree project={project} current={current} onSelect={onSelect}/> : <>
       {result.error && <p role="alert">{String(result.error)}</p>}
       {result.data && <small>В руководствах и исходниках: {result.data.pages[0].total}</small>}
       <ul>{result.data?.pages.flatMap(page => page.entries).map(row => <li key={row.id}><button onClick={() => onSelect({ id: row.id })}>
@@ -71,7 +78,7 @@ function TutorialCopy({project, branch, graph, tutorial}: {
   return <div className="reference-toolbar">
     <label>Путь копии в рабочей области<input value={path} disabled={busy}
       onChange={e=>{setPath(e.target.value); setMessage(''); setError('');}} /></label>
-    <button disabled={busy || !path.trim()} onClick={()=>void copy()}>Копировать в IDE</button>
+    <button disabled={busy || !path.trim()} onClick={()=>void copy()} title="Копировать в IDE"><Copy aria-hidden="true"/>Копировать в IDE</button>
     {message && <span role="status">{message}</span>}{error && <span role="alert">{error}</span>}
   </div>;
 }
@@ -98,14 +105,14 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
     }, 0);
     return () => clearTimeout(timer);
   }, [document.data, target]);
-  if (document.error) return <section className="knowledge-article"><button onClick={onClose}>К статьям проекта</button>
+  if (document.error) return <section className="knowledge-article"><button onClick={onClose} title="К статьям проекта"><Files aria-hidden="true"/>К статьям проекта</button>
     <p role="alert">{String(document.error)}</p></section>;
   if (!document.data) return <section className="knowledge-article"><p role="status">Загрузка руководства…</p></section>;
   const value = document.data;
   const download = projectUrl(project) + '/reference/download?id=' + encodeURIComponent(value.id) + '&snapshot=' + value.snapshot;
   return <section className="knowledge-article reference-reader" ref={root} aria-label="Руководство библиотеки">
-    <div className="reference-toolbar"><button onClick={onClose}>К статьям проекта</button>
-      <a href={download}>Скачать исходник</a></div>
+    <div className="reference-toolbar"><button onClick={onClose} title="К статьям проекта"><Files aria-hidden="true"/>К статьям проекта</button>
+      <a href={download} title="Скачать исходник"><Download aria-hidden="true"/>Скачать исходник</a></div>
     <p className="subtle">{value.id}</p>
     {value.kind === 'markdown' ? <div className="markdown-preview"><Markdown skipHtml
       remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeSlug, { prefix: 'reference-' }], [rehypeKatex, { output: 'mathml' }]]}
@@ -113,6 +120,7 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
         const link = href ? referenceLink(value.links, href) : undefined;
         if (link?.kind === 'reference' && link.id) return <a {...props} href={'#' + (link.fragment ?? '')}
           onClick={event => { event.preventDefault(); onSelect({ id: link.id!, fragment: link.fragment }); }}>{children}</a>;
+        if (link?.kind === 'unavailable' && !link.id && !link.href) return <span>{children}</span>;
         if (link?.kind === 'unavailable') return <span className="unbundled-reference" title={'Источник вне этой поставки: ' + (link.id ?? link.href)}>{children}</span>;
         if (href?.startsWith('#')) return <a {...props} href={'#reference-' + href.slice(1)}>{children}</a>;
         return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
