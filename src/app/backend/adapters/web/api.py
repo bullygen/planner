@@ -17,7 +17,7 @@ from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, server_hosts
+from aps_app.adapters.web.hosts import AllowedHostMiddleware, WorkspaceOrigins, server_hosts
 from aps_app.adapters.auth import monitor
 from aps_app.adapters.auth.auth import server_auth
 from aps_app.jobs.job_manager import JobManager
@@ -228,7 +228,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     if workspace_runtime is not None:
         from aps_app.workspaces.gateway import WorkspaceGateway
         app.state.workspace_gateway = WorkspaceGateway(app.state.workspaces, auth, workspace_runtime)
-        if workspace_runtime.docker_host:
+        if workspace_runtime.shared_listener:
             hosts = [*hosts, urlsplit(workspace_runtime.parent_origin).hostname]
     from aps_app.docs_sync.http import install_routes as install_document_routes
     install_document_routes(app, project_service, authorize, json_body)
@@ -728,8 +728,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.get("/")
     def index():
         return RedirectResponse('/workbench/', status_code=307)
-    # APS and the local Docker IDE share a listener with separate browser origins.
+    # APS and the local IDE share a listener with separate browser origins.
     app.add_middleware(AllowedHostMiddleware, allowed_hosts=hosts)
-    if workspace_runtime is not None and workspace_runtime.docker_host:
-        app.add_middleware(DockerWorkspaceOrigins, gateway=app.state.workspace_gateway)
+    if workspace_runtime is not None and workspace_runtime.shared_listener:
+        app.add_middleware(WorkspaceOrigins, gateway=app.state.workspace_gateway)
     return app

@@ -14,8 +14,8 @@ type Source = { source_text: string; source_hash: string; generated: boolean; re
   opaque_ranges: { start: number[]; end: number[] }[];
   source_map: Record<string, { start: number[]; end: number[]; source_hash: string }> };
 
-export default function SourceView({ project, branch, user, saving, selected, onSelect, onContext }:
-  { project: string; branch: Branch; user: string; saving: boolean; selected: string | null; onSelect: (node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
+export default function SourceView({ project, branch, user, saving, hasSketch, selected, onSelect, onContext }:
+  { project: string; branch: Branch; user: string; saving: boolean; hasSketch: boolean; selected: string | null; onSelect: (node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
   const graph = branch.active_workflow ?? '';
   const [node, setNode] = useState<string | null>(selected);
   const [ideWorkspace, setIdeWorkspace] = useState<string | null>(null);
@@ -72,8 +72,8 @@ export default function SourceView({ project, branch, user, saving, selected, on
   const waiting = saving && !ideVisible;
   return <>{waiting && <p role="status">Сохранение проекта…</p>}
   <section className="source-view" aria-busy={waiting} inert={waiting}>
-    <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} onVisible={setIdeWorkspace} />
-    <details className="source-fallback" hidden={ideVisible}><summary>Принятый код вычислений</summary>
+    <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} autoOpen={!saving && !hasSketch} onVisible={setIdeWorkspace} />
+    <details className="source-fallback"><summary>Принятый код вычислений</summary>
     <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
       : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`
       : 'Здесь показана часть вычислений. Чтобы изменить весь проект, откройте его в IDE.'}</p>
@@ -90,6 +90,6 @@ export default function SourceView({ project, branch, user, saving, selected, on
 
       {!!source.data.opaque_ranges.length && <p>Код за пределами выбранного участка сохраняется и при просмотре не выполняется.</p>}</>}
     </details>
-    {!ideVisible && <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>}
+    <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>
   </section></>;
 }

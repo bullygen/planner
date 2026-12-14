@@ -50,17 +50,21 @@ try {
   expect(branch.active_workflow).toBe(saved.graph);
   await editor.goto(root+'/workbench/');await editor.getByLabel('Рабочая ветвь').fill(saved.branch_id);
   await btn(editor.locator('[data-project-id="'+saved.project_id+'"]'),'Открыть рабочую ветвь').click();
-  await btn(editor,'IDE').click();
+  let openCount=0;
+  editor.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname.endsWith('/open'))openCount++;});
+  await expect(btn(editor,'IDE')).toBeVisible();
+  expect(openCount).toBe(0);
   const creatingWorkspace=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/workspaces'));
   const opening=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/open'));
-  await btn(editor,'Открыть редактор').click();
-  const response=await opening;
+  await btn(editor,'IDE').click();
+  const [createdWorkspace,response]=await Promise.all([creatingWorkspace,opening]);
   if(!response.ok())throw Error('Не удалось открыть рабочую область: '+response.status());
   const opened=await response.json();
-  const workspace=await (await creatingWorkspace).json();
+  const workspace=await createdWorkspace.json();
   const wsPath='/api/v1/projects/'+saved.project_id+'/workspaces/'+workspace.id;
   lease={url:wsPath+'/stop',generation:opened.generation};
   const frame=editor.frameLocator('iframe[title="code-server проекта"]');
+  expect(openCount).toBe(1);
   let editedFile,editedText,editedLine;
   diagnose=async()=>{
     const state=await readJson(editor,wsPath);

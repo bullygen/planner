@@ -69,9 +69,11 @@ def service_environment(data_root, public_host, marker, *, state):
                MISSION_PLANNER_ALLOWED_HOSTS=','.join(dict.fromkeys([public_host, 'localhost', '127.0.0.1', '[::1]'])),
                ALLOW_INSECURE_LAN='true', MISSION_PLANNER_AUTH_MODE='password', PYTHONUNBUFFERED='1',
                MPLCONFIGDIR=str(data_root / 'system/matplotlib'))
-    gateway = state / 'ide-docker/gateway.json'
-    if gateway.is_file():
-        env.setdefault('APS_WORKSPACE_GATEWAY_CONFIG', str(gateway))
+    for folder in ('ide-podman', 'ide-docker'):
+        gateway = state / folder / 'gateway.json'
+        if gateway.is_file():
+            env.setdefault('APS_WORKSPACE_GATEWAY_CONFIG', str(gateway))
+            break
     env[MARKER] = marker
     for key in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS'):
         env[key] = '1'

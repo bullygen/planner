@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Персональный code-server в PPWMS](tasks/2026-12-14-ppwms-ide/task.md) · [Проверки](tasks/2026-12-14-ppwms-ide/log.md)
+
 [Установка PPWMS и работа оператора](tasks/2026-12-14-ppwms/task.md) · [Проверки](tasks/2026-12-14-ppwms/log.md)
 
 [Разбор отказов полного прогона](tasks/2026-12-14-full-check/task.md) завершён. [После повторов](tasks/2026-12-14-full-check/log.md) прошли все 74 урока. Итоговый отчёт находится в `build/checks/aps-20261214-run/recheck/summary.json`.

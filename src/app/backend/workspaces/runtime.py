@@ -81,6 +81,7 @@ class WorkspaceRuntimeRegistry:
         self.clock, self.trusted_fixture = clock, trusted_fixture
         self.provisioner = None
         self.docker_host = False
+        self.shared_listener = False
         self.editor_uid = os.geteuid()
         self.bootstrap_root = Path(bootstrap_root).absolute() if bootstrap_root is not None else None
         self.api_origin = origin(api_origin or parent_origin)
@@ -89,13 +90,21 @@ class WorkspaceRuntimeRegistry:
     def from_file(cls, path):
         value = json.loads(Path(path).read_text())
         if not {'root', 'socket_root', 'parent_origin', 'origin_template'} <= set(value) or set(value) - {
-                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin', 'launcher_config', 'docker_host'}:
+                'root', 'socket_root', 'parent_origin', 'origin_template', 'bootstrap_root', 'api_origin',
+                'launcher_config', 'docker_host', 'shared_listener'}:
             raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Неизвестные поля конфигурации IDE gateway')
         config = value.pop('launcher_config', None)
         docker_host = value.pop('docker_host', False)
-        if type(docker_host) is not bool or docker_host and config:
+        shared = value.pop('shared_listener', False)
+        if type(docker_host) is not bool or docker_host and config or type(shared) is not bool:
             raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Выберите один исполнитель IDE')
         registry = cls(**value)
+        if shared:
+            parent = urlsplit(registry.parent_origin)
+            if (not config or parent.scheme != 'http' or parent.hostname != 'aps.localhost'
+                    or registry.origin_template != 'http://{workspace_id}.' + parent.netloc):
+                raise PlannerError('WORKSPACE_RUNTIME_CONFIG', 'Для SSH нужны launcher и один порт APS и IDE на aps.localhost')
+        registry.shared_listener = shared or docker_host
         if docker_host:
             from aps_app.workspaces.docker_bridge import DockerProvisioner, EDITOR_UID
             registry.docker_host = True

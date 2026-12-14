@@ -8,12 +8,15 @@ const BrowserEditor = lazy(() => import('./browser-editor.tsx'));
 type Connection = { workspace_id: string; generation: number; origin: string; url: string; isolation: string; can_stop?: boolean };
 type Handoff = Connection & { ticket: string; ticket_expires: number };
 
-export default function HostedIDE({ project, branch, graph, onVisible }: {
-  project: string; branch: Branch; graph: string; onVisible: (workspace: string | null) => void;
+export default function HostedIDE({ project, branch, graph, autoOpen, onVisible }: {
+  project: string; branch: Branch; graph: string; autoOpen: boolean; onVisible: (workspace: string | null) => void;
 }) {
   const [opened, setOpened] = useState<Connection | null>(null), [pending, setPending] = useState<'open'|'stop'|null>(null), [error, setError] = useState('');
   const [local, setLocal] = useState<Workspace | null>(null);
+  const canOpen = branch.access.capabilities.includes('edit') && branch.access.read_paths.includes('');
   const alive = useRef(true);
+  const started = useRef(false);
+  const [unconfigured, setUnconfigured] = useState(false);
   const connecting = useRef(false), refresh = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
@@ -21,8 +24,12 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     const timer = setInterval(() => { void refresh.current?.(); }, 240000);
     return () => clearInterval(timer);
   }, [opened?.workspace_id, opened?.generation]);
-  async function connect(renew = false) {
-    if (connecting.current) return;
+  useEffect(() => {
+    if (autoOpen && canOpen && !started.current) void connect('auto');
+  }, [autoOpen, canOpen]);
+  async function connect(mode: 'auto'|'manual'|'renew' = 'manual') {
+    if (!canOpen || connecting.current) return;
+    started.current = true;
     connecting.current = true;
     setPending('open'); setError('');
     try {
@@ -31,12 +38,15 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
       });
       if (!alive.current) return;
       if ('runtime' in workspace && workspace.runtime.state === 'NOT_CONFIGURED') {
+        setUnconfigured(true);
+        if (mode === 'auto') return;
         setLocal(workspace);
         onVisible(workspace.id);
         return;
       }
+      setUnconfigured(false);
       const handoff = await request<Handoff>(projectUrl(project) + '/workspaces/' + workspace.id + '/open',
-        renew && opened ? { generation: opened.generation } : {});
+        mode === 'renew' && opened ? { generation: opened.generation } : {});
       const url = new URL(handoff.url), base = new URL(handoff.origin);
       if (url.origin !== base.origin || url.origin === location.origin || url.username || url.password
           || base.pathname !== '/' || base.search || base.hash
@@ -70,7 +80,7 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     } catch (error) { if (alive.current) setError(String(error)); }
     finally { connecting.current = false; if (alive.current) setPending(null); }
   }
-  refresh.current = () => connect(true);
+  refresh.current = () => connect('renew');
   if (local) return <section className="hosted-ide is-open" aria-label="IDE проекта">
     <Suspense fallback={<p role="status">Загрузка редактора…</p>}>
       <BrowserEditor project={project} branch={branch} initial={local}
@@ -78,14 +88,15 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     </Suspense>
   </section>;
   return <section className={'hosted-ide' + (opened ? ' is-open' : '')} aria-label="IDE проекта">
-    <div className="hosted-ide-toolbar"><button disabled={!!pending || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
+    <div className="hosted-ide-toolbar"><button disabled={!!pending || !canOpen} onClick={() => void connect()}>
       {pending === 'open' ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть редактор'}</button>
       {opened && <><span>{branch.branch_id}, code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ', локальная проверка' : ''}</span>
         <button disabled={!!pending} onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button>
         {opened.can_stop && <button disabled={!!pending} onClick={() => void stop()}>{pending === 'stop' ? 'Остановка…' : 'Остановить IDE'}</button>}</>}
     </div>
     {error && <p role="alert">{error}</p>}
-    {!opened && <p>Редактор открывается в личной рабочей области. Команды запуска APS отправляют расчёт в общую очередь.</p>}
+    {unconfigured && <p>Для этой установки code-server не подключён. Можно открыть файлы Python в браузере.</p>}
+    {!opened && !unconfigured && <p>Редактор открывается в личной рабочей области. Команды запуска APS отправляют расчёт в общую очередь.</p>}
     {opened && <iframe title="code-server проекта" src={opened.url}
       sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-modals allow-popups"
       allow="clipboard-write" referrerPolicy="no-referrer" />}

@@ -56,7 +56,11 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         if gateway is None:
             raise PlannerError('WORKSPACE_LAUNCHER_NOT_CONFIGURED', 'Исполнитель IDE пока не настроен')
         from aps_app.workspaces.runtime import origin
-        if origin(str(request.base_url)) != gateway.registry.parent_origin:
+        registry = gateway.registry
+        if registry.shared_listener and not registry.docker_host and str(request.base_url).rstrip('/') != registry.parent_origin:
+            raise PlannerError('WORKSPACE_ORIGIN_INVALID',
+                               f'Подключите туннель SSH и откройте APS по адресу {registry.parent_origin} для работы с IDE.')
+        if origin(str(request.base_url)) != registry.parent_origin:
             raise PlannerError('WORKSPACE_ORIGIN_INVALID', 'Откройте APS по настроенному адресу службы IDE')
         result = await gateway.open(project_id, workspace_id, principal, expected_generation=body.get('generation'))
         if 'generation' not in body:

@@ -149,7 +149,6 @@ try {
     if (!response.ok()) throw new Error('Cannot share declared range: ' + await response.text());
     requestedSelection = await response.json();
   }
-  await page.getByRole('button', { name: 'Открыть редактор', exact: true }).click();
   const frame = page.frameLocator('iframe[title="code-server проекта"]');
   await expect(frame.locator('.monaco-workbench')).toBeVisible({ timeout: 18000 });
   const trust = frame.getByRole('button', { name: /Yes, I trust the authors/ });

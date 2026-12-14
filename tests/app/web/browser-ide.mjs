@@ -41,11 +41,13 @@ try {
   const creating = posted('/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
   const project = await (await creating).json();
-  await button('IDE').click();
   const opening = posted('/workspaces');
-  await button('Открыть редактор').click();
+  await button('IDE').click();
   const ws = await (await opening).json();
   expect(ws.runtime.state).toBe('NOT_CONFIGURED');
+  await expect(page.locator('.hosted-ide')).toContainText('code-server не подключён');
+  await expect(page.locator('.hosted-ide .cm-content')).toHaveCount(0);
+  await button('Открыть редактор').click();
   await expect(page.locator('.hosted-ide .cm-content, .hosted-ide [role=alert]').first()).toBeVisible();
   expect(attempts).toBe(0);
   const scope = '/api/v1/projects/'+project.project_id;

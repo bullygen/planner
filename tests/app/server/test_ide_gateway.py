@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -191,3 +192,84 @@ def test_production_registry_requires_controller_attestation(gateway):
         parent_origin=fixture_registry.parent_origin, origin_template=fixture_registry.origin_template)
     with pytest.raises(PlannerError, match='WORKSPACE_ISOLATION_UNVERIFIED'):
         registry.resolve(fields['workspace_id'])
+
+
+def test_ppwms_listener_routes_only_personal_editor_origins(gateway, tmp_path, monkeypatch):
+    from aps_app.adapters.web.api import create_app
+    from aps_app.workspaces.provision import WorkspaceProvisioner
+
+    _, _, _, _, _, fields, record, fixture, _ = gateway
+    config_path = tmp_path / 'gateway.json'
+    parent = 'http://aps.localhost:8080'
+    config = {'root': str(fixture.root), 'socket_root': str(fixture.socket_root),
+              'parent_origin': parent, 'origin_template': 'http://{workspace_id}.aps.localhost:8080',
+              'shared_listener': True, 'launcher_config': 'operator-policy'}
+    atomic_json(config_path, config)
+    provisioner = Mock(spec=WorkspaceProvisioner)
+    monkeypatch.setattr(WorkspaceProvisioner, 'from_file', lambda registry, path: provisioner)
+    registry = WorkspaceRuntimeRegistry.from_file(config_path)
+    assert registry.provisioner is provisioner and not registry.docker_host
+    route = fixture.root / (fields['workspace_id'] + '.json')
+    proof = dict(kind='docker', container_id='a' * 64, environment_digest='b' * 64)
+    atomic_json(route, record | {'attestation': proof})
+    with pytest.raises(PlannerError, match='WORKSPACE_ISOLATION_UNVERIFIED'):
+        registry.resolve(fields['workspace_id'])
+    proof.update(kind='rootless-podman', kernel_verified=True)
+    atomic_json(route, record | {'attestation': proof})
+    endpoint = registry.resolve(fields['workspace_id'])
+    assert endpoint.isolation == 'ROOTLESS_PODMAN'
+    app = create_app(tmp_path / 'aps', allowed_hosts=['192.0.2.1'], allow_insecure_lan=True,
+                     workspace_runtime=registry)
+    app.state.auth.create_user('owner', 'hosted-ide-http-password', 'admin')
+    with TestClient(app, base_url=parent) as client:
+        assert client.get('/health').status_code == 200
+        assert client.get(endpoint.origin + '/health').status_code == 401
+        assert client.get('http://other.aps.localhost:8080/health').status_code == 400
+        assert client.options(endpoint.origin + '/_aps/bootstrap', headers={'Origin': parent}).status_code == 204
+        assert client.options(endpoint.origin + '/_aps/bootstrap', headers={'Origin': 'http://192.0.2.1:8080'}).status_code == 403
+        with pytest.raises(WebSocketDisconnect) as error:
+            with client.websocket_connect(endpoint.origin.replace('http:', 'ws:') + '/socket',
+                                          headers={'Origin': endpoint.origin}):
+                pytest.fail('A workspace socket must require authentication')
+        assert error.value.code == 1008
+    with TestClient(app, base_url='http://192.0.2.1:8080') as client:
+        login = client.post('/api/session/login', json={'username': 'owner', 'password': 'hosted-ide-http-password'})
+        client.headers['x-csrf-token'] = login.json()['csrf_token']
+        project = client.post('/api/v1/projects', json={}).json()
+        base = '/api/v1/projects/' + project['project_id']
+        client.post(base + '/branches', json={'revision': project['revision'], 'branch_id': 'work'})
+        workspace = client.post(base + '/workspaces', json={'branch_id': 'work', 'revision': project['revision'],
+                                                          'graph_name': ''}).json()
+        error = client.post(base + '/workspaces/' + workspace['id'] + '/open', json={}).json()
+        assert error['code'] == '1654_WORKSPACE_ORIGIN_INVALID'
+        assert parent in error['message'] and 'SSH' in error['message']
+        provisioner.ensure.assert_not_called()
+
+    # Publish this account's private route to the test upstream after the launcher check.
+    ws = workspace['id']
+    local = registry.socket_root / ws / '1'
+    local.mkdir(parents=True)
+    os.link(endpoint.socket_path, local / 'ide.sock')
+    atomic_json(registry.root / (ws + '.json'), record | {
+        'attestation': proof, 'workspace_id': ws, 'user_id': login.json()['user']['user_id'],
+        'project_id': project['project_id']})
+    endpoint = provisioner.ensure.return_value = registry.resolve(ws)
+    with TestClient(app, base_url=parent) as client:
+        login = client.post('/api/session/login', json={'username': 'owner', 'password': 'hosted-ide-http-password'})
+        client.headers['x-csrf-token'] = login.json()['csrf_token']
+        answer = client.post(base + '/workspaces/' + ws + '/open', json={}).raise_for_status().json()
+        assert answer['isolation'] == 'ROOTLESS_PODMAN'
+        bootstrap = client.post(endpoint.origin + '/_aps/bootstrap', json={'ticket': answer['ticket']},
+                                headers={'Origin': parent})
+        assert bootstrap.status_code == 204
+        assert client.get(endpoint.origin + '/echo').json()['host'] == urlsplit_host(endpoint.origin)
+        with client.websocket_connect(endpoint.origin.replace('http:', 'ws:') + '/socket',
+                                      headers={'Origin': endpoint.origin}) as socket:
+            assert socket.receive_json() == {'cookie': None, 'authorization': None}
+            socket.send_text('terminal')
+            assert socket.receive_text() == 'terminal'
+    for invalid in ({'launcher_config': None}, {'docker_host': True}, {'shared_listener': 'yes'},
+                    {'origin_template': 'http://{workspace_id}.aps.localhost:8181'}):
+        atomic_json(config_path, config | invalid)
+        with pytest.raises(PlannerError, match='WORKSPACE_RUNTIME_CONFIG'):
+            WorkspaceRuntimeRegistry.from_file(config_path)

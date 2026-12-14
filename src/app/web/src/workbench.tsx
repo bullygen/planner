@@ -1113,7 +1113,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
               : space === 'knowledge' ? knowledgeContext : codeContext} /></Suspense> }}
         canvas={space === 'constructor' ? <DockviewReact components={components} onReady={ready} theme={themeLight} />
           : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch} user={user} onContext={setCodeContext}
-          saving={busy} selected={selected} onSelect={id => { selectNode(id); setSpace('constructor'); }} /></Suspense>
+          saving={busy} hasSketch={!!world && (dirty || worldDirty)} selected={selected} onSelect={id => { selectNode(id); setSpace('constructor'); }} /></Suspense>
       : !catalogue.data ? <p role={catalogue.error ? 'alert' : 'status'}>{catalogue.error ? String(catalogue.error) : 'Загрузка справки…'}</p>
       : <Suspense fallback={<p role="status">Загрузка пространства «Документация»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}

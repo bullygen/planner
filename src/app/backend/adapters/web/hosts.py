@@ -89,8 +89,8 @@ class AllowedHostMiddleware:
         await self.app(scope, receive, send)
 
 
-class DockerWorkspaceOrigins:
-    """Route only the configured Docker editor origins to the workspace gateway."""
+class WorkspaceOrigins:
+    """Route only the configured editor origins to the workspace gateway."""
 
     def __init__(self, app, gateway):
         self.app, self.gateway = app, gateway
