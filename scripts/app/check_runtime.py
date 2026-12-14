@@ -8,6 +8,7 @@ import argparse
 import importlib
 import json
 import os
+import re
 import sys
 import tempfile
 from importlib import metadata
@@ -50,8 +51,11 @@ def check(*, expected_revision=None):
         "MISSION_PLANNER_DATA": temporary,
         "APS_DATABASE_URL": str(URL.create("sqlite", database=str(Path(temporary) / "aps.sqlite"))),
     }):
-        app = create_app(temporary, authentication_mode="password", allow_insecure_lan=True, allowed_hosts=["testserver"])
-        app.state.auth.create_user("runtime-check", "temporary-local-check-password", "admin", bootstrap=True)
+        # Exercise first login with an isolated secret, even when the operator mounted a real one.
+        secret = Path(temporary) / 'bootstrap_admin_password'
+        secret.write_text('temporary-local-check-password')
+        with patch('aps_app.adapters.auth.auth.ADMIN_SECRET', secret):
+            app = create_app(temporary, authentication_mode="password", allow_insecure_lan=True, allowed_hosts=["testserver"])
         with TestClient(app) as client:
             response = client.get("/health")
             if response.status_code != 200 or response.json() != {"service": "mission-planner", "status": "ok"}:
@@ -63,12 +67,17 @@ def check(*, expected_revision=None):
                 raise RuntimeError('Корень приложения должен открывать единственную React-оболочку')
             if any(path.is_relative_to(app_package / 'legacy_views') or path.is_relative_to(app_package / 'ui') for path in app_files):
                 raise RuntimeError('Устаревшая оболочка попала в wheel')
-            for route, relative in (("/workbench/", "web_assets/index.html"),):
-                response = client.get(route)
-                target = app_package / relative
-                if target not in app_files or response.status_code != 200 or response.content != target.read_bytes():
-                    raise RuntimeError(f"UI не соответствует wheel: {route}")
-            response = client.post("/api/session/login", json={"username": "runtime-check", "password": "temporary-local-check-password"})
+            target = app_package / 'web_assets/index.html'
+            response = client.get('/workbench/')
+            policy = response.headers.get('Content-Security-Policy', '')
+            nonce = re.search(r"(?:^|;\s*)style-src 'self' 'nonce-([A-Za-z0-9_-]{32})';", policy)
+            if not nonce or target not in app_files or response.status_code != 200:
+                raise RuntimeError('Не удалось проверить страницу редактора и политику стилей')
+            tag = f'<meta name="aps-style-nonce" content="{nonce[1]}">'.encode()
+            expected = target.read_bytes().replace(b'</head>', tag + b'</head>', 1)
+            if tag not in expected or response.content != expected:
+                raise RuntimeError('UI не соответствует wheel: /workbench/')
+            response = client.post("/api/session/login", json={"username": "admin", "password": "temporary-local-check-password"})
             if response.status_code != 200:
                 raise RuntimeError("Не удалось войти в временный HTTP экземпляр")
             client.headers["x-csrf-token"] = response.json()["csrf_token"]
