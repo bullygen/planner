@@ -1,3 +1,4 @@
+import {FileInput,FileOutput,X} from '../workspace/editor/icons.ts';
 import { requestId } from '../request-id.ts';
 import {useState} from 'react';
 import {projectUrl,request,type Branch,type Entity} from '../api.ts';
@@ -39,7 +40,7 @@ export default function SketchControls({project,branch,graph,sketch,apply}:
       }
     }catch(error){notify(String(error));}finally{setPending(false);}
   }
-  return <section aria-label="Обмен эскизом с IDE"><button disabled={pending||!sketch} onClick={()=>void transfer('send')}>Передать эскиз в IDE</button>
-    <button disabled={pending} onClick={()=>void transfer('read')}>Вернуть эскиз из IDE</button>
-    {message && <p role="status">{message}</p>}</section>;
+  return <section className="ide-sketch" aria-label="Обмен эскизом с IDE"><button disabled={pending||!sketch} onClick={()=>void transfer('send')} title="Передать эскиз в IDE" aria-label="Передать эскиз в IDE"><FileInput size={17}/></button>
+    <button disabled={pending} onClick={()=>void transfer('read')} title="Вернуть эскиз из IDE" aria-label="Вернуть эскиз из IDE"><FileOutput size={17}/></button>
+    {message && <p role="status">{message}<button aria-label="Закрыть сообщение" title="Закрыть сообщение" onClick={()=>notify('')}><X size={15}/></button></p>}</section>;
 }

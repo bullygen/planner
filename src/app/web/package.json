@@ -31,6 +31,7 @@
     "dockview": "8.9.1",
     "dockview-react": "8.9.1",
     "katex": "0.19.1",
+    "lucide-react": "1.91.0",
     "maplibre-gl": "6.19.0",
     "plotly.js-basic-dist-min": "4.3.0",
     "react": "19.3.1",

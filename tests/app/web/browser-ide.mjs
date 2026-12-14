@@ -40,7 +40,7 @@ try {
     return path.startsWith(resolve(dist)+sep) ? route.fulfill({path}) : route.abort();
   });
   const button = name => page.getByRole('button',{name, exact:true});
-  const posted = suffix => page.waitForResponse(r => r.request().method()==='POST' && r.url().endsWith(suffix));
+  const posted = suffix => page.waitForResponse(r => r.request().method()==='POST' && r.url().endsWith(suffix),{timeout:18000});
   let attempts = 0;
   page.on('request', r => { if (r.url().endsWith('/open')) attempts++; });
   await page.goto(origin+'/workbench/');
@@ -54,15 +54,15 @@ try {
     await page.getByLabel('Рабочая ветвь').fill(project.branch_id);
     await page.locator('[data-project-id="'+project.project_id+'"]').getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();
   } else {
-  await button('Создать аккаунт').click();
-  await page.getByLabel('Имя пользователя').fill('browser-ide');
-  await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
-  await button('Зарегистрироваться').click();
-  await button('Загрузить готовый сценарий').click();
-  const creating = posted('/api/v1/projects');
-  await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
-  project = await (await creating).json();
-  if (directory)await writeFile(output+'/project.json',JSON.stringify(project));
+    await button('Создать аккаунт').click();
+    await page.getByLabel('Имя пользователя').fill('browser-ide');
+    await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+    await button('Зарегистрироваться').click();
+    await button('Загрузить готовый сценарий').click();
+    const creating = posted('/api/v1/projects');
+    await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
+    project = await (await creating).json();
+    if (directory)await writeFile(output+'/project.json',JSON.stringify(project));
   }
   const opening = posted('/workspaces');
   await button('IDE').click();
@@ -74,112 +74,182 @@ try {
   const read = async path => (await readJson(page,base+'/file',{path})).text;
   const editor = page.locator('.hosted-ide .cm-content');
   const edit = async (path, code) => {
-    await page.getByLabel('Файл Python').selectOption(path);
+    await page.getByRole('treeitem',{name:path,exact:true}).click();
     await expect(editor).toHaveAttribute('aria-label',path);
     await editor.focus();
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(code);
   };
   if(!resume){
-  const initial = await read('world.py');
-  expect(initial).toContain('1000.0 * u.Jy');
-  const settings = compute ? initial.replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1") : initial;
-  const changed = settings.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';
-  await edit('world.py',changed);
-  const old = await read('main.py');
-  await edit('main.py',old+'\n# Первая правка\n');
-  await button('Сохранить файлы').click();
-  await expect.poll(()=>read('world.py')).toContain('# Комментарий физика');
-  expect(await read('main.py')).toContain('# Первая правка');
-  await button('Проверить код').click();
-  await expect(page.locator('.hosted-ide [role=status]')).toContainText('Проверка пройдена');
-  const applying = posted('/apply');
-  await button('Применить вычисления').click();
-  const result = await (await applying).json();
-  expect(result.status).toBe('accepted');
-  const branch = await readJson(page,scope+'/branches/'+project.branch_id);
-  expect(branch.revision).toBe(result.revision);
-  const {bindings} = await readJson(page,scope+'/branches/'+project.branch_id+'/workflow-bindings',
-    {object_name:branch.active_workflow,revision:branch.revision});
-  const items = branch.project.items;
-  const detector = items[bindings.world].data.model_bindings.find(row=>row.object_id==='instrument:radiometer').input_ref;
-  const parameters = items[detector].scenario.config.science.radiometer.parameter_registry.parameters;
-  expect(parameters.find(p=>p.parameter_id==='sefd').value).toBeCloseTo(1800);
-  expect(await read('world.py')).toContain('# Комментарий физика');
-  await button('Конструктор').click();
-  await expect(page.locator('.world-canvas .react-flow__node[data-id="model:'+detector+'"]')).toBeVisible();
-  await button('IDE').click();
+    const initial = await read('world.py');
+    expect(initial).toContain('1000.0 * u.Jy');
+    const settings = compute ? initial.replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1") : initial;
+    const changed = settings.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';
+    await edit('world.py',changed);
+    const old = await read('main.py');
+    await edit('main.py',old+'\n# Первая правка\n');
+    await button('Сохранить файлы').click();
+    await expect.poll(()=>read('world.py')).toContain('# Комментарий физика');
+    expect(await read('main.py')).toContain('# Первая правка');
+    await button('Проверить код').click();
+    await expect(page.locator('.hosted-ide [role=status]')).toContainText('Проверка пройдена');
+    const applying = posted('/apply');
+    await button('Применить вычисления').click();
+    const result = await (await applying).json();
+    expect(result.status).toBe('accepted');
+    const branch = await readJson(page,scope+'/branches/'+project.branch_id);
+    expect(branch.revision).toBe(result.revision);
+    const {bindings} = await readJson(page,scope+'/branches/'+project.branch_id+'/workflow-bindings',
+      {object_name:branch.active_workflow,revision:branch.revision});
+    const items = branch.project.items;
+    const detector = items[bindings.world].data.model_bindings.find(row=>row.object_id==='instrument:radiometer').input_ref;
+    const parameters = items[detector].scenario.config.science.radiometer.parameter_registry.parameters;
+    expect(parameters.find(p=>p.parameter_id==='sefd').value).toBeCloseTo(1800);
+    expect(await read('world.py')).toContain('# Комментарий физика');
+    await button('Конструктор').click();
+    await expect(page.locator('.world-canvas .react-flow__node[data-id="model:'+detector+'"]')).toBeVisible();
+    await button('IDE').click();
   }
-  await button('Расчёты и анализ').click();
-  if (compute) {
-    if(!['analysis','report'].includes(stage)) {
-      const queued=posted('/jobs');
-      await button('Запустить расчёт').click();
-      const response=await queued;
-      if(!response.ok()) throw Error(await response.text());
-      const job=await response.json();
-      await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:36500}).toBe('COMPLETE');
-      console.log('S02',stage,'COMPLETE');
-      expect(errors).toEqual([]);
-    }else if(stage==='analysis'){
-    await expect(page.locator('.analysis-report')).toBeVisible();
-    await expect(page.getByLabel('Сохранённый расчёт').locator('option')).toHaveCount(2);
-    for(let i=0;i<2;++i){
-      await page.getByLabel('Сохранённый расчёт').selectOption(String(i));
-      await button('Добавить вход').click();
-    }
-  }}
-  if(!compute||stage==='analysis'){
-  await button('Создать скрипт анализа').click();
-  await expect(editor).toHaveAttribute('aria-label','analysis.py');
-  const writing = posted('/files');
-  await editor.press('Control+s');
-  expect((await writing).ok()).toBe(true);
-  await expect.poll(()=>read('analysis.py')).toContain('output_path');
-  if (compute) {
-    const queued=posted('/scripts/jobs');
-    await button('Выполнить скрипт').click();
+  const tree = name=>page.getByRole('treeitem',{name,exact:true});
+  if (compute && !['analysis','report'].includes(stage)) {
+    const queued=posted('/jobs');
+    await button('Запустить расчёт').click();
     const response=await queued;
     if(!response.ok()) throw Error(await response.text());
     const job=await response.json();
-    await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:13000}).toBe('COMPLETE');
+    await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:36500}).toBe('COMPLETE');
+    console.log('S02',stage,'COMPLETE');
+    expect(errors).toEqual([]);
   }
+  if(!compute){
+    await button('Новый файл').click();
+    const name=page.getByLabel('Имя файла',{exact:true});
+    await name.fill('draft.py');await name.press('Enter');
+    await expect(editor).toHaveAttribute('aria-label','draft.py');
+    await editor.focus();await page.keyboard.insertText('# Проверка проводника');
+    await tree('main.py').click();
+    await expect(editor).toHaveAttribute('aria-label','main.py');
+    await tree('draft.py').click();
+    await editor.press('Control+z');
+    await expect(editor).not.toContainText('Проверка проводника');
+    await editor.press('Control+y');
+    await expect(editor).toContainText('Проверка проводника');
+    await tree('draft.py').press('F2');
+    await name.fill('sensor.py');await name.press('Enter');
+    await expect(editor).toHaveAttribute('aria-label','sensor.py');
+    await expect(editor).toContainText('Проверка проводника');
+    await tree('sensor.py').click({button:'right'});
+    await page.getByRole('menuitem',{name:'Дублировать'}).click();
+    await name.fill('reports/backup.py');await name.press('Enter');
+    await expect(editor).toHaveAttribute('aria-label','reports/backup.py');
+    await tree('backup.py').dragTo(tree('main.py'));
+    await expect(editor).toHaveAttribute('aria-label','backup.py');
+    await expect(editor).toContainText('Проверка проводника');
+    await tree('backup.py').press('Delete');
+    await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
+    await expect(tree('backup.py')).toHaveCount(0);
+  }
+  if(!compute||stage==='analysis'){
+    await button('Создать скрипт анализа').click();
+    await expect(editor).toHaveAttribute('aria-label','analysis.py');
+    if(compute){
+      await expect(page.locator('.ide-data-run')).toHaveCount(2);
+      for(let i=0;i<2;++i){
+        const run=page.locator('.ide-data-run').nth(i);
+        await run.locator('.ide-data-toggle').click();
+        await run.getByRole('button',{name:'Вставить в скрипт',exact:true}).first().click();
+        await expect(editor).toContainText('read_result("опыт'+(i+1)+'")');
+        await expect(page.locator('.ide-data-link')).toHaveCount(i+1);
+      }
+      await tree('main.py').click();
+      await expect(page.locator('.ide-data-link')).toHaveCount(0);
+      await page.getByRole('tab',{name:'analysis.py'}).click();
+      await expect(page.locator('.ide-data-link')).toHaveCount(2);
+    }
+    const writing = posted('/files');
+    await editor.press('Control+s');
+    expect((await writing).ok()).toBe(true);
+    await expect.poll(()=>read('analysis.py')).toContain('output_path');
+    await expect(page.locator('.ide-status')).toContainText('Файлы сохранены');
+    if (!compute)expect(await read('sensor.py')).toContain('Проверка проводника');
+    if (compute) {
+      await button('Конструктор').click();
+      await button('IDE').click();
+      await tree('analysis.py').click();
+      await expect(page.locator('.ide-data-link')).toHaveCount(2);
+      await expect(button('Выполнить скрипт')).toBeEnabled();
+      const queued=posted('/scripts/jobs');
+      await button('Выполнить скрипт').click();
+      const response=await queued;
+      if(!response.ok()) throw Error(await response.text());
+      const job=await response.json();
+      await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:13000}).toBe('COMPLETE');
+    }
   }
   if(compute && ['analysis','report'].includes(stage)){
-    await expect(page.locator('.analysis-report')).toContainText('опыт1');
+    if(stage==='report'){
+      await tree('analysis.py').click();
+      await button('Вывод').click();
+    }
+    await expect(page.locator('.analysis-report')).toContainText('опыт1',{timeout:15000});
     await expect(page.locator('.analysis-report')).toContainText('опыт2');
-    await expect(page.locator('.editor-runs')).not.toContainText('Invalid Date');
+    await expect(page.locator('.hosted-ide')).not.toContainText('Invalid Date');
     const link=page.getByRole('link',{name:'Скачать report'});
     await expect(link).toBeVisible();
-    if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY)await page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,'ide-eda.png')});
+    await expect(editor).toHaveAttribute('aria-label','analysis.py');
+    await expect(editor).toContainText('read_result("опыт2")');
+    await expect(page.locator('.ide-data-link')).toHaveCount(2);
+    if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY){
+      const capture=name=>page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,name)});
+      await capture('ide-eda.png');
+      await tree('analysis.py').click({button:'right'});
+      await expect(page.getByRole('menuitem',{name:'Дублировать'})).toBeVisible();
+      await capture('ide-files.png');
+      await page.keyboard.press('Escape');
+    }
     const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
     const saved=JSON.parse(await readFile(await (await download).path(),'utf8'));
     expect(Object.keys(saved)).toEqual(['опыт1','опыт2']);
+    await tree('analysis.py').press('F2');
+    const renamed=page.getByLabel('Имя файла',{exact:true});
+    await renamed.fill('scripts/compare.py');await renamed.press('Enter');
+    await expect(editor).toHaveAttribute('aria-label','scripts/compare.py');
+    await expect(page.locator('.ide-data-link')).toHaveCount(2);
+    await tree('compare.py').press('F2');
+    await renamed.fill('analysis.py');await renamed.press('Enter');
+    await expect(editor).toHaveAttribute('aria-label','analysis.py');
+    await editor.press('Control+s');
+    await expect(page.locator('.ide-status')).toContainText('Файлы сохранены');
   }
   if(!compute||stage==='analysis'||stage==='report'){
-  await button('Конструктор').click();
-  await page.setViewportSize({width:1920,height:1080});
-  await button('IDE').click();
-  await edit('main.py', (await read('main.py')) + '\n# Личный черновик\n');
-  const {csrf_token} = await readJson(page,'/api/session');
-  const otherEdit = await page.evaluate(async ({base,headers,data})=>(await fetch(base+'/files',{
-    method:'POST',headers,body:JSON.stringify(data)})).ok,{base,
-    headers:{'X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID(),'Content-Type':'application/json'},
-    data:{version:(await readJson(page,base)).version, changes:{'main.py':(await read('main.py'))+'\n# Вторая вкладка\n'}},
-  });
-  expect(otherEdit).toBe(true);
-  await button('Сохранить файлы').click();
-  await expect(page.locator('.hosted-ide [role=alert]')).toContainText('в другом окне');
-  expect(await read('main.py')).toContain('# Вторая вкладка');
-  await editor.press('Control+End');
-  await expect(editor).toContainText('# Личный черновик');
-  const viewer = await browser.newContext();
-  const login = await viewer.request.post(loopback+'/api/session/login',{
-    data:{username:'route-other',password:'bounded-browser-route-password'}});
-  expect(login.ok()).toBe(true);
-  expect([403,404]).toContain((await viewer.request.get(loopback+base+'/file?path=main.py')).status());
-  expect(errors).toEqual([]);
-  console.log('S02. Проверены world.py и main.py, Git, 1800 Ян, доска, конфликт и права доступа.');
+    await button('Конструктор').click();
+    await page.setViewportSize({width:1920,height:1080});
+    await button('IDE').click();
+    if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY){
+      await tree('world.py').click();
+      await expect(editor).toHaveAttribute('aria-label','world.py');
+      await page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,'ide-world.png')});
+    }
+    await edit('main.py', (await read('main.py')) + '\n# Личный черновик\n');
+    const {csrf_token} = await readJson(page,'/api/session');
+    const otherEdit = await page.evaluate(async ({base,headers,data})=>(await fetch(base+'/files',{
+      method:'POST',headers,body:JSON.stringify(data)})).ok,{base,
+      headers:{'X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID(),'Content-Type':'application/json'},
+      data:{version:(await readJson(page,base)).version, changes:{'main.py':(await read('main.py'))+'\n# Вторая вкладка\n'}},
+    });
+    expect(otherEdit).toBe(true);
+    await button('Сохранить файлы').click();
+    await expect(page.locator('.hosted-ide [role=alert]')).toContainText('в другом окне');
+    expect(await read('main.py')).toContain('# Вторая вкладка');
+    await editor.press('Control+End');
+    await expect(editor).toContainText('# Личный черновик');
+    const viewer = await browser.newContext();
+    const login = await viewer.request.post(loopback+'/api/session/login',{
+      data:{username:'route-other',password:'bounded-browser-route-password'}});
+    expect(login.ok()).toBe(true);
+    expect([403,404]).toContain((await viewer.request.get(loopback+base+'/file?path=main.py')).status());
+    expect(errors).toEqual([]);
+    console.log('S02. Проверены world.py и main.py, Git, 1800 Ян, доска, конфликт и права доступа.');
   }
 } finally {
   await browser?.close();

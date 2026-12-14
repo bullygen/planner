@@ -1,3 +1,4 @@
+import {linkFile} from './links.ts';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {request} from '../../api.ts';
@@ -12,7 +13,7 @@ export default function History({base,head,restore}:{base:string;head:string;res
   const commit=selected||history.data?.commits[0]?.commit;
   const changes=useQuery({queryKey:['revision',base,commit],enabled:!!commit,
     queryFn:()=>request<{files:Record<string,unknown>}>(base+'/history/'+commit)});
-  const paths=Object.keys(changes.data?.files??{});
+  const paths=Object.keys(changes.data?.files??{}).filter(name=>name!==linkFile);
   const file=path||paths[0];
   const content=useQuery({queryKey:['git-file',base,commit,file],enabled:!!file&&!!commit,
     queryFn:()=>request<{text:string}>(base+'/file?'+new URLSearchParams({path:file,revision:commit!}))});

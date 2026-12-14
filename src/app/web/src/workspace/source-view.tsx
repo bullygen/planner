@@ -1,3 +1,4 @@
+import {Braces, Cable} from './editor/icons.ts';
 import { requestId } from '../request-id.ts';
 import {downloadText, stepLabel} from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -74,7 +75,8 @@ export default function SourceView({ project, branch, user, saving, selected, on
   return <>{waiting && <p role="status">Сохранение проекта…</p>}
   <section className="source-view" aria-busy={waiting} inert={waiting}>
     <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} autoOpen={!saving} onVisible={setIdeWorkspace} />
-    <details className="source-fallback"><summary>Принятый код вычислений</summary>
+    <div className="ide-extra">
+    <details className="source-fallback" name="ide-info"><summary><Braces size={14}/>Принятый код вычислений</summary><div>
     <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
       : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`
       : 'Здесь показана часть вычислений. Чтобы изменить весь проект, откройте его в IDE.'}</p>
@@ -90,7 +92,7 @@ export default function SourceView({ project, branch, user, saving, selected, on
       <textarea ref={text} aria-label={source.data.source_path ?? 'workflow.py'} readOnly spellCheck={false} value={source.data.source_text} />
 
       {!!source.data.opaque_ranges.length && <p>Код за пределами выбранного участка сохраняется и при просмотре не выполняется.</p>}</>}
-    </details>
-    <details><summary>Файлы и задания</summary><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></details>
+    </div></details>
+    <details name="ide-info"><summary><Cable size={14}/>Внешний редактор</summary><div><WorkspaceControls key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} /></div></details></div>
   </section></>;
 }

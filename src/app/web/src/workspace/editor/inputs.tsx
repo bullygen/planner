@@ -1,64 +1,151 @@
 import {useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {useInfiniteQuery} from '@tanstack/react-query';
+import {Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2, Link2, ListTree,
+  CalendarDays, SquareCode, Unlink, X, type LucideIcon} from './icons.ts';
 import {request,projectUrl} from '../../api.ts';
-import {distinctTitles,fileChoices} from '../../presentation.ts';
-import {datedTitle,type Run,type Input,type Output,type Manual} from './analysis.ts';
+import {distinctTitles,fileChoices,readableName,stepLabel} from '../../presentation.ts';
+import {Tool} from './actions.tsx';
+import {datedTitle,inputAlias,inputCall,runDate,runInput,runName,validInputName,type Run,type Input,type Output,type Manual} from './analysis.ts';
+import './inputs.css';
 
 type Page={next_offset:number|null};
 type Runs=Page & {runs:Run[];manual_schedules:Manual[];project_input_bytes:number};
-type Files={inputs:{filename:string;reference:{sha256:string;size_bytes:number}}[];next_after?:string};
+type Files={inputs:{filename:string;reference:{sha256:string;size_bytes:number}}[];next_after:string|null};
+type Bindings={
+  selected:Record<string,Input>;
+  change:(next:Record<string,Input>,bytes:number)=>void;
+  insert:(alias:string,input:Input)=>void;
+};
+type Picker=Bindings & {bytes?:number};
 
-function Pager({offset,next,move}:{offset:number;next?:number|null;move:(step:number)=>void}) {
-  if(!offset && !next)return null;
-  return <div><button disabled={!offset} onClick={()=>move(offset-20)}>Назад</button>
-    <button disabled={!next} onClick={()=>move(next!)}>Далее</button></div>;
+function More({query,label}:{label:string;query:{
+  hasNextPage:boolean;isFetching:boolean;fetchNextPage:()=>Promise<unknown>;error:Error|null;
+}}){
+  return <>
+    {query.error && <p role="alert">{query.error.message}</p>}
+    {query.hasNextPage && <button type="button" className="ide-data-more" disabled={query.isFetching}
+      onClick={()=>void query.fetchNextPage()}>{query.isFetching?'Загрузка…':label}</button>}
+  </>;
 }
 
-export default function Inputs({base,project,selected,change,refresh}:{
-  base:string;project:string;selected:Record<string,Input>;change:(next:Record<string,Input>,bytes:number)=>void; refresh:number;
-}) {
-  const [offset,setOffset]=useState(0), [part,setPart]=useState(0), [pick,setPick]=useState(''), [index,setIndex]=useState(0);
-  const [alias,setAlias]=useState('опыт1'), [after,setAfter]=useState('');
-  const list=useQuery({queryKey:['script-inputs',base,offset,refresh],placeholderData:previous=>previous,
-    queryFn:()=>request<Runs>(base+'/script-inputs?offset='+offset)});
-  const runs=distinctTitles((list.data?.runs??[]).map(row=>({...row,title:datedTitle(row.title,row.created_at)})));
-  const manual=list.data?.manual_schedules??[];
-  const files=useQuery({queryKey:['script-files',project,after,refresh],
-    queryFn:()=>request<Files>(projectUrl(project)+'/inputs?'+new URLSearchParams({after}))});
-  const options=fileChoices(files.data?.inputs??[]);
-  const values=[...runs,...manual,...options];
-  const identity=(value:typeof values[number])=>'job_id' in value?value.job_id:'filename' in value?value.filename:value.manual_schedule;
-  const i=Math.max(0,values.findIndex(v=>identity(v)===pick)), row=values[i];
-  const job=row && 'job_id' in row?row.job_id:'';
-  const outputs=useQuery({queryKey:['script-outputs',base,job,part],enabled:!!job,
-    queryFn:()=>request<Page & {outputs:Output[]}>(base+'/script-inputs?'+new URLSearchParams({job_id:job,offset:String(part)}))});
-  const choices=distinctTitles(outputs.data?.outputs??[]), item=choices[index];
-  function select(value:string){setPick(value?identity(values[Number(value)]):'');setPart(0);setIndex(0);}
-  function add(){
-    const source='filename' in row?{filename:row.filename,sha256:row.reference.sha256}:
-      'manual_schedule' in row?{manual_schedule:row.manual_schedule,revision:row.revision}:
-        {job_id:row.job_id,revision:row.revision,step:item.step,variant:item.variant};
-    const bytes='filename' in row?row.reference.size_bytes:item?.size_bytes??0;
-    const next={...selected,[alias.trim()]:{source,bytes,binary:!!job&&item.description==='Файл',label:row.title+(job?' · '+item.title:'')}};
-    change(next,list.data!.project_input_bytes);
-    let number=1;
-    while('опыт'+number in next)number++;
-    setAlias('опыт'+number);
+function size(bytes:number) {
+  const scale=bytes>=1024**3?3:bytes>=1024**2?2:bytes>=1024?1:0;
+  return (bytes/1024**scale).toLocaleString('ru-RU',{maximumFractionDigits:1})+' '+['Б','КиБ','МиБ','ГиБ'][scale];
+}
+
+function Source({kind,icon:Icon,input,title,detail,picker}:{
+  kind:'output'|'file'|'manual';icon:LucideIcon;input:Input;title:string;detail?:string;picker:Picker;
+}){
+  const [name,edit]=useState<string|null>(null);
+  const {selected,bytes,change,insert}=picker;
+  const alias=inputAlias(selected,input), linked=Object.hasOwn(selected,alias);
+  const custom=name?.trim()??'';
+  const unavailable=bytes===undefined || Object.keys(selected).length>=64;
+  const invalid=!validInputName(custom) || Object.hasOwn(selected,custom);
+  function bind(key:string,withCode:boolean){
+    if(bytes===undefined)return;
+    if(!Object.hasOwn(selected,key))change({...selected,[key]:input},bytes);
+    if(withCode)insert(key,input);
+    edit(null);
   }
-  const error=list.error||outputs.error||files.error;
-  return <>
-    {error && <p role="alert">{error.message}</p>}
-    {!!values.length && <><label>Сохранённый расчёт<select value={i} onChange={e=>select(e.target.value)}>
-      {values.map((entry,k)=><option key={k} value={k}>{entry.title}</option>)}</select></label>
-      <Pager offset={offset} next={list.data?.next_offset} move={n=>{setOffset(n);select('');}}/>
-      {files.data?.next_after && <button onClick={()=>{setAfter(files.data!.next_after!);select('');}}>Другие файлы</button>}
-      {after && <button onClick={()=>{setAfter('');select('');}}>Первые файлы</button>}
-      {job && <><label>Шаг или вариант<select value={index} onChange={e=>setIndex(Number(e.target.value))}>
-        {choices.map((entry,k)=><option key={k} value={k}>{entry.title} · {entry.description}</option>)}</select></label>
-        <Pager offset={part} next={outputs.data?.next_offset} move={n=>{setPart(n);setIndex(0);}}/></>}
-      <label>Имя в Python<input value={alias} onChange={e=>setAlias(e.target.value)}/></label>
-      <button disabled={!list.data||!alias.trim()||alias.trim() in selected||!row||!!job&&!item} onClick={add}>Добавить вход</button></>}
-    {Object.entries(selected).map(([name,{label}])=><div key={name}><b>{name}</b> {label}
-      <button aria-label={'Убрать '+name} onClick={()=>{const next={...selected};delete next[name];change(next,list.data?.project_input_bytes??0);}}>Убрать</button></div>)}
-  </>;
+  return <div className={'ide-data-'+kind}>
+    <div className="ide-data-row">
+      <Icon aria-hidden="true" size={14}/>
+      <div className="ide-data-caption" title={[input.label,detail].filter(Boolean).join(' · ')}>
+        <span>{title}</span>{detail && <small>{detail}</small>}
+      </div>
+      <Tool icon={Link2} label="Привязать без вставки" aria-expanded={name!==null}
+        disabled={unavailable} onClick={()=>edit(name===null?(linked?'':alias):null)}/>
+      <Tool icon={SquareCode} label="Вставить в скрипт" title={'Вставить в скрипт · '+inputCall(alias,input)}
+        disabled={!linked && unavailable} onClick={()=>bind(alias,true)}/>
+    </div>
+    {name!==null && <div className="ide-data-alias">
+      <input aria-label="Имя в Python" placeholder="Имя в Python" autoFocus value={name}
+        aria-invalid={invalid && !!name} onFocus={e=>e.currentTarget.select()} onChange={e=>edit(e.target.value)}
+        onKeyDown={e=>{
+          e.stopPropagation();
+          if(e.key==='Escape')edit(null);
+          if(e.key==='Enter'&&!invalid&&!unavailable){e.preventDefault();bind(custom,false);}
+        }}/>
+      <Tool icon={Check} label="Привязать" disabled={invalid||unavailable} onClick={()=>bind(custom,false)}/>
+      <Tool icon={X} label="Отменить привязку" onClick={()=>edit(null)}/>
+      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Проверьте имя входа'}</small>}
+    </div>}
+  </div>;
+}
+
+function RunRow({base,run,picker}:{base:string;run:Run;picker:Picker}){
+  const [open,toggle]=useState(false);
+  const outputs=useInfiniteQuery({
+    queryKey:['script-outputs',base,run.job_id],enabled:open,initialPageParam:0,
+    queryFn:({pageParam})=>request<Page & {outputs:Output[]}>(base+'/script-inputs?'+
+      new URLSearchParams({job_id:run.job_id,offset:String(pageParam)})),
+    getNextPageParam:page=>page.next_offset,
+  });
+  const choices=distinctTitles(outputs.data?.pages.flatMap(page=>page.outputs)??[],'Результат');
+  const label=datedTitle(run.title,run.created_at);
+  return <div className="ide-data-run">
+    <button className="ide-data-toggle" type="button" aria-expanded={open} title={label} onClick={()=>toggle(!open)}>
+      {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
+      <CircleCheck size={14}/><span>{run.title}</span><time dateTime={run.created_at}>{runDate(run.created_at)}</time>
+    </button>
+    {open && <div className="ide-data-outputs">
+      {outputs.isPending && <p>Загрузка…</p>}
+      {outputs.isSuccess && !choices.length && <p>Нет доступных выходов</p>}
+      {choices.map(output=>{
+        const title=stepLabel(output.title);
+        const input=runInput(run,{...output,title});
+        return <Source key={JSON.stringify([output.step,output.variant])} kind="output" title={title}
+          icon={input.binary?File:output.description==='JSON'?FileJson2:ListTree}
+          detail={[output.description,output.size_bytes!=null && size(output.size_bytes)].filter(Boolean).join(' · ')}
+          input={input} picker={picker}/>;
+      })}
+      <More query={outputs} label="Ещё результаты"/>
+    </div>}
+  </div>;
+}
+
+export default function Inputs({base,project,...bindings}:Bindings & {base:string;project:string}){
+  const list=useInfiniteQuery({
+    queryKey:['script-inputs',base],initialPageParam:0,
+    queryFn:({pageParam})=>request<Runs>(base+'/script-inputs?offset='+pageParam),
+    getNextPageParam:page=>page.next_offset,
+  });
+  const files=useInfiniteQuery({
+    queryKey:['script-files',project],initialPageParam:'',
+    queryFn:({pageParam})=>request<Files>(projectUrl(project)+'/inputs?'+new URLSearchParams({after:pageParam})),
+    getNextPageParam:page=>page.next_after,
+  });
+  const pages=list.data?.pages??[], runs=pages.flatMap(page=>page.runs);
+  const manual=distinctTitles(pages.flatMap(page=>page.manual_schedules),'Правка');
+  const options=fileChoices(files.data?.pages.flatMap(page=>page.inputs)??[]);
+  const picker={...bindings,bytes:pages[0]?.project_input_bytes};
+  const {selected,insert,change}=bindings;
+  return <section className="ide-data" aria-label="Данные проекта">
+    {Object.entries(selected).map(([name,input])=><div key={name} className="ide-data-link ide-data-row">
+      <Link2 size={14}/>
+      <div className="ide-data-caption" title={input.label}>
+        <code>{inputCall(name,input)}</code><small>{input.label}</small>
+      </div>
+      <Tool icon={SquareCode} label={'Вставить '+name} onClick={()=>insert(name,input)}/>
+      <Tool icon={Unlink} label={'Отвязать '+name} onClick={()=>{
+        const next={...selected};delete next[name];change(next,picker.bytes??0);
+      }}/>
+    </div>)}
+    {Object.keys(selected).length>=64 && <p>Для нового входа отвяжите один из 64 выбранных.</p>}
+    {list.isPending && <p>Загрузка…</p>}
+    {runs.map(run=><RunRow key={run.job_id} base={base} picker={picker} run={{...run,
+      title:readableName(runName(run.title),'Расчёт')}}/>)}
+    {!!manual.length && <div className="ide-data-group">Правки расписания</div>}
+    {manual.map(({title,manual_schedule,revision})=><Source key={manual_schedule} kind="manual" icon={CalendarDays}
+      title={title} input={{label:title,bytes:0,source:{manual_schedule,revision}}} picker={picker}/>)}
+    <More query={list} label="Ещё расчёты и правки"/>
+    {!!options.length && <div className="ide-data-group">Входные файлы</div>}
+    {options.map(({title,filename,reference})=><Source key={reference.sha256} kind="file" icon={File} title={title}
+      detail={size(reference.size_bytes)} picker={picker}
+      input={{label:title,bytes:reference.size_bytes,source:{filename,sha256:reference.sha256}}}/>)}
+    <More query={files} label="Ещё файлы"/>
+    {list.isSuccess && files.isSuccess && !runs.length && !manual.length && !options.length &&
+      <p>Здесь появятся готовые расчёты и входные файлы проекта.</p>}
+  </section>;
 }

@@ -1,12 +1,14 @@
 import {useEffect, useRef, useState} from 'react';
-import {useQuery, useQueryClient} from '@tanstack/react-query';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ApiError,request} from '../../api.ts';
 import {requestId} from '../../request-id.ts';
 import {inputFilename, runTitle, shownJson} from '../../presentation.ts';
 import JobLog from '../../workflow/job-log.tsx';
 import type {Workspace} from '../browser-editor.tsx';
-import {analysis,datedTitle,example,type Input} from './analysis.ts';
-import Inputs from './inputs.tsx';
+import {analysis,datedTitle,type Input} from './analysis.ts';
+import {Activity, Play, Download, PanelsTopLeft, RotateCw, SquareTerminal, ChevronDown, ChevronUp, ListOrdered} from './icons.ts';
+import {Tool} from './actions.tsx';
+
 
 type Launch={version:number;script_request?:string;bindings?:Record<string,string>;budget:unknown;environment:unknown};
 type Job={id:string;status:string;operation:string;object_name:string;created_at:string};
@@ -24,29 +26,29 @@ export async function configuration(base:string,workspace:Workspace,path:string)
   throw Error('Проверьте '+path+'. Нужен объект JSON.');
 }
 
-export default function Runs({base,workspace,project,path,blocked,create,refresh,lock}:{
+export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refresh,lock}:{
   base:string;workspace:Workspace;project:string;path:string;blocked:boolean;
-  create:(name:string,content:string)=>void; refresh:()=>Promise<void>; lock:(value:boolean)=>void;
+  chosen:Record<string,Input>;bytes:number;refresh:()=>Promise<void>;lock:(value:boolean)=>void;
 }){
+  const [pane,show]=useState<'result'|'jobs'|null>(null);
+  const manifest=path==='script.json';
   const queries=useQueryClient();
-  const key=['analysis-inputs',base];
-  type Selection={chosen:Record<string,Input>;bytes:number};
-  const [{chosen,bytes},setSelection]=useState<Selection>(()=>queries.getQueryData<Selection>(key)??{chosen:{},bytes:0});
-  const output=useRef<HTMLLabelElement>(null);
-  const [stamp,setStamp]=useState(0),[job,setJob]=useState(''),[error,setError]=useState('');
-  const [manifest,setManifest]=useState(false);
+  function update(){
+    void queries.invalidateQueries({queryKey:['script-inputs',base]});
+    void queries.invalidateQueries({queryKey:['script-files',project]});
+    void queries.invalidateQueries({queryKey:['script-outputs',base]});
+  }
+  const [job,setJob]=useState(''),[error,setError]=useState('');
+
   const pending=useRef<{url:string;key:string;body:Launch}|null>(null);
   const history=useQuery({queryKey:['editor-jobs',base],queryFn:()=>request<{jobs:Job[]}>(base+'/jobs')});
   const id=job||history.data?.jobs[0]?.id;
   const state=useQuery({queryKey:['editor-job',base,id],enabled:!!id,queryFn:()=>request<Result>(base+'/jobs/'+id),
     refetchInterval:q=>terminal.has(q.state.data?.status??'')?false:800});
   const status=state.data?.status;
-  useEffect(()=>{
-    if(job)output.current?.scrollIntoView({block:'nearest'});
-  },[job,status]);
   const report=useQuery({queryKey:['editor-result',base,id],enabled:status==='COMPLETE',
     queryFn:()=>request<Result>(base+'/jobs/'+id+'?result=true')});
-  useEffect(()=>{if(status==='COMPLETE'){setStamp(s=>s+1);void history.refetch();}},[id,status]);
+  useEffect(()=>{if(status==='COMPLETE'){update();void history.refetch();}},[id,status]);
   async function run(script:boolean) {
     lock(true);setError('');
     try {
@@ -69,8 +71,9 @@ export default function Runs({base,workspace,project,path,blocked,create,refresh
       const action=pending.current;
       const result=await request<{job_id:string}>(action.url,action.body,action.key);
       pending.current=null;
-      setJob(result.job_id);void history.refetch();
+      setJob(result.job_id);show('result');void history.refetch();
     }catch(reason){
+      show('result');
       if(reason instanceof ApiError && reason.status<500)pending.current=null;
       setError(reason instanceof Error?reason.message:String(reason));
     }finally{
@@ -79,28 +82,46 @@ export default function Runs({base,workspace,project,path,blocked,create,refresh
     }
   }
   const problem=error||history.error?.message||state.error?.message||report.error?.message;
-  return <aside className="editor-runs" aria-label="Расчёты и анализ">
-    <strong>Вычисления проекта</strong>
-    <button disabled={blocked||!!pending.current||!workspace.graph_name} onClick={()=>void run(false)}>Запустить расчёт</button>
-    <strong>Анализ данных</strong>
-    <button onClick={()=>setStamp(n=>n+1)}>Обновить результаты</button>
-    <Inputs base={base} project={project} selected={chosen} refresh={stamp} change={(chosen,bytes)=>{
-      setSelection({chosen,bytes});queries.setQueryData(key,{chosen,bytes});
-    }}/>
-    <button onClick={()=>create('analysis.py',example(chosen))}>Создать скрипт анализа</button>
-    {'script.json' in workspace.files && <label><input type="checkbox" checked={manifest} onChange={e=>setManifest(e.target.checked)}/> Запуск по script.json</label>}
-    <small>{manifest?'Входы и выходы задаёт script.json.':'Запустить '+path+' с выбранными входами. Запишите отчёт через output_path("report").'}</small>
-    {pending.current ? <button onClick={()=>void run(false)}>Повторить отправку</button> :
-      <button disabled={blocked||!manifest&&!path.endsWith('.py')} onClick={()=>void run(true)}>Выполнить скрипт</button>}
-    {problem && <p role="alert">{problem}</p>}
-    {id && <><label ref={output}>Задания IDE<select value={id} onChange={e=>setJob(e.target.value)}>
-      {history.data?.jobs.map((j,i)=><option key={j.id} value={j.id}>{i+1}. {datedTitle(runTitle(j),j.created_at)}</option>)}
-    </select></label>
-    <strong>{labels[status??'']??'В очереди'}</strong>
-    {state.data?.error!=null && <pre>{shownJson(state.data.error)}</pre>}
-    {report.data && <pre className="analysis-report">{shownJson(report.data.analysis_report??report.data.result)}</pre>}
-    {report.data?.result?.format_id==='aps-script-result-1.0' && report.data.result.data?.outputs?.map(name=>
-      <a key={name} href={base+'/jobs/'+id+'/output?'+new URLSearchParams({name})}>Скачать {inputFilename(name)}</a>)}
-    <JobLog key={id} project={project} job={id}/></>}
-  </aside>;
+  const script=manifest||path.endsWith('.py');
+  const current=history.data?.jobs.find(row=>row.id===id);
+  const toggle=(choice:'result'|'jobs')=>show(pane===choice?null:choice);
+  const actions=<>
+    <Tool icon={PanelsTopLeft} label="Запустить расчёт" disabled={blocked||!!pending.current||!workspace.graph_name} onClick={()=>void run(false)}/>
+    <Tool icon={Play} label={manifest?'Запустить по script.json':'Выполнить скрипт'} shortcut="Ctrl+Enter"
+      className="ide-icon run-script" disabled={blocked||!!pending.current||!script} onClick={()=>void run(true)}/>
+  </>;
+  useEffect(()=>{
+    function key(event:KeyboardEvent){
+      if(event.target instanceof HTMLElement && event.target.closest('input,textarea,select,form'))return;
+      if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!blocked&&!pending.current&&script){
+        event.preventDefault();void run(true);
+      }
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  });
+  const panel=<section className={'ide-output'+(pane?' expanded':'')} aria-label="Результаты IDE">
+    <div className="output-tabs">
+      <button aria-pressed={pane==='result'} onClick={()=>toggle('result')}><SquareTerminal size={15}/>Вывод</button>
+      <button aria-pressed={pane==='jobs'} onClick={()=>toggle('jobs')}><ListOrdered size={15}/>Задания</button>
+      {status && <span className="job-state"><Activity size={14}/>{labels[status]??'В очереди'}</span>}
+      <Tool icon={RotateCw} label="Обновить задания" onClick={()=>void history.refetch()}/>
+      <Tool icon={pane?ChevronDown:ChevronUp} label={pane?'Свернуть вывод':'Развернуть вывод'} onClick={()=>show(pane?null:'result')}/>
+    </div>
+    {pane && <div className="output-content">
+      {pending.current && <button onClick={()=>void run(false)}>Повторить отправку</button>}
+      {problem && <p role="alert">{problem}</p>}
+      {!id && !problem && <p>Здесь появятся результаты расчётов и скриптов.</p>}
+      {pane==='jobs' ? history.data?.jobs.map((j,i)=><button key={j.id} className="job-row" onClick={()=>{setJob(j.id);show('result');}}>
+        <span>{i+1}. {datedTitle(runTitle(j),j.created_at)}</span>{labels[j.status]??'В очереди'}</button>) :
+        id && <><div className="output-heading">{current && datedTitle(runTitle(current),current.created_at)}
+          {report.data?.result?.format_id==='aps-script-result-1.0' && report.data.result.data?.outputs?.map(name=>
+            <a key={name} href={base+'/jobs/'+id+'/output?'+new URLSearchParams({name})}><Download size={14}/>Скачать {inputFilename(name)}</a>)}
+        </div>
+        {state.data?.error!=null && <pre>{shownJson(state.data.error)}</pre>}
+        {report.data && <pre className="analysis-report">{shownJson(report.data.analysis_report??report.data.result)}</pre>}
+        <JobLog key={id} project={project} job={id}/></>}
+    </div>}
+  </section>;
+  return {actions,panel,update};
 }

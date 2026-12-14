@@ -64,13 +64,13 @@ python3 scripts/local_check.py -- "$NODE" tests/app/web/browser-ide.mjs "$PYTHON
   set -e
   fixture=$(mktemp -d)
   trap 'rm -rf -- "$fixture"' EXIT
-  for stage in first second analysis; do
+  for stage in first second analysis report; do
     python3 scripts/local_check.py -- env APS_SCRIPT_EXECUTOR=sandbox APS_IDE_FIXTURE="$fixture" APS_IDE_STAGE="$stage" "$NODE" tests/app/web/browser-ide.mjs "$PYTHON"
   done
 )
 ```
 
-Этапы запускают два расчёта S02 и анализируют оба результата после перезапуска приложения.
+Проверьте дерево файлов, вкладки, Git и доступ второго пользователя. Четыре этапа запускают два расчёта S02, вставляют результаты в Python и проверяют скачивание отчёта после перезапуска.
 
 Для проверки выбора научного файла запустите `tests/app/web/world-files.mjs` через Node под тем же ограничителем ресурсов. Передайте номер опыта, адрес сервера и путь к исходной таблице C04. В S03 Chromium меняет таблицу на карточке станции и читает сохранённый `world.py`. S09 проверяет совместную модель интерферометра. В S01 проверка вставляет имя одного из двух одноимённых файлов в Python и сверяет содержимое независимой копии.
 

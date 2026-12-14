@@ -1,3 +1,4 @@
+import {FolderOpen, BookOpen, Workflow, CodeXml, GitBranch} from './workspace/editor/icons.ts';
 import { requestId } from './request-id.ts';
 import GraphSource from './workflow/graph-source.tsx';
 import SketchControls,{type ReturnedSketch} from './workflow/sketch-controls.tsx';
@@ -1034,11 +1035,15 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           openResult={id=>{setJobId(id);showPanel('execution');}}
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
           schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
-          onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className="workbench-shell">
-    <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack}>Сменить проект</button></div>
-      <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')}>Документация</button>
-        <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')}>Конструктор</button>
-        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')}>IDE</button></nav><span>{branchName}</span>
+          onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className={'workbench-shell'+(space==='code'?' ide-workbench':'')}>
+    <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack} title="Сменить проект" aria-label="Сменить проект"><FolderOpen size={17}/></button></div>
+      <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')} title="Документация"><BookOpen size={16} aria-hidden="true"/>Документация</button>
+        <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')} title="Конструктор"><Workflow size={16} aria-hidden="true"/>Конструктор</button>
+        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')} title="IDE"><CodeXml size={16} aria-hidden="true"/>IDE</button></nav><span className="branch-title"><GitBranch size={15}/>{branchName}</span>
+    {space==='code' && editable && branch.access.read_paths.includes('') &&
+      <SketchControls project={project} branch={branch} graph={sourceOrigin??saved?.name??''} apply={restoreSketch}
+        sketch={world && (dirty || worldDirty)?{world,graph:pipeline,bindings,positions,world_positions:worldPositions}:null}/>}
+
       {space === 'constructor' && <>
       <ScenarioPicker onOpen={onOpenScenario} />
       <button disabled={!!peer || !canRun || busy || !saved || !!unassigned.length || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}>Запустить</button>
@@ -1056,9 +1061,6 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         <button aria-pressed={!peer} onClick={()=>setPreviewMode('mine')}>Моя доска</button></>}
       {privateView.message && <span role="status">{privateView.message}</span>}
     </div>}
-    {space==='code' && editable && branch.access.read_paths.includes('') &&
-      <SketchControls project={project} branch={branch} graph={sourceOrigin??saved?.name??''} apply={restoreSketch}
-        sketch={world && (dirty || worldDirty)?{world,graph:pipeline,bindings,positions,world_positions:worldPositions}:null}/>}
     {space==='constructor' && boardMode==='world' && worldIssues.length > 0 &&
       <section role="alert" className="world-issues"><strong>Заполните параметры мира</strong>
         {worldIssues.map(issue=><button key={issue.field} onClick={()=>{ selectWorld(issue.selection); setFocusIssue(issue); }}>{issue.label}</button>)}

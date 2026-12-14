@@ -3,7 +3,7 @@ import {expect} from '../../../src/app/web/node_modules/@playwright/test/index.m
 import {readJson} from './browser-read.mjs';
 
 export async function goToPython(page,path,line,column=0){
-  await page.getByLabel('Файл Python').selectOption(path);
+  await page.locator('[role=treeitem][data-path="'+path+'"]').click();
   const content=page.locator('.hosted-ide .cm-content');
   await expect(content).toHaveAttribute('aria-label',path);
   await content.press('Control+Alt+g');
