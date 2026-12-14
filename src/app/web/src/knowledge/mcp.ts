@@ -1,11 +1,27 @@
 export type Client = 'Codex' | 'Claude Code';
+export const scopeNames: Record<string, string> = { read: 'Читать', fork: 'Создавать ветви', 'fork.project': 'Копировать в отдельный проект',
+  edit: 'Редактировать', run: 'Запускать задания', 'docs.edit': 'Редактировать статьи' };
+export const rights = (scopes: string[]) => scopes.map(s => scopeNames[s]).filter(Boolean).join(', ').toLowerCase();
+
+function endpoint(path: string) {
+  const target = new URL(path, window.location.origin);
+  if (target.hostname === 'aps.localhost') target.hostname = '127.0.0.1';
+  return target.href;
+}
+
+const desktopPath = '/mcp/desktop/';
+export function desktopSettings(token: string) {
+  const url = endpoint(desktopPath);
+  const header = 'Bearer ' + token;
+  const config = '[mcp_servers.aps]\nurl = ' + JSON.stringify(url) +
+    '\nhttp_headers = { Authorization = ' + JSON.stringify(header) + ' }\n';
+  return { url, header, config };
+}
 
 // Only a URL derived from the browser origin enters the shell command.
 // Project metadata and the bearer token are never command arguments.
 export function clientSettings(client: Client, terminal: string) {
-  const endpoint = new URL('/mcp/', window.location.origin);
-  if (endpoint.hostname === 'aps.localhost') endpoint.hostname = '127.0.0.1';
-  const url = endpoint.href;
+  const url = endpoint('/mcp/');
   const codex = client === 'Codex';
   const claude = { mcpServers: { aps: { type: 'http', url, headers: { Authorization: 'Bearer ${APS_MCP_TOKEN}' } } } };
   const config = codex
@@ -39,7 +55,8 @@ export async function copyText(value: string, message: string, report: (text: st
   field.className = 'agent-clipboard';
   field.readOnly = true;
   field.value = value;
-  document.body.append(field);
+  // The rest of the document cannot receive focus while a modal is open.
+  (previous?.closest('dialog[open]') ?? document.body).append(field);
   try {
     field.select();
     if (document.execCommand('copy')) { report(message); return; }
@@ -51,11 +68,11 @@ export async function copyText(value: string, message: string, report: (text: st
   report('Браузер запретил копирование. Откройте нужное поле, выделите текст и скопируйте вручную.');
 }
 
-export async function verifyAccess(token: string, project: string, branch: string) {
+async function connect(token: string, path: string, tool: string) {
   let protocolVersion = '2025-11-25';
   let id = 0;
   async function rpc(method: string, params = {}, notification = false) {
-    const response = await fetch('/mcp/', {method: 'POST', credentials: 'omit', redirect: 'error',
+    const response = await fetch(path, {method: 'POST', credentials: 'omit', redirect: 'error',
       headers: {Authorization:'Bearer ' + token, Accept:'application/json, text/event-stream',
         'Content-Type':'application/json', 'MCP-Protocol-Version':protocolVersion},
       body: JSON.stringify({jsonrpc:'2.0', id:notification ? undefined : ++id, method, params})});
@@ -72,7 +89,18 @@ export async function verifyAccess(token: string, project: string, branch: strin
   protocolVersion = server.protocolVersion;
   await rpc('notifications/initialized', {}, true);
   const {tools} = await rpc('tools/list');
-  if (!tools?.some((tool: {name: string}) => tool.name === 'inspect_project')) throw Error('Чтение проекта недоступно.');
+  if (!tools?.some((item: {name: string}) => item.name === tool)) throw Error('Чтение проектов недоступно.');
+  return rpc;
+}
+
+export async function verifyDesktop(token: string) {
+  const rpc = await connect(token, desktopPath, 'list_projects');
+  const result = await rpc('tools/call', {name:'list_projects', arguments:{}});
+  if (!Array.isArray(result.structuredContent?.projects)) throw Error('Список проектов недоступен.');
+}
+
+export async function verifyAccess(token: string, project: string, branch: string) {
+  const rpc = await connect(token, '/mcp/', 'inspect_project');
   const result = await rpc('tools/call', {name:'inspect_project', arguments:{branch_id:branch, limit:1}});
   const content = result.structuredContent;
   if (content?.project_id !== project || content.branch_id !== branch) throw Error('Проверьте выбранную ветвь проекта.');

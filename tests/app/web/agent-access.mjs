@@ -43,10 +43,67 @@ try {
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await page.getByLabel('Название проекта').fill('MCP access');
   await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
+  const desktop = page.getByRole('dialog',{name:'Codex Desktop'});
+  const desktopButton = page.getByRole('button',{name:'Codex Desktop',exact:true});
+  await expect(desktopButton).toBeVisible();
+  await desktopButton.click();
+  await expect(desktop.getByLabel('Права Codex')).toHaveValue('read');
+  const createDesktop = page.waitForResponse(r=>r.url().endsWith('/api/v1/tokens/desktop')&&r.request().method()==='POST');
+  await desktop.getByRole('button',{name:'Создать подключение'}).click();
+  const key = await (await createDesktop).json();
+  expect(key.scopes).toEqual(['read']);
+  expect(key.audience).toBe('aps-desktop-v1');
+  await desktop.getByRole('button',{name:'Скопировать настройку'}).click();
+  const clipboard = ()=>page.evaluate(()=>navigator.clipboard.readText());
+  const config = await clipboard();
+  if (!key.token || !config.includes('Bearer '+key.token) || !config.includes(url+'/mcp/desktop/') || !config.includes('[mcp_servers.aps]'))
+    throw Error('Wrong Desktop configuration');
+  if (await desktop.evaluate((el,token)=>el.outerHTML.includes(token),key.token)) throw Error('Desktop key visible in DOM');
+  for(const width of [1920,1366]){
+    await page.setViewportSize({width,height:width===1366 ? 768 : 1080});
+    const check = await desktop.getByRole('button',{name:'Проверить доступ к MCP'}).boundingBox();
+    const firstQuery = await desktop.getByRole('button',{name:'Скопировать первый запрос'}).boundingBox();
+    if(firstQuery.x<check.x+check.width+4 && firstQuery.y<check.y+check.height+4)
+      throw Error('Adjacent Desktop buttons need a visible gap');
+    await page.mouse.move(0,0);
+    await page.screenshot({path:path.join(output,'mcp-'+width+'.png')});
+  }
+  const first = await page.locator('.project-list [data-project-id]').getAttribute('data-project-id');
+  const session = await (await context.request.get(url+'/api/session')).json();
+  const headers = {'X-CSRF-Token':session.csrf_token};
+  const added = await context.request.post(url+'/api/v1/projects',{headers,data:{title:'Second chat'}});
+  expect(added.ok()).toBe(true);
+  const second = (await added.json()).project_id;
+  const desktopClient = spawnSync(python,['-I','tests/app/mcp/codex_client.py',path.resolve(executable)],{
+    encoding:'utf8',timeout:25000,
+    input:JSON.stringify({desktop:true,token:key.token,configuration:config,endpoint:url+'/mcp/desktop/',projects:[first,second]})});
+  if(desktopClient.status!==0) throw Error(('Desktop client: '+desktopClient.stderr).replaceAll(key.token,'[redacted]'));
+  expect((await context.request.delete(url+'/api/v1/projects/'+second,{headers})).ok()).toBe(true);
+  await desktop.getByText('Настроить через Add server',{exact:true}).click();
+  await desktop.getByRole('button',{name:'Скопировать адрес'}).click();
+  if ((await clipboard())!==url+'/mcp/desktop/') throw Error('Wrong Desktop address');
+  await desktop.getByRole('button',{name:'Скопировать заголовок'}).click();
+  if ((await clipboard())!=='Bearer '+key.token) throw Error('Wrong Desktop header');
+  await desktop.getByRole('button',{name:'Проверить доступ к MCP'}).click();
+  await expect(desktop.getByRole('status')).toContainText('Браузер получил список проектов');
+  await desktop.getByRole('button',{name:'Скопировать первый запрос'}).click();
+  const desktopPrompt = await clipboard();
+  if (!desktopPrompt.includes('list_projects') || desktopPrompt.includes(key.token)) throw Error('Wrong Desktop prompt');
+  if ((await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).includes(key.token)) throw Error('Persisted key');
+  await page.reload();
+  await desktopButton.click();
+  await expect(desktop.getByRole('button',{name:'Отозвать доступ'})).toBeVisible();
+  await expect(desktop.getByRole('button',{name:'Скопировать настройку'})).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
   const tab = page.getByRole('tab', { name: 'Агент', exact: true });
   const panel = page.getByRole('tabpanel', { name: 'Агент', exact: true });
   await tab.click();
+  await expect(panel.getByLabel('Способ подключения')).toHaveValue('desktop');
+  await expect(panel.getByRole('combobox',{name:'Терминал',exact:true})).toHaveCount(0);
+  await panel.getByRole('button',{name:'Отозвать доступ'}).click();
+  await expect(panel.getByRole('status')).toHaveText('Доступ отозван.');
+  await panel.getByLabel('Способ подключения').selectOption('external');
   await expect(panel.getByRole('combobox',{name:'Терминал',exact:true})).toHaveValue('bash');
   await panel.getByLabel('Доступ к проекту').selectOption('custom');
   await panel.getByLabel('Редактировать', { exact: true }).check();
@@ -55,13 +112,7 @@ try {
   const granted = await (await created).json(); secret = granted.token;
   if (!secret || granted.audience !== 'aps-mcp-v1' || granted.scopes.sort().join(',') !== 'edit,read') throw new Error('Wrong grant');
   await expect(panel.getByRole('button',{name:'Скопировать команду',exact:true})).toBeVisible();
-  for(const width of [1920,1366]){
-    await page.setViewportSize({width,height:width===1366 ? 768 : 1080});
-    if(await panel.evaluate((node,secret)=>node.innerText.includes(secret)||!!node.querySelector('input[value="'+secret+'"]'), secret))
-      throw Error('A token is visible before a screenshot');
-    await page.mouse.move(0,0);
-    await page.screenshot({path:path.join(output,'mcp-'+width+'.png')});
-  }
+  if(await panel.evaluate((node,secret)=>node.outerHTML.includes(secret),secret))throw Error('CLI secret visible');
   const checks=[];
   page.on('request',req=>{if(req.url().endsWith('/mcp/') && req.method()==='POST') checks.push(req.postDataJSON());});
   await panel.getByRole('button', { name: 'Проверить доступ к MCP' }).click();
@@ -182,11 +233,30 @@ try {
   await lan.getByLabel('Имя пользователя').fill('route-owner');
   await lan.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
   await lan.getByRole('button',{name:'Войти',exact:true}).click();
+  await lan.getByRole('button',{name:'Codex Desktop',exact:true}).click();
+  const dialog=lan.getByRole('dialog',{name:'Codex Desktop'});
+  await dialog.getByLabel('Права Codex').selectOption('all');
+  const post=lan.waitForResponse(r=>r.url().endsWith('/api/v1/tokens/desktop')&&r.request().method()==='POST');
+  await dialog.getByRole('button',{name:'Создать подключение'}).click();
+  const linked=await (await post).json();
+  expect(linked.scopes.sort()).toEqual(['docs.edit','edit','fork','fork.project','read','run']);
+  await dialog.getByRole('button',{name:'Скопировать настройку'}).click();
+  await dialog.evaluate(el=>{const box=document.createElement('textarea');box.id='desktop-paste';el.appendChild(box);});
+  const box=dialog.locator('#desktop-paste');
+  await box.press('Control+v');
+  const lanConfig=await box.inputValue();
+  await box.evaluate(el=>el.remove());
+  if(!lanConfig.includes('Bearer '+linked.token)||!lanConfig.includes(root+'/mcp/desktop/')) throw Error('Desktop clipboard on LAN');
+  await dialog.getByRole('button',{name:'Отозвать доступ'}).click();
+  await expect(dialog.getByRole('status')).toHaveText('Доступ отозван.');
+  await lan.keyboard.press('Escape');
   await lan.getByLabel('Рабочая ветвь').fill('work');
   await lan.getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();
   await lan.getByRole('button',{name:'IDE',exact:true}).click();
   await lan.getByRole('tab',{name:'Агент',exact:true}).click();
   const access=lan.getByRole('tabpanel',{name:'Агент',exact:true});
+  await expect(access.getByLabel('Способ подключения')).toHaveValue('desktop');
+  await access.getByLabel('Способ подключения').selectOption('external');
   await access.getByRole('combobox',{name:'Внешний клиент'}).selectOption('Claude Code');
   await access.getByLabel('Доступ к проекту').selectOption('all');
   await access.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('bash');
@@ -223,6 +293,7 @@ try {
   await lan.getByRole('button',{name:'Создать проект',exact:true}).click();
   await lan.getByRole('listitem').filter({hasText:'Second MCP project'}).getByRole('button',{name:'Создать мой вариант',exact:true}).click();
   await lan.getByRole('tab',{name:'Агент',exact:true}).click();
+  await access.getByLabel('Способ подключения').selectOption('external');
   await expect(access.getByLabel('Доступ к проекту')).toHaveValue('read');
   await expect(access.getByRole('button',{name:'Отозвать доступ',exact:true})).toHaveCount(0);
   await expect(access.getByRole('button',{name:'Скопировать токен'})).toHaveCount(0);

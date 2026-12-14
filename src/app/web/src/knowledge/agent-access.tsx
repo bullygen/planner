@@ -13,20 +13,18 @@ import Unplug from 'lucide-react/icons/unplug';
 import Plug from 'lucide-react/icons/plug';
 import Terminal from 'lucide-react/icons/terminal';
 import { MenuButton } from '../menu-button.tsx';
-import { clientSettings, copyText, verifyAccess, type Client } from './mcp.ts';
-import './agent-access.css';
+import { clientSettings, copyText, rights, scopeNames, verifyAccess, type Client } from './mcp.ts';
+import { DesktopAccess } from './desktop-access.tsx';
 
 type Credential = { id: string; project_id: string; audience: string; agent_id: string; scopes: string[]; expires: number; revoked?: number };
 type Issued = Credential & { token: string };
-const scopeNames: Record<string, string> = { read: 'Читать', fork: 'Создавать ветви', 'fork.project': 'Копировать в отдельный проект',
-  edit: 'Редактировать', run: 'Запускать задания', 'docs.edit': 'Редактировать статьи' };
 
 type PanelProps = {
   project: string; user: string; branch: Branch; space: string; selection?: Record<string, unknown>; onArticle: (target: ArticleTarget) => void };
 
 export default function AgentAccess(props: PanelProps) {
   const compact = props.space === 'code';
-  const [mode, setMode] = useState('external');
+  const [mode, setMode] = useState('desktop');
   const { project, branch, space, selection } = props;
   const [copyStatus, setCopyStatus] = useState('');
   const workspaceId = space === 'code' && selection?.view === 'editor' && typeof selection.workspace_id === 'string'
@@ -40,8 +38,9 @@ export default function AgentAccess(props: PanelProps) {
     ...selection, ...(workspaceId && ide.data?.current && ide.data.selection?.revision === branch.revision
       ? { file_selection: ide.data.selection } : {}) };
   return <div className="panel-content agent-access"><label>Способ подключения<select value={mode} onChange={e => setMode(e.target.value)}>
-    <option value="external">Внешний клиент MCP</option><option value="ollama">Чат в APS</option></select></label>
-    {mode === 'ollama' ? <OllamaAccess project={project} user={props.user} branch={branch} context={context} compact={compact} onArticle={props.onArticle} />
+    <option value="desktop">Codex Desktop</option><option value="external">Терминал · Codex CLI и Claude Code</option><option value="ollama">Чат в APS</option></select></label>
+    {mode === 'desktop' ? <DesktopAccess key={props.user} user={props.user}/> :
+      mode === 'ollama' ? <OllamaAccess project={project} user={props.user} branch={branch} context={context} compact={compact} onArticle={props.onArticle} />
       : <ExternalAccess key={JSON.stringify([props.user, project, branch.branch_id])} {...props} />}
     <details><summary>Контекст проекта</summary>
       {workspaceId && <p>{ide.error ? 'Выделение недоступно.' : ide.data?.selection && !ide.data.current
@@ -52,8 +51,6 @@ export default function AgentAccess(props: PanelProps) {
       {copyStatus && <p>{copyStatus}</p>}</details>
   </div>;
 }
-
-const rights = (scopes: string[]) => scopes.map(s => scopeNames[s]).filter(Boolean).join(', ').toLowerCase();
 
 function ExternalAccess({ project, branch }: PanelProps) {
   const [client, choose] = useState<Client>('Codex'), [ttl, setTTL] = useState(3600);

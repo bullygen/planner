@@ -24,6 +24,7 @@ import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery } from '@t
 import { ApiError, request, setCsrf, projectUrl } from './api.ts';
 import {requestId} from './request-id.ts';
 import {AccountDialog} from './admin/account-dialog.tsx';
+import {DesktopButton} from './knowledge/desktop-access.tsx';
 import ProjectHistory, { branchPattern } from './projects/project-history.tsx';
 import ProjectMembers from './projects/project-members.tsx';
 import ProjectInputs from './projects/project-inputs.tsx';
@@ -153,6 +154,7 @@ function Application() {
   const inAdmin = user.role==='admin' && admin;
   const header = <header><h1>{inAdmin?'Администрирование':'Проекты APS'}</h1>
     <span>{readableName(user.username, 'Пользователь')}</span>
+    {!inAdmin && <DesktopButton key={user.user_id} user={user.user_id}/>}
     {user.role==='admin' && <MenuButton icon={inAdmin ? Folders : ShieldUser} label={inAdmin?'Проекты APS':'Администрирование'} onClick={()=>setAdmin(!admin)}/>}
     <MenuButton icon={KeyRound} label="Сменить пароль" compact onClick={()=>setPassword(true)}/>
     <MenuButton icon={LogOut} label="Выйти" compact onClick={()=>void request('/api/session/logout', {}).then(signedOut)}/>

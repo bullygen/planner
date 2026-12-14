@@ -35,6 +35,8 @@ from planner.storage.local_project_store import atomic_write, json_bytes
 ROLE_LEVEL = {'viewer': 0, 'member': 1, 'planner': 2, 'admin': 3}
 TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'docs.edit'})
 TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
+DESKTOP_AUDIENCE = 'aps-desktop-v1'
+DESKTOP_IDLE = 90 * 86400
 MIGRATION_ID = 'auth-sqlite-1.0'
 SESSION_KEY_SECRET = Path('/run/secrets/session_key')
 ADMIN_SECRET = Path('/run/secrets/bootstrap_admin_password')
@@ -350,35 +352,47 @@ class AuthStore:
             connection.execute(delete(auth_sessions).where(auth_sessions.c.token_hash == self.token_hash(token)))
 
     def issue_token(self, principal, *, project_id, scopes, audience='aps-api-v1', ttl_seconds=3600, agent_id=None):
-        return self._issue_project_token(principal, project_id=project_id, scopes=scopes, audience=audience,
-            ttl_seconds=ttl_seconds, agent_id=agent_id, audiences=TOKEN_AUDIENCES)
-
-    def _issue_project_token(self, principal, *, project_id, scopes, audience, ttl_seconds, agent_id, audiences, check=None, parent_session=None):
-        if (not isinstance(project_id, str) or not 1 <= len(project_id) <= 80
-                or not isinstance(scopes, list) or not scopes or any(not isinstance(item, str) for item in scopes)
-                or not set(scopes) <= TOKEN_SCOPES or 'read' not in scopes
-                or not isinstance(audience, str) or audience not in audiences
+        if (not isinstance(audience, str) or audience not in TOKEN_AUDIENCES
                 or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 30 * 86400
                 or agent_id is not None and (not isinstance(agent_id, str) or not 1 <= len(agent_id) <= 128)):
             raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны разрешённые scope, audience и срок от минуты до 30 дней')
+        return self._issue_token(principal, project_id=project_id, scopes=scopes, audience=audience,
+            ttl_seconds=ttl_seconds, agent_id=agent_id)
+
+    def issue_desktop_token(self, principal, *, scopes):
+        """Scopes cap access. Desktop checks current membership for each selected project."""
+        if not isinstance(principal.get('session_hash'), str):
+            raise PlannerError('AUTH_REQUIRED', 'Для подключения Codex Desktop войдите в APS')
+        return self._issue_token(principal, project_id='', scopes=scopes, audience=DESKTOP_AUDIENCE,
+            ttl_seconds=DESKTOP_IDLE, agent_id='codex-desktop')
+
+    def _issue_token(self, principal, *, project_id, scopes, audience, ttl_seconds, agent_id, check=None, parent_session=None):
+        if (not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes)
+                or not set(scopes) <= TOKEN_SCOPES or 'read' not in scopes):
+            raise PlannerError('TOKEN_POLICY_INVALID', 'Выберите разрешённые действия, включая чтение')
         secret, identifier, now = 'aps_' + secrets.token_urlsafe(48), uuid.uuid4().hex, self.clock()
         with self.database.transaction(write=True) as connection:
             self._control(connection)
             user = self._account(connection, principal['user_id'], lock=True)
             if not user['active'] or user['deleted'] or user['auth_epoch'] != principal['auth_epoch']:
                 raise PlannerError('AUTH_REQUIRED', 'Сессия отозвана; войдите снова')
-            project_query = select(projects.c.id).where(projects.c.id == project_id)
-            if self.database.dialect == 'postgresql':
-                project_query = project_query.with_for_update()
-            # Serialize issuance with grant changes so a token cannot appear
-            # just after the same membership's revocation committed.
-            connection.execute(project_query).first()
-            policy = connection.execute(select(members.c.policy).join(projects, projects.c.id == members.c.project_id).where(
-                members.c.project_id == project_id, members.c.user_id == user['id'], projects.c.ready == 1)).scalar_one_or_none()
-            if policy is None or not set(scopes) <= set(json.loads(policy)['capabilities']):
-                raise PlannerError('PROJECT_FORBIDDEN', 'Токен не может получить больше прав, чем участник проекта')
-            if check is not None:
-                check(connection, user['id'], json.loads(policy))
+            if audience == DESKTOP_AUDIENCE:
+                # Require a live session at setup, without binding later use to the browser.
+                self._parent_session(connection, principal['session_hash'], user['id'], user['auth_epoch'])
+            else:
+                if not isinstance(project_id, str) or not 1 <= len(project_id) <= 80:
+                    raise PlannerError('TOKEN_POLICY_INVALID', 'Укажите проект для токена')
+                project_query = select(projects.c.id).where(projects.c.id == project_id)
+                if self.database.dialect == 'postgresql':
+                    project_query = project_query.with_for_update()
+                # Serialize issuance with changes to the same membership.
+                connection.execute(project_query).first()
+                policy = connection.execute(select(members.c.policy).join(projects, projects.c.id == members.c.project_id).where(
+                    members.c.project_id == project_id, members.c.user_id == user['id'], projects.c.ready == 1)).scalar_one_or_none()
+                if policy is None or not set(scopes) <= set(json.loads(policy)['capabilities']):
+                    raise PlannerError('PROJECT_FORBIDDEN', 'Токен не может получить больше прав, чем участник проекта')
+                if check is not None:
+                    check(connection, user['id'], json.loads(policy))
             if parent_session is not None:
                 self._parent_session(connection, parent_session, user['id'], user['auth_epoch'])
             connection.execute(insert(auth_tokens).values(id=identifier, token_hash=self.token_hash(secret), account_id=user['id'],
@@ -411,9 +425,9 @@ class AuthStore:
             if raw is None:
                 raise PlannerError('PROJECT_NOT_FOUND', 'Проект не найден или недоступен')
             scopes = [item for item in ('read', 'edit', 'run') if item in json.loads(raw)['capabilities']]
-        return self._issue_project_token(principal, project_id=project_id, scopes=scopes,
+        return self._issue_token(principal, project_id=project_id, scopes=scopes,
             audience='aps-api-v1', ttl_seconds=600, agent_id='workspace:' + workspace_id,
-            audiences=TOKEN_AUDIENCES, parent_session=principal['session_hash'],
+            parent_session=principal['session_hash'],
             check=lambda connection, actor, policy: self._workspace_access(connection, project_id, workspace_id, actor, policy))
 
     def _parent_session(self, connection, session_hash, actor, epoch):
@@ -422,22 +436,28 @@ class AuthStore:
         now = self.clock()
         if (parent is None or parent['auth_epoch'] != epoch or parent['expires'] <= now
                 or parent['accessed'] < now - self.idle_seconds):
-            raise PlannerError('AUTH_REQUIRED', 'Родительский сеанс IDE завершён или истёк')
+            raise PlannerError('AUTH_REQUIRED', 'Сеанс APS завершён или истёк')
 
     def authenticate_token(self, token, *, audience):
         if not isinstance(token, str) or not token or len(token) > 256:
             raise PlannerError('AUTH_REQUIRED', 'Нужен токен доступа')
-        with self.database.transaction() as connection:
-            row = connection.execute(select(auth_tokens, accounts.c.username, accounts.c.active, accounts.c.deleted,
+        desktop = audience == DESKTOP_AUDIENCE
+        with self.database.transaction(write=desktop) as connection:
+            query = select(auth_tokens, accounts.c.username, accounts.c.active, accounts.c.deleted,
                 accounts.c.auth_epoch.label('current_epoch')).join(accounts, accounts.c.id == auth_tokens.c.account_id)
-                .where(auth_tokens.c.token_hash == self.token_hash(token))).mappings().first()
-            if (row is None or row['revoked'] or row['expires'] <= self.clock() or not row['active']
+            if desktop and self.database.dialect == 'postgresql':
+                query = query.with_for_update(of=auth_tokens)
+            row = connection.execute(query.where(auth_tokens.c.token_hash == self.token_hash(token))).mappings().first()
+            now = self.clock()
+            if (row is None or row['revoked'] or row['expires'] <= now or not row['active']
                     or row['deleted'] or row['auth_epoch'] != row['current_epoch']):
                 raise PlannerError('AUTH_REQUIRED', 'Токен истёк или отозван')
             if row['audience'] != audience:
                 raise PlannerError('TOKEN_AUDIENCE', 'Токен предназначен для другого сервиса')
             if row['parent_session_hash'] is not None:
                 self._parent_session(connection, row['parent_session_hash'], row['account_id'], row['current_epoch'])
+            if desktop and now + DESKTOP_IDLE > row['expires']:
+                connection.execute(update(auth_tokens).where(auth_tokens.c.id == row['id']).values(expires=now + DESKTOP_IDLE))
             return {'user_id': row['account_id'], 'username': row['username'], 'role': 'viewer',
                     'credential_id': row['id'], 'agent_id': row['agent_id'], 'project_id': row['project_id'],
                     'scopes': json.loads(row['scopes'])}
@@ -448,10 +468,17 @@ class AuthStore:
             query = query.where(auth_tokens.c.project_id == project_id)
         if audience is not None:
             query = query.where(auth_tokens.c.audience == audience)
+        active = (auth_tokens.c.revoked == 0) & (auth_tokens.c.expires > self.clock())
+        query = query.order_by(active.desc(), auth_tokens.c.created.desc()).limit(200)
         with self.database.transaction() as connection:
-            return [{key: (json.loads(row[key]) if key == 'scopes' else row[key]) for key in
-                     ('id', 'project_id', 'scopes', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
-                    for row in connection.execute(query.order_by(auth_tokens.c.created.desc()).limit(200)).mappings()]
+            result = []
+            for row in connection.execute(query).mappings():
+                item = {key: row[key] for key in ('id', 'project_id', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
+                item['scopes'] = json.loads(row['scopes'])
+                if row['audience'] == DESKTOP_AUDIENCE:
+                    item['last_used'] = row['expires'] - DESKTOP_IDLE if row['expires'] > row['created'] + DESKTOP_IDLE else None
+                result.append(item)
+            return result
 
     def revoke_workspace_tokens(self, user_id, project_id, workspace_id):
         if not isinstance(workspace_id, str) or not re.fullmatch('[a-f0-9]{32}', workspace_id):

@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Codex Desktop для всех проектов](tasks/2026-12-14-desktop/task.md) · [Проверки подключения](tasks/2026-12-14-desktop/log.md)
+
 [Как работает APS](tasks/2026-12-08-project-physics/research.md) · [Python](tasks/2026-12-08-project-physics/api-research.md) · [EDA](tasks/2026-12-08-project-physics/research-eda.md) · [L1](tasks/2026-12-08-project-physics/research-science.md) · [Сравнение со SPIKE](tasks/2026-12-08-project-physics/research-ui.md) · [Состав и размер](tasks/2026-12-08-project-physics/research-size.md)
 
 [Подключение Codex и Claude Code](tasks/2026-12-14-mcp/task.md) · [Проверки MCP](tasks/2026-12-14-mcp/log.md)

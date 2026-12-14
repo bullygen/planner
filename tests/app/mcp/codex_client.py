@@ -11,25 +11,36 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import tomllib
 from urllib.parse import urlsplit
 
 
 @asynccontextmanager
-async def native_client(executable, endpoint, token):
+async def native_client(executable, endpoint, token, *, configuration=None, reload=False):
     target = urlsplit(endpoint)
-    if target.scheme != 'http' or target.hostname != '127.0.0.1' or target.path != '/mcp/':
+    desktop = configuration is not None
+    if (target.scheme != 'http' or target.hostname != '127.0.0.1'
+            or target.path != ('/mcp/desktop/' if desktop else '/mcp/')):
         raise ValueError('Expected a private loopback APS fixture')
     with tempfile.TemporaryDirectory(prefix='aps-native-mcp-') as temporary:
         root = Path(temporary)
         settings = root / 'client'; settings.mkdir(mode=0o700)
         workspace = root / 'workspace'; workspace.mkdir()
-        (settings / 'config.toml').write_text(
-            'analytics.enabled = false\ncheck_for_update_on_startup = false\n'
-            '[mcp_servers.aps]\nurl = ' + json.dumps(endpoint) + '\nbearer_token_env_var = "APS_MCP_TOKEN"\n')
+        path = settings / 'config.toml'
+        base = 'analytics.enabled = false\ncheck_for_update_on_startup = false\n'
+        if desktop:
+            expected = {'url': endpoint, 'http_headers': {'Authorization': 'Bearer ' + token}}
+            if tomllib.loads(configuration) != {'mcp_servers': {'aps': expected}}:
+                raise ValueError('Unexpected Codex Desktop configuration')
+        else:
+            configuration = '[mcp_servers.aps]\nurl = ' + json.dumps(endpoint) + '\nbearer_token_env_var = "APS_MCP_TOKEN"\n'
+        path.write_text(base if reload else base + configuration)
         env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'HOME') if key in os.environ}
+        if not desktop:
+            env['APS_MCP_TOKEN'] = token
         proc = await asyncio.create_subprocess_exec(str(executable), 'app-server', '--listen', 'stdio://',
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            limit=2**20, cwd=workspace, env=env | {'CODEX_HOME': str(settings), 'APS_MCP_TOKEN': token})
+            limit=2**20, cwd=workspace, env=env | {'CODEX_HOME': str(settings)})
         number = 0
 
         async def send(message):
@@ -56,12 +67,19 @@ async def native_client(executable, endpoint, token):
         try:
             identity = await rpc('initialize', {'clientInfo': {'name': 'aps-acceptance', 'version': '1'}})
             await send({'method': 'initialized'})
-            thread = await rpc('thread/start', {'cwd': str(workspace), 'ephemeral': True,
-                'sandbox': 'read-only', 'approvalPolicy': 'never'})
-            thread_id = thread['thread']['id']
+            async def new_thread():
+                result = await rpc('thread/start', {'cwd': str(workspace), 'ephemeral': True,
+                    'sandbox': 'read-only', 'approvalPolicy': 'never'})
+                return result['thread']['id']
+
+            thread_id = await new_thread()
+            if reload:
+                path.write_text(base + configuration)
+                await rpc('config/mcpServer/reload', {})
+            threads = [thread_id, await new_thread()] if desktop else [thread_id]
 
             async def call(request):
-                params = {'threadId': thread_id, 'server': 'aps'}
+                params = {'threadId': threads[request.get('chat', 0)], 'server': 'aps'}
                 if request['method'] == 'tools/list':
                     servers = await rpc('mcpServerStatus/list', {'threadId': thread_id, 'serverName': 'aps', 'detail': 'full'})
                     return {'servers': servers['data']}
@@ -81,11 +99,29 @@ async def native_client(executable, endpoint, token):
                     await proc.wait()
 
 
+async def check_desktop(executable, supplied):
+    """Use a browser-generated header with no environment token or real account."""
+    for reload in (False, True):
+        async with native_client(executable, supplied['endpoint'], supplied['token'],
+                                 configuration=supplied['configuration'], reload=reload) as (_, call):
+            index = await call({'method': 'tools/call', 'name': 'list_projects'})
+            visible = {p['project_id'] for p in index['structuredContent']['projects']}
+            assert set(supplied['projects']) <= visible
+            for chat in (0, 1, 0):
+                pid = supplied['projects'][chat]
+                result = await call({'method': 'tools/call', 'name': 'operator_guide', 'chat': chat,
+                                     'arguments': {'project_id': pid}})
+                assert result['structuredContent']['project_id'] == pid
+            print('Codex Desktop two chats OK, reload =', reload, flush=True)
+
+
 async def check_browser_connection():
     """Check the configuration copied from the APS browser panel using the native client."""
     import sys
-    import tomllib
     supplied = json.load(sys.stdin)
+    if supplied.get('desktop'):
+        await check_desktop(Path(sys.argv[1]), supplied)
+        return
     entry = tomllib.loads(supplied['configuration'])
     endpoint = supplied['endpoint']
     assert entry == {'mcp_servers': {'aps': {'url': endpoint, 'bearer_token_env_var': 'APS_MCP_TOKEN'}}}

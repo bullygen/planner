@@ -249,6 +249,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             optional=('audience', 'ttl_seconds', 'agent_id'), message='Нужны проект и список прав токена', code='1508_TOKEN_POLICY_INVALID')
         return await run_in_threadpool(auth.issue_token, principal, **body)
 
+    @app.post('/api/v1/tokens/desktop')
+    async def issue_desktop_token(request: Request):
+        principal = authorize(request, mutation=True)
+        body = await json_body(request, 'scopes', message='Укажите права Codex Desktop', code='1508_TOKEN_POLICY_INVALID')
+        return await run_in_threadpool(auth.issue_desktop_token, principal, **body)
+
     @app.get('/api/v1/tokens')
     def list_tokens(request: Request, project_id: str | None = None, audience: str | None = None):
         return auth.tokens(authorize(request)['user_id'], project_id=project_id, audience=audience)
