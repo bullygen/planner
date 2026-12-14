@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import { shownJson } from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import ModelTimingRow from '../world/model-timing.tsx';
@@ -120,7 +121,7 @@ export default function AgentChat({ project, user, branch, context, profile, mod
         <label key={name}><input type="checkbox" checked={toolsForSession.includes(name)}
           onChange={event => setChosenTools(current => event.target.checked ? [...current, name] : current.filter(tool => tool !== name))} /> {name}</label>)}</fieldset>}
       <p>Один час, до 16 вопросов. На вопрос — 45 с и до четырёх вызовов MCP.</p></details>
-      <button disabled={toolsMode === 'selected' && !toolsForSession.length} onClick={() => void submit({ action: 'open', chat: '', key: crypto.randomUUID(), body: { branch_id: branch.branch_id,
+      <button disabled={toolsMode === 'selected' && !toolsForSession.length} onClick={() => void submit({ action: 'open', chat: '', key: requestId(), body: { branch_id: branch.branch_id,
         profile, model: model.name, digest: model.digest, scopes: toolsMode === 'text' ? ['read'] : granted,
         ...(toolsMode === 'all' ? {} : { tool_names: toolsForSession }) } })}>Начать диалог</button>
     </fieldset></details>}
@@ -140,7 +141,7 @@ export default function AgentChat({ project, user, branch, context, profile, mod
       </article>)}
       {!expired && <><label>Вопрос модели<textarea value={local.prompt} onChange={e => retain({ ...live.current, prompt: e.target.value })} /></label>
         <button disabled={busy || !!local.pending || !local.prompt.trim() || last?.status === 'RUNNING'} onClick={() => void submit({ action: 'ask',
-          chat: chat.id, key: crypto.randomUUID(), body: { version: chat.version, context, prompt: local.prompt } })}>{compact ? 'Отправить' : 'Отправить вопрос с контекстом'}</button>
+          chat: chat.id, key: requestId(), body: { version: chat.version, context, prompt: local.prompt } })}>{compact ? 'Отправить' : 'Отправить вопрос с контекстом'}</button>
         {last?.status === 'RUNNING' && <button onClick={() => void control('/turns/' + last.id + '/cancel')}>Отменить обработку вопроса</button>}
         <button onClick={() => void control('/close')}>Закрыть диалог</button></>}
     </>}

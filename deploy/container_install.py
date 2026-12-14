@@ -40,7 +40,7 @@ def install_data_root(state, explicit):
     return default
 
 
-def install(state, data, *, soap=True, build_jobs=2, science=False):
+def install(state, data, *, soap=True, build_jobs=2, science=True):
     """Никаких Podman/systemd/host-команд, автоматических миссий или обучения."""
     state = state.resolve()
     data = install_data_root(state, data)
@@ -146,6 +146,8 @@ def install(state, data, *, soap=True, build_jobs=2, science=False):
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
     soap_status = None
     if soap:
+        if science:
+            run(python, '-I', 'deploy/container_inputs.py', data)
         prepare = [] if science else ['--prepare-only']
         soap_status = json.loads(run(python, 'scripts/planner/dependencies.py', 'soap', *prepare,
                                      '--data-root', data, capture=True))
@@ -200,6 +202,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--without-soap', action='store_true')
+    mode.add_argument('--prepare-soap', action='store_true')
     mode.add_argument('--finalize-soap', action='store_true')
     mode.add_argument('--with-science', action='store_true')
     args = parser.parse_args()
@@ -223,7 +226,8 @@ def main():
                              'После исправления входов повторите --finalize-soap.') from None
     else:
         install(state, os.environ.get('APS_DATA_ROOT'), soap=not args.without_soap,
-                build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')), science=args.with_science)
+                build_jobs=int(os.environ.get('APS_BUILD_JOBS', '2')),
+                science=not (args.without_soap or args.prepare_soap))
 
 
 if __name__ == '__main__':

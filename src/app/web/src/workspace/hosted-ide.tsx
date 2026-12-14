@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { projectUrl, request } from '../api.ts';
 import type { Branch } from '../api.ts';
+import type { Workspace } from './browser-editor.tsx';
+
+const BrowserEditor = lazy(() => import('./browser-editor.tsx'));
 
 type Connection = { workspace_id: string; generation: number; origin: string; url: string; isolation: string; can_stop?: boolean };
 type Handoff = Connection & { ticket: string; ticket_expires: number };
@@ -9,6 +12,7 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
   project: string; branch: Branch; graph: string; onVisible: (workspace: string | null) => void;
 }) {
   const [opened, setOpened] = useState<Connection | null>(null), [pending, setPending] = useState<'open'|'stop'|null>(null), [error, setError] = useState('');
+  const [local, setLocal] = useState<Workspace | null>(null);
   const alive = useRef(true);
   const connecting = useRef(false), refresh = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -22,9 +26,15 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     connecting.current = true;
     setPending('open'); setError('');
     try {
-      const workspace = opened ? { id: opened.workspace_id } : await request<{ id: string }>(projectUrl(project) + '/workspaces', {
+      const workspace = opened ? { id: opened.workspace_id } : await request<Workspace>(projectUrl(project) + '/workspaces', {
         branch_id: branch.branch_id, revision: branch.revision, graph_name: graph,
       });
+      if (!alive.current) return;
+      if ('runtime' in workspace && workspace.runtime.state === 'NOT_CONFIGURED') {
+        setLocal(workspace);
+        onVisible(workspace.id);
+        return;
+      }
       const handoff = await request<Handoff>(projectUrl(project) + '/workspaces/' + workspace.id + '/open',
         renew && opened ? { generation: opened.generation } : {});
       const url = new URL(handoff.url), base = new URL(handoff.origin);
@@ -61,9 +71,15 @@ export default function HostedIDE({ project, branch, graph, onVisible }: {
     finally { connecting.current = false; if (alive.current) setPending(null); }
   }
   refresh.current = () => connect(true);
+  if (local) return <section className="hosted-ide is-open" aria-label="IDE проекта">
+    <Suspense fallback={<p role="status">Загрузка редактора…</p>}>
+      <BrowserEditor project={project} branch={branch} initial={local}
+        onClose={() => { setLocal(null); onVisible(null); }} />
+    </Suspense>
+  </section>;
   return <section className={'hosted-ide' + (opened ? ' is-open' : '')} aria-label="IDE проекта">
     <div className="hosted-ide-toolbar"><button disabled={!!pending || !branch.access.capabilities.includes('edit')} onClick={() => void connect()}>
-      {pending === 'open' ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть code-server'}</button>
+      {pending === 'open' ? 'Подключение IDE…' : opened ? 'Обновить подключение IDE' : 'Открыть редактор'}</button>
       {opened && <><span>{branch.branch_id}, code-server{opened.isolation === 'TRUSTED_LOCAL_FIXTURE' ? ', локальная проверка' : ''}</span>
         <button disabled={!!pending} onClick={() => { setOpened(null); onVisible(null); }}>Закрыть панель IDE</button>
         {opened.can_stop && <button disabled={!!pending} onClick={() => void stop()}>{pending === 'stop' ? 'Остановка…' : 'Остановить IDE'}</button>}</>}

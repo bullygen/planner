@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import { useRef, useState } from 'react';
 import { ApiError, projectUrl, request } from '../api.ts';
 import type { DomainContext } from '../forms/domain-fields.tsx';
@@ -68,7 +69,7 @@ export default function SourceParameters({ context, name, collection, editable =
         }
         if (!Object.keys(values).length) { setMessage('Параметры не изменились.'); return; }
         pending.current = { body: { version: state.version, base_revision: context.revision, object_name: name, values, auto_names: true },
-          key: crypto.randomUUID(), texts: { ...latestTexts.current } };
+          key: requestId(), texts: { ...latestTexts.current } };
         sessionStorage.setItem(key(workspace), JSON.stringify({ version: state.version, texts: latestTexts.current, pending: pending.current }));
       }
       const sent = pending.current;

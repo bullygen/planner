@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import GeneratorFiles from './generator-files.tsx';
 import JobLog from '../workflow/job-log.tsx';
 import { shownJson, readableName } from '../presentation.ts';
@@ -143,7 +144,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
   }
   async function send(action: Pending['action'], path: string, body: Record<string, any>) {
     if (live.current.pending && live.current.pending.action !== action) throw new Error('Сначала повторите неподтверждённый запрос.');
-    const pending = live.current.pending ?? { action, path, body: structuredClone(body), key: crypto.randomUUID() };
+    const pending = live.current.pending ?? { action, path, body: structuredClone(body), key: requestId() };
     retain({ ...live.current, pending });
     try { await complete(pending, await request(url + pending.path, pending.body, pending.key)); }
     catch (error) {
@@ -206,7 +207,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       {!runnable && <p>Подготовка новой программы из личных файлов требует прав редактирования и запуска в рабочей ветви.</p>}
       <button disabled={busy || !runnable || settingsDirty || filesDirty || !!local.pending || invalidRun}
         onClick={() => void perform(() => send('apply', '/scripts', { version: recipe.version, base_revision: recipe.base_revision,
-          name: 'prepare-' + crypto.randomUUID(), configuration: recipe.configuration }))}>Закрепить сохранённую программу</button>
+          name: 'prepare-' + requestId(), configuration: recipe.configuration }))}>Закрепить сохранённую программу</button>
       {local.applied && local.applied.workspace_version === recipe.version && local.applied.revision === recipe.base_revision && <button disabled={busy || !runnable || !!local.pending || invalidRun || settingsDirty || filesDirty}
         onClick={() => void perform(() => send('submit', '/scripts/jobs', { version: recipe.version, script_request: local.applied!.script_request,
           budget, environment: { id: environment!.id, revision: environment!.revision } }))}>Запустить подготовку</button>}

@@ -230,3 +230,41 @@ def test_bootstrap_cli_and_api_share_mounted_key(database, tmp_path, monkeypatch
         assert login.status_code == 200, login.text
     assert app.state.auth.key == secret.read_bytes()
     assert (system / 'session.key').read_bytes() == unused
+
+
+def test_container_bootstrap_after_registration_is_safe_to_repeat(auth, monkeypatch, tmp_path):
+    from aps_app.adapters.auth.auth import server_auth
+
+    store, _ = auth
+    store.register('physicist', PASSWORD, 'first')
+    secret = tmp_path / 'bootstrap'
+    secret.write_text(PASSWORD + '\n')
+    secret.chmod(0o600)
+    monkeypatch.setenv('APS_BOOTSTRAP_ADMIN_FILE', str(secret))
+    def startup(_):
+        return server_auth(store.root.parent, auth_store=store)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(startup, range(2)))
+    assert store.login('admin', PASSWORD, 'second')['user']['role'] == 'admin'
+    store.change_password('admin', PASSWORD + '-changed', 'admin')
+    startup(None)
+    assert store.login('admin', PASSWORD + '-changed', 'third')['user']['role'] == 'admin'
+    assert store.resolve_user('physicist')['role'] == 'member'
+    assert len(store.users()) == 2
+
+
+def test_container_bootstrap_never_promotes_previous_admin_name(auth, monkeypatch, tmp_path):
+    from aps_app.adapters.auth.auth import server_auth
+    from sqlalchemy import update
+
+    store, _ = auth
+    former = store.create_user('former', PASSWORD, 'member')
+    with store.database.transaction(write=True) as db:
+        db.execute(update(accounts).where(accounts.c.id == former).values(username='admin'))
+    secret = tmp_path / 'bootstrap'
+    secret.write_text(PASSWORD + '-fresh')
+    secret.chmod(0o600)
+    monkeypatch.setenv('APS_BOOTSTRAP_ADMIN_FILE', str(secret))
+    server_auth(store.root.parent, auth_store=store)
+    assert store.login('admin', PASSWORD, 'first')['user']['role'] == 'member'
+    assert store.login('admin-2', PASSWORD + '-fresh', 'second')['user']['role'] == 'admin'

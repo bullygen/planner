@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import secrets
 import tempfile
 import uuid
 from pathlib import Path
@@ -17,6 +18,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from aps_app.adapters.web.hosts import AllowedHostMiddleware, DockerWorkspaceOrigins, server_hosts
+from aps_app.adapters.auth import monitor
 from aps_app.adapters.auth.auth import server_auth
 from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
@@ -171,12 +173,14 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         response = await call_next(request)
         gateway = getattr(app.state, 'workspace_gateway', None)
         ide_origin = ' ' + gateway.registry.csp_origin if gateway is not None else ''
+        nonce = getattr(request.state, 'editor_style_nonce', None)
+        editor_styles = f" 'nonce-{nonce}'" if nonce else ""
         immutable_asset = response.status_code in (200, 304) and re.fullmatch(
             r'/workbench/assets/[\w.-]+-[\w-]{8}\.(?:js|mjs|css|woff2?)', request.url.path)
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                                  "Referrer-Policy": "same-origin",
                                  "Cache-Control": "private, max-age=31536000, immutable" if immutable_asset else "no-store",
-                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'" + ide_origin + "; frame-src 'self'" + ide_origin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'" + editor_styles + "; img-src 'self' blob:; connect-src 'self'" + ide_origin + "; frame-src 'self'" + ide_origin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     def authorize(request, role="viewer", *, mutation=False, capability=None):
@@ -647,6 +651,23 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         auth.audit(user['username'], 'resource-quota:update', scope + ':' + subject)
         return result
 
+    @app.get('/api/admin/overview')
+    def overview(request: Request):
+        authorize(request, 'admin')
+        return monitor.overview(auth)
+
+    @app.get('/api/admin/projects/{project}/history')
+    def history(project: str, request: Request, offset: int = 0):
+        authorize(request, 'admin')
+        return monitor.project_history(auth, project, offset)
+
+    @app.post('/api/session/presence')
+    async def presence(request: Request):
+        user = authorize(request, mutation=True)
+        body = await json_body(request, 'tab', 'project_id')
+        await run_in_threadpool(monitor.presence, auth, user, body['tab'], body['project_id'])
+        return {'ok': True}
+
     @app.get("/api/admin/users")
     def users(request: Request):
         authorize(request, "admin")
@@ -656,7 +677,14 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def change_access(username: str, request: Request):
         user = authorize(request, "admin", mutation=True)
         body = await json_body(request)
-        await run_in_threadpool(auth.set_access, username, body["role"], body["active"], user["username"])
+        if set(body) == {'username'}:
+            await run_in_threadpool(auth.rename_user, username, body['username'], user['username'])
+        elif set(body) == {'new_password'}:
+            await run_in_threadpool(auth.change_password, username, body['new_password'], user['username'])
+        elif set(body) == {'role', 'active'}:
+            await run_in_threadpool(auth.set_access, username, body["role"], body["active"], user["username"])
+        else:
+            raise PlannerError('INPUT_INVALID', 'Укажите новое имя, новый пароль или права доступа')
         return {"ok": True}
 
     @app.delete('/api/admin/users/{username}')
@@ -681,11 +709,21 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def password(request: Request):
         user = authorize(request, mutation=True)
         body = await json_body(request)
-        await run_in_threadpool(auth.change_password, user["username"], body["new_password"], actor=user["username"])
+        await run_in_threadpool(auth.change_password, user["user_id"], body["new_password"], actor=user["username"])
         return {"ok": True, "message": "Пароль изменён; войдите снова"}
 
     workbench = Path(__file__).resolve().parents[2] / 'web_assets'
     if (workbench / 'index.html').is_file():
+        html = (workbench / 'index.html').read_text(encoding='utf-8')
+
+        @app.get('/workbench/', include_in_schema=False)
+        @app.get('/workbench/index.html', include_in_schema=False)
+        def workbench_index(request: Request):
+            # CodeMirror creates its style sheet at runtime. Authorize only this document.
+            nonce = request.state.editor_style_nonce = secrets.token_urlsafe(24)
+            tag = f'<meta name="aps-style-nonce" content="{nonce}">'
+            return Response(html.replace('</head>', tag + '</head>', 1), media_type='text/html')
+
         app.mount('/workbench', StaticFiles(directory=workbench, html=True), name='workbench')
     @app.get("/")
     def index():

@@ -29,8 +29,7 @@ sys.exit(0 if release.get("science") and release.get("source_commit") == sys.arg
 fi
 if [[ ! -x $APS_SERVICE_PYTHON ]]; then
     printf 'Исполняемая среда APS недоступна: %s\n' "$APS_SERVICE_PYTHON" >&2
-    echo 'Для полной установки выполните bash deploy/container-install.sh --with-science внутри контейнера.' >&2
-    echo 'Для базовой установки выполните bash deploy/container-install.sh.' >&2
+    echo 'Внутри контейнера выполните bash deploy/container-install.sh или bash deploy/container-install.sh --with-science.' >&2
     exit 2
 fi
 exec "$APS_SERVICE_PYTHON" -I "$APS_REPOSITORY/deploy/container_service.py" \

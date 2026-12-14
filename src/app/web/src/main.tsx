@@ -1,7 +1,9 @@
-import { lazy, Suspense, useDeferredValue, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { request, setCsrf, projectUrl } from './api.ts';
+import { ApiError, request, setCsrf, projectUrl } from './api.ts';
+import {requestId} from './request-id.ts';
+import {AccountDialog} from './admin/account-dialog.tsx';
 import ProjectHistory, { branchPattern } from './projects/project-history.tsx';
 import ProjectMembers from './projects/project-members.tsx';
 import ProjectInputs from './projects/project-inputs.tsx';
@@ -13,11 +15,12 @@ import '@fontsource-variable/ibm-plex-sans/wght.css';
 import '@fontsource-variable/ibm-plex-sans/wght-italic.css';
 import './style.css';
 
+const Administration = lazy(() => import('./admin/overview.tsx'));
 const Workbench = lazy(() => import('./workbench.tsx').then(module => ({default: module.Workbench})));
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 type Session = { user: { user_id: string; username: string; role: string }; csrf_token: string };
 
-function Login({ onLogin }: { onLogin: () => void }) {
+function Login({ onLogin }: { onLogin: (value: Session) => void }) {
   const [register, setRegister] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +29,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   return <main className="login"><h1>{register ? 'Регистрация в APS' : 'Вход в APS'}</h1>
     <form onSubmit={event => { event.preventDefault(); setBusy(true); setError('');
       void request<Session>(register ? '/api/session/register' : '/api/session/login', { username, password }).then(value => {
-        setCsrf(value.csrf_token); setPassword(''); onLogin();
+        setCsrf(value.csrf_token); setPassword(''); onLogin(value);
       }).catch(reason => setError(String(reason))).finally(() => setBusy(false)); }}>
       <label>Имя пользователя<input autoComplete="username" required maxLength={64} value={username} onChange={event => setUsername(event.target.value)} /></label>
       {register && <small>Для имени подойдут латинские буквы, цифры, точка, дефис и подчёркивание.</small>}
@@ -42,8 +45,17 @@ function Login({ onLogin }: { onLogin: () => void }) {
 
 function Application() {
   const session = useQuery({ queryKey: ['session'], queryFn: async () => {
-    const value = await request<Session>('/api/session'); setCsrf(value.csrf_token); return value;
-  }, refetchInterval: 30000 });
+    try {
+      const value = await request<Session>('/api/session');
+      setCsrf(value.csrf_token);
+      return value;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      setCsrf(undefined);
+      return null;
+    }
+  }, refetchInterval: query => query.state.data ? 30000 : false,
+    refetchOnWindowFocus: query => !!query.state.data });
   const [filter, setFilter] = useState('all'), [search, setSearch] = useState('');
   const term = useDeferredValue(search.trim());
   const projects = useInfiniteQuery({ queryKey: ['projects', session.data?.user.user_id, filter, term], enabled: !!session.data && filter !== 'public',
@@ -61,10 +73,22 @@ function Application() {
   const validBranch = branchPattern.test(branchName);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [admin,setAdmin]=useState(false), [password,setPassword]=useState(false);
+  const account=session.data?.user.user_id;
+  useEffect(()=>{
+    if (!account || !opened) return;
+    const tab=requestId();
+    // A separate lease per tab expires after a crash or network interruption.
+    const update=(project_id:string|null)=>request('/api/session/presence',{project_id,tab}).catch(()=>undefined);
+    void update(opened.id);
+    const timer=setInterval(()=>void update(opened.id),30000);
+    return ()=>{clearInterval(timer); void update(null);};
+  },[account,opened]);
   if (session.isPending) return <p role="status">Проверка сеанса…</p>;
-  if (!session.data || session.error) return <Login onLogin={() => {
+  if (!session.data) return <Login onLogin={value => {
+    setAdmin(value.user.role==='admin' && value.user.username==='admin'); setPassword(false);
     setOpened(null); setHistory(null); setMembers(null); setInputProject(''); setPublication(null);
-    queries.clear(); void session.refetch();
+    queries.removeQueries({predicate: query => query.queryKey[0] !== 'session'}); queries.setQueryData(['session'], value);
   }} />;
   const user = session.data.user;
   function openScenario(value: CreatedScenario) {
@@ -98,14 +122,28 @@ function Application() {
       setOpened({ id, branch: branchName });
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
-  return <main className="projects"><header><h1>Проекты APS</h1><span>{readableName(user.username, 'Пользователь')}</span>
-    <button onClick={() => { void request('/api/session/logout', {}).then(() => {
-      setCsrf(undefined); setSearch(''); setFilter('all'); setDeleting(null); setBranchName('work'); setTitle(''); sessionStorage.clear(); queries.clear(); void session.refetch();
-      for (let index = localStorage.length - 1; index >= 0; index--) {
-        const key = localStorage.key(index);
-        if (key?.startsWith('aps-submission:')) localStorage.removeItem(key);
-      }
-    }); }}>Выйти</button></header>
+  function signedOut() {
+    setCsrf(undefined); setSearch(''); setFilter('all'); setDeleting(null); setBranchName('work'); setTitle('');
+    sessionStorage.clear();
+    queries.removeQueries({predicate: query => query.queryKey[0] !== 'session'});
+    queries.setQueryData(['session'], null);
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith('aps-submission:')) localStorage.removeItem(key);
+    }
+  }
+  const inAdmin = user.role==='admin' && admin;
+  const header = <header><h1>{inAdmin?'Администрирование':'Проекты APS'}</h1>
+    <span>{readableName(user.username, 'Пользователь')}</span>
+    {user.role==='admin' && <button onClick={()=>setAdmin(!admin)}>{inAdmin?'Проекты APS':'Администрирование'}</button>}
+    <button onClick={()=>setPassword(true)}>Сменить пароль</button>
+    <button onClick={()=>void request('/api/session/logout', {}).then(signedOut)}>Выйти</button>
+    {password && <AccountDialog action={{mode:'self'}} close={()=>setPassword(false)} done={signedOut}/>}
+  </header>;
+  if (inAdmin) return <main className="projects project-home">{header}
+    <Suspense fallback={<p role="status">Открывается кабинет…</p>}><Administration me={user.user_id}/></Suspense>
+  </main>;
+  return <main className="projects project-home">{header}
     <nav aria-label="Каталоги проектов" className="project-groups">
       {[['all', 'Доступные'], ['own', 'Мои'], ['invited', 'По приглашению'], ['public', 'Публичные']].map(([id, name]) =>
         <button key={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setError(''); }}>{name}</button>)}

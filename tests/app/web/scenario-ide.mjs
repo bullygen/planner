@@ -53,7 +53,7 @@ try {
   await btn(editor,'IDE').click();
   const creatingWorkspace=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/workspaces'));
   const opening=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/open'));
-  await btn(editor,'Открыть code-server').click();
+  await btn(editor,'Открыть редактор').click();
   const response=await opening;
   if(!response.ok())throw Error('Не удалось открыть рабочую область: '+response.status());
   const opened=await response.json();

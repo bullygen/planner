@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import {readableName, shownJson} from '../presentation.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -139,7 +140,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
   }
   async function save() {
     if (!writable || busy) return;
-    const sent = pending.current ?? { path, key: crypto.randomUUID(),
+    const sent = pending.current ?? { path, key: requestId(),
       body: { base_commit: baseCommit, markdown: live.current.markdown, subject: subject || null } };
     if (!/^[a-z0-9][a-z0-9/_-]{0,180}\.md$/.test(sent.path) || sent.path.includes('//')) {
       setMessage('Введите путь статьи вида instruments/antenna.md.'); return;

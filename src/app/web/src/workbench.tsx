@@ -1,3 +1,4 @@
+import { requestId } from './request-id.ts';
 import GraphSource from './workflow/graph-source.tsx';
 import SketchControls,{type ReturnedSketch} from './workflow/sketch-controls.tsx';
 import AuthoringLibrary, {FieldValue, type ProfileRef} from './world/authoring-library.tsx';
@@ -661,7 +662,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   function startWorld() {
     const descriptor = runtime.data?.form_schemas['input:experiment_system'];
     if (!descriptor) return;
-    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
+    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: requestId(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
     const value = structuredClone(descriptor.draft) as World;
     let name = 'world', index = 2; while (branch?.project.items?.[name]) name = 'world_' + index++;
     value.name = name; value.data.system_id = name;
@@ -671,7 +672,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   }
   function openWorld(entity: Entity) {
     if (!branch || !Array.isArray((entity.data as any)?.components)) { setMessage('Состав не загружен целиком; откройте разрешённые данные через Python API.'); return; }
-    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
+    if (world && worldDirty) setConfigDrafts(previous => [...previous, { key: requestId(), value: { id: 'input:experiment_system', data: structuredClone(world) } }]);
     setShowWorldIssues(false); modelTarget.current = null;
     changeWorld(structuredClone(entity) as World); setWorldOrigin({ name: entity.name, revision: branch.revision });
     setWorldDirty(false); setWorldPositions({}); setVisibleModels([]); setWorldSelection(null); setBoardMode('world');
@@ -735,7 +736,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   }
   function selectFormDraft(value: ConfigurationDraft | null) {
     modelTarget.current = null;
-    if (formDraft) setConfigDrafts(previous => [...previous, { key: crypto.randomUUID(), value: structuredClone(formDraft) }]);
+    if (formDraft) setConfigDrafts(previous => [...previous, { key: requestId(), value: structuredClone(formDraft) }]);
     setFormDraft(value);
   }
   function restoreConfiguration(key: string) {
@@ -769,7 +770,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   }
   function stashGraph() {
     if (!dirty) return;
-    const value: GraphDraft = structuredClone({ key: graphDraftPrefix + crypto.randomUUID(), pipeline, bindings, positions, baseRevision, saved, sourceOrigin, budget, environment });
+    const value: GraphDraft = structuredClone({ key: graphDraftPrefix + requestId(), pipeline, bindings, positions, baseRevision, saved, sourceOrigin, budget, environment });
     sessionStorage.setItem(value.key, JSON.stringify(value));
     setGraphDrafts(previous => [...previous, value]);
   }
@@ -921,7 +922,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     if (!saved || missingBindings(bindings).length || !budget || !options.data || pending.length) return;
     const invalid = [...budgetErrors(budget, options.data.budget.limits[queue]), environmentError(environment, options.data)].filter(Boolean);
     if (invalid.length) { setMessage(invalid.join(' ')); return; }
-    await send(snapshotSubmission(crypto.randomUUID(), saved, bindings, budget, environment, queue));
+    try { await send(snapshotSubmission(requestId(), saved, bindings, budget, environment, queue)); }
+    catch (error) { setMessage('Не удалось отправить расчёт. ' + String(error)); }
   }
   function ready(event: DockviewReadyEvent) {
     event.api.addPanel({ id: 'canvas', component: 'canvas', title: boardTitles[boardMode] });

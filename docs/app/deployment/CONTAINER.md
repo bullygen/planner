@@ -1,6 +1,6 @@
 # Запуск APS в Docker или Podman
 
-Для первого запуска на Ubuntu 24.04 LTS (x86-64) подготовьте `sudo`, доступ к интернету и ключ чтения `bullygen/planner`. Добавьте каталог научных данных SOAP `Files`. На этой машине он находится в `build/aps/projects/model-inputs/models/soap/Files`. Все 11 файлов поставляются отдельно от Git. [Состав комплекта и SHA-256](../../../external/dependency_manifests/soap-assets.lock.json)
+Для первого запуска на Ubuntu 24.04 LTS (x86-64) подготовьте `sudo`, доступ к интернету и ключ чтения `bullygen/planner`.
 
 Выполняйте команды на хосте в одном терминале Bash. Выберите один блок подготовки движка. Затем выполните команды по порядку. Освободите порт 8080 и имена `aps`, `aps-install`, `aps-data`, `aps-ssh`. Контейнер `aps` содержит Workbench, worker, trainer, GDS, SOAP, ARIADNA и Decision Transformer с PyTorch для CPU. Страница входа доступна с этой машины. В локальном Docker личные редакторы code-server запускает служба хоста.
 
@@ -66,30 +66,21 @@ SSH
 
 ## Установка
 
-На запрос `Каталог Files` укажите полный путь на хосте. Контейнер получит
-ветку `main` по SSH и выполнит установщик из своего checkout.
+Получите ветку `main` и установите APS внутри контейнера.
 
 ```bash
-(
-  set -euo pipefail
-  ctr exec -w /opt/aps aps git pull --ff-only origin main
-  sudo apt-get install -y ca-certificates curl
-  read -er -p 'Каталог Files: ' soap_files
-  test -r "$soap_files/de440.bsp" || { echo "Не найден $soap_files/de440.bsp" >&2; exit 1; }
-
-  stage=$(mktemp -d)
-  trap 'rm -rf -- "$stage"' EXIT
-  ephemeris=linux_p1550p2650.440t
-  curl -fL --retry 3 -o "$stage/$ephemeris" \
-    "https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440t/$ephemeris"
-  test "$(stat -c %s "$stage/$ephemeris")" -eq 112720608
-  models=/opt/aps/build/aps/projects/model-inputs/models
-  ctr exec aps mkdir -p "$models/soap/Files" "$models/ariadna"
-  ctr cp "$soap_files/." "aps:$models/soap/Files/"
-  ctr cp "$stage/$ephemeris" "aps:$models/ariadna/$ephemeris"
-  ctr exec -w /opt/aps aps bash deploy/container-install.sh --with-science
-)
+ctr exec -w /opt/aps aps git pull --ff-only origin main &&
+  ctr exec -w /opt/aps aps bash deploy/container-install.sh
 ```
+
+Команда без параметров и команда с `--with-science` устанавливают ARIADNA и Decision Transformer, собирают и проверяют SOAP. Установщик берёт четыре таблицы из закреплённой версии исходников SOAP. При первой установке дополнительно загружает около 305 МБ данных.
+
+- [DE440t для ARIADNA](https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440t/) хранится в `projects/model-inputs/models/ariadna/linux_p1550p2650.440t`.
+- [Ядро de440.bsp для SOAP](https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/) и [модель EGM2008 ICGEM](https://icgem.gfz.de/tom_longtime) хранятся в `projects/model-inputs/models/soap/Files`. Для `EGM2008.dat` используются коэффициенты степеней от 2 до 2190.
+
+Пути указаны относительно `APS_DATA_ROOT`. При обновлении установщик использует прежний каталог данных. Для новой установки по умолчанию это `build/aps`. Установщик проверяет размер и SHA-256 по эталону сценария и [списку входов SOAP](../../../external/dependency_manifests/soap-assets.lock.json). Если серверу недоступен источник, скопируйте указанный файл из проверенной установки и повторите команду. Если файл отличается от эталона, сохраните его отдельно перед заменой. При ошибке установщик оставляет прежнюю версию активной.
+
+Для установки без научных сценариев используйте `--without-soap`. Чтобы собрать SOAP для собственного набора входов без ARIADNA, используйте `--prepare-soap`, скопируйте каталог `Files` и выполните `bash deploy/container-install.sh --finalize-soap`.
 
 ## Настройка IDE на локальном Docker
 
@@ -212,19 +203,39 @@ ctr exec -w /opt/aps aps bash -euo pipefail -c '
 
 ### Продакшен через PPWMS
 
-Один раз откройте **Настройки** существующего эксперимента с репозиторием
-`git@github.com:bullygen/planner.git` и веткой `main`. В поле **Команды внутри
-repository** добавьте `--update` сразу после имени скрипта. В начале команды
-получится `bash deploy/container-start.sh --update`; сохраните прежние аргументы
-публичного адреса и порта, пути `APS_CONTAINER_STATE`, `APS_DATA_ROOT` и настройку
-**Отдельная сессия tmux**.
+В **Настройках** эксперимента оставьте ветку `main` репозитория
+`git@github.com:bullygen/planner.git`, прежние пути данных и **Отдельную сессию tmux**.
+Для установки зависимостей укажите `bash deploy/container-install.sh`, для запуска
+укажите `bash deploy/container-start.sh`. Сохраните параметры публичного адреса и порта.
 
-После каждого `git push origin main` дождитесь завершения активных расчётов и
-нажмите **Стоп**, затем **Клонировать / git pull** и **Старт**. Git-кнопка получает
-новый коммит с ключом эксперимента. При старте APS сравнивает его с ревизией
-активной установки и собирает изменившуюся версию. Повторный старт той же
-ревизии сразу поднимает службу.
+Дождитесь завершения расчётов. Нажмите **Стоп**, **Клонировать / git pull**,
+**Загрузить зависимости**. Дождитесь сообщения «Активная ревизия APS» и нажмите
+**Старт**. После сообщения «Планировщик запущен в контейнере» откройте Workbench
+по прежнему адресу. Переустанавливать контейнер или создавать аккаунт заново не нужно.
 
-В **Последнем логе запуска** сверьте строку «Запуск ревизии APS» с SHA коммита
-на GitHub. После строки «Планировщик запущен в контейнере» откройте Workbench
-по прежнему адресу. Проекты, контейнер и настроенный проброс порта сохраняются.
+Для автоматической сборки при смене ревизии добавьте `--update` сразу после имени
+`container-start.sh`. В этом режиме после **Клонировать / git pull** нажмите **Старт**.
+Повторный старт той же полной версии сразу запустит APS.
+
+### Первый вход администратора
+
+При первом старте APS создаёт администратора, если в БД ещё нет служебных ролей.
+Откройте терминал контейнера PPWMS в корне репозитория. Прочитайте начальный
+пароль в закрытом терминале. Не отправляйте его в журнал эксперимента.
+
+```bash
+cat "${APS_CONTAINER_STATE:-build/container}/bootstrap_admin_password"
+```
+
+Чтобы назначить начальный пароль самостоятельно, до первого старта создайте этот
+файл с правами `0600` от имени пользователя запуска. Запишите в него одну строку
+из 12–1024 символов. Если подключён секрет `/run/secrets/bootstrap_admin_password`,
+APS читает его в первую очередь.
+
+Войдите под именем `admin`. Если сотрудник уже работал под этим именем,
+проверьте имя первого администратора в `build/container/logs/web.log`.
+Откройте **Сменить пароль**. Смена пароля завершает все ваши сеансы.
+Файл первого входа не меняет пароль существующей записи при следующем запуске.
+
+Пользуйтесь HTTP только в доверенной сети. При таком подключении пароли
+и данные сеанса передаются без шифрования. [Работа с учётными записями](../guide/projects.md#администрирование)

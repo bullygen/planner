@@ -1,4 +1,5 @@
 :root {
+  color-scheme: only light;
   font-family: 'IBM Plex Sans Variable', 'DejaVu Sans', sans-serif;
   font-size: 14px;
   font-synthesis: none;
@@ -29,6 +30,14 @@ small, .subtle { display: block; color: #50565a; font-size: .875rem; }
 .login form button:not(:disabled) { background: var(--accent); color: white; border-color: var(--accent); }
 .login form button:hover:not(:disabled) { background: #123f60; }
 .projects { padding: 2rem; max-width: 1100px; margin: auto; }
+.project-home { max-width: 1440px; }
+.project-home .project-list li[data-project-id] { padding: .85rem 1rem 1rem; }
+.project-home li[data-project-id] > div { flex-basis: 100%; overflow-wrap: anywhere; }
+.project-home li[data-project-id] > button { white-space: nowrap; }
+.project-home li[data-project-id] > button:last-child { margin-left: auto; color: #962e2e; }
+@media (max-width: 1190px) {
+  .project-home li[data-project-id] > button { padding-inline: .35rem; font-size: .92rem; }
+}
 .projects header { display: flex; align-items: center; gap: 1rem; }
 .projects header h1 { margin-right: auto; }
 .projects form { display: flex; align-items: end; gap: 1rem; }
@@ -59,6 +68,10 @@ small, .subtle { display: block; color: #50565a; font-size: .875rem; }
 .object-list, .operation-list { list-style: none; padding: 0; }
 .object-list button, .operation-list button { width: 100%; text-align: left; margin: .2rem 0; overflow-wrap: anywhere; }
 .canvas { width: 100%; height: 100%; position: relative; background: #f7f7f7; }
+.canvas .react-flow, .csp-diagram .react-flow {
+  color-scheme: only light;
+  --xy-background-color: #f7f7f7;
+}
 .canvas-hint { position: absolute; left: 24px; top: 70px; pointer-events: none; color: #526778; }
 .react-flow__node { white-space: pre-line; font-size: 13px; }
 .contract-node { min-width: 160px; max-width: 240px; padding: .65rem; border: 1px solid #657680; border-top: 3px solid #416785; background: white; text-align: center; overflow-wrap: anywhere; }
@@ -366,3 +379,11 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .world-port-targets { position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%); background: white; z-index: 4; padding: .5rem; border: 1px solid #718398; border-radius: .4rem; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-width: 90%; }
 .world-issues { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; max-height: 8rem; overflow: auto; padding: .4rem .8rem; background: #fff6db; }
 .graph-source textarea { display: block; width: 100%; box-sizing: border-box; min-height: 7rem; font-family: monospace; }
+
+.account-dialog { width: 390px; padding: 1.5rem; border: 1px solid var(--line); box-shadow: 0 8px 40px #17344922; }
+.account-dialog::backdrop { background: #19304a55; }
+.account-dialog h2 { margin-top: 0; }
+.projects .account-dialog form { display: block; }
+.account-dialog footer { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.3rem; }
+.projects .account-dialog button { margin: 0; }
+.account-dialog footer button:last-child { background: var(--accent); color: white; }

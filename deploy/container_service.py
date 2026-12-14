@@ -11,7 +11,9 @@ import json
 import os
 from pathlib import Path
 import runpy
+import secrets
 import signal
+import stat
 import socket
 import subprocess
 import sys
@@ -39,6 +41,23 @@ def check_port(host, port):
             listener.bind((host, port))
         except OSError as error:
             raise RuntimeError(f'Не удалось открыть {host}:{port}: {error}. Выберите другой внутренний --port и соответствующий проброс контейнера.') from error
+
+
+def bootstrap_password(state, *, mounted=Path('/run/secrets/bootstrap_admin_password')):
+    """Use a site secret if provisioned. Never replace the first password on update."""
+    if mounted.is_file():
+        return mounted
+    path = state / 'bootstrap_admin_password'
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise RuntimeError(f'Нужен обычный файл владельца с правами 0600: {path}')
+    else:
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(secrets.token_urlsafe(24) + '\n')
+    return path
 
 
 def service_environment(data_root, public_host, marker, *, state):
@@ -139,8 +158,11 @@ def supervise(commands, env, log_root, *, host, port, public_host, public_port,
                 return
             stream = (log_root / (role + '.log')).open('ab')
             streams.append(stream)
+            role_env = env.copy()
+            if role != 'web':
+                role_env.pop('APS_BOOTSTRAP_ADMIN_FILE', None)
             processes[role] = subprocess.Popen(commands[role], stdin=subprocess.DEVNULL, stdout=stream,
-                                                stderr=stream, env=env, start_new_session=True)
+                                                stderr=stream, env=role_env, start_new_session=True)
         deadline, ready = time.monotonic() + startup_timeout, False
         while not stopping:
             for role, process in processes.items():
@@ -199,6 +221,9 @@ def main(argv=None):
         check_port(args.host, args.port)
         public_host = f'[{args.public_host}]' if ':' in args.public_host else args.public_host
         environment = service_environment(data, public_host, uuid.uuid4().hex, state=state)
+        secret = bootstrap_password(state)
+        environment['APS_BOOTSTRAP_ADMIN_FILE'] = str(secret)
+        print(f'Пароль для первого входа admin хранится в {secret}. При обновлении пароль в БД сохраняется.', flush=True)
         commands = role_commands(sys.executable, data, args.host, args.port)
         # The isolated interpreter loads the deployment helper from this checkout.
         publisher = runpy.run_path(str(Path(__file__).with_name('host-publish-port.py')))

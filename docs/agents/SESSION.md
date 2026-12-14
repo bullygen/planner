@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Установка PPWMS и работа оператора](tasks/2026-12-14-ppwms/task.md) · [Проверки](tasks/2026-12-14-ppwms/log.md)
+
 [Разбор отказов полного прогона](tasks/2026-12-14-full-check/task.md) завершён. [После повторов](tasks/2026-12-14-full-check/log.md) прошли все 74 урока. Итоговый отчёт находится в `build/checks/aps-20261214-run/recheck/summary.json`.
 
 [Задача](tasks/2026-12-08-project-physics/task.md) · [Единый план](tasks/2026-12-08-project-physics/plan.md) · [Сверка с требованиями](tasks/2026-12-08-project-physics/log.md) · [Правила](WORKING_RULES.md)

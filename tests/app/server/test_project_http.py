@@ -213,3 +213,96 @@ def test_owner_deletes_project_and_withdraws_public_access(clients):
         assert client.get(url + '/published/' + revision).status_code == 404
     assert owner.delete(url).is_success
     assert stranger.get('/api/v1/projects/' + copy['project_id'] + '/branches/main').is_success
+
+
+def test_admin_user_lifecycle_preserves_author_and_revokes_sessions(clients):
+    app, sessions = clients
+    owner, editor = sessions['owner'], sessions['editor']
+    identity = editor.get('/api/session').json()['user']['user_id']
+    endpoint = '/api/admin/users/' + identity
+    assert editor.patch(endpoint, json={'username': 'scientist'}).status_code == 403
+    assert owner.patch(endpoint, json={'username': 'scientist'}, headers={'x-csrf-token': ''}).status_code == 403
+    assert owner.patch(endpoint, json={'username': 'owner'}).status_code == 409
+    for invalid in ['admin', 'bad name', '..', '.', None]:
+        assert owner.patch(endpoint, json={'username': invalid}).status_code == 400
+    assert owner.patch(endpoint, json={'new_password': 'short'}).status_code == 400
+    assert owner.patch(endpoint, json={'username': 'scientist'}).is_success
+    assert editor.get('/api/session').status_code == 401
+    password = 'bounded-http-test-password'
+    def login(value):
+        response = editor.post('/api/session/login', json={'username': 'scientist', 'password': value})
+        if response.is_success:
+            assert response.json()['user']['user_id'] == identity
+            editor.headers['x-csrf-token'] = response.json()['csrf_token']
+        return response.status_code
+    assert login(password) == 200
+    assert owner.patch(endpoint, json={'new_password': password + '-changed'}).is_success
+    assert editor.get('/api/session').status_code == 401
+    assert login(password) == 401
+    assert login(password + '-changed') == 200
+    assert owner.delete(endpoint).is_success
+    assert editor.get('/api/session').status_code == 401
+    assert not owner.patch(endpoint, json={'username': 'new'}).is_success
+    assert password not in owner.get('/api/admin/audit').text
+    assert not app.state.auth.users()[0].get('password_hash')
+
+
+def test_admin_project_overview_presence_and_forks(clients):
+    app, sessions = clients
+    now = app.state.auth.clock()
+    app.state.auth.clock = lambda: now
+    owner, editor, stranger = (sessions[name] for name in ('owner', 'editor', 'stranger'))
+    endpoint = '/api/admin/overview'
+    presence = '/api/session/presence'
+    def overview():
+        data = owner.get(endpoint).raise_for_status().json()
+        return data, {user['username']: user for user in data['users']}
+    assert editor.get(endpoint).status_code == 403
+    data, users = overview()
+    assert data['signed_in'] == 3 and users['editor']['sessions'] == 1
+    assert not {'password_hash', 'token_hash', 'session_hash', 'auth_epoch'} & users['owner'].keys()
+    app.state.auth.login('editor', 'bounded-http-test-password', 'another')
+    created = owner.post('/api/v1/projects', json={'title': 'Shared observation'}).json()
+    project, revision = created['project_id'], created['revision']
+    url = '/api/v1/projects/' + project
+    assert owner.put(url + '/visibility', json={'revision': revision, 'version': 0}).is_success
+    assert editor.post(presence, json={'tab': 'A', 'project_id': project}).status_code == 404
+    assert editor.post(presence, json={'tab': 'A', 'project_id': None}, headers={'x-csrf-token': ''}).status_code == 403
+    copied = stranger.post(url + '/forks', json={'revision': revision, 'title': 'Copy'},
+                           headers={'idempotency-key': 'copy-for-admin'}).raise_for_status().json()
+    target = copied['project_id']
+    history = '/api/admin/projects/' + target + '/history'
+    assert editor.get(history).status_code == 403
+    branch = '/api/v1/projects/' + target + '/branches'
+    stranger.post(branch, json={'revision': copied['revision'], 'branch_id': 'work'}).raise_for_status()
+    stranger.post(branch + '/work/configure', json={'base_revision': copied['revision'],
+                  'entity': {'type': 'DataProduct', 'name': 'receiver', 'format_id': 'observation',
+                             'data': {'secret-field': 4}}}).raise_for_status()
+    for tab in ('A', 'B'):
+        stranger.post(presence, json={'tab': tab, 'project_id': target}).raise_for_status()
+    stranger.post(presence, json={'tab': 'A', 'project_id': None}).raise_for_status()
+    data, users = overview()
+    assert data['signed_in'] == 3 and users['editor']['sessions'] == 2
+    assert users['stranger']['open_projects'] == [target]
+    projects = {p['id']: p for p in data['projects']}
+    assert projects[target]['source_project'] == project and projects[project]['source_project'] is None
+    assert projects[target]['owner'] == users['stranger']['user_id']
+    changes = owner.get(history).raise_for_status()
+    assert 'secret-field' not in changes.text
+    edit, fork = changes.json()
+    assert fork['action'] == 'Создана копия проекта' and edit['action'] == 'Изменены параметры'
+    assert edit['author'] == fork['author'] == users['stranger']['user_id']
+    assert edit['created'] >= fork['created'] == projects[target]['created']
+    assert owner.get(history + '?offset=1').json() == [fork]
+    app.state.auth.clock = lambda: now + 91
+    assert overview()[1]['stranger']['open_projects'] == []
+    account = '/api/admin/users/' + users['stranger']['user_id']
+    owner.patch(account, json={'username': 'newname'}).raise_for_status()
+    assert overview()[1]['newname']['sessions'] == 0
+    owner.delete(account).raise_for_status()
+    assert overview()[1]['newname']['deleted'] is True
+    assert owner.get(history).json() == [edit, fork]
+    app.state.auth.clock = lambda: now + app.state.auth.idle_seconds - 1
+    assert overview()[0]['signed_in'] == 2
+    app.state.auth.clock = lambda: now + app.state.auth.idle_seconds + 1
+    assert overview()[0]['signed_in'] == 1

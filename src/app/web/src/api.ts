@@ -22,7 +22,7 @@ let csrf: string | undefined;
 export function setCsrf(value: string | undefined) { csrf = value; }
 
 export async function request<T>(path: string, body?: unknown, idempotencyKey?: string,
-    method: 'POST' | 'PUT' | 'GET' | 'DELETE' = body === undefined ? 'GET' : 'POST', expectedEtag?: string): Promise<T> {
+    method: 'POST' | 'PUT' | 'GET' | 'DELETE' | 'PATCH' = body === undefined ? 'GET' : 'POST', expectedEtag?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (expectedEtag === 'absent') headers['If-None-Match'] = '*';
   else if (expectedEtag) headers['If-Match'] = '"' + expectedEtag + '"';

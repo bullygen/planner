@@ -1,0 +1,9 @@
+.browser-editor {
+  margin-top: .6rem;
+  border: 1px solid var(--line);
+  background: white;
+}
+.browser-editor .cm-editor { height: calc(100dvh - 220px); min-height: 340px; }
+.browser-editor .cm-scroller { overflow: auto; font-size: 14px; }
+.hosted-ide-toolbar select { width: auto; max-width: 24rem; }
+.hosted-ide-toolbar button:last-child { margin-left: auto; }

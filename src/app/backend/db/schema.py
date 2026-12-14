@@ -1,6 +1,6 @@
 """Service tables; no parallel ORM for the physical MSB ontology."""
 
-from sqlalchemy import BigInteger, Column, Float, Index, Integer, LargeBinary, MetaData, Table, Text
+from sqlalchemy import BigInteger, Column, Float, ForeignKey, Index, Integer, LargeBinary, MetaData, Table, Text
 
 metadata = MetaData()
 jobs = Table('jobs', metadata,
@@ -123,6 +123,10 @@ auth_sessions = Table('auth_sessions', metadata,
     Column('token_hash', Text, primary_key=True), Column('account_id', Text, nullable=False),
     Column('auth_epoch', BigInteger, nullable=False), Column('created', Float, nullable=False),
     Column('accessed', Float, nullable=False), Column('expires', Float, nullable=False))
+session_projects = Table('session_projects', metadata,
+    Column('session', Text, ForeignKey('auth_sessions.token_hash', ondelete='CASCADE'), primary_key=True),
+    Column('tab', Text, primary_key=True), Column('project_id', Text, nullable=False),
+    Column('expires', Float, nullable=False))
 auth_attempts = Table('auth_attempts', metadata,
     Column('bucket', Text, primary_key=True), Column('failures', Integer, nullable=False),
     Column('blocked_until', Float, nullable=False), Column('last_attempt', Float, nullable=False))

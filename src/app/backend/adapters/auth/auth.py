@@ -4,6 +4,8 @@ import fcntl
 import hashlib
 import hmac
 import json
+import logging
+import os
 import re
 import secrets
 import time
@@ -37,6 +39,7 @@ IDE_TICKET_AUDIENCE = 'aps-ide-ticket-v1'
 IDE_SESSION_AUDIENCE = 'aps-ide-session-v1'
 MIGRATION_ID = 'auth-sqlite-1.0'
 SESSION_KEY_SECRET = Path('/run/secrets/session_key')
+ADMIN_SECRET = Path('/run/secrets/bootstrap_admin_password')
 
 
 def service_database(data_root, *, migrate=True):
@@ -45,9 +48,25 @@ def service_database(data_root, *, migrate=True):
 
 def server_auth(data_root, *, database=None, auth_store=None):
     auth = auth_store or AuthStore(data_root, database=database)
-    bootstrap = Path("/run/secrets/bootstrap_admin_password")
-    if bootstrap.is_file() and all(user['role'] == 'member' for user in auth.users()):
-        auth.create_user("admin", bootstrap.read_text().rstrip("\n"), "admin", bootstrap=True)
+    bootstrap = ADMIN_SECRET
+    if not bootstrap.is_file() and os.environ.get('APS_BOOTSTRAP_ADMIN_FILE'):
+        bootstrap = Path(os.environ['APS_BOOTSTRAP_ADMIN_FILE'])
+    if bootstrap.is_file():
+        users = auth.users()
+        if all(user['role'] == 'member' for user in users):
+            names = {user['username'] for user in users}
+            name, number = 'admin', 1
+            while name in names:
+                number += 1
+                name = f'admin-{number}'
+            try:
+                auth.create_user(name, bootstrap.read_text().rstrip('\n'), 'admin', bootstrap=True)
+            except PlannerError as error:
+                # Another service sharing the database can finish bootstrap first.
+                if error.symbol != 'BOOTSTRAP_CLOSED':
+                    raise
+            if name != 'admin':
+                logging.getLogger(__name__).warning('Имя admin уже занято. Первый администратор APS — %s.', name)
     return auth
 
 
@@ -154,10 +173,16 @@ class AuthStore:
         if not isinstance(password, str) or not 12 <= len(password) <= 1024:
             raise PlannerError('PASSWORD_INVALID', 'Пароль должен содержать от 12 до 1024 символов')
 
-    def _new_account(self, username, password, role):
-        if (not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', username)
+    @staticmethod
+    def _validate_username(username, role):
+        if (not isinstance(username, str) or username in ('.', '..') or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', username)
                 or not isinstance(role, str) or role not in ROLE_LEVEL):
             raise PlannerError('USER_INVALID', 'Некорректные имя пользователя или роль')
+        if username == 'admin' and role != 'admin':
+            raise PlannerError('USER_INVALID', 'Имя admin зарезервировано для администратора')
+
+    def _new_account(self, username, password, role):
+        self._validate_username(username, role)
         self._password(password)
         return dict(id='u:' + uuid.uuid4().hex, username=username, password_hash=self.hasher.hash(password),
                     role=role, active=1, deleted=0, created=self.clock(), auth_epoch=0)
@@ -180,8 +205,6 @@ class AuthStore:
         return account['id']
 
     def register(self, username, password, address):
-        if username == 'admin':
-            raise PlannerError('USER_INVALID', 'Имя admin зарезервировано для администратора')
         account = self._new_account(username, password, 'member')
         with self.database.transaction(write=True) as connection:
             self._control(connection)
@@ -193,6 +216,21 @@ class AuthStore:
         connection.execute(delete(auth_sessions).where(auth_sessions.c.account_id == row['id']))
         connection.execute(update(auth_tokens).where(auth_tokens.c.account_id == row['id']).values(revoked=1))
         connection.execute(update(accounts).where(accounts.c.id == row['id']).values(auth_epoch=row['auth_epoch'] + 1))
+
+    def rename_user(self, identity, username, actor):
+        with self.database.transaction(write=True) as connection:
+            self._control(connection)
+            row = self._account(connection, identity, lock=True)
+            if row['deleted']:
+                raise PlannerError('USER_NOT_FOUND', 'Учётная запись удалена')
+            self._validate_username(username, row['role'])
+            if row['username'] == username:
+                return
+            if connection.execute(select(accounts.c.id).where(accounts.c.username == username)).first():
+                raise PlannerError('USER_EXISTS', 'Имя пользователя уже занято')
+            connection.execute(update(accounts).where(accounts.c.id == row['id']).values(username=username))
+            self._revoke(connection, row)
+            self._audit(connection, actor, 'rename_user', row['id'])
 
     def change_password(self, username, password, actor):
         self._password(password)

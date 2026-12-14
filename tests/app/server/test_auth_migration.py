@@ -185,3 +185,30 @@ def test_migration_uses_runtime_secret_instead_of_unused_local_key(database, leg
     (root / 'system/session.key').write_bytes(b'unused-local-key' * 4)
     migrate_legacy(root, database, apply=True)
     assert AuthStore(root, database=database).authenticate(token)['username'] == 'owner'
+
+
+def test_upgrade_session_projects_keeps_logged_in_accounts(tmp_path):
+    from aps_app.adapters.auth.monitor import overview, presence
+    from aps_app.db.database import Database, upgrade_schema
+    from aps_app.db.schema import session_projects
+
+    data = tmp_path / 'old'
+    database = Database.sqlite(data / 'aps.sqlite', migrate=False)
+    try:
+        with database.transaction(write=True) as db:
+            upgrade_schema(db, '0024_input_generation')
+        auth = AuthStore(data, database=database)
+        login = auth.register('member', 'legacy-account-password', 'localhost')
+        owner = login['user']['user_id']
+        service = ProjectService(database, ProjectStore(data), plugins=())
+        project = service.create(owner)['project_id']
+        database.migrate()
+        principal = auth.authenticate(login['token'])
+        assert principal['user_id'] == owner
+        presence(auth, principal, 'tab', project)
+        assert overview(auth)['users'][0]['open_projects'] == [project]
+        auth.logout(login['token'])
+        with database.transaction() as db:
+            assert db.execute(select(session_projects)).first() is None
+    finally:
+        database.close()

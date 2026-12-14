@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import {useEffect, useRef, useState} from 'react';
 import {ApiError, branchUrl, projectUrl, request, type Entity} from '../api.ts';
 import type {Pipeline} from '../workflow/graph.ts';
@@ -24,7 +25,7 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
     draft:BoardDraft|null) {
   const [link,setLink]=useState<Link|null>(null),[incoming,setIncoming]=useState<Incoming>(empty);
   const [sendError,setSendError]=useState('');
-  const [client]=useState(()=>crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''));
+  const [client]=useState(requestId);
   const sequence=useRef(0),posted=useRef(false);
   const pending=useRef(new Set<Promise<void>>());
   const scope=branchUrl(project,branch),root=projectUrl(project)+'/workspaces/';

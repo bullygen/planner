@@ -5,7 +5,7 @@ import {readJson} from './browser-read.mjs';
 export async function editSketch(page, workspace, source, horizon){
   const button=name=>page.getByRole('button',{name,exact:true});
   const opening=page.waitForResponse(r=>r.request().method()==='POST' && r.url()===workspace+'/open');
-  await button('Открыть code-server').click();
+  await button('Открыть редактор').click();
   const response=await opening;if(!response.ok())throw Error('Не удалось открыть рабочую область: '+response.status());
   const {generation}=await response.json();
   try{

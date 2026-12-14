@@ -58,3 +58,16 @@ test('a trainer submission retains its route during recovery',()=>{
   persistSubmission(storage,'local:',job);
   assert.equal(pendingSubmissions(storage,'local:')[0].body.operation,'run_training_pipeline');
 });
+
+import { keyForTitle } from '../../../src/app/web/src/projects/project-intent.ts';
+
+test('LAN HTTP can submit and retry the same UUID without Secure Context APIs', () => {
+  const storage = new MemoryStorage();
+  Object.defineProperty(crypto, 'randomUUID', { configurable: true, value: undefined });
+  try {
+    const key = keyForTitle(storage, 'intent', 'Копия');
+    assert.match(key, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+    assert.equal(keyForTitle(storage, 'intent', 'Копия'), key);
+    assert.notEqual(keyForTitle(storage, 'intent', 'Вторая'), key);
+  } finally { Reflect.deleteProperty(crypto, 'randomUUID'); }
+});

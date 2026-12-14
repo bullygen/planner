@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
@@ -59,7 +60,7 @@ function TutorialCopy({project, branch, graph, tutorial}: {
         setMessage('Файл уже сохранён в IDE под именем '+path+'.');
       } else {
         await request(workspace+'/files', {version:ws.version, changes:{[path]:tutorial.content},
-          message:'Копия туториала '+tutorial.id.split('/').at(-1)}, crypto.randomUUID());
+          message:'Копия туториала '+tutorial.id.split('/').at(-1)}, requestId());
         setMessage('В IDE сохранён файл '+path+'.');
       }
     } catch (reason) {

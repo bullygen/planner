@@ -111,7 +111,7 @@ def test_install_publishes_only_complete_environment_and_preserves_data(fake_bui
     data = root / 'data'
     data.mkdir()
     (data / 'saved-project').write_text('keep')
-    receipt = installer.install(state, data, soap=soap, build_jobs=3)
+    receipt = installer.install(state, data, soap=soap, build_jobs=3, science=False)
     active = (state / 'active').resolve()
     assert active != old and old.is_dir() and (data / 'saved-project').read_text() == 'keep'
     assert json.loads((active / 'installation.json').read_text()) == receipt
@@ -207,7 +207,7 @@ def test_full_install_keeps_active_and_projects_if_science_unavailable(fake_buil
 def test_finalize_uses_installed_environment_and_saved_data_without_reinstalling(fake_build, monkeypatch):
     root, state, _, calls, _ = fake_build
     data = root / 'persistent data'
-    installer.install(state, data)
+    installer.install(state, data, science=False)
     calls.clear()
     monkeypatch.setenv('APS_DATA_ROOT', '/wrong/data')
     monkeypatch.setenv('PYTHONPATH', '/old/source')
@@ -226,7 +226,7 @@ def test_finalize_uses_installed_environment_and_saved_data_without_reinstalling
 
 def test_failed_finalize_preserves_receipt_and_active_environment(fake_build):
     root, state, _, _, failure = fake_build
-    installer.install(state, root / 'data')
+    installer.install(state, root / 'data', science=False)
     active = (state / 'active').resolve()
     receipt = (active / 'installation.json').read_bytes()
     failure.append('soap')
@@ -464,3 +464,93 @@ def test_container_uses_its_docker_ide_config_unless_operator_set_another(tmp_pa
     assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == str(config)
     monkeypatch.setenv('APS_WORKSPACE_GATEWAY_CONFIG', '/configured/gateway.json')
     assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == '/configured/gateway.json'
+
+
+def test_ppwms_default_prepares_verified_inputs_and_certifies_runtime(fake_build, monkeypatch):
+    root, state, old, calls, _ = fake_build
+    data = root / 'previous data'
+    (old / 'installation.json').write_text(json.dumps({'data_root': str(data)}))
+    monkeypatch.setenv('APS_CONTAINER_STATE', str(state))
+    monkeypatch.delenv('APS_DATA_ROOT', raising=False)
+    monkeypatch.setattr(sys, 'argv', ['container_install.py'])
+    import fcntl
+    lock = (state / 'service.lock')
+    lock.touch()
+    fstat = os.fstat
+    monkeypatch.setattr(os, 'fstat', lambda fd: lock.stat() if fd == 9 else fstat(fd))
+    monkeypatch.setattr(fcntl, 'flock', lambda *args: None)
+    installer.main()
+    receipt = json.loads((state / 'active/installation.json').read_text())
+    assert receipt['science'] and receipt['soap_status']['active']['certified']
+    args = [cmd for cmd, _ in calls]
+    inputs = next(i for i, cmd in enumerate(args) if 'deploy/container_inputs.py' in cmd)
+    assert args[inputs][1:] == ['-I', 'deploy/container_inputs.py', str(data)]
+    assert next(i for i, cmd in enumerate(args) if 'ariadna-wheel' in cmd) < inputs
+    assert inputs < next(i for i, cmd in enumerate(args) if 'soap' in cmd)
+
+
+def test_failed_science_inputs_leave_existing_install_and_database_intact(fake_build):
+    root, state, old, _, failures = fake_build
+    data = root / 'data'
+    data.mkdir()
+    database = data / 'saved-project'
+    database.write_text('keep')
+    failures.append('deploy/container_inputs.py')
+    with pytest.raises(RuntimeError, match='injected'):
+        installer.install(state, data, science=True)
+    assert (state / 'active').resolve() == old
+    assert database.read_text() == 'keep'
+
+
+def test_model_input_sources_preserve_exact_bytes_and_reject_bad_downloads(tmp_path, monkeypatch):
+    import io
+    inputs = load('container_inputs')
+    fixture = b'     2    0   -0.484165143790815e-03\n  2190 2190    0.000000000000000e+00'
+    raw = b'header\ngfc     0    0    1.0d0\n' + b''.join(b'gfc' + line + b'\n' for line in fixture.splitlines())
+    expected = {'sha256': hashlib.sha256(fixture).hexdigest(), 'size_bytes': len(fixture)}
+    target = tmp_path / 'Files/EGM2008.dat'
+    def gravity_download(data):
+        def respond(url, **kwargs):
+            assert url.endswith('/EGM2008.zip')
+            content = io.BytesIO()
+            with zipfile.ZipFile(content, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr('EGM2008.gfc', data)
+            content.seek(0)
+            return content
+        return respond
+
+    monkeypatch.setattr(inputs, 'urlopen', gravity_download(raw))
+    inputs.ensure(target, expected, tmp_path)
+    assert target.read_bytes() == fixture
+    monkeypatch.setattr(inputs, 'urlopen', lambda *a, **kw: pytest.fail('must use installed inputs'))
+    inputs.ensure(target, expected, tmp_path)
+    target.write_bytes(b'local custom data')
+    with pytest.raises(RuntimeError, match='EGM2008.dat'):
+        inputs.ensure(target, expected, tmp_path)
+    assert target.read_bytes() == b'local custom data'
+    target.unlink()
+    monkeypatch.setattr(inputs, 'urlopen', gravity_download(raw.replace(b'2190', b'2191')))
+    with pytest.raises(RuntimeError, match='EGM2008.dat'):
+        inputs.ensure(target, expected, tmp_path)
+    assert not list(target.parent.iterdir())
+    (tmp_path / 'eop.txt').write_bytes(fixture)
+    inputs.ensure(target.with_name('eop.txt'), expected, tmp_path)
+    assert target.with_name('eop.txt').read_bytes() == fixture
+    for name in ('de440.bsp', inputs.EPHEMERIS):
+        def download(url, **kwargs):
+            assert url.startswith('https://') and '.jpl.nasa.gov/' in url and url.endswith('/' + name)
+            return io.BytesIO(fixture)
+        monkeypatch.setattr(inputs, 'urlopen', download)
+        inputs.ensure(target.with_name(name), expected, tmp_path)
+        assert target.with_name(name).read_bytes() == fixture
+
+
+def test_missing_model_input_reports_destination_and_keeps_old_files(tmp_path, monkeypatch):
+    inputs = load('container_inputs')
+    def offline(*args, **kwargs):
+        raise TimeoutError('no network')
+    monkeypatch.setattr(inputs, 'urlopen', offline)
+    target = tmp_path / 'de440.bsp'
+    with pytest.raises(RuntimeError, match=r'de440.bsp.*no network'):
+        inputs.ensure(target, {'size_bytes': 3}, tmp_path)
+    assert not list(tmp_path.iterdir())

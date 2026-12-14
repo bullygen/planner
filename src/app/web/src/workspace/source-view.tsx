@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import {downloadText, stepLabel} from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -41,7 +42,7 @@ export default function SourceView({ project, branch, user, saving, selected, on
         const lines = accepted.source_text.split(/\r\n|\r|\n/);
         const workspace = await request<{ id: string; version: number }>(projectUrl(project) + '/workspaces',
           { branch_id: branch.branch_id, revision: accepted.revision, graph_name: graph });
-        pendingRange.current = { workspace: workspace.id, key: crypto.randomUUID(),
+        pendingRange.current = { workspace: workspace.id, key: requestId(),
           body: { version: workspace.version, base_revision: accepted.revision, path: accepted.source_path ?? 'workflow.py',
             sha256: accepted.source_hash, range: { start: editorPoint(lines, span.start), end: editorPoint(lines, span.end) } } };
       }

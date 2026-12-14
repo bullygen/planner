@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import { Activity, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
@@ -168,7 +169,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
           if (scope === 'local' && action) attributes.goal_ids = [action.goal];
         }
         if(file && file.size>4*1024**2)throw Error('Выберите расписание JSON до 4 МиБ.');
-        pending = { key: crypto.randomUUID(), mode, environment, attributes, body: { base_revision: draft.base,
+        pending = { key: requestId(), mode, environment, attributes, body: { base_revision: draft.base,
           job, step, ...(variant !== undefined ? { variant } : {}), name: draft.name,
           ...(file ? {content:new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}
             : {changes:changesOf(draft.edits), ...(plan.program_source && Object.keys(draft.edits).length ? {movable:draft.movable ?? []} : {})}) } };

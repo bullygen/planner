@@ -3,14 +3,15 @@
 set -euo pipefail
 APS_REPOSITORY=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if [[ ${1:-} == --help ]]; then
-    echo 'bash deploy/container-install.sh [--without-soap | --finalize-soap | --with-science]'
+    echo 'bash deploy/container-install.sh [--without-soap | --prepare-soap | --finalize-soap | --with-science]'
     echo 'Настройки: APS_DATA_ROOT, APS_CONTAINER_STATE, APS_BUILD_JOBS (по умолчанию 2).'
-    echo 'Files можно скопировать после установки; --finalize-soap проверяет и активирует готовый SOAP.'
-    echo '--with-science устанавливает ARIADNA и Decision Transformer и сертифицирует SOAP по данным проекта.'
+    echo 'По умолчанию и с --with-science устанавливает ARIADNA и Decision Transformer, загружает входы и проверяет SOAP.'
+    echo 'Для базовой установки без ARIADNA выберите --without-soap или --prepare-soap.'
+    echo 'После --prepare-soap скопируйте Files и выполните --finalize-soap для активации SOAP.'
     exit 0
 fi
-if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap && $1 != --finalize-soap && $1 != --with-science ]]; then
-    echo 'Поддерживаются --without-soap, --finalize-soap и --with-science; параметры путей/сборки задаются через ENV.' >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --without-soap && $1 != --prepare-soap && $1 != --finalize-soap && $1 != --with-science ]]; then
+    echo 'Поддерживаются --without-soap, --prepare-soap, --finalize-soap и --with-science.' >&2
     exit 2
 fi
 if [[ ! -e /.dockerenv && ! -e /run/.containerenv && -z ${container:-} ]]; then

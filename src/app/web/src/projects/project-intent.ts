@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 // Retain the key and title of a submitted fork or proposal while its acknowledgement is uncertain.
 export function pendingTitle(storage: Storage, slot: string): { title: string; key: string } | null {
   const raw = storage.getItem(slot);
@@ -11,7 +12,7 @@ export function pendingTitle(storage: Storage, slot: string): { title: string; k
 export function keyForTitle(storage: Storage, slot: string, title: string) {
   const saved = pendingTitle(storage, slot);
   if (saved?.title === title) return saved.key;
-  const key = crypto.randomUUID();
+  const key = requestId();
   storage.setItem(slot, JSON.stringify({ key, title }));
   return key;
 }

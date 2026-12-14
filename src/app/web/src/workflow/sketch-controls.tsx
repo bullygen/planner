@@ -1,3 +1,4 @@
+import { requestId } from '../request-id.ts';
 import {useState} from 'react';
 import {projectUrl,request,type Branch,type Entity} from '../api.ts';
 import type {World} from '../world/world.ts';
@@ -22,7 +23,7 @@ export default function SketchControls({project,branch,graph,sketch,apply}:
         if(!sketch)return;
         if(box.files['sketch/board.json'] && (!lease || lease.id!==box.id || lease.version!==box.version))
           throw Error('В IDE уже есть эскиз. Сначала верните его на доску, чтобы сохранить правки.');
-        const result=await request<{version:number}>(url,{version:box.version,revision:branch.revision,...sketch},crypto.randomUUID());
+        const result=await request<{version:number}>(url,{version:box.version,revision:branch.revision,...sketch},requestId());
         sessionStorage.setItem(key,JSON.stringify({id:box.id,version:result.version,drawing:JSON.stringify(sketch)}));
         notify('Эскиз передан. Откройте в code-server папку sketch и сохраните изменённый файл командой APS.');
       }else{
