@@ -1,6 +1,6 @@
 // One named user connects the installed native Codex client from the workbench.
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
@@ -33,8 +33,8 @@ try {
     } catch { /* Wait for this private API. */ }
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  browser = await chromium.launch({ args: ['--disable-dev-shm-usage'] });
-  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  browser = await chromium.launch({ args: ['--disable-dev-shm-usage','--host-resolver-rules=MAP 192.0.2.1 127.0.0.1'] });
+  const context = await browser.newContext({ viewport:{width:1366,height:768}, permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.name));
   await page.goto(url + '/workbench/');
@@ -47,13 +47,48 @@ try {
   const tab = page.getByRole('tab', { name: 'Агент', exact: true });
   const panel = page.getByRole('tabpanel', { name: 'Агент', exact: true });
   await tab.click();
+  await expect(panel.getByRole('combobox',{name:'Терминал',exact:true})).toHaveValue('bash');
+  await panel.getByLabel('Доступ к проекту').selectOption('custom');
   await panel.getByLabel('Редактировать', { exact: true }).check();
   const created = page.waitForResponse(r => r.url().endsWith('/api/v1/tokens') && r.request().method() === 'POST');
   await panel.getByRole('button', { name: 'Создать токен клиента' }).click();
   const granted = await (await created).json(); secret = granted.token;
   if (!secret || granted.audience !== 'aps-mcp-v1' || granted.scopes.sort().join(',') !== 'edit,read') throw new Error('Wrong grant');
+  await expect(panel.getByRole('button',{name:'Скопировать команду',exact:true})).toBeVisible();
+  for(const width of [1920,1366]){
+    await page.setViewportSize({width,height:width===1366 ? 768 : 1080});
+    if(await panel.evaluate((node,secret)=>node.innerText.includes(secret)||!!node.querySelector('input[value="'+secret+'"]'), secret))
+      throw Error('A token is visible before a screenshot');
+    await page.mouse.move(0,0);
+    await page.screenshot({path:path.join(output,'mcp-'+width+'.png')});
+  }
+  const checks=[];
+  page.on('request',req=>{if(req.url().endsWith('/mcp/') && req.method()==='POST') checks.push(req.postDataJSON());});
   await panel.getByRole('button', { name: 'Проверить доступ к MCP' }).click();
-  await expect(panel.getByRole('status')).toContainText('Браузер подключился к APS MCP');
+  await expect(panel.getByRole('status')).toContainText('Браузер прочитал ветвь work');
+  expect(checks.map(r=>r.method)).toEqual(['initialize','notifications/initialized','tools/list','tools/call']);
+  expect(checks.at(-1).params.name).toBe('inspect_project');
+  expect(checks.at(-1).params.arguments.branch_id).toBe('work');
+  await panel.getByRole('button',{name:'Скопировать команду',exact:true}).click();
+  const command=await page.evaluate(()=>navigator.clipboard.readText());
+  if(command.includes(secret)||!command.includes('read -rs')||!command.includes('codex -c'))throw Error('Unsafe or missing Codex command');
+  const bin=path.join(output,'cli');
+  await mkdir(bin,{recursive:true});
+  await symlink(path.resolve(executable),path.join(bin,'codex'));
+  const probeCli=spawnSync('bash',['-c',command+' mcp get aps --json'],{encoding:'utf8',input:'fake-only\n',
+    env:{PATH:bin+':'+process.env.PATH,HOME:bin,CODEX_HOME:bin},timeout:8000});
+  expect(probeCli.status).toBe(0);
+  const parsed=JSON.parse(probeCli.stdout);
+  expect(parsed.transport.url).toBe(url+'/mcp/');
+  expect(parsed.transport.bearer_token_env_var).toBe('APS_MCP_TOKEN');
+  await panel.getByRole('button',{name:'Скопировать первый запрос'}).click();
+  const prompt=await page.evaluate(()=>navigator.clipboard.readText());
+  if(prompt.includes(secret)||!prompt.includes('work')||!prompt.includes('inspect_project'))throw Error('Missing active branch');
+  await panel.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('powershell');
+  await panel.getByRole('button',{name:'Скопировать команду',exact:true}).click();
+  const powershell=await page.evaluate(()=>navigator.clipboard.readText());
+  if(powershell.includes(secret)||!powershell.includes('Read-Host')||!powershell.includes('-AsSecureString'))throw Error('Unsafe PowerShell command');
+  await panel.getByText('Ручная настройка',{exact:true}).click();
   await panel.getByRole('button', { name: 'Скопировать настройку Codex' }).click();
   const configuration = await page.evaluate(() => navigator.clipboard.readText());
   if (configuration.includes(secret)) throw new Error('Credential in configuration');
@@ -73,9 +108,10 @@ try {
   await page.getByRole('button', { name: 'IDE', exact: true }).click();
   await expect(panel.locator('pre')).toContainText('"space": "code"');
   await panel.getByLabel('Способ подключения').selectOption('external');
-  await panel.getByText('Настроить внешний клиент', { exact: true }).click();
   await panel.getByRole('combobox', { name: /^Внешний клиент/ }).selectOption('Claude Code');
   await expect(panel.getByLabel('APS_MCP_TOKEN', { exact: true })).toHaveCount(0);
+  const manual = panel.getByRole('button', { name: 'Скопировать настройку Claude Code' });
+  if(!await manual.isVisible())await panel.getByText('Ручная настройка',{exact:true}).click();
   await panel.getByRole('button', { name: 'Скопировать настройку Claude Code' }).click();
   const claude = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()));
   if (claude.mcpServers.aps.headers.Authorization !== 'Bearer ${APS_MCP_TOKEN}' || claude.mcpServers.aps.url !== url + '/mcp/') throw new Error('Unexpected Claude configuration');
@@ -137,6 +173,61 @@ try {
       answer_sha256: turn.answer, request_count: writes.length, accepted_turns: chat.turns.length };
   } else await expect(panel).toContainText('Администратор ещё не настроил LAN-профиль');
   await page.screenshot({ path: path.join(output, 'agent-panel.png') });
+  // An HTTP origin on the LAN has no Clipboard API. Use the actual keyboard clipboard.
+  const lan = await browser.newPage({viewport:{width:1920,height:1080}});
+  const root=url.replace('127.0.0.1','192.0.2.1');
+  lan.on('pageerror',error=>errors.push(error.name));
+  await lan.goto(root+'/workbench/');
+  expect(await lan.evaluate(()=>!!navigator.clipboard)).toBe(false);
+  await lan.getByLabel('Имя пользователя').fill('route-owner');
+  await lan.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+  await lan.getByRole('button',{name:'Войти',exact:true}).click();
+  await lan.getByLabel('Рабочая ветвь').fill('work');
+  await lan.getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();
+  await lan.getByRole('button',{name:'IDE',exact:true}).click();
+  await lan.getByRole('tab',{name:'Агент',exact:true}).click();
+  const access=lan.getByRole('tabpanel',{name:'Агент',exact:true});
+  await access.getByRole('combobox',{name:'Внешний клиент'}).selectOption('Claude Code');
+  await access.getByLabel('Доступ к проекту').selectOption('all');
+  await access.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('bash');
+  const issued=lan.waitForResponse(r=>r.url().endsWith('/api/v1/tokens')&&r.request().method()==='POST');
+  await access.getByRole('button',{name:'Создать токен клиента'}).click();
+  const grant=await (await issued).json();
+  expect(grant.scopes.sort()).toEqual(['docs.edit','edit','fork','fork.project','read','run']);
+  await lan.evaluate(()=>{const box=document.createElement('textarea');box.id='paste-test';document.body.appendChild(box);});
+  const paste=async label=>{
+    await access.getByRole('button',{name:label,exact:true}).click();
+    const box=lan.locator('#paste-test');
+    await box.fill('');await box.press('Control+v');
+    return box.inputValue();
+  };
+  const launch=await paste('Скопировать команду');
+  if(launch.includes(grant.token)||!launch.includes('claude --mcp-config')||!launch.includes(root+'/mcp/'))throw Error('Wrong LAN command');
+  await access.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('powershell');
+  const win=await paste('Скопировать команду');
+  if(win.includes(grant.token)||!win.includes('claude --mcp-config')||!win.includes('-AsSecureString'))throw Error('Unsafe Claude command');
+  if(await paste('Скопировать токен')!==grant.token)throw Error('Could not copy the LAN token');
+  await access.getByText('Контекст проекта',{exact:true}).click();
+  const data=await paste('Скопировать контекст');
+  if(data.includes(grant.token)||JSON.parse(data).branch_id!=='work')throw Error('Could not copy LAN context');
+  await access.getByRole('button',{name:'Проверить доступ к MCP'}).click();
+  await expect(access.getByRole('status')).toContainText('Браузер прочитал ветвь work');
+  await access.getByLabel('Срок токена').selectOption('600');
+  await expect(access.getByLabel('APS_MCP_TOKEN',{exact:true})).toHaveCount(0);
+  await access.getByRole('button',{name:'Отозвать доступ',exact:true}).click();
+  await expect(access.getByRole('status')).toHaveText('Токен отозван.');
+  await access.getByRole('button',{name:'Создать токен клиента'}).click();
+  await expect(access.getByRole('button',{name:'Скопировать токен'})).toBeVisible();
+  await lan.getByRole('button',{name:'Сменить проект',exact:true}).click();
+  await lan.getByLabel('Название проекта').fill('Second MCP project');
+  await lan.getByRole('button',{name:'Создать проект',exact:true}).click();
+  await lan.getByRole('listitem').filter({hasText:'Second MCP project'}).getByRole('button',{name:'Создать мой вариант',exact:true}).click();
+  await lan.getByRole('tab',{name:'Агент',exact:true}).click();
+  await expect(access.getByLabel('Доступ к проекту')).toHaveValue('read');
+  await expect(access.getByRole('button',{name:'Отозвать доступ',exact:true})).toHaveCount(0);
+  await expect(access.getByRole('button',{name:'Скопировать токен'})).toHaveCount(0);
+  expect(errors).toEqual([]);
+  await lan.close();
   await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', native: JSON.parse(identity), selected,
     scopes: granted.scopes, revoked_status: probe.status, claude_configuration_checked: true, claude_client_run: false, ollama_protocol_fixture: fixtureMode, ollama_live_model: false, toolReport, chatReport,
     browser: browser.version(), errors }, null, 2));

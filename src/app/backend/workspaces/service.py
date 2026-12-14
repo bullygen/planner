@@ -104,6 +104,17 @@ class Workspaces(SourceMerges, PreparedInputs):
         edited_bytes = sum(len(text.encode()) for text in edits.values() if isinstance(text, str))
         return update_file_choices(sidecars, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes)
 
+    @staticmethod
+    def _personal_branch(project, branch, actor):
+        return select(workspaces).where(workspaces.c.project_id == project,
+            workspaces.c.branch_id == branch, workspaces.c.user_id == actor)
+
+    def existing_id(self, project, branch, actor):
+        """Discover the caller's saved files without creating or updating a repository."""
+        with self.database.transaction() as connection:
+            self._access(connection, project, actor)
+            return connection.scalar(self._personal_branch(project, branch, actor).with_only_columns(workspaces.c.id))
+
     def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
         if any(not isinstance(value, str) or not value for value in (branch, revision)) or not isinstance(graph_name, str):
             raise PlannerError('INPUT_INVALID', 'Нужны ветвь, ревизия и имя принятого графа')
@@ -114,8 +125,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
             access = self._access(connection, project, actor, lock=True)
             current = self.projects._branch(connection, project, branch)
-            previous = connection.execute(select(workspaces).where(workspaces.c.project_id == project,
-                workspaces.c.branch_id == branch, workspaces.c.user_id == actor)).mappings().first()
+            previous = connection.execute(self._personal_branch(project, branch, actor)).mappings().first()
             if previous and (not graph_name or previous['graph_name']):
                 row = dict(previous)
                 if graph_name and row['graph_name']:

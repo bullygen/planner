@@ -224,3 +224,82 @@ def test_copy_project_tutorial_recovers_declaration_without_separate_manifest(en
     assert saved['status'] == 'saved'
     manifest = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='aps-project.json')
     assert 'shared-receiver-program' in str(manifest)
+
+
+def test_operator_guide_inputs_and_immutable_scope(endpoint):
+    import base64
+
+    _, client, project, token = endpoint
+    project_id = project['project_id']
+    call(client, token, 'fork_project', revision=project['revision'], branch_id='work', request_key='work')
+    guide = call(client, token, 'operator_guide', branch_id='work')
+    assert guide['branch_id'] == 'work' and guide['revision'] == project['revision']
+    assert 'upload_input' in guide['tools']['edit'] and 'submit_run' in guide['tools']['run']
+    assert 'save_project_article' not in str(guide['tools'])
+    reader = client.post('/api/v1/tokens', json={'project_id': project_id, 'scopes': ['read'],
+                                                'audience': 'aps-mcp-v1'}).json()
+    assert set(call(client, reader, 'operator_guide')['tools']) == {'read'}
+    args = {'filename': 'tools/example.csv', 'content': '1,2,3', 'media_type': 'text/csv'}
+    denied = rpc(client, reader, 'tools/call', {'name': 'upload_input', 'arguments': args}).json()['result']
+    assert denied['isError'] and '1509_TOKEN_SCOPE' in str(denied)
+    assert not call(client, reader, 'list_inputs')['can_upload']
+    registered = call(client, token, 'upload_input', **args)
+    assert registered == call(client, token, 'upload_input', **args)
+    ref = call(client, token, 'list_inputs')['inputs'][0]['reference']
+    assert ref == registered['reference']
+    first = call(client, reader, 'read_input', sha256=ref['sha256'], limit=2)
+    second = call(client, reader, 'read_input', sha256=ref['sha256'], offset=first['next_offset'])
+    assert base64.b64decode(first['base64']) + base64.b64decode(second['base64']) == b'1,2,3'
+    foreign = client.post('/api/v1/projects', json={'title': 'foreign'}).json()
+    other = client.post('/api/v1/tokens', json={'project_id': foreign['project_id'], 'scopes': ['read'],
+                                                 'audience': 'aps-mcp-v1'}).json()
+    assert rpc(client, other, 'tools/call', {'name': 'read_input',
+               'arguments': {'sha256': ref['sha256']}}).json()['result']['isError']
+    assert client.get('/api/v1/projects/' + project_id + '/inputs', headers={
+        'Cookie': '', 'Authorization': 'Bearer ' + token['token']}).status_code in (401, 403)
+
+
+def test_operator_form_catalogue_and_validation_match_http(endpoint):
+    _, client, project, token = endpoint
+    base = '/api/v1/projects/' + project['project_id']
+    options = call(client, token, 'run_options')
+    assert options == client.get(base + '/run-options').json()
+    pair = {'source_operation': 'inspect', 'target_operation': 'inspect'}
+    assert call(client, token, 'check_connection', **pair) == client.post(base + '/connections/check', json=pair).json()
+    page = call(client, token, 'read_catalogue', section='form_schemas', limit=120)
+    assert page['truncated'] and page['next_offset'] == 120
+    assert page['content'] == json.dumps(client.get(base + '/runtime-catalogue').json()['form_schemas'],
+                                         ensure_ascii=False, sort_keys=True, separators=(',', ':'))[:120]
+    scenarios = call(client, token, 'list_scenarios')
+    assert scenarios['scenarios'] == client.get('/api/v1/scenarios').json()
+    assert call(client, token, 'project_events') == client.get(base + '/events').json()
+
+
+def test_web_chat_scopes_match_external_tools(endpoint):
+    from aps_app.adapters.agents.tools import TOOLS
+    _, client, project, _ = endpoint
+    full = client.post('/api/v1/tokens', json={'project_id': project['project_id'],
+        'scopes': sorted(TOOLS), 'audience': 'aps-mcp-v1'}).raise_for_status().json()
+    guide = call(client, full, 'operator_guide')
+    listed = rpc(client, full, 'tools/list').json()['result']['tools']
+    assert set().union(*TOOLS.values()) == {row['name'] for row in listed}
+    assert {key: sorted(value) for key, value in TOOLS.items()} == guide['tools']
+    for row in listed:
+        if row['name'] in TOOLS['read']:
+            assert row['annotations']['readOnlyHint']
+        assert 'project_id' not in row['inputSchema']['properties']
+
+
+def test_read_only_agent_discovers_own_saved_workspace_without_creating_one(endpoint):
+    _, client, _, _ = endpoint
+    project = client.post('/api/v1/projects', json={'scenario': 'S02'}).raise_for_status().json()
+    request = {'project_id': project['project_id'], 'audience': 'aps-mcp-v1'}
+    reader = client.post('/api/v1/tokens', json=request | {'scopes': ['read']}).json()
+    editor = client.post('/api/v1/tokens', json=request | {'scopes': ['read', 'edit']}).json()
+    guide = call(client, reader, 'operator_guide', branch_id='work')
+    assert guide['workspace_id'] is None
+    opened = call(client, editor, 'open_workspace', branch_id='work', revision=guide['revision'])
+    workspace = call(client, reader, 'operator_guide', branch_id='work')['workspace_id']
+    assert workspace == opened['id'] and 'world.py' in opened['files']
+    file = call(client, reader, 'read_workspace_file', workspace_id=workspace, path='world.py', limit=64)
+    assert file['truncated'] and file['code_commit'] == opened['head_commit']

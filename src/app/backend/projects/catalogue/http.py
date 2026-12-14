@@ -90,6 +90,9 @@ def install_routes(app, projects, authorize, json_body):
         from planner.authoring import PARAMETER_REGISTRY_FORMAT, spacecraft_parameter_fields
 
         actor = authorize(request, capability='read')['user_id']
+        return passport_fields_for(project_id, branch_id, actor, revision, object_name)
+
+    def passport_fields_for(project_id, branch_id, actor, revision, object_name):
         entity = readable_item(project_id, branch_id, actor, revision, object_name)
         if entity.get('format_id') != PARAMETER_REGISTRY_FORMAT:
             raise PlannerError('DATA_FORMAT_MISMATCH', 'Выберите паспорт параметров')
@@ -100,6 +103,9 @@ def install_routes(app, projects, authorize, json_body):
     def input_description(project_id: str, branch_id: str, request: Request, revision: str, object_name: str,
                           adapter: str | None = None):
         actor = authorize(request, capability='read')['user_id']
+        return input_description_for(project_id, branch_id, actor, revision, object_name, adapter)
+
+    def input_description_for(project_id, branch_id, actor, revision, object_name, adapter):
         entity = readable_item(project_id, branch_id, actor, revision, object_name)
         isolated, materialized = describe_input(project_id, object_name, entity)
         with MissionPlanner(isolated, plugins=projects.plugins) as planner:
@@ -111,7 +117,10 @@ def install_routes(app, projects, authorize, json_body):
 
     @app.get('/api/v1/projects/{project_id}/run-options')
     def run_options(project_id: str, request: Request):
-        access(project_id, authorize(request, capability='read')['user_id'])
+        return options(project_id, authorize(request, capability='read')['user_id'])
+
+    def options(project_id, actor):
+        access(project_id, actor)
         current = local_environment()
         registry = EnvironmentStore(projects.database)
         with projects.database.transaction() as connection:
@@ -149,8 +158,10 @@ def install_routes(app, projects, authorize, json_body):
     @app.post('/api/v1/projects/{project_id}/connections/check')
     async def check(project_id: str, request: Request):
         actor = authorize(request, capability='read')['user_id']
+        return await check_connection(project_id, actor, await json_body(request))
+
+    async def check_connection(project_id, actor, body):
         access(project_id, actor)
-        body = await json_body(request)
         if 'target_operation' not in body or ('source_operation' in body) == ('source_entity' in body) or set(body) - {
                 'source_operation', 'source_entity', 'target_operation', 'environment'}:
             raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны источник и ID операции назначения')
@@ -184,3 +195,9 @@ def install_routes(app, projects, authorize, json_body):
                     'catalog_digest': selected['catalog_digest'], 'scientific_validation': False}
         return compatibility(source['output_port'], target['input_port'], catalogue['types']) | {
             'catalog_digest': selected['catalog_digest']}
+
+    # Both transports use the same validated, account-scoped catalogue operations.
+    app.state.run_options = options
+    app.state.check_connection = check_connection
+    app.state.parameter_fields = passport_fields_for
+    app.state.input_description = input_description_for

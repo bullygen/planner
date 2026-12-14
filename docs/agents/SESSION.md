@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Подключение Codex и Claude Code](tasks/2026-12-14-mcp/task.md) · [Проверки MCP](tasks/2026-12-14-mcp/log.md)
+
 [Личный анализ, справка и поставка PPWMS](tasks/2026-12-14-delivery/task.md) · [Проверки](tasks/2026-12-14-delivery/log.md)
 
 [Одна IDE внутри APS](tasks/2026-12-14-single-ide/task.md) · [Результаты и границы проверки](tasks/2026-12-14-single-ide/log.md)

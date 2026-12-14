@@ -1,0 +1,80 @@
+export type Client = 'Codex' | 'Claude Code';
+
+// Only a URL derived from the browser origin enters the shell command.
+// Project metadata and the bearer token are never command arguments.
+export function clientSettings(client: Client, terminal: string) {
+  const endpoint = new URL('/mcp/', window.location.origin);
+  if (endpoint.hostname === 'aps.localhost') endpoint.hostname = '127.0.0.1';
+  const url = endpoint.href;
+  const codex = client === 'Codex';
+  const claude = { mcpServers: { aps: { type: 'http', url, headers: { Authorization: 'Bearer ${APS_MCP_TOKEN}' } } } };
+  const config = codex
+    ? '[mcp_servers.aps]\nurl = ' + JSON.stringify(url) + '\nbearer_token_env_var = "APS_MCP_TOKEN"'
+    : JSON.stringify(claude, null, 2);
+  const arg = codex
+    ? 'mcp_servers.aps={url=' + JSON.stringify(url) + ',bearer_token_env_var="APS_MCP_TOKEN"}'
+    : JSON.stringify(claude);
+  const quote = (value:string) => "'" + value.replaceAll("'", terminal === 'bash' ? "'\"'\"'" : "''") + "'";
+  const cli = (codex ? 'codex -c ' : 'claude --mcp-config ') + quote(arg);
+  const probe = (terminal === 'bash' ? 'curl' : 'curl.exe') + ' -isS --max-time 6 -X POST ' + quote(url);
+  const locate = 'if ! command -v "$1" >/dev/null; then ' +
+    (codex ? 'if test -x /usr/lib/chatgpt/resources/codex; then shift; set -- /usr/lib/chatgpt/resources/codex "$@"; else ' : '') +
+    'echo "Установите $1 или добавьте команду в PATH." >&2; exit 127; ' + (codex ? 'fi; ' : '') + 'fi; ';
+  const command = terminal === 'bash'
+    ? 'bash -c ' + quote(locate + 'IFS= read -rs -p "Токен APS: " APS_MCP_TOKEN && echo && test -n "$APS_MCP_TOKEN" && export APS_MCP_TOKEN && exec "$@"') + ' aps ' + cli
+    : '& { $previous=$env:APS_MCP_TOKEN; try { $secret=Read-Host "Токен APS" -AsSecureString; ' +
+      "$env:APS_MCP_TOKEN=[Net.NetworkCredential]::new('', $secret).Password; if ($env:APS_MCP_TOKEN) { " +
+      cli + ' } } finally { $env:APS_MCP_TOKEN=$previous } }';
+  return { config, command, probe, url };
+}
+
+export async function copyText(value: string, message: string, report: (text: string) => void) {
+  try {
+    await navigator.clipboard.writeText(value);
+    report(message);
+    return;
+  } catch { /* The clipboard API is unavailable over HTTP on a LAN. */ }
+  const field = document.createElement('textarea');
+  const previous = document.activeElement;
+  field.className = 'agent-clipboard';
+  field.readOnly = true;
+  field.value = value;
+  document.body.append(field);
+  try {
+    field.select();
+    if (document.execCommand('copy')) { report(message); return; }
+  } catch { /* Manual copying is still available. */ }
+  finally {
+    field.remove();
+    if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
+  }
+  report('Браузер запретил копирование. Откройте нужное поле, выделите текст и скопируйте вручную.');
+}
+
+export async function verifyAccess(token: string, project: string, branch: string) {
+  let protocolVersion = '2025-11-25';
+  let id = 0;
+  async function rpc(method: string, params = {}, notification = false) {
+    const response = await fetch('/mcp/', {method: 'POST', credentials: 'omit', redirect: 'error',
+      headers: {Authorization:'Bearer ' + token, Accept:'application/json, text/event-stream',
+        'Content-Type':'application/json', 'MCP-Protocol-Version':protocolVersion},
+      body: JSON.stringify({jsonrpc:'2.0', id:notification ? undefined : ++id, method, params})});
+    if (response.status === 401) throw Error('Токен недействителен. Создайте новый.');
+    if (response.status === 403) throw Error('Проверьте доступ к проекту.');
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    if (notification) return;
+    const reply = await response.json();
+    if (reply.id !== id || !reply.result || reply.result.isError) throw Error('Не удалось выполнить ' + method);
+    return reply.result;
+  }
+  const server = await rpc('initialize', {protocolVersion, capabilities:{}, clientInfo:{name:'aps-browser-check', version:'1'}});
+  if (server.serverInfo?.name !== 'APS') throw Error('Сервер APS не подтвердил протокол.');
+  protocolVersion = server.protocolVersion;
+  await rpc('notifications/initialized', {}, true);
+  const {tools} = await rpc('tools/list');
+  if (!tools?.some((tool: {name: string}) => tool.name === 'inspect_project')) throw Error('Чтение проекта недоступно.');
+  const result = await rpc('tools/call', {name:'inspect_project', arguments:{branch_id:branch, limit:1}});
+  const content = result.structuredContent;
+  if (content?.project_id !== project || content.branch_id !== branch) throw Error('Проверьте выбранную ветвь проекта.');
+  return content.access.capabilities as string[];
+}
