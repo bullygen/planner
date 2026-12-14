@@ -179,7 +179,7 @@ try {
       await expect(page.locator('.ide-data-link')).toHaveCount(2);
       await expect(button('Выполнить скрипт')).toBeEnabled();
       const queued=posted('/scripts/jobs');
-      await button('Выполнить скрипт').click();
+      await editor.press('Control+Enter');
       const response=await queued;
       if(!response.ok()) throw Error(await response.text());
       const job=await response.json();

@@ -93,6 +93,7 @@ def test_analysis_step_variant_and_external_samples(rig):
     args = snapshot, index, output, 'run_pipeline'
     options = list(choices(*args))
     assert [(row['step'],row['variant']) for row in options] == [('fit',None),('fit','/front/1')]
+    assert options[0]['description'] == 'Фронт Парето L1'
     assert '20' in options[1]['description'] and 's' in options[1]['description']
     with pytest.raises(PlannerError, match='CALENDAR_VARIANT_UNAVAILABLE'):
         freeze_result(store, *args, step='fit', variant='/front/0')

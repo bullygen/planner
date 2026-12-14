@@ -25,6 +25,19 @@ def label(text, default):
     return text.strip()[:100] or default
 
 
+def _description(value):
+    kind = value.get('type') if isinstance(value, dict) else type(value).__name__
+    if kind == 'OptimizationResult':
+        mode = value.get('mode') if isinstance(value, dict) else value.mode
+        return {'pareto': 'Фронт Парето L1', 'extrema': 'Экстремумы L1',
+                'sensitivity': 'Чувствительность L1'}.get(mode, 'Оптимизация L1')
+    if kind == 'ScheduleCandidate':
+        status = value.get('status') if isinstance(value, dict) else value.status
+        return {'INFEASIBLE': 'Расписание с нарушениями', 'FEASIBLE': 'Допустимое расписание',
+                'DRAFT': 'Черновик расписания'}.get(status, 'Расписание')
+    return {'TwinRunResult': 'Исполнение модели L3', 'PlanEvaluation': 'Оценка расписания'}.get(kind, 'Весь результат')
+
+
 def choices(project, publications, result, operation):
     """Offer completed steps, including scalar outputs and individual L1 decisions."""
     if result is None or result.name not in publications:
@@ -42,7 +55,7 @@ def choices(project, publications, result, operation):
             continue
         _, value = recorded_output(project, publications, result, operation=operation, step=step)
         title = label(step, f'Шаг {i}') if step else _TITLES.get(operation, 'Результат')
-        yield dict(step=step, variant=None, title=title, description='Весь результат')
+        yield dict(step=step, variant=None, title=title, description=_description(value))
         for n, (key, point) in enumerate(optimization_plans(value), 1):
             if point['schedule'] not in publications:
                 continue

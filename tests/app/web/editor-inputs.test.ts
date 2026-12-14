@@ -74,3 +74,7 @@ test('the last removal clears only the active script bindings',()=>{
   assert.deepEqual(JSON.parse(setLinks(next,'other.py',{},3)!),links);
   assert.equal(setLinks(links,'analysis.py',{},2),null);
 });
+
+test('the example keeps schedule feasibility visible alongside the duration',()=>{
+  assert.match(inputs.example({}),/plan\.get\("status"/);
+});

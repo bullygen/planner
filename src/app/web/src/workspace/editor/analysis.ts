@@ -66,7 +66,7 @@ export function template(lines:string[]){
     '        return value[:10] if isinstance(value, list) else value',
     '    plan = value.get("schedule", value)',
     '    if isinstance(plan, dict) and "actions" in plan:',
-    '        return {"Действий": len(plan["actions"]),',
+    '        return {"Статус": plan.get("status"), "Действий": len(plan["actions"]),',
     '                "Сумма длительностей, с": sum(a["duration_s"] for a in plan["actions"])}',
     '    return list(value)[:10]',
     '', 'report = {}', ...lines, "output_path('report').write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')",''].join('\n');

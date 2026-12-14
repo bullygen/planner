@@ -92,13 +92,15 @@ export function useRuns({base,workspace,project,path,blocked,chosen,bytes,refres
   </>;
   useEffect(()=>{
     function key(event:KeyboardEvent){
-      if(event.target instanceof HTMLElement && event.target.closest('input,textarea,select,form'))return;
-      if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!blocked&&!pending.current&&script){
-        event.preventDefault();void run(true);
-      }
+      if(event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||!script)return;
+      if(!(event.target instanceof HTMLElement) || !event.target.closest('.browser-editor'))return;
+      // CodeMirror maps Ctrl+Enter to inserting a line. Handle it before the editor.
+      event.preventDefault();
+      event.stopPropagation();
+      if(!blocked&&!pending.current)void run(true);
     }
-    window.addEventListener('keydown',key);
-    return ()=>window.removeEventListener('keydown',key);
+    window.addEventListener('keydown',key,true);
+    return ()=>window.removeEventListener('keydown',key,true);
   });
   const panel=<section className={'ide-output'+(pane?' expanded':'')} aria-label="Результаты IDE">
     <div className="output-tabs">
