@@ -51,6 +51,7 @@ $$
 
 ## `age_of_information(...)` — один поток
 
+<!-- example: signature planner.physics.data_transport.freshness:age_of_information -->
 ```python
 age_of_information(
     updates, *, start_s, end_s, initial_generated_at_s=None,
@@ -151,6 +152,7 @@ assert unknown['final_age_s'] == 8
 
 ## `delivery_summary(context, receipts, ...)` — сводка получателя
 
+<!-- example: signature planner.plugins.science.data_transport.delivery_metrics:delivery_summary -->
 ```python
 delivery_summary(context, receipts, *, segment_sink=None, control_check=None)
 ```
@@ -249,6 +251,7 @@ assert partial['status'] == 'UNKNOWN'
 
 ## `delivery_dataset` и `DataFreshnessScienceEngine.infer`
 
+<!-- example: signature planner.plugins.science.data_transport.delivery_metrics:delivery_dataset,read_delivery_dataset,DataFreshnessScienceEngine,DataFreshnessScienceEngine.infer -->
 ```python
 delivery_dataset(
     scenario, *, context, receipts, schedule_hash, source_ref, source_kind,
@@ -275,6 +278,7 @@ DataFreshnessScienceEngine().infer(dataset)
 
 ## `combine_deliveries(...)` — несколько источников, один получатель
 
+<!-- example: signature planner.plugins.experiment.data_transport.receiver_collection:combine_deliveries -->
 ```python
 combine_deliveries(
     sources, *, receiver_id, world_ref, stream_mapping=None,
@@ -317,6 +321,7 @@ combine_deliveries(
 
 В том же физическом модуле есть отдельная вспомогательная функция:
 
+<!-- example: signature planner.physics.data_transport.freshness:regular_sampling_capture_probability -->
 ```python
 regular_sampling_capture_probability(*, event_duration_s, cadence_s)
 ```

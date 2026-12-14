@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Один раз на хосте системного Docker из checkout APS. Код редактора и его учётные данные изолированы по workspace.
+# Выполните на хосте Docker при установке и обновлении APS. Код редактора и его учётные данные изолированы по workspace.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 engine=(docker --context default)

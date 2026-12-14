@@ -74,6 +74,7 @@ assert workflow.steps['analysis']['obj'] == '@execution'
 Поэтому результат `evaluate_experiment_system` можно передать непосредственно
 следующему шагу обычного `planner.pipeline`:
 
+<!-- example: fragment pipeline -->
 ```python
 run = planner.pipeline({
     'execution': {'operation': 'run_task', 'obj': system,
@@ -129,6 +130,7 @@ run = planner.pipeline({
 плагина, `science_config` содержит его научные параметры. Библиотека не
 выбирает состав этих областей и не суммирует их показатели.
 
+<!-- example: fragment channels -->
 ```python
 channels = [
     {'channel_id': 'my-observations', 'goal_ids': observation_ids,

@@ -58,6 +58,7 @@ compile_experiment_system, как остальные пользовательс�
 
 `measurement_model` задаёт генератор `observation`, его `parameters` и при необходимости обработчик `science` с входами `science_config`. Укажите `instrument_selection=True` в объявлении модуля. [Режим работы и опорная экспозиция](../../L4_science/external.md#задать-режим-и-опорную-экспозицию).
 
+<!-- example: fragment instrument -->
 ```python
 data = planner.run_task(execution, task='synthesize_instrument',
                         instrument_id='receiver_a', seed=17)

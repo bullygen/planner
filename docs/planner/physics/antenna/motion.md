@@ -9,6 +9,7 @@
 
 ## `axis_motion(...)` — минимальное время между двумя состояниями
 
+<!-- example: signature planner.physics.antenna.antenna_motion:axis_motion -->
 ```python
 axis_motion(
     position_deg, velocity_deg_s, target_deg, target_velocity_deg_s,
@@ -139,6 +140,7 @@ assert math.isclose(upper, 10.0)
 
 ## `braking_motion(...)` — управляемая остановка
 
+<!-- example: signature planner.physics.antenna.antenna_motion:braking_motion -->
 ```python
 braking_motion(position_deg, velocity_deg_s, deceleration_deg_s2)
 ```
@@ -273,6 +275,7 @@ $$
 
 ## `cap_margin(...)` — запас высоты для области направлений
 
+<!-- example: signature planner.physics.antenna.antenna_horizon:cap_margin -->
 ```python
 cap_margin(az_deg, el_deg, radius_deg, minimum, knots, heights)
 ```

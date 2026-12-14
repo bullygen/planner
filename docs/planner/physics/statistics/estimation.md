@@ -42,6 +42,7 @@ $$
 
 ## `linear_gaussian_estimate(...)` — основной вызов
 
+<!-- example: signature planner.physics.statistics.linear_gaussian:linear_gaussian_estimate -->
 ```python
 linear_gaussian_estimate(
     design, measurements, covariance, *, parameter_scales, rank_rtol,
@@ -208,6 +209,7 @@ assert regularized['dof'] is None
 
 Сигнатура похожа на основной вызов, но аргумента `covariance` нет:
 
+<!-- example: signature planner.physics.statistics.linear_gaussian:whitened_gaussian_estimate -->
 ```python
 whitened_gaussian_estimate(
     design, measurements, *, parameter_scales, rank_rtol,
@@ -289,6 +291,7 @@ np.testing.assert_allclose(covariance, 0.25 * np.eye(2))
 
 ## `covariance_matrix(...)` — проверка матрицы ошибок
 
+<!-- example: signature planner.physics.statistics.statistics:covariance_matrix -->
 ```python
 covariance_matrix(value, *, size=None, positive_definite=False)
 ```

@@ -12,6 +12,7 @@
 
 Опишите участок расчёта для мира текущего проекта.
 
+<!-- example: runnable project_program -->
 ```python
 from planner.program_source import project_program
 
@@ -20,6 +21,7 @@ PROJECT_CODE = project_program("my-observation", inputs="user-program", region="
 
 Определите `main`, `make_project`, `INPUT_VERSIONS` и `run_experiment(planner, project)`. В последней функции выберите мир и запишите операции.
 
+<!-- example: fragment user_program -->
 ```python
 world = project.get_item("user-program")
 # aps:region simulation v2
@@ -48,6 +50,7 @@ execution = planner.simulate(plan)
 
 В `aps-workflow-source-1.0` (Python 3.12, LibCST 1.8.6) поместите одно присваивание верхнего уровня между строками-маркерами.
 
+<!-- example: runnable pipeline_definition -->
 ```python
 from planner.domain import PipelineDefinition
 

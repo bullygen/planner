@@ -6,6 +6,7 @@
 
 Функция `infer(dataset, context)` оценивает параметры по сохранённому набору измерений и их ковариации. Верните оценку, неопределённость и условия применимости через `context.science`. Для неопределимого параметра верните `None`.
 
+<!-- example: fixture spectrum_run -->
 ```python
 observer_module.use(intent)
 science_module.use(intent)
@@ -23,6 +24,7 @@ estimate = planner.infer(measurements)
 
 В [примере двух приёмников](../../../tutorials/antenna/19_instruments.py) схема `OBSERVER` задаёт режимы. Оба прибора по умолчанию измеряют полный поток. В `world.py` создайте три наблюдения, затем задайте первому прибору разность с опорой.
 
+<!-- example: fragment receiver -->
 ```python
 world.receiver('receiver_a').configure(
     mode='difference',
@@ -102,6 +104,7 @@ $$
 
 `generate` выбирает исполненные интервалы, применяет радиометрическую формулу и вызывает `norm.rvs`. Верните результат через контекст.
 
+<!-- example: fixture generate -->
 ```python
 return context.dataset(records=rows, arrays=arrays, fidelity='synthetic_radiometer',
                        provenance={'demonstration': True, 'hardware_certified': False})
@@ -111,6 +114,7 @@ return context.dataset(records=rows, arrays=arrays, fidelity='synthetic_radiomet
 
 Вызовите обратную задачу в `infer`.
 
+<!-- example: fixture infer -->
 ```python
 result = fit_spectrum(dataset.records, dataset.arrays['reference_hz'],
     control=context.check, max_nfev=context.parameters['max_nfev'])
@@ -122,6 +126,7 @@ return context.science(metrics=metrics, units=units, inference=result,
 
 ## Два подключаемых исполнителя и общий контракт
 
+<!-- example: fixture spectrum -->
 ```python
 observer.generate(execution, seed=42)  # Из TwinRunResult получаем SyntheticDataset
 science.infer(dataset)                # По SyntheticDataset получаем ScienceEvaluation

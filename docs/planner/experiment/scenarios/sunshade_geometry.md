@@ -14,6 +14,7 @@
 
 Для проверки поворота на 15° при `--right-y-m 3.5` замените в уроке только `trial_geometry`. Ось поворота параллельна Y и проходит через центр секции. Площадь и центр сохраняются.
 
+<!-- example: fragment geometry -->
 ```python
 def trial_geometry(polygons, right_y_m):
     shape = screen_geometry(polygons, right_y_m)

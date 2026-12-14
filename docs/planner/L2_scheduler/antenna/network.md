@@ -64,6 +64,7 @@ $$
 
 ## `allocate_antenna` — разбить программу на окна
 
+<!-- example: signature planner.plugins.outer.antenna.antenna:allocate_antenna -->
 ```python
 allocate_antenna(
     intent, *, windows=None, window_duration_s=None, max_windows=10000,
@@ -245,6 +246,7 @@ $$
 
 Для подготовки и исправления расписания вызовите одну задачу.
 
+<!-- example: fragment event -->
 ```python
 planner.run_task(plan, task='apply_antenna_event', event=event,
                  window_s=..., goal_ids=..., release_future_locks=False)

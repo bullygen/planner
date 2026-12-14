@@ -28,6 +28,7 @@
 
 ## Конструктор и область действия
 
+<!-- example: signature planner.plugins.scheduler.optimization.gds_adapter:GdsScheduler -->
 ```python
 GdsScheduler(spacecraft_twin=None, *, physical_checks=True, twin=None,
              dynamics_adapter=None, scenarios=None, plugin_id=None)
@@ -204,6 +205,7 @@ $$
 
 ## `repair` — исправление по обратной связи
 
+<!-- example: signature planner.plugins.scheduler.optimization.gds_adapter:GdsScheduler.repair -->
 ```python
 repair(
     schedule, feedback, *, window_s=None, goal_ids=None,

@@ -20,6 +20,7 @@ JSON выбранной библиотеки. Его собственные по
 [самостоятельном примере](../../../tutorials/spacecraft/soap/03_run_propagation.py).
 После задания своих параметров его можно сохранить и восстановить:
 
+<!-- example: fixture request -->
 ```python
 import json
 from planner.domain import SimulatorRequestEnvelope
@@ -71,6 +72,7 @@ SOAP получает интервалы вычитанием календарн
 возвращает границу округления в секундах для сопоставления такого отчёта
 с командой. Она учитывает представление календарных моментов и печать числа.
 
+<!-- example: runnable roundoff -->
 ```python
 from soap_adapter.output_info import duration_roundoff_s
 
@@ -86,6 +88,7 @@ assert abs(reported - 10.0) <= roundoff
 
 ## Установка кода и данные расчёта
 
+<!-- example: signature soap_adapter.adapter:SoapAdapter -->
 ```python
 SoapAdapter(simulator=None, *, root=None, data_root=None)
 ```
@@ -203,6 +206,7 @@ JSON конфигурации из пакета не загружается. Н�
 
 ## `validate(payload, native=True, ...)` — два уровня проверки
 
+<!-- example: signature soap_adapter.adapter:SoapAdapter.validate -->
 ```python
 adapter.validate(payload, *, native=True, request_id=None, cancelled=None)
 ```
@@ -314,6 +318,7 @@ print([(command.kind, command.start_s, command.end_s) for command in commands])
 
 ## `propagate(payload, actions=None, ...)` — выполнить расчёт
 
+<!-- example: signature soap_adapter.adapter:SoapAdapter.propagate -->
 ```python
 adapter.propagate(
     payload, *, actions=None, timeout_seconds=300.0,
@@ -487,6 +492,7 @@ SOAP здесь выполняет пакетную задачу от начал
 
 ### `SoapAdapter.install(...)`
 
+<!-- example: signature soap_adapter.adapter:SoapAdapter.install -->
 ```python
 SoapAdapter.install(
     *, source, runtime, data_root, configuration, source_lock, assets_lock,

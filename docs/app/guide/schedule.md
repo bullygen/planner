@@ -31,6 +31,7 @@
 
 Из Python используйте тот же расчёт. Здесь `job` — результат `remote.job(job_id)`, `revision` — текущая редакция ветви. Для отдельного задания без шагов опустите `step`.
 
+<!-- example: remote import_schedule -->
 ```python
 from pathlib import Path
 

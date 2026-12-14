@@ -9,10 +9,10 @@
 
 ## Таблица положений и скоростей
 
+<!-- example: signature planner.physics.spacecraft.trajectory:SampledTrajectory -->
 ```python
 SampledTrajectory(
-    epoch_utc=..., offsets_s=..., positions_m=..., velocities_m_s=...,
-    frame='geometric_ICRF', max_gap_s=..., provenance=...,
+    *, epoch_utc, offsets_s, positions_m, velocities_m_s, frame, max_gap_s, provenance=None,
 )
 ```
 
@@ -80,6 +80,7 @@ assert restored.identity == trajectory.identity
 
 ## Получить таблицу из исполнения SOAP
 
+<!-- example: fragment trajectory -->
 ```python
 from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_execution
 

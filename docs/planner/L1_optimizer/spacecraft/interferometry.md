@@ -8,6 +8,7 @@
 выбирает из списка полных или частичных параметров. Например, если собственные
 цели `observe-a` и `observe-b` уже содержат `additional_power_w`:
 
+<!-- example: fragment goal_variables -->
 ```python
 variables = [{
     'kind': 'goal_parameter', 'goal_ids': ['observe-a', 'observe-b'],

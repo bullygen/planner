@@ -8,6 +8,7 @@ python -m pip install 'asc-mission-planner[remote]'
 
 [Получите токен проекта](../../app/deployment/AUTH.md) с правами `read` и `run`. Сохраните входы и схему вычислений `PipelineDefinition` в проекте. Замените адрес сервера и задайте `APS_PROJECT` и `APS_TOKEN`. В примере ветвь `work` использует вход `input`.
 
+<!-- example: remote submit -->
 ```python
 import os
 from planner.client import RemotePlanner
@@ -83,6 +84,7 @@ with RemotePlanner('https://aps.example.org',
 
 По токену автора Python и IDE открывают одну личную область. Для правки файлов и применения вычислений нужно право `edit`. Пример переносит локальные изменения `main.py`.
 
+<!-- example: remote workspace -->
 ```python
 from pathlib import Path
 

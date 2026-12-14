@@ -21,6 +21,7 @@
 
 Публичный вызов после подготовки этих объектов:
 
+<!-- example: fragment comparison -->
 ```python
 comparison = planner.benchmark(training_run, dataset=dataset,
                                configuration=benchmark_configuration)
@@ -233,6 +234,7 @@ assert not front_covered([], candidate, definitions,
 
 После успешного настоящего сравнения используются общие операции:
 
+<!-- example: fragment promotion -->
 ```python
 entry = planner.register_model(training_run, benchmark=comparison)
 validated = planner.promote_model(entry, state='VALIDATED', benchmark=comparison)

@@ -13,6 +13,7 @@
 
 Определите `calculate(input, context)` в блокноте и объявите `Module`:
 
+<!-- example: fragment simulator -->
 ```python
 from planner.integration import Module, notebook_plugins
 from planner import MissionPlanner
@@ -78,6 +79,7 @@ python tutorials/optimization/09_antenna_study.py --output r08 --algorithm all -
 
 Для работы в очереди перенесите функцию из блокнота в пакет и экспортируйте `application_plugin`.
 
+<!-- example: fragment plugin -->
 ```python
 from planner.integration import plugin
 application_plugin = plugin(module)

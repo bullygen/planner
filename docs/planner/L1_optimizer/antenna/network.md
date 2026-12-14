@@ -9,6 +9,7 @@ L1 выбирает источник, станции и предпочтител
 
 ## `propose_scan_intents(...)` — предложения наблюдений
 
+<!-- example: signature planner.plugins.scheduler.antenna.antenna_candidates:propose_scan_intents -->
 ```python
 propose_scan_intents(
     scenario, *, source_ids, station_ids, start_s, end_s, cadence_s,
@@ -82,6 +83,7 @@ $$
 
 В общем API создание кандидатов вызывается так:
 
+<!-- example: fragment generate_candidates -->
 ```python
 planner.run_task(intent, task='generate_antenna_candidates',
                  catalogue_name=..., scan_intents=...)

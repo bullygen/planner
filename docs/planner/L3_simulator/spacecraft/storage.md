@@ -29,6 +29,7 @@
 
 После подготовки `ground`, `track` и бортового `body_plan` связь выглядит так:
 
+<!-- example: fragment admission -->
 ```python
 from planner.plugins.experiment.data_transport.reception import receiver_admission
 
@@ -46,6 +47,7 @@ result = planner.simulate(checked)
 
 [Полный пример](../../../../tutorials/spacecraft/13_receiver_admission.py) можно запустить в блокноте из корня репозитория.
 
+<!-- example: fixture receiver_result -->
 ```python
 from runpy import run_path
 
@@ -95,6 +97,7 @@ rate_bps, additional_power_w, group_fractions, mount, capacity_source)`
 
 `planner.plugins.experiment.data_transport.routes.configure_delivery_routes` создаёт новую версию входа. Укажите зарегистрированные параметры времени в секундах. Сохраняйте неизвестные значения.
 
+<!-- example: fragment routes -->
 ```python
 from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
 
@@ -249,6 +252,7 @@ assert failed['data_delivery_events'] == state['data_delivery_events']
 Функция из `physics.data_transport.fluid_fifo` связывает время формирования
 данных с временем их отправки при постоянных скоростях в одном шаге.
 
+<!-- example: signature planner.physics.data_transport.fluid_fifo:fifo_departure_segments -->
 ```python
 fifo_departure_segments(
     *, generated_start_s, generated_end_s, chunk_rate_bytes_s,
@@ -317,6 +321,7 @@ assert state['data_delivery_events'][0]['received_end_s'] is None
 
 Научные потребители используют следующие функции:
 
+<!-- example: signature planner.plugins.science.spacecraft.coverage.delivery:delivered_intervals,delivery_receipt -->
 ```python
 delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=None)
 delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None)

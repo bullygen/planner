@@ -77,6 +77,7 @@ print('Каталог научных входов:', catalogue)
 
 ## `compute_polynomials(...)` — расчёт по файлам
 
+<!-- example: signature planner.plugins.science.astrometry.ariadna:compute_polynomials -->
 ```python
 compute_polynomials(
     *, cfx_path, ephemeris_path, eop_path, orbit_path=None,
@@ -113,6 +114,7 @@ compute_polynomials(
 
 ## `PolynomialResult.sample` — значение внутри блока
 
+<!-- example: signature planner.plugins.science.astrometry.ariadna:PolynomialResult.sample,PolynomialResult.baseline -->
 ```python
 result.sample(station, source, *, mjd, utc)
 result.baseline(station_a, station_b, source, *, mjd, utc)
@@ -162,6 +164,7 @@ $$
 
 ## `AriadnaEopProgram` — наземные станции и поправки ПВЗ
 
+<!-- example: fragment eop -->
 ```python
 program = AriadnaEopProgram(scenario, actions)
 result = program.calculate(offsets=(0.0, 0.0, 0.0))
@@ -289,6 +292,7 @@ print('u, v в длинах волн:', frequency_hz * value['u_s'], frequency_h
 
 ## `AriadnaSpaceProgram` — орбита из физического исполнения
 
+<!-- example: fragment spacecraft -->
 ```python
 program = AriadnaSpaceProgram(execution, actions, station_members=None, sources=None,
                              configuration=None)
@@ -359,6 +363,7 @@ $$
 станционных полиномов копируются без изменения; собственной модели задержки
 в соединительном классе нет.
 
+<!-- example: fragment array -->
 ```python
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
@@ -402,6 +407,7 @@ values = array.baseline(polynomials, source_id, 'space-a', 'space-b', time_s)
 
 ### Из одного общего исполнения планировщика
 
+<!-- example: fragment system -->
 ```python
 array = AriadnaArrayProgram.from_system(
     planner, execution,

@@ -90,6 +90,7 @@ $$
 записывает программу для эпохи открытого туториала. Для другого сеанса
 укажите каталог и горизонт наблюдений.
 
+<!-- example: fixture programme -->
 ```python
 import json
 from pathlib import Path

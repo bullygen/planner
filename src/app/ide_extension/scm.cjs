@@ -1,6 +1,6 @@
-const {readableName} = require('./presentation.cjs');
 'use strict';
 
+const { distinctTitles, readableName } = require('./presentation.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
@@ -142,10 +142,11 @@ function install(vscode, context, folder, connect, current, publish, retained, r
       if (!item) return;
       if (item.next) { cursor = item.next; continue; }
       const revision = await client.revision(item.commit);
-      const file = await vscode.window.showQuickPick(revision.changes.map((r,i) => ({ label: readableName(r.path,'Файл '+(i+1)), row: r })), { title: item.label });
+      const files = distinctTitles(revision.changes.map(row => ({ title: row.path, row })), 'Файл');
+      const file = await vscode.window.showQuickPick(files.map(({ title, row }) => ({ label: title, row })), { title: item.label });
       if (file) await vscode.commands.executeCommand('vscode.diff',
-        snapshot(current().id, file.row.before ? revision.parent : null, file.label),
-        snapshot(current().id, file.row.after ? item.commit : null, file.label), file.label + ', ' + item.description);
+        snapshot(current().id, file.row.before ? revision.parent : null, file.row.path),
+        snapshot(current().id, file.row.after ? item.commit : null, file.row.path), file.label + ', ' + item.description);
       return;
     } while (cursor);
   });

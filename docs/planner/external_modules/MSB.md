@@ -276,6 +276,7 @@ with TemporaryDirectory() as directory:
 
 ## Повтор операций: `replay`
 
+<!-- example: signature planner:MissionPlanner.replay -->
 ```python
 planner.replay(journal=None, skip_failures=True, concurrent=False)
 ```

@@ -8,6 +8,7 @@
 
 ## `solar_array_power(...)` — мощность солнечной батареи на шине
 
+<!-- example: signature planner.physics.spacecraft.solar:solar_array_power -->
 ```python
 solar_array_power(
     irradiance_w_m2, *, area_m2, efficiency_bol,
@@ -244,6 +245,7 @@ $$
 
 ## `spacecraft_resource_trace(schedule, ...)` — совместный расчёт
 
+<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_resources:spacecraft_resource_trace -->
 ```python
 spacecraft_resource_trace(
     schedule, *, failed_downlinks=(), native_telemetry=None,

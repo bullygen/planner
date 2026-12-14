@@ -157,6 +157,7 @@ SEFD аппарата задаётся в `science.spacecraft_sefd_jy[band]`, SE
 
 ### `baseline_noise_jy(...)`
 
+<!-- example: signature planner.plugins.science.svlbi:baseline_noise_jy -->
 ```python
 baseline_noise_jy(sefd_a_jy, sefd_b_jy, bandwidth_hz, integration_s, efficiency)
 ```

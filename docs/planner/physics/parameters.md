@@ -165,6 +165,7 @@ else:
 
 ## `ParameterRegistry` — паспорт одной конфигурации
 
+<!-- example: signature planner.plugins.parameters:ParameterRegistry,ParameterRegistry.from_dict -->
 ```python
 ParameterRegistry(registry_id, configuration_id, revision, parameters)
 ParameterRegistry.from_dict(data)
@@ -241,6 +242,7 @@ except PlannerError as error:
 Она пригодна для проверки входного файла или построения формы. Изменение
 возвращённого словаря не меняет встроенную схему потребителя.
 
+<!-- example: signature planner.plugins.parameters:registry_product,read_registry -->
 ```python
 registry_product(registry, *, name='parameter-passport', provenance=None)
 read_registry(product)

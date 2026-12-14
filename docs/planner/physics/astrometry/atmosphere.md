@@ -46,6 +46,7 @@ print(zenith, low)
 
 ## `clock_covariance(...)` — ковариация ошибки часов
 
+<!-- example: signature planner.physics.astrometry.atmosphere:clock_covariance -->
 ```python
 clock_covariance(times_s, random_walk_s2_per_s, integrated_walk_s2_per_s3)
 ```
@@ -99,6 +100,7 @@ assert math.isclose(covariance[2, 2], 2*q_rw + 8*q_irw/3)
 
 ## `wet_covariance(...)` — флуктуации эквивалентной зенитной влажной задержки
 
+<!-- example: signature planner.physics.astrometry.atmosphere:wet_covariance -->
 ```python
 wet_covariance(
     times_s, az_el_deg, *, cn_m_minus_one_third, height_m,

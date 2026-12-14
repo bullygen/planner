@@ -1,7 +1,8 @@
-"""Check the 20-minute spacecraft observation, the slew, the calibration and the L4 execution mask.
+"""Examine the 20-minute spacecraft observation, the slew and the calibration.
+Examine the L4 execution mask.
 
-Калибратор и измерения синтетические. Проверяется исполнение цепочки SOAP;
-достигнутая ошибка потока/фазы не оценивается без модели приёмника и шума.
+Калибратор и измерения синтетические. Пример проверяет исполнение плана в SOAP.
+Для оценки ошибок потока и фазы нужны модели приёмника и шума.
 """
 
 from planner.errors import error_code
@@ -142,7 +143,7 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
 
 
 def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
-    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
+    """При exposure_s < 1200 пример проверяет только связь с SOAP.
 
     Цели этого короткого опыта используют одно выбранное направление.
     Параметры аппарата, источника и длительности заданы ниже явно.

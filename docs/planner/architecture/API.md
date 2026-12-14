@@ -31,6 +31,7 @@ with MissionPlanner(project) as planner:
 
 Следующий фрагмент использует физический вход S02 с установленным радиометром. Сохраните этот вход и результат `world.build()` в одном проекте.
 
+<!-- example: fixture observation -->
 ```python
 from astropy import units as u
 from planner import World
@@ -57,6 +58,7 @@ program = world.build()
 
 В S05 укажите имя КА и подпись на доске.
 
+<!-- example: fragment component -->
 ```python
 world.component(
     spacecraft='body',
@@ -74,6 +76,7 @@ world.component(
 
 Если несколько компонентов используют одну модель, задайте её имя один раз в `world.bind`. Слева укажите компонент на доске, справа — объект модели.
 
+<!-- example: fragment bind -->
 ```python
 world.bind(
     input_ref="transmitting-spacecraft",
@@ -91,6 +94,7 @@ world.bind(
 
 Для клиента `RemotePlanner` укажите имя в проекте. Сохраните ответ первой загрузки. Он нужен для проверки при замене.
 
+<!-- example: remote replace_file -->
 ```python
 name = "geometry/mesh.vtk"
 original = remote.upload_file("first.vtk", filename=name)

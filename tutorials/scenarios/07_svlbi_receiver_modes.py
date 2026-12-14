@@ -1,7 +1,7 @@
 """Write the input data for the receiver modes. Then start the search.
 
 python tutorials/scenarios/07_svlbi_receiver_modes.py --output data/scenarios/svlbi/receiver-modes
-mission-planner scenario svlbi --intent data/scenarios/svlbi/receiver-modes/intent.json     --operation optimize --attributes data/scenarios/svlbi/receiver-modes/search.json
+mission-planner scenario svlbi --intent data/scenarios/svlbi/receiver-modes/intent.json --operation optimize --attributes data/scenarios/svlbi/receiver-modes/search.json
 
 Use SOAP with SoapAdapter for the search. The science model is off.
 Use these values only for this API example. The receiver configuration is not approved.

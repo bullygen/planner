@@ -89,6 +89,7 @@ assert generated[0]['duration_s'] == 20.0
 
 После заполнения собственной переменной `system` выполните:
 
+<!-- example: fragment experiment -->
 ```python
 bound = planner.run_task(system, task='bind_experiment_system')
 program = planner.run_task(bound, task='compile_experiment_system')

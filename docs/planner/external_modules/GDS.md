@@ -267,6 +267,7 @@ print(compiled.cache_memory())
 
 Внешние функции регистрируются на `Problem` до подготовки:
 
+<!-- example: fragment providers -->
 ```python
 problem.set_duration_provider(operation, version='operation-model')
 problem.set_transition_provider(transition, version='transition-model', initial=True)

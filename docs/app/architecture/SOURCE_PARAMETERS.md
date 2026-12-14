@@ -23,6 +23,7 @@
 }
 ```
 
+<!-- example: fixture user_geometry -->
 ```python
 def build_world():
     # aps:parameter width
@@ -44,6 +45,7 @@ def build_world():
 
 Генератор мира или целей выполняется в отдельном `RunScript` общей очереди. Его исходник, файлы данных и вычислительное окружение закрепляются в заявке. Через `APS_SCRIPT_CONTEXT` программа получает пути к объявленным входам и выходам.
 
+<!-- example: fixture project_snapshot -->
 ```python
 import json
 import os
@@ -66,6 +68,7 @@ Path(context['outputs']['project']).write_text(json.dumps(snapshot))
 
 Снимок `aps-prepared-configurations-1.1` содержит пустой список на месте разбитой коллекции. Поле `collection_pages` связывает этот список с именами выходов. Цель `["entities", "user-program", "observations"]` означает наблюдения данного мира, `transfers` — передачи, а `["collections", "scan-edits"]` — строки до пользовательских переопределений. Для четырёх объявленных выходов вызов выглядит так.
 
+<!-- example: fragment prepared_inputs -->
 ```python
 write_prepared_inputs(project, context, {"world": "user-program"},
     page_outputs={("entities", "user-program", "observations"):

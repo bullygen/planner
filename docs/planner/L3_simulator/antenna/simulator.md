@@ -122,6 +122,7 @@
 
 ## Захват движущегося источника
 
+<!-- example: signature planner.physics.antenna.antenna:transition,transition_state -->
 ```python
 transition(station, state, source, epoch, start_s, eop)
 transition_state(movement, elapsed_s)
@@ -221,10 +222,11 @@ assert wrap_target(350, 10, [0, 360]) == 10
 
 ## Видимость и доступность
 
+<!-- example: signature planner.physics.antenna.antenna:available,observing_available,visibility -->
 ```python
-available(station, begin_s, end_s)
-observing_available(record, begin_s, end_s)
-visibility(source, station, epoch, start, end, eop, *, step_s=5, retain_samples=True)
+available(station, begin, end)
+observing_available(record, begin, end)
+visibility(source, station, epoch, start, end, eop, *, step_s=5.0, retain_samples=True, direction_at=None)
 ```
 
 `available` проверяет доступность управления движением на всём интервале

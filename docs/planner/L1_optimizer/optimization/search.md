@@ -53,6 +53,7 @@ L1 меняет параметры опыта и сравнивает оценк
 
 ## `EvaluationCache` — повторная оценка одинакового входа
 
+<!-- example: signature planner.runtime.runs.cache:EvaluationCache,EvaluationCache.evaluate -->
 ```python
 EvaluationCache(root, *, versions=None, input_provider=None)
 cache.evaluate(intent, evaluator)
@@ -68,8 +69,9 @@ cache.evaluate(intent, evaluator)
 
 ## `OuterOptimizer.optimize(...)`
 
+<!-- example: signature planner.plugins.outer.optimization.nsga:OuterOptimizer,OuterOptimizer.optimize -->
 ```python
-OuterOptimizer(version_provider=None, decision_handlers=None, context=None).optimize(
+OuterOptimizer(*, version_provider=None, decision_handlers=None, context=None).optimize(
     intent, variables, evaluator, directory, *,
     generations=10, population=24, mode='pareto', objective_names=None,
     control=None, progress=None, candidate_selector=None, selector_contract=None,

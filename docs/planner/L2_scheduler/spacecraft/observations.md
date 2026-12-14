@@ -12,6 +12,7 @@
 
 ## Связать несколько действий
 
+<!-- example: fixture sequence -->
 ```python
 from planner.plugins.scheduler.actions import sequence
 

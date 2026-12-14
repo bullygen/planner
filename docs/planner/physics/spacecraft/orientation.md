@@ -83,6 +83,7 @@ np.testing.assert_allclose(rotation.apply([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], ato
 
 ## `roll_attitudes(...)` — изменить крен, сохранив луч
 
+<!-- example: signature planner.physics.spacecraft.orientation:roll_attitudes -->
 ```python
 roll_attitudes(quaternions_wxyz, telescope_axis_body, delta_rad, body_rate=None)
 ```
@@ -151,6 +152,7 @@ np.testing.assert_allclose(after.apply(new_rate), before.apply(old_rate), atol=1
 
 ## `orientation_margins(...)` — запасы до угловых ограничений
 
+<!-- example: signature planner.physics.spacecraft.orientation:orientation_margins -->
 ```python
 orientation_margins(
     quaternion_wxyz, spacecraft_icrf_m, epoch_utc, offset_s,

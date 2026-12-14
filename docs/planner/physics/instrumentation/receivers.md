@@ -119,6 +119,7 @@ $$
 независимыми, одинаково чувствительными измерениями потока неполяризованного
 источника. Такой выигрыш нельзя переносить на зависимые измерения.
 
+<!-- example: signature planner.physics.instrumentation.radiometry:radiometer_sigma -->
 ```python
 radiometer_sigma(
     *, sefd_jy, bandwidth_hz, integration_s, polarizations, efficiency,
@@ -182,6 +183,7 @@ $$
 {\eta\sqrt{2Bt}}.
 $$
 
+<!-- example: signature planner.plugins.science.svlbi:baseline_noise_jy -->
 ```python
 baseline_noise_jy(sefd_a_jy, sefd_b_jy, bandwidth_hz, integration_s, efficiency)
 ```

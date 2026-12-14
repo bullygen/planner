@@ -28,6 +28,7 @@
 
 ## `ModelBundle` — загрузка и проверка весов
 
+<!-- example: fragment model -->
 ```python
 bundle = ModelBundle(planner, entry, max_parameters=80000000,
                      max_weight_bytes=1024**3)
@@ -82,6 +83,7 @@ $$
 Общая функция `infer_schedule(planner, entry, intent, configuration, ...)`
 возвращает `ScheduleCandidate`. Публичный вызов с именем записи модели:
 
+<!-- example: fragment proposal -->
 ```python
 plan = planner.propose(intent, model_entry='имя записи модели в проекте',
     configuration={

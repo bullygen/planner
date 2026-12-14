@@ -7,6 +7,7 @@
 Критерий должен сообщать, что измеряется, в каких единицах и в какую сторону
 улучшать значение. Например, в `scenario.config['objectives']`:
 
+<!-- example: runnable objectives -->
 ```python
 objectives = [
     {'name': 'exposure', 'source': 'planning', 'metric': 'scheduled_time_s',

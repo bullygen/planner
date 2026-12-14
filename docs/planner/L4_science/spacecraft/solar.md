@@ -16,6 +16,7 @@
 
 ## `piecewise_exposure_mean` — средний сигнал за пригодное время
 
+<!-- example: signature planner.physics.instrumentation.temporal_measurement:piecewise_exposure_mean -->
 ```python
 piecewise_exposure_mean(intervals, signal_segments, *, control_check=None)
 ```
@@ -36,6 +37,7 @@ $$
 
 ## `white_noise_mean_sigma` — ошибка среднего
 
+<!-- example: signature planner.physics.instrumentation.temporal_measurement:white_noise_mean_sigma -->
 ```python
 white_noise_mean_sigma(sigma_reference, reference_exposure_s, exposure_s)
 ```
@@ -193,6 +195,7 @@ $$
 
 ## `threshold_detections(...)` — обнаружение без истинных меток
 
+<!-- example: signature planner.plugins.science.spacecraft.solar_events:threshold_detections -->
 ```python
 threshold_detections(
     measurements, *, threshold, minimum_exposure_s, merge_gap_s,
@@ -341,6 +344,7 @@ print(result.inference['event_delivery_times'])
 
 ## `solar_dataset` и `SolarEventScienceEngine.infer`
 
+<!-- example: signature planner.plugins.science.spacecraft.solar_events:solar_dataset,SolarEventScienceEngine,SolarEventScienceEngine.infer -->
 ```python
 solar_dataset(
     scenario, *, context, measurements, schedule_hash, source_ref, source_kind,

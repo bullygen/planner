@@ -5,6 +5,7 @@
 1. В `train(intent, context)` обучите модель, сохраните состояние и верните `context.model(...)`.
 2. В `predict(intent, context)` загрузите веса из `context.files` и преобразуйте прогноз в задачу или расписание.
 
+<!-- example: fragment plugin -->
 ```python
 from planner.integration import Module, plugin
 
@@ -50,6 +51,7 @@ application_plugin = plugin(module)
 
 Задайте `ProjectStore`, `run_directory` и параметры `settings`. Для модуля из ячейки блокнота передайте `plugins=notebook_plugins(module)` в `MissionPlanner`.
 
+<!-- example: fragment propose -->
 ```python
 module.use(intent, **settings)
 model = planner.train(intent)
@@ -73,6 +75,7 @@ result = planner.propose(intent, model_entry=model, sandbox=True)
 
 Для одного сеанса задайте одинаковые цели, модели и `seed`. Передайте проверенное расписание в общую функцию оценки. Она сохранит план, исполнение L3 и доступные результаты L4 в проекте.
 
+<!-- example: fragment evaluation -->
 ```python
 from planner.integration import evaluate_plan
 
@@ -112,6 +115,7 @@ $$
 
 В `make_model` создайте среду и передайте её в [PPO](https://stable-baselines3.readthedocs.io/en/v2.7.1/modules/ppo.html).
 
+<!-- example: fragment ppo -->
 ```python
 model = PPO('MlpPolicy', env, n_steps=4, batch_size=4, n_epochs=1,
     learning_rate=1e-3, policy_kwargs={'net_arch': {'pi': [8], 'vf': [8]}},

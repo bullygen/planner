@@ -25,6 +25,7 @@
 существующим ресурсным моделям. Оно не создаёт вторую независимо движущуюся
 копию аппарата.
 
+<!-- example: fragment observing_instrument -->
 ```python
 from planner.plugins.experiment.spacecraft.system_program import attach_observing_instrument
 
@@ -79,6 +80,7 @@ instrument_input = attach_observing_instrument(
 
 ### Создание и вызов исполнителя
 
+<!-- example: signature planner.plugins.twin.spacecraft.soap_twin:SoapTwin,SoapTwin.simulate_nominal -->
 ```python
 SoapTwin(simulator=None, *, artifact_store=None, project_id=None)
 twin.simulate_nominal(schedule, seed=42)
@@ -225,6 +227,7 @@ $$
 
 ## `pointing_reference` и контракт прибора
 
+<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_instrument:pointing_reference,InstrumentAdapter.validate -->
 ```python
 pointing_reference(parameters, duration_s)
 InstrumentAdapter.validate(action)
@@ -280,6 +283,7 @@ assert math.isclose(reference(5).magnitude(), 0.05)
 Для длинного расчёта отдельный интерфейс позволяет передавать отсчёты
 сразу потребителю:
 
+<!-- example: signature planner.plugins.twin.spacecraft.equipment.ledger:SpacecraftResourceLedger,SpacecraftResourceLedger.evaluate -->
 ```python
 SpacecraftResourceLedger(
     *, max_violation_records=128,
@@ -336,6 +340,7 @@ $$
 
 ## Отдельная проба конечного наведения с `SoapTransitionOracle.probe(...)`
 
+<!-- example: signature planner.plugins.twin.spacecraft.soap_twin:SoapTransitionOracle,SoapTransitionOracle.probe -->
 ```python
 SoapTransitionOracle(simulator=None).probe(
     payload, prefix, quaternion_wxyz, *, start_s, duration_grid_s,

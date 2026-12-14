@@ -61,6 +61,7 @@ print(value.isot)
 
 ## `times(...)` и `times_array(...)` — время отсчётов
 
+<!-- example: signature planner.physics.astrometry.geometry:times,times_array -->
 ```python
 times(epoch_utc, offset_s, dut1_s)
 times_array(epoch_utc, offsets_s, dut1_s)
@@ -161,6 +162,7 @@ assert math.isclose(dec, math.pi / 3)
 
 ## `earth_matrix(...)` и `earth_matrices(...)` — вращение из GCRS в ITRS
 
+<!-- example: signature planner.physics.astrometry.geometry:earth_matrix,earth_matrices -->
 ```python
 earth_matrix(epoch_utc, offset_s, xp_rad, yp_rad, dut1_s)
 earth_matrices(epoch_utc, offsets_s, xp_rad, yp_rad, dut1_s)
@@ -201,6 +203,7 @@ assert earth_matrices(epoch, [0.0, 30.0], 0.0, 0.0, 0.0).shape == (2, 3, 3)
 
 ## `apparent_direction(...)` — направление в геоцентрической небесной системе
 
+<!-- example: signature planner.physics.astrometry.geometry:apparent_direction -->
 ```python
 apparent_direction(ra_rad, dec_rad, epoch_utc, offset_s, dut1_s)
 ```
@@ -233,6 +236,7 @@ np.testing.assert_allclose(np.linalg.norm(direction), 1.0, atol=1e-12)
 
 ## `az_el(...)` — местные азимут и высота
 
+<!-- example: signature planner.physics.astrometry.geometry:az_el -->
 ```python
 az_el(source, station, epoch_utc, offset_s, eop)
 ```
@@ -285,6 +289,7 @@ print(azimuth, elevation)
 
 ## `uvw(...)` — геометрическая проекция вектора базы
 
+<!-- example: signature planner.physics.astrometry.geometry:uvw -->
 ```python
 uvw(baseline_m, ra_rad, dec_rad, wavelength_m)
 ```

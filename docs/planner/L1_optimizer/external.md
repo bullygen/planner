@@ -6,6 +6,7 @@
 
 Объявите `Module` уровня L1. Выберите его для опыта:
 
+<!-- example: fixture optimizer_settings -->
 ```python
 optimizer_module.use(intent, maxiter=1, popsize=5)
 result = planner.optimize(intent, variables=variables)
@@ -35,6 +36,7 @@ result = planner.optimize(intent, variables=variables)
 `DecisionCodec` нужен по содержательной причине: числовой вектор SciPy должен
 стать вариантом научной задачи. Реальную оценку получает общий контекст:
 
+<!-- example: fixture decision_codec -->
 ```python
 codec = DecisionCodec(intent, context.inputs['variables'])
 evaluation = context.evaluate(codec.decode(vector))
@@ -48,6 +50,7 @@ evaluation = context.evaluate(codec.decode(vector))
 
 После выбора лучшего результата функция оформляет ответ так:
 
+<!-- example: fixture front -->
 ```python
 summary = context.front([best] if best is not None else [],
     engine='scipy.differential_evolution', global_optimum_proven=False)
@@ -84,9 +87,12 @@ $$
 
 ## Публичный интерфейс адаптера
 
+Параметры `maxiter` и `popsize` принимает экземпляр, который создаёт `ScipyPlanOptimizer()`.
+
+<!-- example: fixture direct_optimizer -->
 ```python
-ScipyPlanOptimizer.optimize(intent, variables, evaluator, directory,
-    *, mode='pareto', maxiter=1, popsize=5, control=None, progress=None)
+front = ScipyPlanOptimizer().optimize(intent, variables, evaluator, directory,
+    mode='pareto', maxiter=1, popsize=5, control=None, progress=None)
 ```
 
 | Аргумент | Смысл |
@@ -121,6 +127,7 @@ ScipyPlanOptimizer.optimize(intent, variables, evaluator, directory,
 Выберите алгоритм вызовом `optimizer_module.use(intent)`.
 Его собственные параметры передаются одним словарём:
 
+<!-- example: fixture optimizer_parameters -->
 ```python
 result = planner.optimize(intent, variables=variables,
                           parameters={'maxiter': 1, 'popsize': 5})

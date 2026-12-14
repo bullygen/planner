@@ -175,6 +175,7 @@ $$
 Если внешний алгоритм принимает callback, передайте ему `context.oracle`.
 В объявлении `Module(..., oracle=bridge)` укажите функцию перевода запроса.
 
+<!-- example: runnable bridge -->
 ```python
 from planner.domain import Action
 
@@ -203,6 +204,7 @@ def bridge(query, context):
 и ответы duration/transition уже реализованы в `GdsOracleAdapter`.
 Функция получает подготовленный `query.schedule`, текущую цель и фазу запроса.
 
+<!-- example: runnable oracle -->
 ```python
 from planner.integration import GdsOracleAdapter
 
@@ -223,6 +225,7 @@ adapter = GdsOracleAdapter(mechanism_oracle, max_evaluations=30)
 
 Передайте адаптер в движок GDS.
 
+<!-- example: fixture scheduler -->
 ```python
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 

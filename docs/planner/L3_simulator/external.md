@@ -4,6 +4,7 @@
 
 Опишите функцию `simulate(schedule, context)`. Передайте начальное состояние и команды в симулятор. Учтите единицы и шкалу времени. Верните через `context.execution` фактические действия, результат исполнения, телеметрию с единицами, конечное состояние и обратную связь.
 
+<!-- example: fixture simulator -->
 ```python
 mujoco_module.use(intent)
 schedule = planner.schedule(intent)
@@ -180,6 +181,7 @@ $$
 Пакет публикует `mujoco_module` под именем `example-mujoco` и настраивает
 обычный `GdsScheduler`:
 
+<!-- example: fixture dynamics -->
 ```python
 GdsScheduler(dynamics_adapter=MechanismPlanningAdapter(),
              scenarios=('example-mujoco-mechanism',),
@@ -309,6 +311,7 @@ assert forecast.telemetry[-1]['angle_rad'] != 0.1
 модель наземного привода и показывает передачу данных, а не новую библиотеку
 физики вместо разобранного выше MuJoCo:
 
+<!-- example: runnable trajectories -->
 ```python
 from planner.integration import Module
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
