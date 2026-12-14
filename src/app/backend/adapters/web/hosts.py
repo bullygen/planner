@@ -3,10 +3,8 @@
 import ipaddress
 import os
 import re
-from urllib.parse import urlsplit
 
-from starlette.datastructures import Headers, URL
-from starlette.responses import JSONResponse, RedirectResponse
+from starlette.responses import JSONResponse
 
 from planner.errors import PlannerError
 
@@ -86,34 +84,4 @@ class AllowedHostMiddleware:
                                             status_code=400, headers={'Cache-Control': 'no-store'})
                     await response(scope, receive, send)
                 return
-        await self.app(scope, receive, send)
-
-
-class WorkspaceOrigins:
-    """Route only the configured editor origins to the workspace gateway."""
-
-    def __init__(self, app, gateway):
-        self.app, self.gateway = app, gateway
-        registry = gateway.registry
-        self.parent = registry.parent_origin
-        self.workspace_origin = re.compile(re.escape(registry.origin_template).replace(
-            re.escape('{workspace_id}'), r'[a-f0-9]{32}'))
-        parent = urlsplit(self.parent)
-        port = f':{parent.port}' if parent.port else ''
-        self.local_aliases = {f'{parent.scheme}://{host}{port}' for host in ('127.0.0.1', 'localhost', '[::1]')}
-
-    async def __call__(self, scope, receive, send):
-        if scope['type'] in ('http', 'websocket'):
-            hosts = Headers(scope=scope).getlist('host')
-            if len(hosts) == 1:
-                scheme = {'ws': 'http', 'wss': 'https'}.get(scope['scheme'], scope['scheme'])
-                current = scheme + '://' + hosts[0].lower()
-                if self.workspace_origin.fullmatch(current):
-                    await self.gateway(scope, receive, send)
-                    return
-                if (current in self.local_aliases and scope.get('method') in ('GET', 'HEAD')
-                        and scope['path'] in ('/', '/workbench', '/workbench/', '/workbench/index.html')):
-                    target = URL(self.parent + '/workbench/').replace(query=URL(scope=scope).query)
-                    await RedirectResponse(target, headers={'Cache-Control': 'no-store'})(scope, receive, send)
-                    return
         await self.app(scope, receive, send)

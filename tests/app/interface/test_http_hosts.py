@@ -9,7 +9,7 @@ import pytest
 from aps_app.adapters.web.api import create_app
 from aps_app.adapters.web.hosts import host_name
 
-SPEC = importlib.util.spec_from_file_location('aps_deploy_hosts', Path(__file__).parents[3] / 'deploy/deploy.py')
+SPEC = importlib.util.spec_from_file_location('aps_deploy_hosts', Path(__file__).parents[3] / 'deploy/profiles/deploy.py')
 deploy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(deploy)
 

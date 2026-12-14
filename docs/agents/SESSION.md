@@ -1,6 +1,6 @@
 # Текущая цель APS
 
-[Персональный code-server в PPWMS](tasks/2026-12-14-ppwms-ide/task.md) · [Проверки](tasks/2026-12-14-ppwms-ide/log.md)
+[Одна IDE внутри APS](tasks/2026-12-14-single-ide/task.md) · [Результаты и границы проверки](tasks/2026-12-14-single-ide/log.md)
 
 [Установка PPWMS и работа оператора](tasks/2026-12-14-ppwms/task.md) · [Проверки](tasks/2026-12-14-ppwms/log.md)
 

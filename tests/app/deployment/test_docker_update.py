@@ -21,7 +21,7 @@ def git(repo, *args):
 
 @pytest.fixture
 def release(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location('container_update', ROOT / 'deploy/container_update.py')
+    spec = importlib.util.spec_from_file_location('container_update', ROOT / 'deploy/container/container_update.py')
     updater = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(updater)
     upstream = tmp_path / 'upstream'
@@ -163,18 +163,19 @@ def test_changed_ready_message_has_a_bounded_wait_after_activation(release, monk
     assert json.loads((state / 'active/installation.json').read_text())['source_commit'] == git(upstream, 'rev-parse', 'HEAD')
 
 
-def test_host_helper_uses_only_existing_container_from_an_unrelated_directory(tmp_path):
+@pytest.mark.parametrize("engine", ["docker", "podman"])
+def test_host_helper_uses_only_existing_container_from_an_unrelated_directory(tmp_path, engine):
     commands = tmp_path / 'commands'
     commands.mkdir()
-    fake = commands / 'docker'
+    fake = commands / engine
     fake.write_text(
         '#!/bin/sh\nset -eu\nprintf "%s\\n" "$*" >>"$TRACE"\n'
-        'test "$1 $2" = "--context default"\nshift 2\n'
+        'if [ "$1 $2" = "--context default" ]; then shift 2; fi\n'
         'case "$1" in\n'
         ' info|start) :;;\n'
         ' inspect) echo container-id;;\n'
         ' port) echo 127.0.0.1:8170;;\n'
-        ' exec) test "$*" = "exec -w /opt/aps container-id bash deploy/container-update.sh 8170";;\n'
+        ' exec) if [ "$5" = git ]; then echo git@fixture:aps.git; exit; fi; test "$*" = "exec -w /opt/aps container-id bash deploy/container-update.sh 8170";;\n'
         ' *) exit 20;;\nesac\n'
     )
     fake.chmod(0o755)
@@ -184,9 +185,9 @@ def test_host_helper_uses_only_existing_container_from_an_unrelated_directory(tm
     for name in ('awk', 'tr'):
         (commands / name).symlink_to(shutil.which(name))
     trace = tmp_path / 'calls'
-    subprocess.run(['/bin/bash', ROOT / 'deploy/docker-update.sh', 'demo'], cwd=tmp_path, check=True,
+    subprocess.run(['/bin/bash', ROOT / 'deploy/host/container.sh', engine, 'update', 'demo'], cwd=tmp_path, check=True,
                    env={**os.environ, 'TRACE': str(trace), 'PATH': str(commands)})
-    assert '--context default exec -w /opt/aps container-id bash deploy/container-update.sh 8170' in trace.read_text()
+    assert 'exec -w /opt/aps container-id bash deploy/container-update.sh 8170' in trace.read_text()
 
 
 @pytest.mark.parametrize('previous', ['legacy', 'current', 'local-edit'])
@@ -194,13 +195,14 @@ def test_ppwms_start_updates_changed_checkout_and_preserves_service_arguments(tm
     repo = tmp_path / 'repository'
     deploy = repo / 'deploy'
     deploy.mkdir(parents=True)
+    (deploy / 'container').mkdir()
     shutil.copy(ROOT / 'deploy/container-start.sh', deploy)
     state = tmp_path / 'runtime'
     active = state / 'active'
     python = active / 'venv/bin/python'
     python.parent.mkdir(parents=True)
     python.symlink_to(sys.executable)
-    (deploy / 'container_service.py').write_text('import sys\nprint("SERVICE", *sys.argv[1:])\n')
+    (deploy / 'container/container_service.py').write_text('import sys\nprint("SERVICE", *sys.argv[1:])\n')
     (deploy / 'container-install.sh').write_text(
         'set -eu\ntest "$1" = --with-science\necho BUILD\n'
         'printf \'{"science": true, "source_commit": "%s"}\\n\' "$(git rev-parse HEAD)" '
@@ -213,7 +215,7 @@ def test_ppwms_start_updates_changed_checkout_and_preserves_service_arguments(tm
     receipt = {'source_commit': commit, 'science': True} if previous == 'current' else {}
     (active / 'installation.json').write_text(json.dumps(receipt))
     if previous == 'local-edit':
-        (deploy / 'container_service.py').write_text('print("local edit")\n')
+        (deploy / 'container/container_service.py').write_text('print("local edit")\n')
     result = subprocess.run(
         ['bash', deploy / 'container-start.sh', '--update', '--public-host', '192.0.2.1'],
         cwd=repo, env={**os.environ, 'APS_CONTAINER_STATE': str(state)}, text=True, capture_output=True,
@@ -266,7 +268,7 @@ def test_container_stop_ignores_matching_command_without_service_lock(tmp_path):
 
     repo = tmp_path / 'checkout'
     shutil.copytree(ROOT / 'deploy', repo / 'deploy', ignore=shutil.ignore_patterns('__pycache__'))
-    script = repo / 'deploy/container_service.py'
+    script = repo / 'deploy/container/container_service.py'
     script.write_text('import time\ntime.sleep(25)\n')
     state = tmp_path / 'state'
     (state / 'active/venv/bin').mkdir(parents=True)
@@ -283,7 +285,8 @@ def test_container_stop_ignores_matching_command_without_service_lock(tmp_path):
         other.wait(timeout=3)
 
 
-def test_container_stop_waits_for_owned_supervisor_and_its_roles(tmp_path):
+@pytest.mark.parametrize("old_layout", [False, True])
+def test_container_stop_waits_for_owned_supervisor_and_its_roles(tmp_path, old_layout):
     import socket
     import venv
     import psutil
@@ -309,6 +312,10 @@ def test_container_stop_waits_for_owned_supervisor_and_its_roles(tmp_path):
         port = sock.getsockname()[1]
     command = ['bash', str(repo / 'deploy/container-start.sh'), '--host', '127.0.0.1',
                '--port', str(port), '--shutdown-timeout', '1']
+    if old_layout:
+        legacy = repo / 'deploy/container_service.py'
+        legacy.symlink_to('container/container_service.py')
+        command[:2] = [str(active / 'venv/bin/python'), '-I', str(legacy), '--state-root', str(state)]
     service = subprocess.Popen(command, env={**os.environ, 'APS_CONTAINER_STATE':str(state)})
     try:
         logs = [state / 'logs' / (role + '.log') for role in ('web','worker','trainer')]
@@ -317,6 +324,8 @@ def test_container_stop_waits_for_owned_supervisor_and_its_roles(tmp_path):
             assert service.poll() is None and time.monotonic() < deadline
             time.sleep(.025)
         roles = [psutil.Process(int(path.read_text().strip())) for path in logs]
+        if old_layout:
+            legacy.unlink()  # Git has moved the supervisor while the previous release is still running.
         result = run_stop(repo, state.relative_to(repo.parent))
         assert result.returncode == 0, result.stderr
         assert service.wait(timeout=3) == 0 and all(not role.is_running() for role in roles)
@@ -333,3 +342,30 @@ def test_start_without_active_runtime_reports_missing_python_and_full_install(tm
                             env={**os.environ, 'APS_CONTAINER_STATE':str(state)}, text=True, capture_output=True)
     assert result.returncode == 2 and str(state / 'active/venv/bin/python') in result.stderr
     assert 'bash deploy/container-install.sh --with-science' in result.stderr
+
+
+def test_standalone_update_pulls_local_bundle_without_git_credentials(release):
+    updater, repo, upstream, state, saved, log = release
+    bundle = repo / '.git/aps-source.bundle'
+    git(upstream, 'bundle', 'create', str(bundle), 'refs/heads/main')
+    git(repo, 'remote', 'set-url', 'origin', str(bundle))
+    updater.update(repo, 8170)
+    assert log.read_text().splitlines() == ['stop', 'start']
+    assert git(repo, 'rev-parse', 'HEAD') == git(upstream, 'rev-parse', 'HEAD')
+    assert saved.read_text() == 'saved'
+
+
+def test_standalone_update_rejects_an_unrelated_local_checkout_before_stop(release):
+    updater, repo, upstream, state, saved, log = release
+    git(repo, 'remote', 'set-url', 'origin', str(upstream))
+    with pytest.raises(RuntimeError, match='origin'):
+        updater.update(repo, 8170)
+    assert not log.exists() and saved.read_text() == 'saved'
+
+
+def test_standalone_update_requires_a_fresh_bundle_before_stop(release):
+    updater, repo, upstream, state, saved, log = release
+    git(repo, 'remote', 'set-url', 'origin', str(repo / '.git/aps-source.bundle'))
+    with pytest.raises(RuntimeError, match='deploy/host/container.sh'):
+        updater.update(repo, 8170)
+    assert not log.exists() and saved.read_text() == 'saved'

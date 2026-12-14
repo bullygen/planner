@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-service = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'deploy/container_service.py'))
+service = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'deploy/container/container_service.py'))
 
 
 def test_first_admin_password_is_private_and_stable(tmp_path):

@@ -10,10 +10,11 @@ import time
 from dataclasses import replace
 
 from aps_app import __version__
-from aps_app.jobs import CONTAINER_EXECUTORS
+from aps_app.jobs import SCRIPT_EXECUTORS
 from aps_app.projects.code.preparation.generator_inputs import verify
 from aps_app.jobs.offline.bundle import regular_path, verify_reference
 from aps_app.jobs.offline.isolation import script_context
+from aps_app.jobs.queue.disk_usage import measure
 from aps_app.scripts.bundle import validate_declared_code
 from aps_app.scripts.collection import validate_result
 from aps_app.scripts.spec import (
@@ -53,7 +54,7 @@ def stop(process):
 
 
 class RunScript(PlannerOperation):
-    """Исполнить весь явно заданный Python-файл одним bounded container job."""
+    """Исполнить явно заданный Python-файл в одном изолированном задании."""
     OPERATION = 'run_script'
 
     def _run_script_dataproduct(self, obj, attributes):
@@ -64,7 +65,10 @@ class RunScript(PlannerOperation):
         environment = runtime['request'].get('provenance', {}).get('environment') or {}
         require_environment(script_requirements(value, self.planner, bundle=manifest),
             environment.get('manifest_digest'))
-        inputs_root = runtime['container']['input_root']
+        inputs_root = runtime['input_root']
+        if runtime['sandbox']:
+            from aps_app.scripts.bundle import stage_code
+            stage_code(inputs_root, self.planner.artifact_store, self.planner.project.name, value)
         for name, raw in manifest['files'].items():
             from planner.storage.local_project_store import file_digest
             path = regular_path(inputs_root / 'code', name)
@@ -92,24 +96,39 @@ class RunScript(PlannerOperation):
             'input_refs': value['inputs'],
             'inputs': {name: verified(ref) for name, ref in value['inputs'].items()}, 'results': results,
             'outputs': {name: str(outputs / row['path']) for name, row in value['outputs'].items()}}
-        atomic_json(root / 'context.json', context)
         environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR',
             'OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS', 'CUDA_VISIBLE_DEVICES') if key in os.environ}
         environment.update(value['environment'])
         environment.update(HOME=str(root), APS_JOB_ID=context['job_id'], APS_SCRIPT_CONTEXT=str(root / 'context.json'),
                            PYTHONDONTWRITEBYTECODE='1', MPLCONFIGDIR=str(root / 'matplotlib'))
-        process = subprocess.Popen([sys.executable, '-I', '-B', '-u', '-m', 'aps_app.scripts.child',
-            '--context', str(root / 'context.json')], cwd=outputs, env=environment,
+        command = [sys.executable, '-I', '-B', '-u', '-m', 'aps_app.scripts.child', '--context', str(root / 'context.json')]
+        if runtime['sandbox']:
+            scratch = root / 'tmp'
+            scratch.mkdir(mode=0o700)
+            context.update(run_directory=str(scratch), data_root=str(scratch / 'data'))
+            environment.update(HOME=str(scratch), TMPDIR=str(scratch), MPLCONFIGDIR=str(scratch / 'matplotlib'),
+                               OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1', NUMEXPR_NUM_THREADS='1')
+            command.extend(['--sandbox-parent', str(os.getpid()), '--disk-bytes', str(value['disk_bytes'])])
+        atomic_json(root / 'context.json', context)
+        process = subprocess.Popen(command, cwd=outputs, env=environment,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         streams, written = {}, 0
+        next_check = 0.
         try:
             with selectors.DefaultSelector() as selector:
                 for name, pipe in [('stdout', process.stdout), ('stderr', process.stderr)]:
                     streams[name] = (root / (name + '.log')).open('xb')
                     selector.register(pipe, selectors.EVENT_READ, name)
-                while selector.get_map():
+                while True:
                     if self.planner.control:
                         self.planner.control()
+                    finished = not selector.get_map() and process.poll() is not None
+                    if runtime['sandbox'] and (finished or time.monotonic() >= next_check):
+                        if measure([root], limit=value['disk_bytes'])['over_limit']:
+                            raise PlannerError('JOB_DISK_LIMIT', 'Программа превысила лимит места на диске')
+                        next_check = time.monotonic() + .1
+                    if finished:
+                        break
                     for key, _ in selector.select(.1):
                         chunk = os.read(key.fileobj.fileno(), 65536)
                         if not chunk:
@@ -120,16 +139,14 @@ class RunScript(PlannerOperation):
                         written += len(chunk)
                         if written > value['log_bytes']:
                             raise PlannerError('SCRIPT_LOG_LIMIT', 'Скрипт превысил общий предел stdout/stderr')
-                while process.poll() is None:
-                    if self.planner.control:
-                        self.planner.control()
-                    time.sleep(.1)
         finally:
             stop(process)
             for stream in streams.values():
                 stream.close()
             process.stdout.close()
             process.stderr.close()
+        if runtime['sandbox'] and process.returncode == 126:
+            raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Проверьте поддержку Landlock и libseccomp на сервере')
         if process.returncode != 0:
             raise PlannerError('SCRIPT_EXIT_NONZERO', 'Скрипт завершился с ошибкой', exit_code=process.returncode)
         artifacts = {}
@@ -156,8 +173,8 @@ def application_plugin():
     if base is None or not hasattr(OperationDescriptor, 'execution_requirements'):
         raise PlannerError('PLUGIN_CORE_INTERFACE_UNSUPPORTED', 'Установите planner wheel из той же поставки, что aps-app с RunScript')
     executor = os.environ.get('APS_SCRIPT_EXECUTOR', 'podman')
-    if executor not in CONTAINER_EXECUTORS:
-        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Для APS_SCRIPT_EXECUTOR укажите podman или docker')
+    if executor not in SCRIPT_EXECUTORS:
+        raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Для APS_SCRIPT_EXECUTOR укажите sandbox, podman или docker')
     descriptor = replace(base, provider_id='aps.scripts', provider_version=__version__,
         schema_id='aps.scripts/run_script/1.0', request_validator=validate_declared_code,
         result_validator=validate_result,

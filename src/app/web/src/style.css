@@ -275,8 +275,8 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .goal-details .glyphicon-arrow-down::before { content: 'Ниже'; }
 .goal-details .glyphicon-copy::before { content: '⧉'; }
 .hosted-ide-toolbar { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .5rem; }
-.hosted-ide.is-open { display: flex; flex-direction: column; min-height: 72vh; }
-.hosted-ide iframe { flex: 1; width: 100%; min-height: 70vh; border: 2px solid #809db4; background: white; }
+.hosted-ide.is-open { display: flex; flex-direction: column; flex: none; }
+
 .source-fallback { margin: .6rem 0; }
 .world-node-goals { border-color: #6c5b96; background: #f4f0fa; }
 @media (max-width: 800px) { .goals-body { flex-direction: column; max-height: 55vh; } .goal-details { flex-basis: 220px; } }

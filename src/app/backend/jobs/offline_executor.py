@@ -46,7 +46,7 @@ def execute_bundle(input_root, work_root):
     manifest = None
     try:
         with ExitStack() as cleanup:
-            cleanup.enter_context(job_scope(request, work_root))
+            cleanup.enter_context(job_scope(request, work_root, input_root=input_root))
             # Discover installed providers before restoring their registered MSB types.
             from planner.runtime.extensions import installed_plugins
             plugins = installed_plugins()

@@ -163,7 +163,7 @@ class ResourceStore:
         pools = [self._pool(row) for row in connection.execute(select(resource_pools)).mappings()]
         required = request.get('requirements', {}).get('executor')
         compatible = [pool for pool in pools if kind in pool['kinds'] and executor_matches(required, pool['executor'])]
-        if required and not compatible:
+        if required and not compatible and (pools or not executor_matches(required, 'process')):
             raise PlannerError('RESOURCE_EXECUTOR_UNAVAILABLE', 'Для запроса не настроен совместимый изолированный пул')
         if pools and not any(all(value <= pool['capacity'][key] for key, value in requested.items()) for pool in compatible):
             raise PlannerError('RESOURCE_REQUEST_EXCEEDS_POOLS', 'Запрос не помещается ни в один настроенный пул')
@@ -182,7 +182,8 @@ class ResourceStore:
             return {'code': '1052_RESOURCE_REQUEST_NOT_INDEXED'} if pool or executor == 'docker' else None
         request = json.loads(document)
         required = request['requirements'].get('executor')
-        if not executor_matches(required, executor) or (required and (pool is None or pool['executor'] != required)):
+        if not executor_matches(required, executor) or (required and not executor_matches(
+                required, pool['executor'] if pool else 'process')):
             return {'code': '1031_RESOURCE_EXECUTOR_UNAVAILABLE'}
         if pool is None:
             return None

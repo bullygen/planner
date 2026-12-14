@@ -32,5 +32,5 @@ if [[ ! -x $APS_SERVICE_PYTHON ]]; then
     echo 'Внутри контейнера выполните bash deploy/container-install.sh или bash deploy/container-install.sh --with-science.' >&2
     exit 2
 fi
-exec "$APS_SERVICE_PYTHON" -I "$APS_REPOSITORY/deploy/container_service.py" \
+exec "$APS_SERVICE_PYTHON" -I "$APS_REPOSITORY/deploy/container/container_service.py" \
     --state-root "$APS_CONTAINER_STATE" "$@"

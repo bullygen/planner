@@ -1,7 +1,7 @@
 """Workspace endpoints reuse project identity, capabilities, revisions and jobs."""
 
 from fastapi import Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from planner.errors import PlannerError
@@ -43,47 +43,6 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         actor = preview_actor(request, workspace_id=workspace_id, edit=True)
         body = await json_body(request, *CONTEXT, 'side', 'client_id', 'seq', optional=('files', 'board', 'clear'))
         return private_answer(await run_in_threadpool(live.send, project_id, actor, workspace_id, body))
-
-    @app.post(prefix + '/{workspace_id}/open')
-    async def open_ide(project_id: str, workspace_id: str, request: Request):
-        principal = authorize(request, mutation=True, capability='edit')
-        body = await json_body(request)
-        if not isinstance(body, dict) or set(body) - {'generation'} or ('generation' in body and
-                (type(body['generation']) is not int or body['generation'] <= 0)):
-            raise PlannerError('INPUT_INVALID', 'Параметры исполнителя задаёт сервер')
-        await run_in_threadpool(service.read, project_id, principal['user_id'], workspace_id)
-        gateway = app.state.workspace_gateway
-        if gateway is None:
-            raise PlannerError('WORKSPACE_LAUNCHER_NOT_CONFIGURED', 'Исполнитель IDE пока не настроен')
-        from aps_app.workspaces.runtime import origin
-        registry = gateway.registry
-        if registry.shared_listener and not registry.docker_host and str(request.base_url).rstrip('/') != registry.parent_origin:
-            raise PlannerError('WORKSPACE_ORIGIN_INVALID',
-                               f'Подключите туннель SSH и откройте APS по адресу {registry.parent_origin} для работы с IDE.')
-        if origin(str(request.base_url)) != registry.parent_origin:
-            raise PlannerError('WORKSPACE_ORIGIN_INVALID', 'Откройте APS по настроенному адресу службы IDE')
-        result = await gateway.open(project_id, workspace_id, principal, expected_generation=body.get('generation'))
-        if 'generation' not in body:
-            await run_in_threadpool(live.reset, workspace_id)
-        return result
-
-    @app.post(prefix + '/{workspace_id}/stop')
-    async def stop_ide(project_id: str, workspace_id: str, request: Request):
-        principal = authorize(request, mutation=True, capability='edit')
-        if 'session_hash' not in principal:
-            raise PlannerError('AUTH_REQUIRED', 'Остановка IDE требует входа пользователя')
-        body = await json_body(request)
-        if (not isinstance(body, dict) or set(body) != {'generation'} or type(body['generation']) is not int
-                or body['generation'] <= 0):
-            raise PlannerError('INPUT_INVALID', 'Укажите поколение открытой IDE')
-        gateway = app.state.workspace_gateway
-        if gateway is None or not gateway.registry.provisioner:
-            raise PlannerError('WORKSPACE_LAUNCHER_NOT_CONFIGURED', 'Остановка недоступна для этого исполнителя IDE')
-        actor = principal['user_id']
-        result = await run_in_threadpool(gateway.registry.provisioner.stop, service, project_id, actor, workspace_id,
-                                       body['generation'], revoke_tokens=app.state.auth.revoke_workspace_tokens)
-        await run_in_threadpool(live.reset, workspace_id)
-        return result
 
     @app.post(prefix)
     async def create(project_id: str, request: Request):
@@ -188,6 +147,16 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     def job(project_id: str, workspace_id: str, job_id: str, request: Request, result: bool = False):
         return service.job(project_id, authorize(request, capability='read')['user_id'], workspace_id, job_id, result=result)
 
+    @app.get(prefix + '/{workspace_id}/jobs/{job_id}/output')
+    def script_output(project_id: str, workspace_id: str, job_id: str, name: str, request: Request):
+        actor = preview_actor(request, workspace_id=workspace_id)
+        path, media = service.script_output(project_id, actor, workspace_id, job_id, name)
+        suffix = {'application/json': '.json', 'image/png': '.png', 'text/csv': '.csv',
+                  'image/jpeg': '.jpg', 'text/plain': '.txt'}.get(media, '.bin')
+        # Never render an executable document from a user script on the application's origin.
+        return FileResponse(path, filename='result' + suffix, media_type='application/octet-stream',
+                            headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
     @app.get(prefix + '/{workspace_id}/script-inputs')
     def script_inputs(project_id: str, workspace_id: str, request: Request,
                       job_id: str | None = None, offset: int = 0, limit: int = 20):
@@ -275,14 +244,10 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     @app.post(prefix + '/{workspace_id}/credential')
     def credential(project_id: str, workspace_id: str, request: Request):
         principal = authorize(request, mutation=True, capability='read')
-        if 'auth_epoch' not in principal or not hasattr(app.state.auth, 'issue_token'):
+        if 'auth_epoch' not in principal or not hasattr(app.state.auth, 'issue_workspace_token'):
             raise PlannerError('TOKEN_SCOPE', 'Создание подключения требует пользовательского сеанса')
         service.read(project_id, principal['user_id'], workspace_id)
-        with projects.database.transaction() as connection:
-            access = service._access(connection, project_id, principal['user_id'])
-        scopes = [scope for scope in ('read', 'edit', 'run') if scope in access['capabilities']]
-        result = app.state.auth.issue_token(principal, project_id=project_id, scopes=scopes,
-            ttl_seconds=600, agent_id='workspace:' + workspace_id)
+        result = app.state.auth.issue_workspace_token(principal, project_id=project_id, workspace_id=workspace_id)
         live.reset(workspace_id)
         return result
 

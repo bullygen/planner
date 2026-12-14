@@ -45,13 +45,12 @@ def package_extension(output):
         '--allow-missing-repository', '--out', artifact], cwd=SOURCE, env=env, check=True)
     with zipfile.ZipFile(artifact) as archive:
         members = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in archive.namelist() if not name.endswith('/')}
-        for name in ('extension.cjs', 'presentation.cjs', 'scm.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'live-preview.cjs', 'bootstrap.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
+        for name in ('extension.cjs', 'presentation.cjs', 'scm.cjs', 'client.cjs', 'project.cjs', 'merge.cjs', 'live-preview.cjs', 'tls.cjs', 'package.json', 'README.md', 'LICENSE.txt'):
             target = 'readme.md' if name == 'README.md' else name
             assert members['extension/' + target] == sha(SOURCE / name), name
         assert not any('/node_modules/' in name for name in members), 'Build dependencies leaked into VSIX'
     receipt = {'status': 'PASS', 'artifact': str(artifact), 'sha256': sha(artifact),
         'bytes': artifact.stat().st_size, 'members': members, 'node': version, 'vsce': vsce['version'],
-        'runtime': json.loads((SOURCE / 'runtime.json').read_text()),
         'sources': {str(path.relative_to(ROOT)): sha(path) for path in sorted(SOURCE.iterdir()) if path.is_file()},
         'build_dependencies': [{key: row[key] for key in ('name', 'version', 'resolved', 'integrity', 'license') if key in row}
             | {'path': path} for path, row in lock['packages'].items() if path]}

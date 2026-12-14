@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { projectUrl, request } from '../api.ts';
 import type { Branch } from '../api.ts';
 
-type Workspace = { id: string; version: number; graph_name: string; head_commit: string;
-  runtime: { state: string; code: string } };
+type Workspace = { id: string; version: number; graph_name: string; head_commit: string };
 
 export default function WorkspaceControls({ project, branch, graph }: { project: string; branch: Branch; graph: string }) {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -33,7 +32,7 @@ export default function WorkspaceControls({ project, branch, graph }: { project:
     {workspace && <p>Скачайте файлы, чтобы работать в своём редакторе с расширением APS.</p>}
     {token && workspace && <div className="workspace-connection"><p>В расширении APS выполните «Подключить рабочую область»:</p>
       <label>Подключение редактора<input type="password" readOnly value={connection} onFocus={event => event.target.select()} /></label>
-      <button onClick={() => void navigator.clipboard.writeText(connection).catch(() =>
+      <button onClick={() => void (navigator.clipboard?.writeText(connection) ?? Promise.reject()).catch(() =>
         setError('Выделите поле подключения и скопируйте его с клавиатуры.'))}>Скопировать подключение</button>
       <button onClick={() => setToken(null)}>Скрыть данные подключения</button>
       <small>Токен действует до {new Date(token.expires * 1000).toLocaleTimeString()}; сохраняйте его в SecretStorage редактора.</small>

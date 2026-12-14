@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 spec = importlib.util.spec_from_file_location('host_port',
-    Path(__file__).resolve().parents[3] / 'deploy/host-publish-port.py')
+    Path(__file__).resolve().parents[3] / 'deploy/host/host-publish-port.py')
 host_port = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(host_port)
 

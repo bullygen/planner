@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 @pytest.fixture
 def deployment(monkeypatch, tmp_path):
-    monkeypatch.syspath_prepend(str(ROOT / "deploy"))
+    monkeypatch.syspath_prepend(str(ROOT / "deploy/profiles"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
     import rootless
@@ -60,7 +60,7 @@ def setup_profile(deployment, root, profile):
 def test_services_and_mounts_follow_the_profile(deployment, tmp_path, profile):
     config = setup_profile(deployment, tmp_path, profile)
     release = config["state"] / "release"
-    deployment.profile_files(config, release, {"digest": "a" * 64}, {"digest": "b" * 64})
+    deployment.profile_files(config, release, {"digest": "a" * 64})
     units, services = deployment.render(config, release, tmp_path / "launcher/bin/python")
     name = config["name"]
     assert set(key for key, value in units.items() if "PublishPort=" in value) == {name + "-proxy.container"}
@@ -69,11 +69,13 @@ def test_services_and_mounts_follow_the_profile(deployment, tmp_path, profile):
         worker = units[name + "-" + kind + ".container"]
         assert '"--executor" "podman"' in worker and "/keys/jobs" in worker and "/keys/ide" not in worker
     assert "/keys/jobs" not in units[name + "-api.container"]
-    assert "/keys/ide" not in units[name + "-gateway.container"]
     assert all("podman.sock" not in value for value in [*units.values(), *services.values()])
-    assert "Internal=true" in units[name + "-editors.network"]
-    assert "launcher_config" in json.loads((release / "ide/gateway.json").read_text())
-    assert "launcher_config" not in json.loads((release / "gateway/listener.json").read_text())
+    assert not any("-gateway" in key or "-launcher-ide" in key or "-editors" in key for key in [*units, *services])
+    assert not (release / "ide").exists()
+    assert not (release / "gateway").exists()
+    assert "APS_SCRIPT_EXECUTOR=podman" in units[name + "-worker.container"]
+    assert "APS_SCRIPT_EXECUTOR=podman" in units[name + "-api.container"]
+    assert "*." not in (release / "proxy/Caddyfile").read_text()
 
 
 def test_restore_verifies_complete_cold_trees_before_switching(deployment, tmp_path):
@@ -258,3 +260,15 @@ def test_failed_upgrade_restores_units_and_preserves_user_work(deployment, tmp_p
     )
     assert starts[-1] == "original"
     assert science.read_text() == ("before" if fault == "initialize" else "saved after proxy start")
+
+
+def test_new_site_backup_needs_only_project_store(deployment, tmp_path):
+    config = setup_profile(deployment, tmp_path / "source", "local")
+    config["data"].mkdir()
+    (config["data"] / "project").write_text("saved")
+    copy = tmp_path / "cold"
+    deployment.capture(config, copy)
+    assert not (copy / "editors").exists()
+    target = setup_profile(deployment, tmp_path / "restored", "local")
+    deployment.restore(target, copy)
+    assert (target["data"] / "project").read_text() == "saved"

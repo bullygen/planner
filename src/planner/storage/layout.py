@@ -10,6 +10,7 @@ def default_root():
     root = Path('build/aps')
     # Existing installations must not appear empty after upgrading.
     legacy = Path('data')
-    if not root.exists() and ((legacy/'projects').is_dir() or (legacy/'system/jobs.sqlite').is_file()):
+    if not root.exists() and ((legacy/'projects').is_dir() or (legacy/'system/jobs.sqlite').is_file()
+                              or (legacy/'aps.sqlite').is_file()):
         return legacy
     return root

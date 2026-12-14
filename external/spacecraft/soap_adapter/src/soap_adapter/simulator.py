@@ -69,7 +69,6 @@ class SoapSimulator:
         from soap_adapter.paths import separate_roots, soap_installation_root, soap_data_root
         self.root, self.data_root = separate_roots(root or soap_installation_root(), data_root or soap_data_root())
         self.history_dir = self.data_root / "history"
-        self.history_dir.mkdir(parents=True, exist_ok=True)
         self.lifecycle = lifecycle or SoapLifecycle(self.root, data_root=self.data_root)
         self.before_native_call = before_native_call
         if auto_update:
@@ -98,7 +97,7 @@ class SoapSimulator:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         run_id = f"{stamp}-{uuid4().hex[:10]}"
         run_dir = self.history_dir / run_id
-        run_dir.mkdir(parents=False, exist_ok=False)
+        run_dir.mkdir(parents=True, exist_ok=False)
         return run_id, run_dir
 
     def _release_fields(self) -> tuple[str | None, str | None]:

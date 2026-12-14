@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 from aps_app import PACKAGE_ROOT
-from aps_app.jobs import CONTAINER_EXECUTORS, executor_matches
+from aps_app.jobs import SCRIPT_EXECUTORS, executor_matches
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest, file_digest
 
@@ -24,7 +24,7 @@ def validate_requirements(value):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Нужны целочисленные ресурсные пределы')
     if value.get('gpu_count', 0) == 0 and value.get('gpu_vram_bytes', 0) != 0:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'VRAM требует GPU')
-    if 'executor' in value and value['executor'] not in CONTAINER_EXECUTORS:
+    if 'executor' in value and value['executor'] not in SCRIPT_EXECUTORS:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Неизвестное требование изоляции')
     if 'disk_policy' in value and (value['disk_policy'] not in {'monitored', 'hard'} or not value.get('disk_bytes')):
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Disk policy требует явный предел disk_bytes')
@@ -43,7 +43,9 @@ def require_executor(request, executor):
     requirements = request.get('execution_requirements', {})
     environment = (request.get('provenance') or {}).get('environment')
     require_environment(requirements, environment.get('manifest_digest') if isinstance(environment, dict) else None)
-    if not executor_matches(requirements.get('executor'), executor):
+    required = requirements.get('executor')
+    if (not executor_matches(required, executor) or required == 'sandbox' and
+            (executor != 'offline-process' or request.get('operation') != 'run_script')):
         raise PlannerError('ISOLATED_EXECUTOR_REQUIRED', 'Исполнитель не соответствует условиям изоляции задания')
 
 

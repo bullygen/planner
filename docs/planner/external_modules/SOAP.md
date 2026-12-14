@@ -105,12 +105,14 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 | `build/aps/projects/model-inputs/models/soap/Files` | Научные входные файлы |
 | `projects/<id>/runs/<job>/soap/execution-*/history` | Входы и результаты отдельных запусков |
 
-`root` указывает на каталог установки, а не на файл `soap`.
-`data_root` содержит `Files` и `history`. Исполняемая установка не должна
-находиться внутри каталога данных. Если пути не переданы, установка
-выбирается через `MISSION_PLANNER_SOAP_ROOT` либо стандартный
-`external/spacecraft/soap_runtime`; данные — относительно
-`MISSION_PLANNER_DATA` либо `data`.
+`root` указывает на каталог установки. По умолчанию адаптер берёт его из
+`MISSION_PLANNER_SOAP_ROOT` или использует `external/spacecraft/soap_runtime`.
+Установку храните вне каталога данных `data_root`, который содержит `Files` и `history`.
+
+Без `data_root` автономный адаптер использует `system/simulators/soap` внутри
+`MISSION_PLANNER_DATA` или `build/aps`. Прежние таблицы и историю в `data`
+можно читать без переноса. Запрос статуса и чтение истории не создают каталогов.
+Первую запись создаёт проверка входа или расчёт.
 
 Пакет Python и установленный C++ runtime — разные части поставки.
 Установка Python-пакета не выполняет автоматически сборку физического

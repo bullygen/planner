@@ -1,14 +1,20 @@
 // Browser editing with the installed APS API, no gateway, no server terminal.
 import {spawn} from 'node:child_process';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {mkdtemp, readFile, rm, writeFile, unlink} from 'node:fs/promises';
 import {resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium, expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
 
 const [python, dist] = process.argv.slice(2);
-const output = await mkdtemp('build/checks/browser-ide-');
-const server = spawn(python, ['-I', 'tests/app/web/server.py', '--output', output, '--no-worker'], {stdio:'inherit'});
+const compute = process.env.APS_SCRIPT_EXECUTOR === 'sandbox';
+const directory=process.env.APS_IDE_FIXTURE;
+const stage=process.env.APS_IDE_STAGE;
+const resume=compute && stage!=='first';
+if(compute && (!directory || !['first','second','analysis','report'].includes(stage))) throw Error('Для расчётов укажите каталог и этап проверки.');
+const output = directory || await mkdtemp('build/checks/browser-ide-');
+if(resume)await unlink(output+'/server.json').catch(()=>{});
+const server = spawn(python, ['-I', 'tests/app/web/server.py', '--output', output, ...(compute?[]:['--no-worker']),...(resume?['--resume']:[])], {stdio:'inherit'});
 let browser;
 try {
   let origin;
@@ -18,12 +24,17 @@ try {
     catch { await delay(100); }
   }
   if (!origin) throw Error('APS timeout');
-  browser = await chromium.launch({args:['--disable-dev-shm-usage']});
+  browser = await chromium.launch({args:['--disable-dev-shm-usage','--host-resolver-rules=MAP 192.0.2.1 127.0.0.1']});
+  const loopback = origin;
+  origin=origin.replace('127.0.0.1','192.0.2.1');
   const page = await browser.newPage({viewport:{width:1366,height:768}});
   page.setDefaultTimeout(7000);
   const errors = [];
+  page.on('response',r=>{
+    if(r.status()>=400 && r.status()!==409 && r.request().method()==='POST') console.warn(r.status(),r.url());
+  });
+  if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY)page.on('console',msg=>{if(msg.type()==='error')console.warn(msg.text());});
   page.on('pageerror',error=>errors.push(String(error)));
-  await page.addInitScript(()=>Object.defineProperty(crypto,'randomUUID',{value:undefined}));
   if (dist) await page.route(origin+'/workbench/**', route => {
     const path = resolve(dist, new URL(route.request().url()).pathname.slice('/workbench/'.length) || 'index.html');
     return path.startsWith(resolve(dist)+sep) ? route.fulfill({path}) : route.abort();
@@ -33,6 +44,16 @@ try {
   let attempts = 0;
   page.on('request', r => { if (r.url().endsWith('/open')) attempts++; });
   await page.goto(origin+'/workbench/');
+  expect(await page.evaluate(()=>window.isSecureContext)).toBe(false);
+  let project;
+  if(resume){
+    project=JSON.parse(await readFile(output+'/project.json','utf8'));
+    await page.getByLabel('Имя пользователя').fill('browser-ide');
+    await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+    await button('Войти').click();
+    await page.getByLabel('Рабочая ветвь').fill(project.branch_id);
+    await page.locator('[data-project-id="'+project.project_id+'"]').getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();
+  } else {
   await button('Создать аккаунт').click();
   await page.getByLabel('Имя пользователя').fill('browser-ide');
   await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
@@ -40,15 +61,13 @@ try {
   await button('Загрузить готовый сценарий').click();
   const creating = posted('/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
-  const project = await (await creating).json();
+  project = await (await creating).json();
+  if (directory)await writeFile(output+'/project.json',JSON.stringify(project));
+  }
   const opening = posted('/workspaces');
   await button('IDE').click();
   const ws = await (await opening).json();
-  expect(ws.runtime.state).toBe('NOT_CONFIGURED');
-  await expect(page.locator('.hosted-ide')).toContainText('code-server не подключён');
-  await expect(page.locator('.hosted-ide .cm-content')).toHaveCount(0);
-  await button('Открыть редактор').click();
-  await expect(page.locator('.hosted-ide .cm-content, .hosted-ide [role=alert]').first()).toBeVisible();
+  await expect(page.locator('.hosted-ide .cm-content')).toBeVisible();
   expect(attempts).toBe(0);
   const scope = '/api/v1/projects/'+project.project_id;
   const base = scope+'/workspaces/'+ws.id;
@@ -61,9 +80,11 @@ try {
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(code);
   };
+  if(!resume){
   const initial = await read('world.py');
   expect(initial).toContain('1000.0 * u.Jy');
-  const changed = initial.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';
+  const settings = compute ? initial.replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1") : initial;
+  const changed = settings.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';
   await edit('world.py',changed);
   const old = await read('main.py');
   await edit('main.py',old+'\n# Первая правка\n');
@@ -87,30 +108,82 @@ try {
   expect(await read('world.py')).toContain('# Комментарий физика');
   await button('Конструктор').click();
   await expect(page.locator('.world-canvas .react-flow__node[data-id="model:'+detector+'"]')).toBeVisible();
+  await button('IDE').click();
+  }
+  await button('Расчёты и анализ').click();
+  if (compute) {
+    if(!['analysis','report'].includes(stage)) {
+      const queued=posted('/jobs');
+      await button('Запустить расчёт').click();
+      const response=await queued;
+      if(!response.ok()) throw Error(await response.text());
+      const job=await response.json();
+      await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:36500}).toBe('COMPLETE');
+      console.log('S02',stage,'COMPLETE');
+      expect(errors).toEqual([]);
+    }else if(stage==='analysis'){
+    await expect(page.locator('.analysis-report')).toBeVisible();
+    await expect(page.getByLabel('Сохранённый расчёт').locator('option')).toHaveCount(2);
+    for(let i=0;i<2;++i){
+      await page.getByLabel('Сохранённый расчёт').selectOption(String(i));
+      await button('Добавить вход').click();
+    }
+  }}
+  if(!compute||stage==='analysis'){
+  await button('Создать скрипт анализа').click();
+  await expect(editor).toHaveAttribute('aria-label','analysis.py');
+  const writing = posted('/files');
+  await editor.press('Control+s');
+  expect((await writing).ok()).toBe(true);
+  await expect.poll(()=>read('analysis.py')).toContain('output_path');
+  if (compute) {
+    const queued=posted('/scripts/jobs');
+    await button('Выполнить скрипт').click();
+    const response=await queued;
+    if(!response.ok()) throw Error(await response.text());
+    const job=await response.json();
+    await expect.poll(async()=> (await readJson(page,base+'/jobs/'+job.job_id)).status,{timeout:13000}).toBe('COMPLETE');
+  }
+  }
+  if(compute && ['analysis','report'].includes(stage)){
+    await expect(page.locator('.analysis-report')).toContainText('опыт1');
+    await expect(page.locator('.analysis-report')).toContainText('опыт2');
+    await expect(page.locator('.editor-runs')).not.toContainText('Invalid Date');
+    const link=page.getByRole('link',{name:'Скачать report'});
+    await expect(link).toBeVisible();
+    if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY)await page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,'ide-eda.png')});
+    const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
+    const saved=JSON.parse(await readFile(await (await download).path(),'utf8'));
+    expect(Object.keys(saved)).toEqual(['опыт1','опыт2']);
+  }
+  if(!compute||stage==='analysis'||stage==='report'){
+  await button('Конструктор').click();
   await page.setViewportSize({width:1920,height:1080});
   await button('IDE').click();
-  await button('Открыть редактор').click();
   await edit('main.py', (await read('main.py')) + '\n# Личный черновик\n');
   const {csrf_token} = await readJson(page,'/api/session');
-  const otherEdit = await page.request.post(origin+base+'/files',{
-    headers:{'X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID()},
+  const otherEdit = await page.evaluate(async ({base,headers,data})=>(await fetch(base+'/files',{
+    method:'POST',headers,body:JSON.stringify(data)})).ok,{base,
+    headers:{'X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID(),'Content-Type':'application/json'},
     data:{version:(await readJson(page,base)).version, changes:{'main.py':(await read('main.py'))+'\n# Вторая вкладка\n'}},
   });
-  expect(otherEdit.ok()).toBe(true);
+  expect(otherEdit).toBe(true);
   await button('Сохранить файлы').click();
   await expect(page.locator('.hosted-ide [role=alert]')).toContainText('в другом окне');
   expect(await read('main.py')).toContain('# Вторая вкладка');
   await editor.press('Control+End');
   await expect(editor).toContainText('# Личный черновик');
   const viewer = await browser.newContext();
-  const login = await viewer.request.post(origin+'/api/session/login',{
+  const login = await viewer.request.post(loopback+'/api/session/login',{
     data:{username:'route-other',password:'bounded-browser-route-password'}});
   expect(login.ok()).toBe(true);
-  expect([403,404]).toContain((await viewer.request.get(origin+base+'/file?path=main.py')).status());
+  expect([403,404]).toContain((await viewer.request.get(loopback+base+'/file?path=main.py')).status());
   expect(errors).toEqual([]);
   console.log('S02. Проверены world.py и main.py, Git, 1800 Ян, доска, конфликт и права доступа.');
+  }
 } finally {
   await browser?.close();
   if (server.exitCode===null) { server.kill(); await new Promise(resolve=>server.once('exit',resolve)); }
-  await rm(output,{recursive:true,force:true});
+  if(directory)await unlink(output+"/server.json").catch(()=>{});
+  else await rm(output,{recursive:true,force:true});
 }

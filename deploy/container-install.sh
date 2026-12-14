@@ -43,13 +43,13 @@ if [[ ${1:-} == --finalize-soap ]]; then
         echo 'Сначала выполните bash deploy/container-install.sh.' >&2
         exit 2
     fi
-    exec "$APS_INSTALLED_PYTHON" -I "$APS_REPOSITORY/deploy/container_install.py" --finalize-soap
+    exec "$APS_INSTALLED_PYTHON" -I "$APS_REPOSITORY/deploy/container/container_install.py" --finalize-soap
 fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends python3 python3-venv build-essential \
-    git openssh-client pkg-config libjsoncpp-dev ca-certificates fonts-dejavu-core
+    git libseccomp2 pkg-config libjsoncpp-dev ca-certificates fonts-dejavu-core
 python3 -m venv "$APS_CONTAINER_STATE/bootstrap"
 "$APS_CONTAINER_STATE/bootstrap/bin/python" -m pip install \
     -r "$APS_REPOSITORY/external/dependency_manifests/container-bootstrap.lock"
-exec "$APS_CONTAINER_STATE/bootstrap/bin/python" "$APS_REPOSITORY/deploy/container_install.py" "$@"
+exec "$APS_CONTAINER_STATE/bootstrap/bin/python" "$APS_REPOSITORY/deploy/container/container_install.py" "$@"

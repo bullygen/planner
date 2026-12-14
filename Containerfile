@@ -1,6 +1,5 @@
 # Этапы builder/runtime закреплены одним OCI digest. Сеть нужна только builder.
 ARG PYTHON_IMAGE=docker.io/library/python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c
-ARG APS_WORKSPACE_BASE=app-runtime
 FROM ${PYTHON_IMAGE} AS builder
 ARG BUILD_JOBS=2
 ARG APS_BUILD_GIT_COMMIT
@@ -40,9 +39,6 @@ RUN mkdir -p /opt/wheels && cp build/wheels/*.whl /opt/wheels/ \
 ENV MISSION_PLANNER_DATA=/data MPLCONFIGDIR=/tmp/matplotlib
 ENTRYPOINT ["python"]
 
-FROM builder AS workspace-builder
-RUN python scripts/app/build_workspace_image.py --output /opt/aps/workspace-payload
-
 FROM builder AS science-builder
 RUN python scripts/planner/dependencies.py sync --with-science \
     && python scripts/planner/dependencies.py ariadna-wheel \
@@ -62,7 +58,7 @@ RUN test -r /data/projects/model-inputs/models/soap/Files/de440.bsp \
 FROM ${PYTHON_IMAGE} AS app-runtime
 ENV DEBIAN_FRONTEND=noninteractive PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 libgomp1 libjsoncpp25 fonts-dejavu-core ca-certificates git \
+    libstdc++6 libgomp1 libseccomp2 libjsoncpp25 fonts-dejavu-core ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 planner \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /data planner
@@ -97,10 +93,5 @@ FROM science-runtime AS native-science-runtime
 COPY --from=native-builder /opt/aps/external/spacecraft/soap_runtime /opt/aps/external/spacecraft/soap_runtime
 RUN python -I -c "from tempfile import TemporaryDirectory; from soap_adapter import SoapAdapter; t=TemporaryDirectory(); s=SoapAdapter(root='/opt/aps/external/spacecraft/soap_runtime',data_root=t.name).status(); assert s['runtime']['ok'] and s['active']['certified']"
 
-FROM ${APS_WORKSPACE_BASE} AS workspace
-COPY --from=workspace-builder /opt/aps/workspace-payload /opt/aps/ide
-WORKDIR /workspace
-ENTRYPOINT ["/opt/aps/ide/code-server/bin/code-server"]
-CMD ["--auth", "none", "--socket", "/run/aps-ide/ide.sock", "--socket-mode", "0600", "--disable-telemetry", "--disable-update-check", "--user-data-dir", "/workspace/.aps/ide", "--extensions-dir", "/opt/aps/ide/extensions", "/workspace"]
-
 FROM app-runtime AS runtime
+ENV APS_SCRIPT_EXECUTOR=sandbox

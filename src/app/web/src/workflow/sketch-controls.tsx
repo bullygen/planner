@@ -25,7 +25,8 @@ export default function SketchControls({project,branch,graph,sketch,apply}:
           throw Error('В IDE уже есть эскиз. Сначала верните его на доску, чтобы сохранить правки.');
         const result=await request<{version:number}>(url,{version:box.version,revision:branch.revision,...sketch},requestId());
         sessionStorage.setItem(key,JSON.stringify({id:box.id,version:result.version,drawing:JSON.stringify(sketch)}));
-        notify('Эскиз передан. Откройте в code-server папку sketch и сохраните изменённый файл командой APS.');
+        window.dispatchEvent(new CustomEvent('aps-sketch',{detail:box.id}));
+        notify('Эскиз передан. Откройте в IDE папку sketch и сохраните изменённый файл кнопкой «Сохранить файлы».');
       }else{
         if(!box.files['sketch/board.json'])throw Error('Сначала передайте эскиз с доски.');
         if(lease?.drawing && sketch && JSON.stringify(sketch)!==lease.drawing)

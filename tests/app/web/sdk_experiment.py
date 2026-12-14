@@ -1,4 +1,4 @@
-"""Continue a real hosted-IDE edit with the public installed Python client."""
+"""Continue a real browser IDE edit with the public installed Python client."""
 
 import argparse
 from copy import deepcopy
@@ -175,7 +175,7 @@ def main():
     args = parser.parse_args()
     output = args.directory.resolve()
     original = load(output / 'report.json')
-    with api_session(output, '--resume-hosted', '--script-environment') as (url, session):
+    with api_session(output, '--resume', '--script-environment') as (url, session):
         with credential(session, original['project_id'], ['read', 'edit', 'run']) as token:
             with RemotePlanner(url, project_id=original['project_id'], token=token, allow_insecure=True) as remote:
                 ws = remote.open_workspace('work', remote.revision('work')['revision'])

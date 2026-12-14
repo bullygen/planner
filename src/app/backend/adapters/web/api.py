@@ -17,7 +17,7 @@ from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from aps_app.adapters.web.hosts import AllowedHostMiddleware, WorkspaceOrigins, server_hosts
+from aps_app.adapters.web.hosts import AllowedHostMiddleware, server_hosts
 from aps_app.adapters.auth import monitor
 from aps_app.adapters.auth.auth import server_auth
 from aps_app.jobs.job_manager import JobManager
@@ -96,7 +96,7 @@ def check_server_input_paths(value, *, allowed_files=(), file_keys=()):
 
 
 def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, auth_store=None, plugins=None,
-               authentication_mode=None, workspace_runtime=None):
+               authentication_mode=None):
     """Настройки принадлежат серверу; проект не ослабляет HTTPS, роли или path guards."""
     data_root = Path(data_root) if data_root is not None else default_root()
     insecure = os.environ.get("ALLOW_INSECURE_LAN", "false").lower() == "true" if allow_insecure_lan is None else allow_insecure_lan
@@ -171,8 +171,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             if not same_origin:
                 return JSONResponse({"code": "0848_ORIGIN_FORBIDDEN", "message": "Недопустимый origin"}, status_code=403)
         response = await call_next(request)
-        gateway = getattr(app.state, 'workspace_gateway', None)
-        ide_origin = ' ' + gateway.registry.csp_origin if gateway is not None else ''
+
         nonce = getattr(request.state, 'editor_style_nonce', None)
         editor_styles = f" 'nonce-{nonce}'" if nonce else ""
         immutable_asset = response.status_code in (200, 304) and re.fullmatch(
@@ -180,7 +179,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                                  "Referrer-Policy": "same-origin",
                                  "Cache-Control": "private, max-age=31536000, immutable" if immutable_asset else "no-store",
-                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'" + editor_styles + "; img-src 'self' blob:; connect-src 'self'" + ide_origin + "; frame-src 'self'" + ide_origin + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                                 "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'" + editor_styles + "; img-src 'self' blob:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
         return response
 
     def authorize(request, role="viewer", *, mutation=False, capability=None):
@@ -221,15 +220,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     from aps_app.workspaces.http import install_routes as install_workspace_routes
     install_workspace_routes(app, project_service, authorize, json_body,
         partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
-    if workspace_runtime is None and os.environ.get('APS_WORKSPACE_GATEWAY_CONFIG'):
-        from aps_app.workspaces.runtime import WorkspaceRuntimeRegistry
-        workspace_runtime = WorkspaceRuntimeRegistry.from_file(os.environ['APS_WORKSPACE_GATEWAY_CONFIG'])
-    app.state.workspace_gateway = None
-    if workspace_runtime is not None:
-        from aps_app.workspaces.gateway import WorkspaceGateway
-        app.state.workspace_gateway = WorkspaceGateway(app.state.workspaces, auth, workspace_runtime)
-        if workspace_runtime.shared_listener:
-            hosts = [*hosts, urlsplit(workspace_runtime.parent_origin).hostname]
     from aps_app.docs_sync.http import install_routes as install_document_routes
     install_document_routes(app, project_service, authorize, json_body)
     from aps_app.projects.catalogue.http import install_routes as install_catalogue_routes
@@ -728,8 +718,5 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     @app.get("/")
     def index():
         return RedirectResponse('/workbench/', status_code=307)
-    # APS and the local IDE share a listener with separate browser origins.
     app.add_middleware(AllowedHostMiddleware, allowed_hosts=hosts)
-    if workspace_runtime is not None and workspace_runtime.shared_listener:
-        app.add_middleware(WorkspaceOrigins, gateway=app.state.workspace_gateway)
     return app

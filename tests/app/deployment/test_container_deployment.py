@@ -21,7 +21,7 @@ import pytest
 
 
 def load(name):
-    path = Path(__file__).resolve().parents[3] / 'deploy' / (name + '.py')
+    path = Path(__file__).resolve().parents[3] / 'deploy/container' / (name + '.py')
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -359,7 +359,7 @@ def test_all_roles_use_same_installed_python_data_and_no_proxy_trust(tmp_path, m
     assert env['MISSION_PLANNER_AUTH_MODE'] == 'password'
     assert env['ALLOW_INSECURE_LAN'] == 'true' and env[service.MARKER] == 'test-id'
     assert 'MISSION_PLANNER_RESOURCE_CAPS' not in env
-    assert env['MISSION_PLANNER_SOAP_ROOT'] == str(Path(service.__file__).resolve().parents[1] / 'external/spacecraft/soap_runtime')
+    assert env['MISSION_PLANNER_SOAP_ROOT'] == str(Path(service.__file__).resolve().parents[2] / 'external/spacecraft/soap_runtime')
     commands = service.role_commands('/fixed/venv/bin/python', tmp_path, '0.0.0.0', 8080)
     assert commands['web'][-2:] == ['--proxy-trusted-ips', '']
     assert commands['web'][commands['web'].index('--port') + 1] == '8080'
@@ -397,7 +397,9 @@ def test_term_stops_owned_roles_and_keeps_neighbour(tmp_path, monkeypatch, proce
                           public_host='193.232.4.137', public_port=8080, shutdown_timeout=.2)
         assert neighbour.poll() is None
         assert not service.marked_processes(env[service.MARKER])
-        assert 'http://193.232.4.137:8080' in capsys.readouterr().out
+        output = capsys.readouterr().out
+        assert 'http://193.232.4.137:8080' in output
+        assert 'publish-port.sh' not in output
     finally:
         for timer in timers:
             timer.join()
@@ -451,19 +453,40 @@ def test_scripts_parse_and_help_without_installing_or_starting():
     assert '--with-science' in result.stdout
 
 
-def test_container_uses_its_docker_ide_config_unless_operator_set_another(tmp_path, monkeypatch):
-    monkeypatch.delenv('APS_WORKSPACE_GATEWAY_CONFIG', raising=False)
+@pytest.mark.parametrize("folder", [None, "ide-docker", "ide-podman", "environment"])
+def test_container_ide_uses_only_aps_session(tmp_path, monkeypatch, folder):
+    monkeypatch.delenv("APS_WORKSPACE_GATEWAY_CONFIG", raising=False)
+    monkeypatch.delenv("APS_SCRIPT_EXECUTOR", raising=False)
+    if folder == "environment":
+        monkeypatch.setenv("APS_WORKSPACE_GATEWAY_CONFIG", "/configured/gateway.json")
+    elif folder:
+        config = tmp_path / folder / "gateway.json"
+        config.parent.mkdir()
+        config.touch()
+    env = service.service_environment(tmp_path, "127.0.0.1", "marker", state=tmp_path)
+    assert "APS_WORKSPACE_GATEWAY_CONFIG" not in env
+    assert env["APS_SCRIPT_EXECUTOR"] == "sandbox"
 
-    def environment():
-        return service.service_environment(tmp_path, '127.0.0.1', 'marker', state=tmp_path)
 
-    assert 'APS_WORKSPACE_GATEWAY_CONFIG' not in environment()
-    config = tmp_path / 'ide-docker/gateway.json'
-    config.parent.mkdir()
-    config.touch()
-    assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == str(config)
-    monkeypatch.setenv('APS_WORKSPACE_GATEWAY_CONFIG', '/configured/gateway.json')
-    assert environment()['APS_WORKSPACE_GATEWAY_CONFIG'] == '/configured/gateway.json'
+def test_engines_use_same_container_and_full_install(tmp_path):
+    root = Path(__file__).resolve().parents[3]
+    git = tmp_path / "git"
+    git.write_text('#!/bin/bash\n[[ "$*" == *"bundle create - refs/heads/main" ]] && echo fixture\n')
+    git.chmod(0o755)
+    calls = []
+    for engine in ("docker", "podman"):
+        fake = tmp_path / engine
+        fake.write_text('#!/bin/bash\necho "$*" >> "$TRACE"\nif [[ "$*" == *"exec -i"* ]]; then cat >/dev/null; fi\n')
+        fake.chmod(0o755)
+        trace = tmp_path / (engine + ".log")
+        env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", TRACE=str(trace))
+        subprocess.run(["bash", root / "deploy/host/container.sh", engine, "create"], cwd=tmp_path, env=env, check=True)
+        calls.append([s.removeprefix("--context default ") for s in trace.read_text().splitlines()])
+    assert calls[0] == calls[1]
+    create, = [s for s in calls[0] if s.startswith("run ")]
+    assert "aps-install:/opt/aps" in create and "aps-data:/opt/aps/build/aps" in create
+    assert "127.0.0.1:8080:8080" in create and "docker.io/library/ubuntu:24.04" in create
+    assert calls[0][-1].endswith("bash deploy/container-install.sh")
 
 
 def test_ppwms_default_prepares_verified_inputs_and_certifies_runtime(fake_build, monkeypatch):
@@ -483,8 +506,8 @@ def test_ppwms_default_prepares_verified_inputs_and_certifies_runtime(fake_build
     receipt = json.loads((state / 'active/installation.json').read_text())
     assert receipt['science'] and receipt['soap_status']['active']['certified']
     args = [cmd for cmd, _ in calls]
-    inputs = next(i for i, cmd in enumerate(args) if 'deploy/container_inputs.py' in cmd)
-    assert args[inputs][1:] == ['-I', 'deploy/container_inputs.py', str(data)]
+    inputs = next(i for i, cmd in enumerate(args) if 'deploy/container/container_inputs.py' in cmd)
+    assert args[inputs][1:] == ['-I', 'deploy/container/container_inputs.py', str(data)]
     assert next(i for i, cmd in enumerate(args) if 'ariadna-wheel' in cmd) < inputs
     assert inputs < next(i for i, cmd in enumerate(args) if 'soap' in cmd)
 
@@ -495,7 +518,7 @@ def test_failed_science_inputs_leave_existing_install_and_database_intact(fake_b
     data.mkdir()
     database = data / 'saved-project'
     database.write_text('keep')
-    failures.append('deploy/container_inputs.py')
+    failures.append('deploy/container/container_inputs.py')
     with pytest.raises(RuntimeError, match='injected'):
         installer.install(state, data, science=True)
     assert (state / 'active').resolve() == old
@@ -554,3 +577,17 @@ def test_missing_model_input_reports_destination_and_keeps_old_files(tmp_path, m
     with pytest.raises(RuntimeError, match=r'de440.bsp.*no network'):
         inputs.ensure(target, {'size_bytes': 3}, tmp_path)
     assert not list(tmp_path.iterdir())
+
+
+def test_docker_and_podman_share_image_context():
+    root = Path(__file__).resolve().parents[3]
+    ignore = (root / '.dockerignore').read_text()
+    assert {'.git', 'build', 'data', '**/node_modules'} <= set(ignore.splitlines())
+    override = root / '.containerignore'
+    assert not override.exists() or override.read_text() == ignore
+    runtime = (root / 'Containerfile').read_text()
+    science, connected = runtime.split("FROM app-runtime AS runtime")
+    assert 'libseccomp2' in science
+    assert 'APS_SCRIPT_EXECUTOR=sandbox' not in science
+    assert 'APS_SCRIPT_EXECUTOR=sandbox' in connected
+    assert 'code-server' not in runtime and 'AS workspace' not in runtime

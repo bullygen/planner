@@ -1,4 +1,4 @@
-"""Validate an explicitly shared code-server range in a saved UTF-8 workspace file."""
+"""Validate an explicitly shared editor range in a saved UTF-8 workspace file."""
 
 import re
 from planner.errors import PlannerError

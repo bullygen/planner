@@ -111,6 +111,10 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     directory = store.project_path(current["project_id"]) / "runs" / current["id"]
     request = jobs.read_request(current, control=keeper.check)
     from aps_app.jobs.execution.receipt import admit_requirements, publish_receipt, require_executor
+    requirements = request.get('execution_requirements', {})
+    sandbox = requirements.get('executor') == 'sandbox'
+    if sandbox and executor == 'connected':
+        executor = 'offline-process'
     require_executor(request, executor)
     from aps_app.jobs.execution.publication import reconcile_completion, require_retry_safe
     if reconcile_completion(store, jobs, current, request=request):
@@ -120,7 +124,6 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
     require_retry_safe(directory)
     kind = current['execution_kind']
     limits = resolve_limits(current["attributes"].get("compute_budget"), data_root=store.root, kind=kind, snapshot=True)
-    requirements = request.get('execution_requirements', {})
     admit_requirements(requirements, limits)
     allocation = current.get('resource_allocation')
     if allocation is not None and (allocation['released_at'] is not None or
@@ -210,6 +213,9 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
         if executor == 'offline-process':
             from aps_app.jobs.offline_process import copy_evidence
             copy_evidence(work, directory)
+            if sandbox and work.is_dir():
+                from aps_app.scripts.collection import copy_logs
+                copy_logs(work, directory)
             if not forced and (work / 'output.json').exists():
                 from aps_app.jobs.offline.output_collector import collect_bundle
                 collect_bundle(store, jobs, current, inputs, work, executor_stopped=True, release_inputs=True)

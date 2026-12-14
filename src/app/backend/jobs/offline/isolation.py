@@ -50,8 +50,12 @@ def executor_kind():
 
 
 @contextmanager
-def job_scope(request, work_root):
-    token = _job.set({'request': request, 'work_root': Path(work_root).resolve(), 'container': _container.get()})
+def job_scope(request, work_root, *, input_root=None):
+    container = _container.get()
+    sandbox = (not container and request.get('execution_requirements', {}).get('executor') == 'sandbox'
+               and os.environ.get('APS_SCRIPT_EXECUTOR') == 'sandbox')
+    token = _job.set({'request': request, 'work_root': Path(work_root).resolve(), 'sandbox': sandbox,
+                      'input_root': input_root if sandbox else container and container['input_root']})
     try:
         yield
     finally:
@@ -60,6 +64,6 @@ def job_scope(request, work_root):
 
 def script_context():
     current = _job.get()
-    if not current or not current['container'] or current['request']['operation'] != 'run_script':
-        raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'RunScript требует отдельный подтверждённый контейнерный job')
+    if not current or not current['input_root'] or current['request']['operation'] != 'run_script':
+        raise PlannerError('SCRIPT_ISOLATION_REQUIRED', 'Для пользовательской программы нужен изолированный исполнитель')
     return current

@@ -24,7 +24,6 @@ def main():
     parser.add_argument('--script-environment', action='store_true')
     parser.add_argument('--docker-image', help='Publish the installed environment for a separate local Docker script worker')
     parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
-    parser.add_argument('--resume-hosted', action='store_true', help='Reopen the completed code-server/worker fixture')
     parser.add_argument('--ready-file', type=Path, help='Write this invocation’s loopback URL to a private file')
     parser.add_argument('--resume', action='store_true', help='Resume this fixture database without changing accounts, environments or policy')
     args = parser.parse_args()
@@ -37,15 +36,10 @@ def main():
         if not (args.output / 'chat-answered.json').is_file():
             raise RuntimeError('No persisted browser chat to restore')
         args.resume = True
-    if args.resume_hosted:
-        report = json.loads((args.output / 'report.json').read_text())
-        if report.get('status') != 'PASS' or not report.get('queue_survived_editor'):
-            raise RuntimeError('Resume requires a completed hosted-IDE job')
-        args.resume = True
     if args.resume and not (args.output / 'data/system/jobs.sqlite').is_file():
         raise RuntimeError('Resume requires the existing fixture database')
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output / 'data/system/jobs.sqlite').absolute())))
-    app = create_app(args.output / 'data', allow_insecure_lan=True, allowed_hosts=['127.0.0.1'], authentication_mode='password')
+    app = create_app(args.output / 'data', allow_insecure_lan=True, allowed_hosts=['127.0.0.1','192.0.2.1'], authentication_mode='password')
     if args.paired_submit:
         pair = asyncio.Barrier(2)
         arrived = 0
@@ -71,7 +65,7 @@ def main():
         EnvironmentStore(app.state.jobs.queue.database).publish('docker-local' if args.docker_image else 'browser-script', manifest)
         app.state.jobs.queue.resources.configure_pool('scripts', executor='docker' if args.docker_image else 'podman',
             capacity={'cpu_count': 1, 'rss_bytes': (1024 if args.docker_image else 512) * 1024**2, 'max_jobs': 1})
-        if not args.no_worker or args.resume_hosted:
+        if not args.no_worker:
             app.state.jobs.queue.resources.configure_pool('browser-process', executor='process',
                 capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
         (args.output / 'script-environment.json').write_text(json.dumps(manifest))

@@ -4,6 +4,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {goToPython} from './edit-sketch.mjs';
 import {readJson} from './browser-read.mjs';
 export async function checkScenarioIDE(root='http://127.0.0.1:8080',scenario='S02',route='editor',local=null){
 const evidence=scenario==='S01' && process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
@@ -12,15 +13,15 @@ if(!['editor','board','publish-field','edge','board-edge','reference','shared','
 const timings={};
 const started=()=>performance.now(), elapsed=start=>Math.round(performance.now()-start);
 const soon={timeout:8000,intervals:[40]};
-if(local && new URL(root).hostname!=='aps.localhost')throw Error('Локальный проверочный сервер использует aps.localhost');
-const browser=await chromium.launch({args:['--disable-dev-shm-usage','--host-resolver-rules=MAP *.localhost 127.0.0.1']});
-const ctx=await browser.newContext({viewport:{width:1600,height:1000},ignoreHTTPSErrors:!!local,
+if(local && !['127.0.0.1','localhost','aps.localhost'].includes(new URL(root).hostname))throw Error('Нужен локальный проверочный сервер');
+const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
+const ctx=await browser.newContext({viewport:{width:1600,height:1000},
   storageState:evidence?join(evidence,'S01-session.json'):undefined});
 const board=await ctx.newPage(), editor=await ctx.newPage();
 const btn=(page,name)=>page.getByRole('button',{name,exact:true});
 const events=await ctx.newCDPSession(board);
 await events.send('Network.enable');
-let lease,diagnose;
+let diagnose;
 try {
   await board.goto(root+'/workbench/');
   let saved;
@@ -50,64 +51,37 @@ try {
   expect(branch.active_workflow).toBe(saved.graph);
   await editor.goto(root+'/workbench/');await editor.getByLabel('Рабочая ветвь').fill(saved.branch_id);
   await btn(editor.locator('[data-project-id="'+saved.project_id+'"]'),'Открыть рабочую ветвь').click();
-  let openCount=0;
-  editor.on('request',r=>{if(r.method()==='POST'&&new URL(r.url()).pathname.endsWith('/open'))openCount++;});
-  await expect(btn(editor,'IDE')).toBeVisible();
-  expect(openCount).toBe(0);
   const creatingWorkspace=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/workspaces'));
-  const opening=editor.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/open'));
   await btn(editor,'IDE').click();
-  const [createdWorkspace,response]=await Promise.all([creatingWorkspace,opening]);
+  const response=await creatingWorkspace;
   if(!response.ok())throw Error('Не удалось открыть рабочую область: '+response.status());
-  const opened=await response.json();
-  const workspace=await createdWorkspace.json();
+  const workspace=await response.json();
   const wsPath='/api/v1/projects/'+saved.project_id+'/workspaces/'+workspace.id;
-  lease={url:wsPath+'/stop',generation:opened.generation};
-  const frame=editor.frameLocator('iframe[title="code-server проекта"]');
-  expect(openCount).toBe(1);
+  const ide=editor.locator('.hosted-ide'), lines=ide.locator('.cm-content');
+  await expect(lines).toBeVisible(soon);
+  const asText=()=>lines.innerText().then(text=>text.replaceAll('\u00a0',' '));
   let editedFile,editedText,editedLine;
   diagnose=async()=>{
     const state=await readJson(editor,wsPath);
     const file=editedFile && await readJson(editor,wsPath+'/file',{path:editedFile});
-    const notes=await frame.locator('.notification-list-item-message').allTextContents();
+    const notes=await ide.locator('[role=status],[role=alert]').allTextContents();
     return {file:editedFile,serverHasEdit:typeof editedText==='string'?file?.text===editedText:undefined,workspaceAdvanced:state.version>workspace.version,
       branchAdvanced:state.base_revision!==saved.revision,actualLine:file?.text.split('\n')[editedLine]?.trim().slice(0,160),notices:notes.map(v=>v.slice(0,350))};
   };
-  await expect(frame.locator('.monaco-workbench')).toBeVisible({timeout:26000});
-  const trust=frame.getByRole('button',{name:/Yes, I trust the authors/});
-  if(await trust.isVisible())await trust.click();
-  await expect(frame.locator('.statusbar')).toContainText(/Restricted Mode|APS:/,{timeout:18000});
-  const restricted=frame.getByRole('button',{name:/Restricted Mode:/});
-  if(await restricted.isVisible()){await restricted.click();await frame.getByRole('button',{name:'Trust',exact:true}).click();await editor.keyboard.press('Escape');}
-  await expect(frame.locator('.statusbar')).toContainText('APS: '+saved.branch_id,{timeout:local?32000:20000});
-  async function file(name){
-    await frame.locator('.monaco-workbench').click({position:{x:500,y:100}});
-    await editor.keyboard.press('Control+p');
-    await frame.locator('.quick-input-widget .input').fill(name);
-    await frame.locator('.quick-input-widget').getByRole('option',{name:new RegExp('^'+name.replace('.','\\.')+', file results')}).click();
-    await expect(frame.locator('.tabs-container .tab.active .label-name')).toHaveText(name);
-  }
   async function position(name,before,oldValue=before){
     const original=(await readJson(editor,wsPath+'/file',{path:name})).text;
     if(original.split(before).length!==2)throw Error('Ожидался один редактируемый участок в '+name);
     editedFile=name;
     const prefix=original.slice(0,original.indexOf(before)+before.indexOf(oldValue)).split('\n');
     editedLine=prefix.length-1;
-    const line=prefix.length, column=Array.from(prefix.at(-1)).length+1;
-    await file(name);
-    await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
-    await frame.locator('.monaco-editor .overflow-guard:visible').first().click({position:{x:160,y:30}});
-    await editor.keyboard.press('Control+g');
-    await frame.locator('.quick-input-widget .input').fill(':'+line+':'+column);
-    await editor.keyboard.press('Enter');
-    await expect(frame.locator('.quick-input-widget')).not.toBeVisible();
+    await goToPython(editor,name,prefix.length,prefix.at(-1).length);
+    await expect.poll(asText,soon).toContain(before);
     return original;
   }
   if(evidence){
     const call="world.input_file('"+saved.selected+"')";
     await position('world.py',call);
-    await expect(frame.locator('.view-line').filter({hasText:call})).toBeVisible();
-    console.log(JSON.stringify({scenario,file:'world.py',selected:saved.selected,editor:'Monaco'}));
+    console.log(JSON.stringify({scenario,file:'world.py',selected:saved.selected,editor:'CodeMirror'}));
     return;
   }
   async function edit(name,before,after,oldValue=before,newValue=after){
@@ -118,13 +92,6 @@ try {
     await editor.keyboard.up('Shift');
     await editor.keyboard.insertText(newValue);
     return started();
-  }
-  async function command(name,search=name){
-    await expect(frame.locator('.statusbar')).not.toContainText('команда…');
-    await editor.keyboard.press('F1');await frame.locator('.quick-input-widget .input').fill('>'+search);
-    const selectedAt=performance.now();
-    await frame.locator('.quick-input-widget').getByText(name,{exact:true}).click();
-    return selectedAt;
   }
   const accepted=branch.revision;
   const source=(path)=>readJson(editor,wsPath+'/file',{path}).then(entry=>entry.text);
@@ -157,26 +124,15 @@ try {
     expect((await readJson(board,base)).revision).toBe(accepted);
     expect((await state()).head_commit).toBe(privateHead);
   }
-  const lines=frame.locator('.monaco-editor .view-lines:visible');
-  async function asText(){
-    return await lines.first().evaluate(view=>{
-      const visible=[view.innerText];
-      for(const token of view.querySelectorAll('span[class]')){
-        if(!token.getClientRects().length)continue;
-        for(const side of ['::before','::after']){
-          const css=getComputedStyle(token,side);
-          if(css.display==='none' || css.visibility==='hidden' || css.opacity==='0')continue;
-          if(css.content.startsWith('"'))visible.push(css.content.slice(1,-1));
-        }
-      }
-      return visible.join('\n').replaceAll('\u00a0',' ');
-    });
-  }
   async function capturePreview(suffix=''){
     const directory=process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY;
     if(!directory)return;
     await mkdir(directory,{recursive:true});
-    await frame.locator('.monaco-workbench').screenshot({path:join(directory,scenario+'-'+route+suffix+'.png')});
+    await ide.screenshot({path:join(directory,scenario+'-'+route+suffix+'.png')});
+  }
+  async function visitProposal(){
+    await expect(btn(ide,'Принять с доски')).toBeEnabled(soon);
+    await goToPython(editor,editedFile,editedLine+1);
   }
   async function reverseField(){
     await position('world.py','1000.0 * u.Jy');
@@ -185,10 +141,9 @@ try {
     const field=board.locator('#edge-palette').getByLabel('SEFD (Jy)',{exact:true});
     await field.fill('1650');
     const from=started();
+    await visitProposal();
     await expect.poll(asText,soon).toMatch(/1650(?:\.0)? ?\* ?u\.Jy/);
-    timings.boardFieldToMonacoMs=elapsed(from);
-    const displayedAsText=/1650(?:\.0)? ?\* ?u\.Jy/.test((await lines.first().innerText()).replaceAll('\u00a0',' '));
-    timings.display=displayedAsText?'source':'inline';
+    timings.boardFieldToEditorMs=elapsed(from);
     await capturePreview();
     await checkUnpublished();expect(await source('world.py')).toBe(original);
     if(route==='publish-field'){
@@ -215,7 +170,10 @@ try {
       expect(sefdOf(acceptedBindings.world)).toBe(1650);
       expect(sefdOf(bindings.world)).toBe(1000);
       await expect.poll(()=>source('world.py'),{timeout:17000}).toMatch(/1650(?:\.0)? ?\* ?u\.Jy/);
-      await expect.poll(async()=>(await lines.first().innerText()).replaceAll('\u00a0',' '),soon).toMatch(/1650(?:\.0)? ?\* ?u\.Jy/);
+      await expect(ide.locator('.editor-merge')).toHaveCount(0,soon);
+      await expect(ide.locator('.editor-proposal')).toHaveCount(0,soon);
+      await goToPython(editor,'world.py',editedLine+1);
+      await expect.poll(asText,soon).toMatch(/1650(?:\.0)? ?\* ?u\.Jy/);
       timings.boardPublishToSavedFileMs=elapsed(acceptedAt);
       await capturePreview('-accepted');
       const sourceDirectory=process.env.APS_PREVIEW_LOCAL_INPUT_DIRECTORY||process.env.APS_PREVIEW_QUEUE_DIRECTORY;
@@ -244,17 +202,19 @@ try {
       return;
     }
     // An independent edit in that document must survive the next board change.
+    await btn(ide,'Принять с доски').click();
+    await goToPython(editor,'world.py',editedLine+1);
     await editor.keyboard.press('End');
     await editor.keyboard.insertText(' # локальная заметка о шуме');
     await field.fill('1700');
-    await expect(frame.getByText('Сравнить',{exact:true}).first()).toBeVisible({timeout:8000});
+    await expect(btn(ide,'Принять с доски')).toBeDisabled(soon);
     await expect.poll(asText,soon).toContain('локальная заметка о шуме');
     expect(await asText()).not.toMatch(/1700(?:\.0)? ?\* ?u\.Jy/);
     await expect(field).toHaveValue('1700');
     const mine=btn(board,'Моя доска'), preview=btn(board,'Предпросмотр из IDE');
     await expect(mine).toHaveAttribute('aria-pressed','true',soon);
     await preview.click();
-    await selectModel();await details();await scientificValue(displayedAsText?1650:1000);
+    await selectModel();await details();await scientificValue(1650);
     await mine.click();
     const objects=board.getByRole('tab',{name:'Объекты',exact:true});
     if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
@@ -286,13 +246,15 @@ try {
       if(await unknown.isVisible())await unknown.click();
       const from=started();
       await expect(edge(schedule,execute)).toHaveCount(1,soon);
+      await visitProposal();
       await expect.poll(asText,soon).toContain(newCall);
-      timings.boardConnectionToMonacoMs=elapsed(from);
+      timings.boardConnectionToEditorMs=elapsed(from);
       await capturePreview();
       await checkUnpublished();
       await btn(board,'Сохранить вычисления').click();
       await expect.poll(async()=>await source('main.py'),{timeout:17000}).toContain(newCall);
-      await expect.poll(async()=>(await lines.first().innerText()).replaceAll('\u00a0',' '),soon).toContain(newCall);
+      await goToPython(editor,'main.py',editedLine+1);
+      await expect.poll(asText,soon).toContain(newCall);
       await capturePreview('-accepted');
       expect((await readJson(board,base)).revision).not.toBe(accepted);
     }
@@ -316,7 +278,7 @@ try {
       await expect(exposure).toHaveValue('4');
       const entry="'name': 'point-0',";
       const extra="'exposure': 5000 * u.ms,";
-      charAt=await edit('world.py',entry,entry+'\n                '+extra,',',',\n'+extra);
+      charAt=await edit('world.py',entry,entry+'\n                '+extra,',',',\n                '+extra);
       await expect(exposure).toHaveValue('5',soon);rendered=started();
       await btn(goals,'Закрыть таблицу целей').click();
     }else if(scenario==='S02'){
@@ -350,13 +312,14 @@ try {
     timings.typedToPhysicalCardMs=Math.round(rendered-charAt);
     await checkUnpublished();
     expect(await source(editedFile)).not.toBe(editedText);
-    const saving=started();await editor.keyboard.press('Control+s');
-    await expect(frame.locator('.tabs-container .tab.active')).not.toHaveClass(/\bdirty\b/,soon);
-    timings.ctrlSToCleanBufferMs=elapsed(saving);
-    await checkUnpublished();
-    const privateAt=await command('APS: Сохранить файл на сервере');
+    const privateAt=started();
+    await expect(btn(ide,'Сохранить файлы')).toBeEnabled();
+    await editor.keyboard.press('Control+s');
     await expect.poll(()=>source(editedFile),{timeout:14000}).toBe(editedText);
     timings.privateGitSaveMs=elapsed(privateAt);
+    expect((await state()).head_commit).not.toBe(privateHead);
+    await btn(ide,'Проверить код').click();
+    await expect(ide.getByRole('status')).toContainText('Проверка пройдена',soon);
     expect((await readJson(board,base)).revision).toBe(accepted);
     let publishedEventAt;
     events.on('Network.eventSourceMessageReceived',event=>{
@@ -364,7 +327,8 @@ try {
       const change=JSON.parse(event.data);
       if(change.branch_id===saved.branch_id && change.payload.previous_graph===saved.graph)publishedEventAt??=performance.now();
     });
-    const appliedAt=await command(/^APS: Применить (?:вычисления|граф)$/,'APS: Применить');
+    const appliedAt=started();
+    await btn(ide,'Применить вычисления').click();
     await expect.poll(async()=>(await readJson(board,base)).revision,{timeout:local?15000:23000,intervals:[50]}).not.toBe(accepted);
     const changed=await readJson(board,base);
     expect(changed.active_workflow).toBe(saved.graph);
@@ -392,8 +356,9 @@ try {
       await expect(exposure).toHaveValue('5');
       await exposure.fill('6');
       const start=started();
+      await visitProposal();
       await expect.poll(asText,soon).toContain("'exposure': 6.0 * u.s");
-      timings.boardGoalToMonacoMs=elapsed(start);
+      timings.boardGoalToEditorMs=elapsed(start);
       expect((await readJson(board,base)).revision).toBe(changed.revision);
     }else if(scenario==='S02'){
       expect(Math.abs(physical.value-1800)).toBeLessThan(1e-9);
@@ -413,7 +378,7 @@ try {
       await surface.getByRole('combobox').selectOption('polygons/1');await expect(surface).toContainText('-1.025, 3.5, 0');
     }
     Object.assign(timings,{file:editedFile,acceptedValue:physical.value,
-      applyInCodeServerToOpenBoardMs:boardUpdateMs,...(publishedEventAt?{
+      applyInEditorToOpenBoardMs:boardUpdateMs,...(publishedEventAt?{
         commandToGraphEventMs:Math.round(publishedEventAt-appliedAt),graphEventToVisibleBoardMs:Math.round(visibleAt-publishedEventAt),
       }:{})});
   }
@@ -424,13 +389,7 @@ try {
 
   throw error;
 } finally {
-  try {
-    if(lease && !local)await editor.evaluate(async ({url,generation})=>{
-      const session=await (await fetch('/api/session')).json();
-      const stopped=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':session.csrf_token},body:JSON.stringify({generation})});
-      if(!stopped.ok)throw Error('Не удалось закрыть тестовый редактор: '+stopped.status);
-    },lease);
-  } finally {await browser.close();}
+  await browser.close();
 }
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href)await checkScenarioIDE(...process.argv.slice(2));

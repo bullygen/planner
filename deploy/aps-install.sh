@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec python3 -I "$root/install.py" "$@"
+exec python3 -I "$root/profiles/install.py" "$@"

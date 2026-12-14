@@ -8,7 +8,7 @@ const { gitBlob, installPreview, replacement } = require('./live-preview.cjs');
 
 function activate(context) {
   let client, state, validation, busy = false;
-  const bootstrap = require('node:process').env.APS_WORKSPACE_CONNECTION_FILE;
+
   const apiCa = require('node:process').env.APS_API_CA_FILE;
   let transport;
   const createClient = value => {
@@ -44,19 +44,6 @@ function activate(context) {
     status.text = (state ? 'APS: ' + readableName(state.branch_id,'Рабочая ветвь') : 'APS: подключить') + (busy ? ', команда…' : ''); };
   async function connected() {
     if (!folder()) throw new Error('Сначала откройте папку проекта.');
-    if (bootstrap) {
-      const value = await require('./bootstrap.cjs').loadBootstrap(bootstrap, folder().uri.fsPath);
-      if (!client || value.token !== client.value.token) {
-        const candidate = createClient(value);
-        if (client && candidate.base !== client.base) throw new Error('Сервер изменил идентичность рабочей области.');
-        const current = await candidate.read();
-        if (current.id !== value.workspace || current.project_id !== value.project) throw new Error('Не совпала рабочая область APS.');
-        await context.secrets.store(key(), JSON.stringify(candidate.value));
-        if (!client) state = current;
-        client = candidate;
-        setStatus();
-      }
-    }
     if (!client) {
       const saved = await context.secrets.get(key());
       if (!saved) throw new Error('Подключите APS с помощью scoped token.');
@@ -626,23 +613,7 @@ function activate(context) {
   });
   context.subscriptions.push(output, status);
   context.subscriptions.push({ dispose: () => transport?.dispose?.() });
-  if (bootstrap && folder()) {
-    busy = true; setStatus();
-    void (async () => {
-      try {
-        await connected();
-        output.appendLine('Подключена личная рабочая область APS.');
-      } catch (error) {
-        output.appendLine('Автоматическое подключение APS не подтверждено.');
-        const reason = error.cause?.code;
-        const known = new Set(['DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN',
-          'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ECONNREFUSED', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT']);
-        const message = error.message + (known.has(reason) ? ', ' + reason : '');
-        output.appendLine(message);
-        void vscode.window.showErrorMessage(readableName(message,'Ошибка APS'));
-      } finally { busy = false; setStatus(); }
-    })();
-  }
+
 }
 
 module.exports = { activate };

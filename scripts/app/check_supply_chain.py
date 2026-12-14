@@ -124,7 +124,7 @@ def main():
         "web": web,
         "packaged_notices": receipts,
         "artifacts": {str(p.relative_to(args.delivery)): fingerprint(p) for p in archives},
-        "ide_runtime": json.loads((ROOT / "src/app/ide_extension/runtime.json").read_bytes()),
+
         "ide_extensions": [{key: packaged[key] for key in ("publisher", "name", "version", "license")}],
     }
     if args.models_python:

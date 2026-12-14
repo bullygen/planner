@@ -1,7 +1,7 @@
 """Trusted local protocol launcher, using installed packages and the existing supervisor.
 
-This is not a sandbox. A rootless container launcher must enforce the server
-boundary before arbitrary user code can use the same input/output protocol.
+The offline planner is trusted. RunScript confines its separate Python child
+before giving it access to the project program.
 """
 
 import os
@@ -28,7 +28,8 @@ def prepare_process(store, jobs, job, directory, limits, requirements, marker, *
     attempt = directory / 'attempts' / str(job['fencing_token'])
     inputs, work = attempt / 'input', attempt / 'work'
     prepare_bundle(store, jobs, job, inputs, control=control)
-    environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'MISSION_PLANNER_SOAP_ROOT')
+    environment = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'MISSION_PLANNER_SOAP_ROOT',
+                                                   'APS_SCRIPT_EXECUTOR')
                    if key in os.environ}
     environment.update(MISSION_PLANNER_JOB_MARKER=marker,
         MISSION_PLANNER_EXPECTED_PACKAGE_ROOT=str(aps_app.PACKAGE_ROOT),

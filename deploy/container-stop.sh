@@ -24,4 +24,4 @@ if [[ ! -x "$python" ]]; then
     exit 1
 fi
 cd -- "$repo"
-exec "$python" -I deploy/container_update.py --stop
+exec "$python" -I deploy/container/container_update.py --stop

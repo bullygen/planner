@@ -35,7 +35,7 @@ class Workspaces(SourceMerges, PreparedInputs):
     def __init__(self, projects):
         self.projects, self.database = projects, projects.database
         self.root = projects.store.root / 'services' / 'workspaces'
-        self.runtime_registry = None
+
 
     def _access(self, connection, project, actor, workspace=None, *, capability='read', lock=False):
         _, access = self.projects._access(connection, project, actor, lock=lock)
@@ -65,19 +65,10 @@ class Workspaces(SourceMerges, PreparedInputs):
                                expected_version=expected, current_version=row['version'])
 
     def describe(self, row):
-        runtime = {'state': 'NOT_CONFIGURED', 'code': '1651_WORKSPACE_LAUNCHER_NOT_CONFIGURED'}
-        if self.runtime_registry is not None:
-            try:
-                endpoint = self.runtime_registry.resolve(row['id'])
-                if endpoint.project_id != row['project_id'] or endpoint.user_id != row['user_id']:
-                    raise PlannerError('WORKSPACE_RUNTIME_INVALID', 'Исполнитель не соответствует рабочей области')
-                runtime = endpoint.public()
-            except PlannerError as error:
-                runtime = {'state': 'NOT_READY', 'code': error.code}
         files = self.repository(row['project_id'], row['id']).files(row['head_commit'])
         empty_program = (row['version'] == 1 and set(files) == {'main.py'}
                          and self.repository(row['project_id'], row['id']).content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
-        return {**row, 'files': files, 'runtime': runtime, 'empty_program': empty_program, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
+        return {**row, 'files': files, 'empty_program': empty_program, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
 
     @staticmethod
     def _registered_files(connection, project, edits, repo=None, head=None):
@@ -603,6 +594,14 @@ class Workspaces(SourceMerges, PreparedInputs):
                 if report.media_type == 'application/json' and report.size_bytes <= 1024**2:
                     response['analysis_report'] = json.loads(self.projects.store.read_artifact(project, report))
         return response
+
+    def script_output(self, project, actor, workspace, job_id, name):
+        from aps_app.scripts.spec import RESULT, reference
+        output = self.job(project, actor, workspace, job_id, result=True).get('result') or {}
+        if output.get('format_id') != RESULT or name not in output['data']['outputs']:
+            raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Выберите опубликованный выход скрипта')
+        ref = reference(output['artifacts'][name])
+        return self.projects.store.artifact_path(project, ref), ref.media_type
 
     def script_inputs(self, project, actor, workspace, *, job_id=None, offset=0, limit=20):
         from aps_app.scripts.results import page

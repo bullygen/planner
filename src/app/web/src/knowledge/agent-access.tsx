@@ -19,7 +19,7 @@ export default function AgentAccess(props: PanelProps) {
   const [mode, setMode] = useState(compact ? 'ollama' : 'external');
   const { project, branch, space, selection } = props;
   const [copyStatus, setCopyStatus] = useState('');
-  const workspaceId = space === 'code' && selection?.view === 'code-server' && typeof selection.workspace_id === 'string'
+  const workspaceId = space === 'code' && selection?.view === 'editor' && typeof selection.workspace_id === 'string'
     ? selection.workspace_id : null;
   const ide = useQuery({ queryKey: ['agent-selection', project, workspaceId, branch.revision],
     enabled: !!workspaceId, refetchInterval: workspaceId ? 3000 : false,

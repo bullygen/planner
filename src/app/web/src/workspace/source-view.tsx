@@ -14,8 +14,8 @@ type Source = { source_text: string; source_hash: string; generated: boolean; re
   opaque_ranges: { start: number[]; end: number[] }[];
   source_map: Record<string, { start: number[]; end: number[]; source_hash: string }> };
 
-export default function SourceView({ project, branch, user, saving, hasSketch, selected, onSelect, onContext }:
-  { project: string; branch: Branch; user: string; saving: boolean; hasSketch: boolean; selected: string | null; onSelect: (node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
+export default function SourceView({ project, branch, user, saving, selected, onSelect, onContext }:
+  { project: string; branch: Branch; user: string; saving: boolean; selected: string | null; onSelect: (node: string) => void; onContext: (selection: Record<string, unknown>) => void }) {
   const graph = branch.active_workflow ?? '';
   const [node, setNode] = useState<string | null>(selected);
   const [ideWorkspace, setIdeWorkspace] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export default function SourceView({ project, branch, user, saving, hasSketch, s
   const source = useQuery({ queryKey: ['workflow-source', project, branch.branch_id, branch.revision, graph, branch.access.read_paths], enabled: !!graph && !saving,
     queryFn: () => request<Source>(branchUrl(project, branch.branch_id) + '/workflow?' + new URLSearchParams({ object_name: graph, revision: branch.revision })) });
   useEffect(() => {
-    if (ideWorkspace) onContext({ view: 'code-server', workspace_id: ideWorkspace });
+    if (ideWorkspace) onContext({ view: 'editor', workspace_id: ideWorkspace });
     else if (!saving && source.data) onContext({ view: 'published_source', graph, file: source.data.source_path ?? 'workflow.py',
       sha256: source.data.source_hash, node: node ?? undefined, range: node ? source.data.source_map[node] : undefined });
     else onContext({});
@@ -49,7 +49,8 @@ export default function SourceView({ project, branch, user, saving, hasSketch, s
       const pending = pendingRange.current;
       const reply = await request<{ selection: { file: string } }>(projectUrl(project) + '/workspaces/' + pending.workspace + '/selection', pending.body, pending.key);
       pendingRange.current = null;
-      setRangeStatus('Передан участок ' + reply.selection.file + '. В редакторе выполните «APS: Открыть переданное выделение».');
+      window.dispatchEvent(new CustomEvent('aps-selection',{detail:reply.selection}));
+      setRangeStatus('Выделен участок ' + reply.selection.file + '.');
     } catch (error) {
       if (error instanceof ApiError && error.status >= 400 && error.status < 500) pendingRange.current = null;
       setRangeStatus(String(error));
@@ -72,7 +73,7 @@ export default function SourceView({ project, branch, user, saving, hasSketch, s
   const waiting = saving && !ideVisible;
   return <>{waiting && <p role="status">Сохранение проекта…</p>}
   <section className="source-view" aria-busy={waiting} inert={waiting}>
-    <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} autoOpen={!saving && !hasSketch} onVisible={setIdeWorkspace} />
+    <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} autoOpen={!saving} onVisible={setIdeWorkspace} />
     <details className="source-fallback"><summary>Принятый код вычислений</summary>
     <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
       : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`

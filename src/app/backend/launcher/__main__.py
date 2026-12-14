@@ -24,11 +24,7 @@ def main():
     args = parser.parse_args()
     try:
         settings = bounded_json(args.policy, 1024**2)
-        if settings.get('format_id') == 'aps-workspace-launch-policy-1.0':
-            from aps_app.workspaces.launch import WorkspaceDriver, WorkspacePolicy
-            policy, driver = WorkspacePolicy(settings), WorkspaceDriver()
-        else:
-            policy, driver = LaunchPolicy(settings), PodmanDriver()
+        policy, driver = LaunchPolicy(settings), PodmanDriver()
         launcher = Launcher(policy, LaunchStore(args.state), driver, load_key(args.key_file))
         if args.listen is not None:
             from aps_app.launcher.protocol.socket_transport import listening

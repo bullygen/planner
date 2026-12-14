@@ -13,7 +13,7 @@ type Update = Partial<BoardProjection> & {status: 'ready'|'incomplete'|'clear'; 
 type Incoming = {view:BoardProjection|null; message:string};
 const empty:Incoming={view:null,message:''};
 
-async function read<T>(path:string,signal:AbortSignal):Promise<T|null> {
+export async function read<T>(path:string,signal:AbortSignal):Promise<T|null> {
   const response=await fetch(path,{credentials:'same-origin',headers:{Accept:'application/json'},signal});
   if(response.status===204)return null;
   const data=await response.json();
