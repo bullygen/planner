@@ -37,10 +37,14 @@ python3 scripts/local_check.py -- build/checks/planner/venv/bin/python -I script
 ```bash
 python3 scripts/local_check.py -- python3 scripts/planner/check_tutorials.py prepare \
   --directory "$APS_CHECK_DIR" --python "$APS_TEST_PYTHON" --icrf3 "$APS_ICRF3"
-python3 scripts/local_check.py --tutorial -- python3 scripts/planner/check_tutorials.py run \
-  --directory "$APS_CHECK_DIR" --index 0
+python3 scripts/planner/check_tutorials.py batch --directory "$APS_CHECK_DIR"
+python3 scripts/local_check.py -- python3 scripts/planner/check_tutorials.py report --directory "$APS_CHECK_DIR"
 ```
 
-Прочитайте аргументы и контрольные суммы в `plan.json`. Выполните остальные номера по порядку. Геометрия РСДБ использует результат синтеза изображения. Для S07 нужны траектории из S06.
+Команда `batch` запускает каждый урок отдельно через `scripts/local_check.py --tutorial`. Не запускайте саму команду `batch` внутри `local_check.py`. Для выборочной проверки добавьте по одному `--index` на каждый номер из `plan.json`. Нумерация начинается с нуля. Итоговый `report` проверяет весь список.
+
+Если оба адреса ALMA недоступны, команда один раз повторит тот же запрос. Первый отказ сохранится в `attempts`. Запасной алгоритм ALMA включается только по явному запросу.
+
+Если за 600 с S06 записал новые контрольные точки, но не завершился, команда продолжит расчёт в том же проекте. Всего доступно три попытки по 600 с. Для S07 нужен успешный результат S06 из указанного проекта. Для геометрии РСДБ нужен результат синтеза изображения. При выборочном запуске включите исходный урок, если его результата ещё нет.
 
 Подготовка берёт таблицы SOAP из `build/aps/projects/model-inputs/models`. Для другого каталога укажите `--model-inputs`. Увеличенный лимит `--tutorial` разрешён только при исполнении туториала.

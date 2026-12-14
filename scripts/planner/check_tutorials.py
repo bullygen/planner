@@ -2,15 +2,17 @@
 
 Preparation may reuse a command list, but never inherits its previous statuses,
 times or outputs. Each run produces new evidence under the chosen directory.
-Run each tutorial separately through local_check.py --tutorial.
+Batch invokes local_check.py --tutorial separately for each attempt.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -18,6 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = 'tutorials/scenarios/11_svlbi_image_example.py'
 GEOMETRY = 'tutorials/scenarios/08_svlbi_geometry.py'
+GRAPH = 'tutorials/scenarios/18_graph_schedule.py'
+DECISION = 'tutorials/scenarios/19_decision_transformer.py'
+ALMA = 'tutorials/astrometry/01_alma_flux_snapshot.py'
 INPUT_FLAGS = {'--ephemeris', '--eop', '--catalogue-file', '--orbit', '--benchmark-config',
                '--project-bundle', '--icrf3', '--intent', '--dataset'}
 COMMANDS = Path(__file__).with_name('tutorial_commands.json')
@@ -34,9 +39,89 @@ def input_files(row):
     return {str(Path(value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
 
 
+def learning_project(row, cwd):
+    """Project produced by S06 or explicitly requested as input by S07."""
+    opts = row['args']
+    if row['file'] == GRAPH:
+        root, name, default = '--data-root', '--project', 'graph-schedule'
+    elif row['file'] == DECISION and '--source-root' in opts:
+        root, name, default = '--source-root', '--source-project', 's06-graph-transformer'
+    else:
+        return None
+    project = opts[opts.index(name) + 1] if name in opts else default
+    return (cwd / opts[opts.index(root) + 1] / 'projects' / project).resolve()
+
+
+def success(work, index, row):
+    receipt = work / f'result-{index:03d}.json'
+    if not receipt.is_file():
+        return False
+    result = json.loads(receipt.read_bytes())
+    return (result['exit_code'] == 0 and not row['nominal_only']
+            and all(result.get(key) == value for key, value in row.items())
+            and checksum(ROOT / row['file']) == row['source_sha256'])
+
+
+def ready(work, rows, row, cwd):
+    if row['file'] != DECISION:
+        return True
+    source = learning_project(row, cwd)
+    return all(success(work, i, producer) for i, producer in enumerate(rows)
+               if producer['file'] == GRAPH and learning_project(producer, cwd) == source)
+
+
+def checkpoints(project):
+    # S06 writes immutable files for individual evaluations and weight snapshots.
+    return {p for p in (project / 'runs').glob('*/*/*') if p.suffix in {'.json', '.pt'} and p.is_file()}
+
+
+def batch(specification, work, indices):
+    rows = specification['tutorials']
+    cwd = work if specification.get('private_runtime') else ROOT
+    failed = False
+    for index in sorted(set(indices or range(len(rows)))):
+        row = rows[index]
+        receipt = work / f'result-{index:03d}.json'
+        if receipt.exists():
+            failed |= not success(work, index, row)
+            continue
+        if not ready(work, rows, row, cwd):
+            print(f"{row['file']}: требуется успешный результат S06", file=sys.stderr)
+            failed = True
+            continue
+        command = [sys.executable, ROOT / 'scripts/local_check.py', '--tutorial', '--',
+                   specification['python'], '-I', Path(__file__).resolve(), 'run',
+                   '--directory', work, '--index', str(index)]
+        for attempt in range(3):
+            if row['file'] == GRAPH:
+                project = learning_project(row, cwd)
+                before = checkpoints(project)
+            result = subprocess.run(command, cwd=ROOT, stderr=subprocess.PIPE, text=True)
+            print(result.stderr, file=sys.stderr, end='')
+            if result.returncode == 0:
+                failed |= not success(work, index, row)
+                break
+            if (row['file'] == GRAPH and attempt < 2 and not receipt.exists()
+                    and 'Finished with result: timeout' in result.stderr.splitlines()
+                    and checkpoints(project) - before):
+                print('Продолжаю S06 с сохранённой точки', file=sys.stderr)
+                continue
+            if (row['file'] == ALMA and attempt == 0 and receipt.is_file()
+                    and re.search(r'\b0044_ALMA_UNAVAILABLE\b', result.stderr)):
+                archive = work / 'attempts' / receipt.name
+                archive.parent.mkdir(exist_ok=True)
+                if not archive.exists() and json.loads(receipt.read_bytes())['exit_code'] != 0:
+                    receipt.rename(archive)
+                    print('Повторяю запрос ALMA', file=sys.stderr)
+                    continue
+            failed = True
+            break
+    return int(failed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('prepare', 'run', 'report'))
+    parser.add_argument('mode', choices=('prepare', 'run', 'batch', 'report'))
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--commands', type=Path, default=COMMANDS)
     parser.add_argument('--replace-root')
@@ -44,7 +129,7 @@ def main():
     parser.add_argument('--icrf3', type=Path, help='Local IERS ICRF3 S/X catalogue')
     parser.add_argument('--eop', type=Path, help='IERS C04 table matching the installed ARIADNA catalogues')
     parser.add_argument('--python', type=Path)
-    parser.add_argument('--index', type=int)
+    parser.add_argument('--index', type=int, action='append')
     args = parser.parse_args()
     work = args.directory.resolve()
     plan = work / 'plan.json'
@@ -141,8 +226,16 @@ def main():
         (work / 'summary.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
         print(json.dumps(report, ensure_ascii=False))
         raise SystemExit(0 if report['status'] == 'PASS' else 1)
-    row = specification['tutorials'][args.index]
-    receipt = work / f'result-{args.index:03d}.json'
+    rows = specification['tutorials']
+    if any(not 0 <= i < len(rows) for i in args.index or []):
+        parser.error('Invalid tutorial index')
+    if args.mode == 'batch':
+        raise SystemExit(batch(specification, work, args.index))
+    if not args.index or len(args.index) != 1:
+        parser.error('run requires exactly one --index')
+    index, = args.index
+    row = rows[index]
+    receipt = work / f'result-{index:03d}.json'
     if receipt.exists():
         raise SystemExit('Refusing to replace an executed tutorial receipt')
     assert checksum(ROOT / row['file']) == row['source_sha256'], 'Tutorial source changed after planning'
@@ -152,6 +245,8 @@ def main():
         cwd = work
         environment['MISSION_PLANNER_DATA'] = str(work / specification.get('runtime_directory', 'runtime-data'))
         environment.setdefault('MISSION_PLANNER_SOAP_ROOT', str(ROOT / 'external/spacecraft/soap_runtime'))
+    if not ready(work, rows, row, cwd):
+        raise SystemExit('Для S07 требуется успешный результат S06')
     python = specification['python']
     location = subprocess.check_output([python, '-I', '-c',
         ('import planner, sys; from pathlib import Path; '
