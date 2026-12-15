@@ -20,7 +20,7 @@ try{
   await btn(page.locator('[data-project-id="'+job.project+'"]'),'Открыть рабочую ветвь').click();await btn(page,'Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
-  if(job.step||layer!=='orbit')await dialog.getByLabel('Выход расписания').selectOption(job.step??'check');
+  if(job.step||layer!=='orbit')await dialog.getByLabel('Этап расчёта').selectOption(job.step??'check');
   const fig=dialog.locator('.aps-calendar-figure');await expect(fig.locator('.barlayer').first()).toBeVisible();
   await expect(btn(page,'Карта и орбита')).toBeVisible();
   const picker=await openSelection(dialog);
@@ -105,7 +105,7 @@ try{
     await page.screenshot({path:path.join(out,'orbit-detail.png')});
     evidence={view:await globe.innerText(),times:await sample.locator('option').allTextContents()};
     if(job.step){
-      const step=space.getByLabel('Выход расписания');
+      const step=space.getByLabel('Этап расчёта');
       await step.selectOption('schedule');
       await expect(globe).toBeHidden();
       await step.selectOption(job.step);

@@ -49,7 +49,7 @@ try {
   expect(initial.active_workflow).toBe(queued.inputs.pipeline.name);
   const objects=page.getByRole('tab', { name: 'Объекты', exact: true });
   if (await objects.getAttribute('aria-selected') !== 'true') await objects.click();
-  await page.getByLabel('Сохранённый состав', { exact: true }).selectOption(sourceWorld);
+  await page.getByLabel('Мир проекта', { exact: true }).selectOption(sourceWorld);
   await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
   await page.locator('.react-flow__node[data-id="model:' + sourceModel + '"]').click();
   const controls = page.locator('#edge-inspector .generator-controls');
@@ -74,16 +74,20 @@ try {
   await writeFile(path.join(output, 'accepted-origin.json'), JSON.stringify(origin, null, 2));
   await button('Вычисления').click();
   if (await objects.getAttribute('aria-selected') !== 'true') await objects.click();
-  await expect(page.locator('.object-list').getByRole('button', { name: nextWorld + ' DataProduct', exact: true })).toBeVisible();
+  await expect(page.locator('.object-list').getByRole('button', { name: nextWorld + ' Мир', exact: true })).toBeVisible();
+  if(!await page.locator('#input-object').isVisible())await page.getByText('Настроить вход вручную',{exact:true}).click();
   await page.getByLabel('Объект', { exact: true }).selectOption(nextWorld);
-  await page.getByLabel('Имя входа', { exact: true }).fill('world');
+  {
+    const input=page.getByLabel('Имя входа',{exact:true});
+    if(await input.evaluate(el=>el.tagName==='SELECT'))await input.selectOption('world');
+    else await input.fill('world');
+  }
   await page.getByRole('button', { name: /^(Добавить|Изменить) вход$/ }).click();
   const savedResponse = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
-  await button('Сохранить вычисления').click();
   const saved = await savedResponse;
   if (!saved.ok()) throw new Error('Graph was not saved: ' + await saved.text());
   const {revision} = await saved.json();
-  await expect(page.locator('.status-strip')).toContainText('Вычисления сохранены');
+  await expect(page.locator('.status-strip')).toContainText('Схема вычислений сохранена');
   expect(saved.request().postDataJSON().entity.name).toBe(initial.active_workflow);
   expect((await readJson(page,base)).active_workflow).toBe(initial.active_workflow);
   const bindings=await readJson(page,base+'/workflow-bindings',{object_name:initial.active_workflow,revision});

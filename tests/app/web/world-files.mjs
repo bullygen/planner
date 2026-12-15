@@ -78,7 +78,7 @@ try{
   const objects=page.getByRole('tab',{name:'Объекты',exact:true});
   if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
   const palette=page.locator('#edge-palette');
-  await palette.getByLabel('Сохранённый состав',{exact:true}).selectOption(made.world);
+  await palette.getByLabel('Мир проекта',{exact:true}).selectOption(made.world);
   let properties=palette;
   if(scenario==='S03'){
     await objects.click();
@@ -112,7 +112,7 @@ try{
     await choice.selectOption(logical);
     await properties.getByRole('button',{name:'Применить таблицу к миру'}).click();
   }
-  const worldSave=page.locator('.board-modes').getByRole('button',{name:'Сохранить мир',exact:true});
+  const worldSave=page.locator('.board-tools').getByRole('button',{name:'Сохранить мир',exact:true});
   await expect(worldSave).toBeEnabled();
   const saving=posted('/configure');await worldSave.click();const saved=await saving;
   assert.ok(saved.ok());const newWorld=saved.request().postDataJSON().entity.name;
@@ -132,7 +132,7 @@ try{
     if(new URL(route.request().url()).searchParams.get('object_name')===expectedGraph)await gate;
     await route.continue();
   });
-  const graphSave=posted('/configure');await btn('Сохранить вычисления').click();const savedGraph=await graphSave;
+  const graphSave=posted('/configure');const savedGraph=await graphSave;
   assert.ok(savedGraph.ok());const graph=savedGraph.request().postDataJSON().entity.name;
   assert.equal(graph,made.graph);
   const accepted=await savedGraph.json();assert.equal(accepted.status,'accepted');

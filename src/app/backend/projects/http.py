@@ -342,11 +342,19 @@ def install_routes(app, service, authorize, json_body, check_paths):
         body = await json_body(request, 'branch', 'step', 'changes', optional=('variant','movable','readable'))
         return await run_in_threadpool(download, service, project_id, job_id, actor, **body)
 
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/compare')
+    def calendar_compare(project_id: str, job_id: str, request: Request, other_job: str,
+                         step: str | None = None, variant: str | None = None,
+                         other_step: str | None = None, other_variant: str | None = None):
+        from aps_app.projects.calendar import compare
+        return compare(service, project_id, job_id, authorize(request, capability='read')['user_id'],
+                       other_job=other_job, step=step, variant=variant, other_step=other_step, other_variant=other_variant)
+
     @app.post('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/preview')
     async def calendar_preview(project_id: str, job_id: str, request: Request):
         from aps_app.projects.calendar import preview
         actor = signed_in(request, capability='read', mutation=True)
-        body = await json_body(request, 'action_id', 'branch', 'step', 'changes', optional=('variant',))
+        body = await json_body(request, 'action_id', 'branch', 'step', 'changes', optional=('variant','forecast'))
         return await run_in_threadpool(preview, service, project_id, job_id, actor, **body)
 
     @app.post('/api/v1/projects/{project_id}/branches/{branch_id}/calendar')

@@ -27,9 +27,9 @@ try{
   await expect(fig.locator('.barlayer').first()).toBeVisible();
   if(kind==='scipy'){
     await pane.getByText('Правка и проверка',{exact:true}).click();
-    await pane.getByText('Ремонт расписания',{exact:true}).click();
-    await expect(pane.getByLabel('Область ремонта').locator('option')).toHaveText(['Весь план']);
-    await expect(pane.getByLabel('Начало ремонта, с')).toHaveCount(0);
+    await pane.getByText('Подобрать новое время',{exact:true}).click();
+    await expect(pane.getByLabel('Какие действия переносить').locator('option')).toHaveText(['Весь план']);
+    await expect(pane.getByLabel('Начало окна поиска, с')).toHaveCount(0);
     await pane.getByText('Правка и проверка',{exact:true}).click();
   }
   if(kind==='mujoco')await expect(pane.getByRole('button',{name:/^Графики \(/})).toHaveCount(0);

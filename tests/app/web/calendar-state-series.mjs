@@ -17,7 +17,7 @@ try{
   const pane=page.getByRole('region',{name:'Расписание',exact:true});
   await pane.getByRole('button',{name:'Все ветви',exact:true}).click();
   await pane.getByLabel('Задание проекта').selectOption(job);
-  await pane.getByLabel('Выход расписания').selectOption('check');
+  await pane.getByLabel('Этап расчёта').selectOption('check');
   const picker=await openSelection(pane);
   await picker.getByLabel('Найти величину').fill('Измеренная задержка');
   await expect(picker.getByRole('checkbox',{name:/Измеренная задержка/}).first()).toBeAttached({timeout:18000});

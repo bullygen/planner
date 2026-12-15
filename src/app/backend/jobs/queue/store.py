@@ -315,6 +315,15 @@ class SQLQueueStore:
             if row['status'] != status or row['requested'] != requested:
                 self._changed(active, job_id, status, requested)
 
+    def delete_result(self, connection, job_id):
+        """Only the project removal transaction can retire a publication, never a worker."""
+        row, _ = self._locked(connection, job_id)
+        if row['status'] != 'COMPLETE':
+            raise PlannerError('JOB_TRANSITION_INVALID', 'Состояние задания изменилось')
+        connection.execute(update(jobs).where(jobs.c.id == job_id).values(
+            status='DELETED', result_name=None, token=None, pid=None, progress='{}', updated_at=self._stamp()))
+        self._changed(connection, job_id, 'DELETED', None)
+
     def expired(self):
         query = self._query().where(jobs.c.status == 'RUNNING', job_leases.c.deadline <= self.clock())
         with self.database.transaction() as connection:

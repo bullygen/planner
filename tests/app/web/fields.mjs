@@ -81,7 +81,7 @@ try {
     async function importForm(id, value) {
       const details = page.locator('details').filter({ has: page.locator(':scope > summary', { hasText: /^Добавить конфигурацию$/ }) });
       if (!(await details.getAttribute('open')) && !(await details.evaluate(element => element.open))) await details.locator(':scope > summary').click();
-      await page.getByLabel('Форма конфигурации').selectOption(id);
+      await page.getByLabel('Тип объекта').selectOption(id);
       await page.getByLabel('Описание объекта (JSON)').fill(JSON.stringify(value));
       await page.getByRole('button', { name: 'Открыть JSON в форме', exact: true }).click();
       await expect(page.locator('.rjsf').first()).not.toContainText('Форма недоступна');
@@ -166,7 +166,7 @@ try {
       if (saved.data.state_conditions[0].expression.units.v_1 !== 'deg') throw new Error('State unit was not preserved by configure');
       await writeFile(path.join(output, 'system.json'), JSON.stringify(saved, null, 2));
     } else if (mode === 'world') {
-      await page.getByLabel('Сохранённый состав', { exact: true }).selectOption(inputs.linked_system.name);
+      await page.getByLabel('Мир проекта', { exact: true }).selectOption(inputs.linked_system.name);
       await expect(page.locator('.world-node-component')).toHaveCount(inputs.linked_system.data.components.length);
       await expect(page.locator('.world-node-model')).toHaveCount(1);
       await page.getByRole('button', { name: '+ Космический аппарат', exact: true }).click();
@@ -200,7 +200,6 @@ try {
       const before = await branch();
       await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
       const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
       const response = await saving;
       expect(response.ok(), await response.text()).toBe(true);
       const after = await branch();

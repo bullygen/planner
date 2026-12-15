@@ -8,7 +8,7 @@ async function openModel(page,world,modelName) {
   const objects=page.getByRole('tab',{name:'Объекты',exact:true});
   await button(page,'Мир и модели').click();
   if(await objects.getAttribute('aria-selected')!=='true') await objects.click();
-  await page.getByLabel('Сохранённый состав').selectOption(world);
+  await page.getByLabel('Мир проекта').selectOption(world);
   await objects.click();
   const model=page.locator('.world-canvas .react-flow__node[data-id="model:'+modelName+'"]');
   await model.click();
@@ -26,8 +26,8 @@ export async function editPreparedWorld(page, edit, {world,branch,project_id}) {
   await button(params,'Сохранить параметры в код').click();
   await expect(params.getByRole('status')).toContainText('Параметры сохранены в личном коде');
   await button(page,'Скрыть панель: Настройки').click();
-  await button(page,'Список целей').click();
-  const table=page.getByRole('dialog',{name:'Список целей',exact:true});
+  await button(page,'Цели').click();
+  const table=page.getByRole('region',{name:'Список целей',exact:true});
   await button(table,'Открыть цель '+edit.row).click();
   await button(table,'Переопределить строку в коде').click();
   const input=table.locator('input[id$="_duration_s"]');
@@ -46,7 +46,7 @@ export async function editPreparedWorld(page, edit, {world,branch,project_id}) {
   const base=new URL('/api/v1/projects/'+project_id,page.url());
   const prior=await (await page.request.get(base+'/branches/'+branch)).json();
   assert.equal(prior.project.items[world].data.observations.find(r=>r.id===edit.row).duration_s,edit.before);
-  await button(table,'Закрыть таблицу целей').click();
+  await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
   await model.click();
   const controls=page.locator('.generator-controls');
   await button(controls,'Подготовить из кода').click();

@@ -100,10 +100,10 @@ async function inspect(){
     const heading=await properties.locator('h2').first().innerText();
     for(const size of screens){
       await page.setViewportSize(size);
-      await btn(page,'Список целей').click({timeout:3000});
-      const table=page.getByRole('dialog',{name:'Список целей'});
+      await btn(page,'Цели').click({timeout:3000});
+      const table=page.getByRole('region',{name:'Список целей'});
       await expect(table.getByRole('row').nth(1)).toBeVisible();
-      await btn(table,'Закрыть таблицу целей').click();
+      await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
       await expect(properties.locator('h2').first()).toHaveText(heading);
       await expect(properties).toBeVisible();
     }
@@ -126,7 +126,7 @@ async function inspect(){
     if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
     const binding=await get(base+'/branches/'+record.branch+'/workflow-bindings',{object_name:record.graph});
     assert.ok(Object.values(record.worlds).includes(binding.bindings.world));
-    await page.getByLabel('Сохранённый состав',{exact:true}).selectOption(binding.bindings.world);
+    await page.getByLabel('Мир проекта',{exact:true}).selectOption(binding.bindings.world);
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const world=page.locator('.world-canvas');
     await expect(world.locator('.world-node-component').first()).toBeVisible();
@@ -185,7 +185,7 @@ async function inspect(){
     const panel=page.getByRole('region',{name:'Расписание',exact:true});
     await expect(panel.getByRole('heading',{name:'Расписание',exact:true})).toBeVisible();
     await panel.getByRole('combobox',{name:/Задание ветви/}).selectOption(record.job);
-    const selector=panel.getByLabel('Выход расписания'),wanted=record.stepNames.check??record.stepNames.schedule;
+    const selector=panel.getByLabel('Этап расчёта'),wanted=record.stepNames.check??record.stepNames.schedule;
     const {outputs}=await get(job+'/calendar/outputs');
     const output=outputs.find(row=>row.step===wanted && row.available!==false)??outputs.find(row=>row.available!==false);
     assert.ok(output,'У выбранного задания нет опубликованного расписания');
@@ -265,7 +265,7 @@ async function inspect(){
     if(phase!=='plots')await capture('schedule');
     if(scenario==='S05' && phase==='calendar'){
       const edit=panel.getByText('Правка и проверка',{exact:true});
-      const details=panel.getByText('Диагностика L2',{exact:true});
+      const details=panel.getByText('Как рассчитано расписание (L2)',{exact:true});
       await edit.click();
       await details.click();
       const diagnostic=await details.locator('..').innerText();

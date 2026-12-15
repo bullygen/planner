@@ -59,7 +59,7 @@ try{
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('button',{name:'Все ветви',exact:true}).click();
   await dialog.getByLabel('Задание проекта').selectOption(job);
-  await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');
+  await dialog.getByLabel('Этап расчёта',{exact:true}).selectOption('check');
   await expect(figure.locator('.barlayer')).toBeVisible({timeout:15000});
   const picker=await openSelection(dialog);
   for(const id of ['plan:el_deg','plan:az_deg'])await markField(picker,id);

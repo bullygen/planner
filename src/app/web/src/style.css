@@ -439,3 +439,18 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .canvas .react-flow__handle.connectable.target { border-color: #136989; background: white; }
 .canvas .react-flow__handle.valid { background: #1c935a; box-shadow: 0 0 0 5px #1c935a40; }
 .canvas .react-flow__node.selected .world-node { outline: 3px solid #147bb1; }
+
+.board-tools { display:flex; align-items:center; gap:.7rem; background:#fff; padding:3px .75rem; border-bottom:1px solid #d5dfe6; }
+.board-tools:empty { display:none; }
+.board-tools .menu-command { font-size:.92rem; padding:3px 8px; }
+.board-tools .menu-command[aria-pressed=true] { background:var(--selected); }
+.board-tools span { min-width:0; color:#456071; font-size:.9rem; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.board-tools button:last-child { margin-left:auto; }
+.empty-goals { padding:1rem; }
+
+.result-removal { display:inline-block; margin:4px; max-width:100%; vertical-align:middle; }
+.result-removal button { display:inline-flex; align-items:center; gap:5px; background:white; border-radius:4px; padding:4px 8px; }
+.result-removal > button { border-color:transparent; color:#973b32; }
+.result-removal [role=group] { display:flex; flex-wrap:wrap; align-items:center; padding:8px; gap:6px; background:#fff3ee; border-radius:4px; overflow-wrap:anywhere; }
+.result-removal .result-erase { background:#a72e25; color:white; border-color:#a72e25; }
+.result-removal .result-erase:hover:not(:disabled) { background:#88291f; }

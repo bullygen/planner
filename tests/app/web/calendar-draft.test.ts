@@ -122,3 +122,12 @@ test('reopening a calendar follows the newest valid job without overriding a sel
   }), 'valid');
   await assert.rejects(latestCalendar(runs,async ()=>{throw Object.assign(new Error('forbidden'),{status:403});}),/forbidden/);
 });
+
+test('linked start samples share an absolute scale across separated windows including fixed scans',async()=>{
+  const {startScale}=await import('../../../src/app/web/src/calendar/calendar-draft.ts');
+  const scale=startScale([{start_s:90,points:[{start_s:60},{start_s:120}]},{start_s:300,points:[]}]);
+  assert.equal(scale.percent(60),0);
+  assert.equal(scale.percent(120),25);
+  assert.equal(scale.percent(300),100);
+  assert.equal(startScale([{start_s:20,points:[]}]).percent(20),50);
+});

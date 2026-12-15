@@ -21,7 +21,7 @@ try{
   await button(page,'Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
-  await dialog.getByLabel('Выход расписания').selectOption('check');
+  await dialog.getByLabel('Этап расчёта').selectOption('check');
   await expect(dialog.getByLabel('Происхождение расписания')).toContainText('Сетевой поиск GDS');
   await dialog.getByText('Период отображения',{exact:true}).click();
   await dialog.getByLabel('От, с',{exact:true}).fill('40');await dialog.getByLabel('До, с',{exact:true}).fill('105');

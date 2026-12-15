@@ -54,7 +54,58 @@ try {
     console.log('Края полей и кнопок',rects);
     assert.ok(rects.every(([y,b])=>Math.abs(y-rects[0][0])<=1 && Math.abs(b-rects[0][1])<=1));
   };
-  if(view==='drop'){
+  if(view==='menus'){
+    await tab('Объекты').click();
+    await expect(page.getByLabel('Мир проекта',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Сохранить мир',exact:true})).toHaveCount(1);
+    await button('Вычисления').click();
+    await expect(page.locator('#input-object')).toBeHidden();
+    await expect(page.locator('.object-list button').first()).toBeVisible();
+    await page.getByText('Настроить вход вручную',{exact:true}).click();
+    await expect(page.locator('#input-object')).toBeVisible();
+    await expect(page.locator('#edge-palette').getByLabel('Имя входа')).toHaveValue('world');
+  }else if(view==='shell'){
+    const nav=page.getByRole('navigation',{name:'Режим доски'});
+    const labels=['Мир и модели','Вычисления','Расписание','Цели','Карта и орбита'];
+    await expect(nav.getByRole('button')).toHaveText(labels);
+    const line=async n=>(await n.boundingBox()).y;
+    assert.ok(await line(button('Python мира'))>await line(button('Мир и модели')));
+    await button('Цели').click();
+    await expect(page.getByRole('heading',{name:'Список целей'})).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await button('Вычисления').click();
+    assert.ok(await line(button('Python вычислений'))>await line(button('Вычисления')));
+    await expect(button('Сохранить вычисления')).toHaveCount(0);
+    const url='/api/v1/projects/'+project.project_id+'/branches/work';
+    const current=async()=>{const state=await readJson(page,url);return state.project.items[state.active_workflow].steps;};
+    const initial=await current();
+    await tab('Объекты').click();
+    await page.getByLabel('Поиск операции').fill('inspect');
+    const changes=[];
+    page.on('response',r=>{if(r.url().endsWith(url+'/configure') && r.request().method()==='POST'){changes.push(r.status());if(!r.ok())void r.text().then(text=>console.log(text.slice(0,800)));}});
+    await page.locator('[data-operation="inspect"]').click();
+    await page.keyboard.press('Escape');
+    await expect.poll(async()=>Object.keys(await current()).length,{timeout:12000}).toBe(Object.keys(initial).length+1).catch(async e=>{console.log(changes,await page.locator('.status-strip').innerText());throw e;});
+    await expect(button('Запустить')).toBeEnabled();
+    await page.keyboard.press('Control+z');
+    await expect.poll(current,{timeout:12000}).toEqual(initial);
+    await expect(button('Запустить')).toBeEnabled();
+    assert.deepEqual(changes,[200,200]);
+    console.log('Автосохранение и отмена',changes);
+  }else if(view==='incomplete'){
+    await button('Вычисления').click();
+    await tab('Объекты').click();
+    const sent=[];
+    page.on('request',r=>{if(r.url().endsWith('/configure'))sent.push(r.url());});
+    await page.locator('[data-operation="schedule"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.status-strip')).toContainText('Подключите данные');
+    await page.waitForTimeout(1600);
+    assert.deepEqual(sent,[]);
+    await expect(button('Запустить')).toBeDisabled();
+    await page.keyboard.press('Control+z');
+    await expect(button('Запустить')).toBeEnabled();
+  }else if(view==='drop'){
     for(const [mode,source] of [['Мир и модели',button('+ Прибор / сенсор')],['Вычисления',page.locator('[data-operation="schedule"]')]]){
       await button(mode).click();
       await tab('Объекты').click();
@@ -103,13 +154,21 @@ try {
       console.log('JSON',text.split('\n').length,'строк');
       await expect(page.locator('.calendar-pane .js-plotly-plot').first()).toBeVisible();
       await capture('schedule');
+      await (await import('./s02-calendar.mjs')).checkCalendarChoices(page);
       await button('Карта и орбита').click();
       await expect(button('Открыть результат')).toBeVisible();
       await align(page.locator('.calendar-controls').first());
     }
+  }else if(view==='delete'){
+    assert.ok(previous?.job);
+    await (await import('./s02-deletion.mjs')).checkDeletion(page,previous.job);
+  }else if(view==='sources'){
+    await button('Цели').click();
+    await (await import('./s02-sources.mjs')).checkSources(page);
+    await capture('sources');
   }else if(view==='goals'){
-    await button('Список целей').click();
-    const dialog=page.getByRole('dialog',{name:'Список целей'});
+    await button('Цели').click();
+    const dialog=page.getByRole('region',{name:'Список целей'});
     await align(dialog.locator('.goals-toolbar'));
     await dialog.getByRole('button',{name:/^Открыть цель /}).first().click();
     const duration=dialog.locator('input[id$="_duration_s"]').first();
@@ -123,13 +182,12 @@ try {
     const title=dialog.locator('input[id$="_title"]').first();
     await title.fill('Новая цель');
     await title.blur();
-    await button('Закрыть таблицу целей').click();
-    await button('Сохранить мир').click();
-    await expect(page.locator('.status-strip')).toContainText('Мир подключён');
+    await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
+    await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
+    await expect(page.locator('.status-strip')).toContainText('Схема вычислений сохранена');
     await page.keyboard.press('Control+z');
     await expect(button('Сохранить мир')).toBeDisabled();
     await button('Вычисления').click();
-    await button('Сохранить вычисления').click();
     await expect(button('Запустить')).toBeEnabled();
     const state=await readJson(page,'/api/v1/projects/'+project.project_id+'/branches/work');
     const changed=Object.values(state.project.items).find(item=>item.data?.components?.some(c=>c.title==='Новая цель'));

@@ -1,0 +1,12 @@
+.window-editor .goals-dialog { display:flex; flex-direction:column; width:100%; min-width:0; height:100%; max-height:100%; overflow:auto; border:0; padding:12px; }
+.goals-dialog .goals-body { max-height:none; flex:1; min-height:240px; }
+.goals-dialog .goal-details { flex-basis:440px; border:1px solid #a8becf; }
+.goals-dialog .source-form { margin:.6rem 0; }
+.goals-dialog .source-form fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.55rem; }
+.goals-dialog .source-form :is(label,small,button) { margin:0; grid-column:1/-1; }
+.goals-dialog .source-form label:has(input[type=number]) { grid-column:auto; align-content:end; }
+.goals-dialog .source-form input[type=checkbox] { width:auto; }
+.goals-dialog .sky-check { display:flex; align-items:center; gap:6px; }
+.goals-dialog .source-form summary { cursor:pointer; font-weight:600; color:var(--accent); padding:.4rem 0; }
+.goals-dialog .source-rule { padding:.45rem 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.goals-dialog .source-rule button { margin-top:.4rem; }

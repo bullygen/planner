@@ -365,13 +365,13 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
           {pending?<Tool icon={RotateCw} label="Повторить запрос" disabled={busy} onClick={()=>void run(pending.operation)}/>:
             <Tool icon={Save} label="Сохранить файлы" shortcut="Ctrl+S" disabled={disabled||!dirty} onClick={()=>void run('files')}/>}
           <Tool icon={HistoryIcon} label="История Git" aria-pressed={history} disabled={disabled||dirty} onClick={()=>setHistory(!history)}/>
-          <Tool icon={RefreshCw} label="Перечитать файлы" disabled={busy||!!pending} onClick={close}/>
+          <Tool icon={RefreshCw} label="Перечитать файлы" title="Загрузить сохранённые файлы заново" disabled={busy||!!pending} onClick={close}/>
           <a className="ide-icon" aria-label="Скачать проект" title="Скачать проект" href={base+'/archive'}><Archive size={16}/></a>
-          <Tool icon={TextSelect} label="Передать выделение" disabled={disabled||dirty||!file.data||showBoard||stale} onClick={()=>void share()}/>
+          <Tool icon={TextSelect} label="Передать выбранные строки помощнику" disabled={disabled||dirty||!file.data||showBoard||stale} onClick={()=>void share()}/>
         </div>
         <div className="ide-tools" role="toolbar" aria-label="Вычисления">
           <Tool icon={FileCheck2} label="Проверить код" disabled={disabled||dirty||stale} onClick={()=>void run('validate')}/>
-          <Tool icon={GitPullRequestArrow} label="Применить вычисления" disabled={disabled||!validated||dirty||stale} onClick={()=>void run('apply')}/>
+          <Tool icon={GitPullRequestArrow} label="Применить вычисления" title="Применить вычисления · обновить проект из проверенного кода" disabled={disabled||!validated||dirty||stale} onClick={()=>void run('apply')}/>
           {runs.actions}
         </div>
       </div>

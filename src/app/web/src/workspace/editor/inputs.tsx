@@ -1,3 +1,4 @@
+import RemoveResult from '../../projects/result-removal.tsx';
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2, Link2, ListTree,
@@ -54,7 +55,7 @@ function Source({kind,icon:Icon,input,title,detail,picker}:{
       <div className="ide-data-caption" title={[input.label,detail].filter(Boolean).join(' · ')}>
         <span>{title}</span>{detail && <small>{detail}</small>}
       </div>
-      <Tool icon={Link2} label="Привязать без вставки" aria-expanded={name!==null}
+      <Tool icon={Link2} label="Добавить вход без изменения кода" aria-expanded={name!==null}
         disabled={unavailable} onClick={()=>edit(name===null?(linked?'':alias):null)}/>
       <Tool icon={SquareCode} label="Вставить в скрипт" title={'Вставить в скрипт · '+inputCall(alias,input)}
         disabled={!linked && unavailable} onClick={()=>bind(alias,true)}/>
@@ -67,14 +68,14 @@ function Source({kind,icon:Icon,input,title,detail,picker}:{
           if(e.key==='Escape')edit(null);
           if(e.key==='Enter'&&!invalid&&!unavailable){e.preventDefault();bind(custom,false);}
         }}/>
-      <Tool icon={Check} label="Привязать" disabled={invalid||unavailable} onClick={()=>bind(custom,false)}/>
-      <Tool icon={X} label="Отменить привязку" onClick={()=>edit(null)}/>
-      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Проверьте имя входа'}</small>}
+      <Tool icon={Check} label="Добавить вход" disabled={invalid||unavailable} onClick={()=>bind(custom,false)}/>
+      <Tool icon={X} label="Отмена" onClick={()=>edit(null)}/>
+      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Укажите имя входа, например опыт1, или путь внутри проекта'}</small>}
     </div>}
   </div>;
 }
 
-function RunRow({base,run,picker}:{base:string;run:Run;picker:Picker}){
+function RunRow({project,base,run,picker}:{project:string;base:string;run:Run;picker:Picker}){
   const [open,toggle]=useState(false);
   const outputs=useInfiniteQuery({
     queryKey:['script-outputs',base,run.job_id],enabled:open,initialPageParam:0,
@@ -84,14 +85,14 @@ function RunRow({base,run,picker}:{base:string;run:Run;picker:Picker}){
   });
   const choices=distinctTitles(outputs.data?.pages.flatMap(page=>page.outputs)??[],'Результат');
   const label=datedTitle(run.title,run.created_at);
-  return <div className="ide-data-run">
+  return <div className="ide-data-run" data-run-id={run.job_id}>
     <button className="ide-data-toggle" type="button" aria-expanded={open} title={label} onClick={()=>toggle(!open)}>
       {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
       <CircleCheck size={14}/><span>{run.title}</span><time dateTime={run.created_at}>{runDate(run.created_at)}</time>
     </button>
     {open && <div className="ide-data-outputs">
       {outputs.isPending && <p>Загрузка…</p>}
-      {outputs.isSuccess && !choices.length && <p>Нет доступных выходов</p>}
+      {outputs.isSuccess && !choices.length && <p>У расчёта нет данных для скрипта</p>}
       {choices.map(output=>{
         const title=stepLabel(output.title);
         const input=runInput(run,{...output,title});
@@ -101,6 +102,8 @@ function RunRow({base,run,picker}:{base:string;run:Run;picker:Picker}){
           input={input} picker={picker}/>;
       })}
       <More query={outputs} label="Ещё результаты"/>
+      {run.can_delete && <RemoveResult project={project} job={run.job_id} title={label} revision={run.revision}
+        linked={Object.values(picker.selected).some(({source})=>'job_id' in source && source.job_id===run.job_id)}/>}
     </div>}
   </div>;
 }
@@ -134,7 +137,7 @@ export default function Inputs({base,project,...bindings}:Bindings & {base:strin
     </div>)}
     {Object.keys(selected).length>=64 && <p>Для нового входа отвяжите один из 64 выбранных.</p>}
     {list.isPending && <p>Загрузка…</p>}
-    {runs.map(run=><RunRow key={run.job_id} base={base} picker={picker} run={{...run,
+    {runs.map(run=><RunRow key={run.job_id} project={project} base={base} picker={picker} run={{...run,
       title:readableName(runName(run.title),'Расчёт')}}/>)}
     {!!manual.length && <div className="ide-data-group">Правки расписания</div>}
     {manual.map(({title,manual_schedule,revision})=><Source key={manual_schedule} kind="manual" icon={CalendarDays}

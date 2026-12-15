@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import {expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {readJson} from './browser-read.mjs';
+
+export async function checkSources(page) {
+  const panel=page.getByRole('region',{name:'Список целей',exact:true});
+  const btn=name=>panel.getByRole('button',{name,exact:true});
+  const field=name=>panel.getByLabel(name,{exact:true});
+  async function save(button){
+    const posting=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
+    await btn(button).click();
+    const response=await posting;
+    assert.ok(response.ok(), await response.text());
+    return response;
+  }
+  await panel.getByRole('tab',{name:'Источники'}).click();
+  await panel.locator('tbody tr td:first-child button').first().click();
+  const ra=field('Прямое восхождение, °');
+  await ra.fill('39.5');
+  await field('Склонение, °').fill('-25.75');
+  const first=await save('Применить координаты');
+  const url=first.url().slice(0,-'/configure'.length);
+  await expect(panel.locator('tbody tr').first()).toContainText('39.500000');
+  await panel.locator('summary').filter({hasText:'Условия наблюдения'}).click();
+  await field('Начало окна, с').fill('2');
+  await field('Конец окна, с').fill('450');
+  await field('Имя условия').fill('visible');
+  await btn('Добавить условие').click();
+  await expect(panel.locator('.source-rule')).toContainText('start >= 2');
+  await panel.getByRole('combobox',{name:'Тип условия'}).selectOption('state');
+  const option=panel.getByRole('combobox',{name:'Поле модели'}).locator('option').filter({hasText:'Заряд батареи'}).first();
+  await expect(option).toBeAttached();
+  const angular=panel.getByRole('combobox',{name:'Поле модели'}).locator('option').filter({hasText:'Угловой запас до предела ориентации (Солнце)'});
+  if (process.env.APS_S02_ANGLES) await expect(angular).toHaveCount(1);
+  await panel.getByRole('combobox',{name:'Поле модели'}).selectOption(await option.getAttribute('value'));
+  await field('Порог в единицах поля').fill('1');
+  await field('Имя условия').fill('charge');
+  await btn('Добавить условие').click();
+  await expect(panel.locator('.source-rule')).toHaveCount(2);
+  await btn('Создать источники').click();
+  await field('Число источников').fill('3');
+  await field('Начальное число').fill('37');
+  await field('RA от, °').fill('350');
+  await field('RA до, °').fill('10');
+  await panel.getByRole('checkbox',{name:/Создать наблюдения/}).check();
+  await save('Добавить в каталог');
+  await expect(panel.locator('tbody tr').first()).toContainText('sky-00001');
+  await save('Сохранить мир');
+  await expect(btn('Сохранить мир')).toBeHidden();
+  await expect(page.getByRole('button',{name:'Запустить',exact:true})).toBeEnabled({timeout:15000});
+  const state=await readJson(page,url);
+  const items=state.project.items;
+  const world=Object.values(items).find(i=>i.data?.components?.some(row=>row.id==='sky-00003'));
+  assert.ok(world);
+  const on=['point-0','point-1'];
+  assert.deepEqual(world.data.constraints.find(r=>r.name==='visible').expression.goal_ids,on);
+  assert.deepEqual(world.data.state_conditions.find(r=>r.name==='charge').goal_ids,on);
+  assert.equal(world.data.observations.length,6);
+  const name=world.data.model_bindings.find(row=>row.component_id==='sky-00003').input_ref;
+  const rows=items[name].scenario.config.sources;
+  assert.equal(rows.length,5);
+  assert.ok(rows.slice(2).every(r=>r.provenance.seed===37 && (r.ra_rad>350*Math.PI/180 || r.ra_rad<10*Math.PI/180)));
+  assert.ok(Math.abs(rows[0].ra_rad*180/Math.PI-39.5)<1e-8);
+  assert.ok(Math.abs(rows[0].dec_rad*180/Math.PI+25.75)<1e-8);
+  assert.equal(items['spacecraft-demo'].scenario.config.sources.length,2);
+  console.log('S02, координаты, условия и генерация',state.revision,world.name,name);
+}

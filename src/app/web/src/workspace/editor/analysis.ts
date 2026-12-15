@@ -1,4 +1,4 @@
-export type Run = {job_id:string; revision:string; title:string; created_at:string};
+export type Run = {can_delete?:boolean;job_id:string; revision:string; title:string; created_at:string};
 export type Output = {step:string|null; variant:string|null; title:string; description:string; size_bytes?:number};
 export type Manual = {manual_schedule:string; revision:string; title:string};
 export type Input = {label:string; binary?:boolean; bytes:number; source:

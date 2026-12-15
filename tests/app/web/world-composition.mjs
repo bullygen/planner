@@ -13,7 +13,7 @@ async function checkPassport(page, input, response, button) {
     coverage:['bench-solar'],model_assumptions:['Учебный ввод'],source_url_or_ref:'test-measurement',retrieval_date:'2026-12-08'}]};
   const prepare='import json,sys; from planner.plugins.parameters import ParameterRegistry,registry_product; print(json.dumps(registry_product(ParameterRegistry.from_dict(json.load(sys.stdin)),name="solar-passport").to_dict()))';
   const entity=JSON.parse(execFileSync('build/checks/app/venv/bin/python',['-I','-c',prepare],{input:JSON.stringify(registry),encoding:'utf8'}));
-  await page.getByRole('combobox',{name:'Форма конфигурации',exact:true}).selectOption('');
+  await page.getByRole('combobox',{name:'Тип объекта',exact:true}).selectOption('');
   await page.locator('#configuration-json').fill(JSON.stringify(entity));
   const created=page.waitForResponse(r=>r.request().method()==='POST' && r.url()===path);
   await button('Сохранить объект').click();
@@ -60,8 +60,8 @@ try {
   await expect(page.locator('.world-canvas:visible')).toBeVisible();
   if (scenario==='S05') {
     const world=data.project.items[project.world].data;
-    await button('Список целей').click();
-    const dialog=page.getByRole('dialog',{name:'Список целей'});
+    await button('Цели').click();
+    const dialog=page.getByRole('region',{name:'Список целей'});
     for (const [section,row] of [['observations',world.observations[0]],['transfers',world.transfers[0]]]) {
       assert.ok(row && !Object.hasOwn(row,'window_s'),section+' starts on the full horizon');
       await dialog.getByRole('button',{name:'Открыть цель '+row.id,exact:true}).click();
@@ -73,9 +73,9 @@ try {
       await toggle.uncheck();
       await expect(dialog.getByRole('spinbutton',{name:'Начало, с',exact:true})).toHaveCount(0);
     }
-    await dialog.getByRole('button',{name:'Закрыть таблицу целей'}).click();
+    await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
     const accepted=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
-    await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+    await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
     const response=await accepted;assert.ok(response.ok(),await response.text());
     for (const name of ['observations','transfers']) assert.ok(!Object.hasOwn(response.request().postDataJSON().entity.data[name][0],'window_s'));
     console.log(scenario,'Наблюдение и передача приняты без окна', (await response.json()).revision);
@@ -107,14 +107,14 @@ try {
       await page.getByRole('tab',{name:'Объекты',exact:true}).click();
       await button(scenario==='S02'?'+ Космический аппарат':'+ Антенна').click();
       await page.locator('#edge-palette').getByRole('button',{name:/Подготовить вход модели/}).click();
-      await page.getByRole('combobox',{name:'Заполнить из физического входа',exact:true}).selectOption(input.name);
+      await page.getByRole('combobox',{name:'Скопировать параметры модели',exact:true}).selectOption(input.name);
       await button('Сохранить конфигурацию').click();
       const inside=inspector.getByRole('combobox',{name:'Объект внутри модели',exact:true});
       await expect.poll(()=>inside.locator('option:not(:disabled)').count()).toBeGreaterThan(1);
       const option=await inside.locator('option:not(:disabled):not([value=""])').first().getAttribute('value');
       await inside.selectOption(option);
       const saved=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
-      await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+      await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
       const resp=await saved;assert.ok(resp.ok(),await resp.text());
       const acceptedWorld=resp.request().postDataJSON().entity;
       const link=acceptedWorld.data.model_bindings[0];assert.equal(link.object_id,JSON.parse(option));
@@ -141,7 +141,7 @@ try {
     const palette = page.getByRole('tab', {name:'Объекты',exact:true});
     await palette.click();
     await button('Создать мир').click();
-    await expect(page.locator('.board-modes').filter({hasText:'черновик мира'})).toContainText('world');
+    await expect(page.locator('.board-tools').filter({hasText:'черновик мира'})).toContainText('world');
     if (!await button('+ Космический аппарат').isVisible()) await palette.click();
     await button('+ Космический аппарат').click();
     await expect(button('+ Прибор / сенсор')).toBeVisible({timeout:3000});
@@ -173,7 +173,7 @@ try {
       if(field==='position_m' && i===1) continue;
       await settings.locator('input[id$="_'+field+'_'+i+'"]').fill(field==='quaternion_wxyz' && i===0?'1':'0');
     }
-    await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+    await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
     const issues=page.getByRole('alert').filter({hasText:'Заполните параметры мира'});
     await issues.getByRole('button',{name:'Начало общей шкалы времени, UTC'}).click();
     const epoch=settings.locator('#input_experiment_system_data_epoch_utc');
@@ -187,7 +187,7 @@ try {
     const node=id=>page.locator('.world-canvas .react-flow__node[data-id="component:'+id+'"]');
     await node('spacecraft_1').click();
     await settings.getByRole('button',{name:/Подготовить вход модели/}).click();
-    await expect(page.getByLabel('Форма конфигурации')).toHaveValue('input:spacecraft_model');
+    await expect(page.getByLabel('Тип объекта')).toHaveValue('input:spacecraft_model');
     await expect(page.getByRole('combobox',{name:'Какие параметры настроить'})).toBeVisible();
     const configFields=await menu.locator('.contract-form').first().locator('input:visible,select:visible,textarea:visible').count();
     console.log('Форма нового аппарата, видимых полей',configFields);

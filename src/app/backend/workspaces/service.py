@@ -623,7 +623,9 @@ class Workspaces(SourceMerges, PreparedInputs):
         from aps_app.scripts.results import page
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
-            return page(self.projects, project, connection, job_id, offset, limit, row['branch_id'])
+            _, policy = self.projects._access(connection, project, actor)
+            return page(self.projects, project, connection, job_id, offset, limit, row['branch_id'],
+                        actor=actor if 'run' in policy['capabilities'] else None)
 
     def apply_script(self, project, actor, workspace, *, version, base_revision, name, configuration, request_key):
         from aps_app.scripts.bundle import declaration
@@ -704,7 +706,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             self._access(connection, project, actor, workspace)
             rows = connection.execute(select(jobs.c.id, jobs.c.status, jobs.c.created_at, jobs.c.operation, jobs.c.object_name, workspace_runs.c.code_commit)
                 .join(workspace_runs, workspace_runs.c.job_id == jobs.c.id)
-                .where(workspace_runs.c.workspace_id == workspace)
+                .where(workspace_runs.c.workspace_id == workspace, jobs.c.status != 'DELETED')
                 .order_by(jobs.c.created_at.desc()).limit(50)).mappings().all()
             return {'jobs': [dict(row) for row in rows]}
 

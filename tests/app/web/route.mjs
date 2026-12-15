@@ -74,19 +74,19 @@ try {
     if (!(await page.getByText('Добавить конфигурацию', { exact: true }).evaluate(element => element.parentElement.open)))
       await page.getByText('Добавить конфигурацию', { exact: true }).click();
     if (mode === '--forms') {
-      await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
+      await page.getByLabel('Тип объекта').selectOption('input:analysis_workflow');
       await page.getByLabel('Название обработки', { exact: false }).fill('processing_form');
       await page.getByLabel('Название канала', { exact: false }).fill('explicit_nominal_channel');
       await page.getByRole('button', { name: 'Сохранить конфигурацию', exact: true }).click();
       await expect(page.getByRole('option', { name: 'processing_form', exact: true })).toBeAttached();
       // OneOf/nested arrays use the same precompiled Ajv without unsafe-eval.
-      await page.getByLabel('Форма конфигурации').selectOption('input:experiment_system');
+      await page.getByLabel('Тип объекта').selectOption('input:experiment_system');
       await expect(page.locator('.rjsf')).toContainText('Состав и связи эксперимента');
       await expect(page.locator('.rjsf')).not.toContainText('Форма недоступна');
       const processing = page.getByLabel('Обработка результата', { exact: true });
       await processing.selectOption({label:'processing_form'});
       await expect(processing).toHaveValue(JSON.stringify('processing_form'));
-      await page.getByLabel('Форма конфигурации').selectOption('input:analysis_workflow');
+      await page.getByLabel('Тип объекта').selectOption('input:analysis_workflow');
       await page.getByLabel('Название обработки', { exact: false }).fill('unfinished_form');
       await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
       await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
@@ -95,7 +95,7 @@ try {
         await page.getByText('Добавить конфигурацию', { exact: true }).click();
       await expect(page.getByLabel('Название обработки', { exact: false })).toHaveValue('unfinished_form');
     }
-    await page.getByLabel('Форма конфигурации').selectOption('');
+    await page.getByLabel('Тип объекта').selectOption('');
     async function saveInput(name, value) {
       await page.getByLabel('Описание объекта (JSON)').fill(JSON.stringify({
         type: 'DataProduct', name, format_id: 'browser-explicit-input', data: { value }
@@ -108,6 +108,7 @@ try {
     }
     if (mode === '--concurrent') await saveInput('python-input', 9);
     await saveInput('input', 4);
+    if(!await page.locator('#input-object').isVisible())await page.getByText('Настроить вход вручную',{exact:true}).click();
     await page.getByLabel('Объект', { exact: true }).selectOption(mode === '--concurrent' ? 'python-input' : 'input');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
@@ -116,17 +117,16 @@ try {
     if (await settings.getAttribute('aria-selected') !== 'true') await settings.click();
     await page.getByLabel('get (JSON)', { exact: true }).fill('"data"');
     if (mode === '--forms') {
-      await page.getByRole('button', { name: 'Проверить и связать', exact: true }).click();
+      await page.getByRole('button', { name: 'Подключить данные', exact: true }).click();
       await expect(page.locator('.connection-check')).toContainText('COMPATIBLE');
     }
     await expect(page.locator('.react-flow__node')).toHaveCount(2);
     await expect(page.locator('.canvas .react-flow__edge')).toHaveAttribute('aria-label', /Шаг 1 inspect/);
     async function saveCalculations() {
       const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-      await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
       const response = await saving;
       assert.ok(response.ok(), await response.text());
-      await expect(page.locator('.status-strip')).toContainText('Вычисления сохранены');
+      await expect(page.locator('.status-strip')).toContainText('Схема вычислений сохранена');
       return response;
     }
     const firstSave = await saveCalculations();
@@ -178,7 +178,7 @@ try {
       if (mode === '--workspace') {
         await page.route('**/live-preview', async route => {
           if (preview(route.request())) {
-            await expect(page.getByRole('button', {name:'Сохранить вычисления', exact:true})).toBeDisabled();
+            await expect(page.getByRole('button', {name:'Сохранить вычисления', exact:true})).toHaveCount(0);
           }
           await route.continue();
         });
@@ -233,6 +233,7 @@ try {
     let paired, browserRevision;
     if (mode === '--concurrent') {
       if (await objects.getAttribute('aria-selected') !== 'true') await objects.click();
+      if(!await page.locator('#input-object').isVisible())await page.getByText('Настроить вход вручную',{exact:true}).click();
       await page.getByLabel('Объект', { exact: true }).selectOption('input');
       await page.getByRole('button', { name: 'Изменить вход', exact: true }).click();
       browserRevision = (await (await saveCalculations()).json()).revision;
@@ -375,7 +376,7 @@ try {
       await screen.getByRole('button', { name: 'Вычисления', exact: true }).click();
       await screen.locator('.react-flow__node[data-id="step_1"]').click();
       await expect(screen.getByLabel('get (JSON)', { exact: true })).toHaveValue('"data"');
-      await expect(screen.getByRole('button', { name: 'Сохранить вычисления', exact: true })).toBeDisabled();
+      await expect(screen.getByRole('button', { name: 'Сохранить вычисления', exact: true })).toHaveCount(0);
       await screen.getByRole('button', { name: 'Запустить', exact: true }).click();
       await expect(screen.getByTestId('job-result')).toContainText('"value": 4', { timeout: 15000 });
       const branchAfter = await (await operator.request.get(branchAddress)).json();

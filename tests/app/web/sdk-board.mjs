@@ -40,7 +40,6 @@ try {
   await expect(seed).toHaveValue('17');
   await seed.fill('29');
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
   const response = await saving;
   if (!response.ok()) throw new Error(await response.text());
   const receipt = await response.json();

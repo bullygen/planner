@@ -30,7 +30,7 @@ try{
       if(step==='repair')await page.screenshot({path:path.join(out,'graph-solver.png')});
     }
     const saved=page.waitForResponse(r=>r.url().endsWith('/configure')&&r.request().method()==='POST');
-    await button('Сохранить вычисления').click();const version=await saved;
+    const version=await saved;
     if(!version.ok())throw Error(await version.text());
     const rev=(await version.json()).revision;
     const after=await (await page.request.get(branchURL)).json();
@@ -47,7 +47,7 @@ try{
     const job=JSON.parse(await readFile(path.join(out,'method-job.json'),'utf8'));
     await button('Расписание').click();const pane=page.getByRole('region',{name:'Расписание',exact:true});
     await pane.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
-    await pane.getByLabel('Выход расписания').selectOption('schedule');
+    await pane.getByLabel('Этап расчёта').selectOption('schedule');
     const picker=await openSelection(pane);
     await picker.getByLabel('Найти величину').fill('Время наблюдения');
     await picker.getByRole('checkbox',{name:/Время наблюдения, scan-0/}).first().check();

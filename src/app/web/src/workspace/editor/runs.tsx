@@ -18,7 +18,7 @@ type Launch={version:number;script_request?:string;bindings?:Record<string,strin
 type Job={id:string;status:string;operation:string;object_name:string;created_at:string};
 type Result={status:string;analysis_report?:unknown;result?:{data?:{outputs?:string[]};format_id?:string};error?:unknown};
 const labels:Record<string,string>={COMPLETE:'Готово',FAILED:'Ошибка',CANCELLED:'Отменено',RUNNING:'Выполняется',WAITING_RESOURCE:'Ожидание ресурсов'};
-const terminal=new Set(['COMPLETE','FAILED','CANCELLED']);
+const terminal=new Set(['COMPLETE','FAILED','CANCELLED','DELETED']);
 
 export async function configuration(base:string,workspace:Workspace,path:string) {
   if(!(path in workspace.files))return {};
@@ -58,6 +58,7 @@ export function useRuns({base,workspace,project,path,source,blocked,chosen,bytes
   const state=useQuery({queryKey:['editor-job',base,id],enabled:!!id,queryFn:()=>request<Result>(base+'/jobs/'+id),
     refetchInterval:q=>terminal.has(q.state.data?.status??'')?false:800});
   const status=state.data?.status;
+  useEffect(()=>{if(status==='DELETED'){setJob('');show('jobs');}},[status]);
   const report=useQuery({queryKey:['editor-result',base,id],enabled:pane==='result' && status==='COMPLETE',
     queryFn:()=>request<Result>(base+'/jobs/'+id+'?result=true')});
   useEffect(()=>{if(status==='COMPLETE'){update();void history.refetch();}},[id,status]);
@@ -143,7 +144,7 @@ export function useRuns({base,workspace,project,path,source,blocked,chosen,bytes
       {pending.current && <button onClick={()=>void run(false)}>Повторить отправку</button>}
       {problem && <p role="alert">{problem}</p>}
       {!id && !problem && <p>Здесь появятся результаты расчётов и скриптов.</p>}
-      {pane==='jobs' ? history.data?.jobs.map((j,i)=><button key={j.id} className="job-row" onClick={()=>{setJob(j.id);show('result');}}>
+      {status==='DELETED' ? <p>Результат удалён.</p> : pane==='jobs' ? history.data?.jobs.map((j,i)=><button key={j.id} className="job-row" onClick={()=>{setJob(j.id);show('result');}}>
         <span>{i+1}. {datedTitle(runTitle(j),j.created_at)}</span>{labels[j.status]??'В очереди'}</button>) :
         id && <><div className="output-heading">{current && datedTitle(runTitle(current),current.created_at)}
           {report.data?.result?.format_id==='aps-script-result-1.0' && report.data.result.data?.outputs?.map(name=>

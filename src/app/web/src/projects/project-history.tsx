@@ -3,7 +3,8 @@ import FileChartColumn from 'lucide-react/icons/file-chart-column';
 import Folders from 'lucide-react/icons/folders';
 import GitBranch from 'lucide-react/icons/git-branch';
 import GitFork from 'lucide-react/icons/git-fork';
-import { when, readableName, shownJson, technicalField } from '../presentation.ts';
+import RemoveResult from './result-removal.tsx';
+import { runTitle, when, readableName, shownJson, technicalField } from '../presentation.ts';
 import { useState } from 'react';
 import X from 'lucide-react/icons/x';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -19,26 +20,33 @@ type BranchInfo = { id: string; head_revision: string; owner_name: string | null
 type Revision = { id: string; parent_id: string | null; author: string; author_name: string | null; created_at: string };
 type Preview = { text: string; truncated: boolean };
 type Change = { path: string; kind: string; before: Preview | null; after: Preview | null };
-type Run = { created_at: string; object_name: string; id: string; operation: string; status: string; code_commit: string | null };
+const runStatus:Record<string,string> = {
+  COMPLETE:'Готово', FAILED:'Ошибка', CANCELLED:'Отменено', PAUSED:'Приостановлено',
+  RUNNING:'Выполняется', WAITING_RESOURCE:'Ожидание ресурсов', QUEUED:'В очереди',
+  UNKNOWN_EXTERNAL_OUTCOME:'Нужно проверить результат на установке',
+};
+type Run = { can_delete: boolean; revision:string; created_at: string; object_name: string; id: string; operation: string; status: string; code_commit: string | null };
 
-function RevisionRuns({ project, branch, revision }: { project: string; branch: string; revision: string }) {
+function RevisionRuns({ project, branch, revision }: { project: string; branch: string; revision?: string }) {
   const [job, setJob] = useState('');
   const listing = useInfiniteQuery({ queryKey: ['history-runs', project, branch, revision], initialPageParam: 0,
     queryFn: ({ pageParam }) => request<{ runs: Run[] }>(branchUrl(project, branch) + '/runs?' + new URLSearchParams({
-      revision, offset: String(pageParam), limit: '20' })),
+      ...(revision ? { revision } : {}), offset: String(pageParam), limit: '20' })),
     getNextPageParam: (page, _, offset) => page.runs.length === 20 ? offset + 20 : undefined });
-  const result = useQuery({ queryKey: ['history-job', project, revision, job], enabled: !!job,
+  const result = useQuery({ queryKey: ['history-job', project, revision, job], enabled: !!job && !!listing.data?.pages.some(page=>page.runs.some(row=>row.id===job)),
     queryFn: () => request<{ revision: string; result: unknown }>(projectUrl(project) + '/jobs/' + job + '/result') });
   const runs = listing.data?.pages.flatMap(page => page.runs) ?? [];
   if (listing.error) return <p role="alert">{String(listing.error)}</p>;
-  return <section aria-label="Запуски состояния проекта"><h3>Запуски этого состояния проекта</h3>
+  const selected = runs.find(row=>row.id === job);
+  return <section aria-label={revision ? 'Запуски состояния проекта' : 'Расчёты ветви'}>
+    {revision && <h3>Запуски этого состояния проекта</h3>}
     {listing.isPending ? <p>Загрузка…</p> : !runs.length && <p>Заданий нет.</p>}
-    {runs.map(run => <p key={run.id} data-run={run.id}>{run.operation}, {run.status}, {readableName(run.object_name)}, {when(run.created_at)}
-
-      {run.status === 'COMPLETE' && <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={() => setJob(run.id)}/>}</p>)}
+    {runs.map(run => <p key={run.id} data-run={run.id}>{runTitle(run)} · {when(run.created_at)} · {runStatus[run.status] ?? run.status}{' '}
+      {run.status === 'COMPLETE' && <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={() => setJob(job === run.id ? '' : run.id)}/>}
+      {run.can_delete && <RemoveResult project={project} job={run.id} revision={run.revision} title={runTitle(run)+' · '+when(run.created_at)}/>}</p>)}
     {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё задания</button>}
-    {result.error ? <p role="alert">{String(result.error)}</p> : result.data?.revision === revision &&
-      <SavedResult result={result.data.result} />}
+    {selected && (result.error ? <p role="alert">{String(result.error)}</p> : result.data?.revision === selected.revision &&
+      <SavedResult result={result.data.result} />)}
   </section>;
 }
 
@@ -146,6 +154,7 @@ export function HistoryPanel({ project, title, canPublish, user, onBack, onOpen,
   active?: Branch; openGit?: () => void;
 }) {
   const [branch, setBranch] = useState(active?.branch_id ?? 'main');
+  const [runs, showRuns] = useState(false);
   const listing = useInfiniteQuery({ queryKey: ['history-branches', project], initialPageParam: '',
     queryFn: ({ pageParam }) => request<{ branches: BranchInfo[]; next_after: string | null }>(projectUrl(project) +
       '/branches?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
@@ -168,6 +177,10 @@ export function HistoryPanel({ project, title, canPublish, user, onBack, onOpen,
       </select></label>
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё ветви</button>}
       <MenuButton icon={GitBranch} label="Открыть ветвь" onClick={() => onOpen(selected.id)}/>
+      {(!active || active.access.read_paths.includes('')) && <details open={runs} onToggle={e=>showRuns(e.currentTarget.open)}>
+        <summary>Результаты ветви</summary>
+        {runs && <RevisionRuns key={selected.id} project={project} branch={selected.id}/>}
+      </details>}
       <BranchHistory key={selected.id} project={project} branch={selected} branches={all} canPublish={canPublish} user={user} onOpen={onOpen} onCopy={onCopy} />
     </>}
   </section>;

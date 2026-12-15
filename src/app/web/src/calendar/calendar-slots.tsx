@@ -29,7 +29,7 @@ export default function SlotForm({slots,labels,quantum,horizon,start,setStart,ad
   const [goal, setGoal] = useState('');
   const [duration, setDuration] = useState<string|null>(null);
   const slot = slots.find(s => slotKey(s) === goal) ?? slots[0];
-  if (!slot) return <p>Нет доступных слотов. Выберите другое расписание или измените время существующего действия.</p>;
+  if (!slot) return <p>Нет доступных заявок и блоков. Выберите другое расписание или измените время существующего действия.</p>;
   const times = slot.windows.length ? slot.windows : [[0,horizon]];
   const begin = start ?? String(times[0][0]);
   const block = 'block_name' in slot;
@@ -41,12 +41,12 @@ export default function SlotForm({slots,labels,quantum,horizon,start,setStart,ad
     add({ insert, start_s:Number(begin), duration_s:Number(length) });
   }}>
     <div className="calendar-controls">
-      <label>Вид слота и цель<select value={slotKey(slot)} onChange={event => {
+      <label>Заявка или блок<select value={slotKey(slot)} onChange={event => {
         setGoal(event.target.value); setDuration(null);
       }}>{targets.map(({id,title}) => <option key={id} value={id}>{title}</option>)}</select></label>
-      <label>Начало слота, с<input type="number" required min={0} max={horizon} step={quantum}
+      <label>Начало действия, с<input type="number" required min={0} max={horizon} step={quantum}
         value={begin} onChange={event=>setStart(event.target.value)}/></label>
-      <label>Длительность слота, с<input type="number" required disabled={block} min={0} max={horizon} step="any"
+      <label>Длительность действия, с<input type="number" required disabled={block} min={0} max={horizon} step="any"
         value={length} onChange={event=>setDuration(event.target.value)}/></label>
       <button disabled={Number(length)<=0}>Вставить в черновик</button>
     </div>

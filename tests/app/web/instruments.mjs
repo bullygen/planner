@@ -137,11 +137,16 @@ try {
     expect((await (await context.request.get(branchURL)).json()).active_workflow).toBe(inputs.pipeline.name);
     await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
+    if(!await page.locator('#input-object').isVisible())await page.getByText('Настроить вход вручную',{exact:true}).click();
     await page.getByLabel('Объект', { exact: true }).selectOption(inputs.world.name);
-    await page.getByLabel('Имя входа', { exact: true }).fill('world');
+    {
+      const input=page.getByLabel('Имя входа',{exact:true});
+      if(await input.evaluate(el=>el.tagName==='SELECT'))await input.selectOption('world');
+      else await input.fill('world');
+    }
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByRole('button', { name: 'Мир и модели', exact: true }).click();
-    await page.getByLabel('Сохранённый состав', { exact: true }).selectOption(inputs.world.name);
+    await page.getByLabel('Мир проекта', { exact: true }).selectOption(inputs.world.name);
     await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
     await expect(page.locator('.world-node-component')).toHaveCount(3);
     await expect(page.locator('.react-flow__node[data-id="component:target"]')).toHaveCount(0);
@@ -202,8 +207,8 @@ try {
         await page.screenshot({ path: path.join(output, 'generator-parameters.png'), fullPage: true });
         if (collectionStudy) {
           await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
-          await page.getByRole('button', { name: 'Список целей', exact: true }).click();
-          const table = page.getByRole('dialog', { name: 'Список целей', exact: true });
+          await page.getByRole('button', { name: 'Цели', exact: true }).click();
+          const table = page.getByRole('region', { name: 'Список целей', exact: true });
           await table.getByRole('button', { name: 'Источник target', exact: true }).click();
           await expect(table.getByRole('tab', { name: 'Задания', exact: true })).toHaveAttribute('aria-selected', 'true');
           await expect(table.getByRole('region', { name: 'Объект наблюдения', exact: true })).toContainText('source:target');
@@ -214,7 +219,7 @@ try {
           const changed = await (await context.request.get(preparationInfo.workspaceURL + '/file?path=main.py')).json();
           if (!changed.text.includes('# Keep my row edits separate') || !changed.text.includes('common-exposure')) throw new Error('Row edit lost source context');
           await page.screenshot({ path: path.join(output, 'row-override.png'), fullPage: true });
-          await page.keyboard.press('Escape');
+          await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
         }
         if (controlsStudy) {
           const controls = page.locator('#edge-inspector .generator-controls');
@@ -303,12 +308,17 @@ try {
         await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
         await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
         await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-        await expect(page.locator('.object-list').getByRole('button', { name: inputs.world.name + ' DataProduct', exact: true })).toBeVisible();
+        await expect(page.locator('.object-list').getByRole('button', { name: inputs.world.name + ' Мир', exact: true })).toBeVisible();
+        if(!await page.locator('#input-object').isVisible())await page.getByText('Настроить вход вручную',{exact:true}).click();
         await page.getByLabel('Объект', { exact: true }).selectOption(inputs.world.name);
-        await page.getByLabel('Имя входа', { exact: true }).fill('world');
+        {
+          const input=page.getByLabel('Имя входа',{exact:true});
+          if(await input.evaluate(el=>el.tagName==='SELECT'))await input.selectOption('world');
+          else await input.fill('world');
+        }
         await page.getByRole('button', { name: /^(Добавить|Изменить) вход$/ }).click();
         await page.getByRole('button', { name: 'Мир и модели', exact: true }).click();
-        await page.getByLabel('Сохранённый состав', { exact: true }).selectOption(inputs.world.name);
+        await page.getByLabel('Мир проекта', { exact: true }).selectOption(inputs.world.name);
         await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
         await page.screenshot({ path: path.join(output, 'generated-world-v2.png'), fullPage: true });
       } else {
@@ -326,7 +336,6 @@ try {
     expect(before.active_workflow).toBe(inputs.pipeline.name);
     await page.getByRole('button', { name: 'Вычисления', exact: true }).click();
     const saved = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Сохранить вычисления', exact: true }).click();
     const savedResponse = await saved;
     if (!savedResponse.ok()) throw new Error(await savedResponse.text());
     const accepted = await (await context.request.get(branchURL)).json();
@@ -368,7 +377,7 @@ try {
       if (await hideExecution.isVisible()) await hideExecution.click();
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await page.getByText('Добавить конфигурацию', { exact: true }).click();
-      await page.getByLabel('Форма конфигурации').selectOption('input:spacecraft_model');
+      await page.getByLabel('Тип объекта').selectOption('input:spacecraft_model');
       await page.locator('#edge-palette .module-panel > summary').click();
       const connection = page.locator('#edge-palette').getByRole('note', { name: 'Подключение цифрового двойника' });
       await connection.scrollIntoViewIfNeeded();
@@ -381,12 +390,12 @@ try {
       await page.getByRole('button', { name: 'Конструктор', exact: true }).click();
       await page.getByRole('button', { name: 'Мир и модели', exact: true }).click();
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-      await page.getByLabel('Сохранённый состав', { exact: true }).selectOption('many-goals');
+      await page.getByLabel('Мир проекта', { exact: true }).selectOption('many-goals');
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
       await expect(page.locator('.world-node-goals')).toHaveCount(1);
       await expect(page.locator('.world-node-goals')).toContainText('Задания: 1000, Источники: 1');
       await page.locator('.react-flow__node[data-id="goal-collection"]').click();
-      const table = page.getByRole('dialog', { name: 'Список целей', exact: true });
+      const table = page.getByRole('region', { name: 'Список целей', exact: true });
       await expect(table.locator('tbody tr')).toHaveCount(50);
       await page.screenshot({ path: path.join(output, 'goals-table.png'), fullPage: true });
       await table.getByRole('button', { name: 'Источник target', exact: true }).first().click();
@@ -413,8 +422,8 @@ try {
       await (await downloadEvent).saveAs(path.join(output, 'filtered-goals.json'));
       const exported = JSON.parse(await readFile(path.join(output, 'filtered-goals.json'), 'utf8'));
       if (exported.rows.length !== 1 || exported.rows[0].value.duration_s !== 22) throw new Error('Filtered export lost the row edit');
-      await page.keyboard.press('Escape');
-      await expect(table).toHaveCount(0);
+      await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
+      await expect(table).toBeHidden();
       const publishing = page.waitForResponse(response => response.url().endsWith('/configure') && response.request().method() === 'POST');
       await page.getByRole('button', { name: 'Сохранить мир', exact: true }).click();
       if (!(await publishing).ok()) throw new Error('Edited collection was not published');

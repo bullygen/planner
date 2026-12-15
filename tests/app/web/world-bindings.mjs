@@ -18,7 +18,7 @@ try {
   await button('Открыть рабочую ветвь').click();
   await button('Мир и модели').click();
   await page.getByRole('tab',{name:'Объекты',exact:true}).click();
-  await page.getByLabel('Сохранённый состав').selectOption(system);
+  await page.getByLabel('Мир проекта').selectOption(system);
   const pane=page.locator('.world-connections').first();
   await pane.locator('summary').click();
   await expect(pane).toContainText('Наземная антенна');

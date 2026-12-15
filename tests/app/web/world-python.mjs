@@ -39,7 +39,7 @@ try {
   await page.getByLabel('Рабочая ветвь').fill(project.branch_id);
   await page.locator('[data-project-id="'+project.project_id+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('tab',{name:'Объекты',exact:true}).click();
-  const saved=page.getByLabel('Сохранённый состав');
+  const saved=page.getByLabel('Мир проекта');
   await saved.selectOption('radiometer-world_copy');
   await button('Python мира').click();
   await expect.poll(async()=>fluxJy(await code.inputValue()),{timeout:12000}).toBeCloseTo(1800,8);

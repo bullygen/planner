@@ -1,6 +1,21 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, onlineManager, useQueryClient } from '@tanstack/react-query';
 import { projectUrl } from '../api.ts';
+
+export function refreshRemoved(queries:QueryClient, project:string, job:string) {
+  const workspace=projectUrl(project)+'/workspaces/';
+  for(const name of ['job','calendar-job']){
+    const key=[name,project,job];
+    if(queries.getQueryData(key)) queries.setQueryData(key,{id:job,status:'DELETED',phase:'DELETED'});
+  }
+  queries.removeQueries({predicate:({queryKey:[kind,base,...rest]})=>
+    (base===project || String(base).startsWith(workspace)) && rest.includes(job) &&
+    ['result','editor-result','script-outputs','history-job','project-run-context',
+      'calendar-outputs','calendar-output-page','calendar','calendar-slots','calendar-compare','start-comparison'].includes(String(kind))});
+  void queries.invalidateQueries({predicate:({queryKey:[kind,base]})=>
+    (base===project || String(base).startsWith(workspace)) &&
+    ['calendar-runs','latest-calendar','project-runs','history-runs','script-inputs','editor-jobs','editor-job','training-results'].includes(String(kind))});
+}
 
 export function useProjectEvents(project: string) {
   const queries = useQueryClient();
@@ -36,6 +51,10 @@ export function useProjectEvents(project: string) {
     source.addEventListener('access.revoked', () => { source.close(); setConnected(false); refresh(true); });
     const refreshData = () => refresh();
     source.onmessage = refreshData;
+    source.addEventListener('job.changed', event => {
+      const row = JSON.parse(event.data);
+      if (row.payload?.status === 'DELETED') refreshRemoved(queries,project,row.run_id);
+    });
     for (const name of ['project.created', 'branch.created', 'revision.changed', 'graph.changed', 'job.changed', 'docs.saved', 'docs.sync', 'review.changed', 'visibility.changed']) {
       source.addEventListener(name, refreshData);
     }

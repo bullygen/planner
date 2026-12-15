@@ -98,7 +98,7 @@ try {
       await tables.click();
       await btn('Изменить модель').click();
       const palette=page.locator('#edge-palette');
-      await expect(palette.getByLabel('Форма конфигурации')).toBeVisible();
+      await expect(palette.getByLabel('Тип объекта')).toBeVisible();
       const all=palette.getByText('Все поля физического входа',{exact:true});
       if(await all.isVisible()){
         await all.click();
@@ -118,11 +118,11 @@ try {
       await inspect('Изменить физическую модель');
       if(await tab('Объекты').getAttribute('aria-selected')==='true')await tab('Объекты').click();
     }
-    const table=page.getByRole('dialog',{name:'Список целей'});
+    const table=page.getByRole('region',{name:'Список целей'});
     if(await table.isVisible()){
       await table.getByRole('tab',{name:'Источники'}).click();
       await inspect('Каталог источников');
-      await table.getByRole('button',{name:'Закрыть таблицу целей'}).click();
+      await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
     }
   }
   await btn('Вычисления').click();await inspect('Вычисления');

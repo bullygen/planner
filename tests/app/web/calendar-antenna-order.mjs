@@ -29,7 +29,7 @@ try{
   await btn(page,'Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job.job_id);
-  await dialog.getByLabel('Выход расписания').selectOption('check');
+  await dialog.getByLabel('Этап расчёта').selectOption('check');
   const fig=dialog.locator('.aps-calendar-figure');await expect(fig.locator('.barlayer').first()).toBeVisible();
   const picker=await openSelection(dialog);
   await picker.getByRole('combobox',{name:/^Ограничения/}).selectOption(id);

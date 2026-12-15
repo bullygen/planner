@@ -20,7 +20,7 @@ try {
   await button('Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(experiment.job_id);
-  const variants=dialog.getByLabel('Выход расписания',{exact:true});
+  const variants=dialog.getByLabel('Этап расчёта',{exact:true});
   const first=experiment.choices.find(row=>row.available!==false);
   await expect(variants).toHaveValue(JSON.stringify([first.step,first.variant]));
   const selected=experiment.choices[1];

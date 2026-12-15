@@ -6,6 +6,7 @@ from itertools import accumulate
 
 from planner.domain import PlanEvaluation, ScheduleCandidate
 from planner.errors import PlannerError
+from .comparison import compare as compare, forecast_starts
 
 
 def finite(value):
@@ -172,13 +173,16 @@ def download(service, project_id, job_id, actor, *, branch, step, changes, movab
     return dict(content=content, source=source)
 
 
-def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):
+def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None, forecast=False):
     from planner.authoring import preview_reschedule
     if not isinstance(action_id, str) or not isinstance(changes, list):
         raise PlannerError('INPUT_INVALID', 'Выберите действие')
     plan, _, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
                                                include_blocks=_uses_blocks(changes))
-    return preview_reschedule(plan, program=program, blocks=blocks, action_id=action_id, changes=changes)
+    result = preview_reschedule(plan, program=program, blocks=blocks, action_id=action_id, changes=changes)
+    if forecast is True and result['starts']:
+        return forecast_starts(plan, program, blocks, action_id, changes, result)
+    return result
 
 
 def revised_program(plan, program, source, name, changes, movable=None):

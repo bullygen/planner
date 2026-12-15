@@ -107,7 +107,7 @@ try{
     }
     await button(page,'Мир и модели').click();
     await objects.click();
-    await page.getByLabel('Сохранённый состав').selectOption(view==='edited-world'?'screen-trial-v2':world);
+    await page.getByLabel('Мир проекта').selectOption(view==='edited-world'?'screen-trial-v2':world);
     await expect(page.locator('.world-canvas .react-flow__node[data-id="world"]')).toBeVisible();
     await objects.click();
     const settings=page.getByRole('tab',{name:'Настройки',exact:true});
@@ -190,12 +190,12 @@ try{
         editedCutoff=(times[0]+times[1])/2;
         await cutoff.fill(String(editedCutoff));
         await button(page,'Сохранить мир').first().click();
-        await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
+        await expect(page.getByText(/Мир сохранён/)).toBeVisible();
         await button(page,'Вычисления').click();
         edited='as_of_s';
       }else if(timedGoal){
-        await button(page,'Список целей').click();
-        const goals=page.getByRole('dialog',{name:'Список целей'});
+        await button(page,'Цели').click();
+        const goals=page.getByRole('region',{name:'Список целей'});
         await goals.getByRole('button',{name:'Открыть цель '+timedGoal,exact:true}).click();
         const duration=goals.locator('input[id$="_duration_s"]');
         const head=await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch);
@@ -205,9 +205,9 @@ try{
         editedDuration=previousDuration+1;
         await expect(duration).toHaveValue(String(previousDuration));
         await duration.fill(String(editedDuration));
-        await goals.getByRole('button',{name:'Закрыть таблицу целей'}).click();
+        await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
         await button(page,'Сохранить мир').first().click();
-        await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
+        await expect(page.getByText(/Мир сохранён/)).toBeVisible();
         await button(page,'Вычисления').click();
         edited=timedGoal;
       }else{
@@ -217,11 +217,10 @@ try{
       edited=(await title.inputValue())+', новая версия';
       await title.fill(edited);
       await page.getByRole('button',{name:'Сохранить мир',exact:true}).first().click();
-      await expect(page.getByText(/Мир подключён к черновику/)).toBeVisible();
+      await expect(page.getByText(/Мир сохранён/)).toBeVisible();
       await button(page,'Вычисления').click();
       }
       const saved=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
-      await button(page,'Сохранить вычисления').click();
       const response=await saved;
       const reply=await response.json();
       if(!reply.revision)throw Error(JSON.stringify(reply));
@@ -408,7 +407,7 @@ try{
       await button(source,'Показать блок на доске').click();
       await expect(step).toHaveValue('measure');
       await expect(page.getByRole('heading',{name:/measure.*synthesize/})).toBeVisible();
-      await expect(button(page,'Сохранить вычисления')).toBeDisabled();
+      await expect(button(page,'Сохранить вычисления')).toHaveCount(0);
       const after=await current();
       expect(after.revision).toBe(before.revision);
       expect(after.source_text).toBe(before.source_text);
@@ -434,10 +433,10 @@ try{
     await button(page,'Расписание').click();
     const dialog=page.getByRole('region',{name:'Расписание',exact:true});
     await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(job_id);
-    if(step)await dialog.getByLabel('Выход расписания').selectOption(step);
+    if(step)await dialog.getByLabel('Этап расчёта').selectOption(step);
     if(view==='delivery-refusal'){
-      await dialog.getByLabel('Выход расписания').selectOption('schedule');
-      await dialog.getByText(/^Нарушения последнего кандидата/).click();
+      await dialog.getByLabel('Этап расчёта').selectOption('schedule');
+      await dialog.getByText(/^Почему последний вариант не подошёл/).click();
       const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
       const response=await page.request.get(address,{params:{step:'schedule'}});
       expect(response.ok()).toBe(true);
@@ -563,7 +562,7 @@ try{
       const calendar=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
       const samples=()=>fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').map(t=>t.y));
       const trial=await samples();
-      await dialog.getByLabel('Выход расписания').selectOption('check_reference');
+      await dialog.getByLabel('Этап расчёта').selectOption('check_reference');
       const index=await (await page.request.get(calendar+'/series',{params:{step:'check_reference'}})).json();
       const selection=await openSelection(dialog);
       for(const id of fields){

@@ -101,3 +101,80 @@ test('edits in the target list update the source in the world, not the filtered 
   assert.equal(goalRows(updated)[0].duration,'17');
   assert.equal(sourceRows(updated)[0].requests,1);
 });
+
+function skyFixture() {
+  const world:World={type:'DataProduct',format_id:'experiment-system-1.0',name:'test',data:{
+    system_id:'test',mounts:[{instrument_id:'receiver',carrier_id:'dish'}],connections:[],horizon_s:100,
+    components:[{id:'sky',title:'Цель',roles:['target'],kind:'sky_source'}],
+    model_bindings:[{component_id:'sky',input_ref:'model',object_id:'source:qso'}],
+    observations:[{id:'obs',target_id:'sky',instrument_ids:['receiver'],duration_s:12},
+      {id:'again',target_id:'sky',instrument_ids:['receiver'],duration_s:6}],
+    constraints:[{name:'prior',kind:'hard',expression:{kind:'formula',source:'start >= 0'}}]}};
+  const items={model:{name:'model',type:'ExperimentIntent',scenario:{scenario:'spacecraft',time_quantum_s:1,
+    config:{sources:[{source_id:'qso',frame:'ICRF',ra_rad:1,dec_rad:0,mode:'point',provenance:{synthetic:true}}]}}}};
+  return {world,items};
+}
+
+test('world source coordinates resolve by binding, preserve the original and never overwrite a signed catalogue', async ()=>{
+  const { directionChange, sourceDirections }=await import('../../../src/app/web/src/world/sky.ts');
+  const {world,items}=skyFixture();
+  const next=directionChange(world,items,'sky',180,-30);
+  const position=sourceDirections(world,next.models).get('sky');
+  assert.equal(position.ra,180);
+  assert.ok(Math.abs(position.dec+30)<1e-10);
+  assert.equal(items.model.scenario.config.sources[0].ra_rad,1);
+  assert.throws(()=>directionChange(world,items,'sky',360,0));
+  assert.throws(()=>directionChange(world,{},'sky',22,4));
+  Object.assign(items.model.scenario.config.sources[0].provenance,{science_catalogue:{}});
+  assert.throws(()=>directionChange(world,items,'sky',12,12));
+});
+
+test('generated rows respect wrapped RA, seeded equal area, collision-free bindings and the model clock', async ()=>{
+  const { generateSources, sourceDirections }=await import('../../../src/app/web/src/world/sky.ts');
+  const {world,items}=skyFixture();
+  const spec={seed:0,count:2000,distribution:'solid' as const,prefix:'qso',raLow:350,raHigh:10,decLow:0,decHigh:90};
+  const change=generateSources(world,items,'sky',spec);
+  const directions=[...sourceDirections(change.world,change.models).values()].slice(1);
+  assert.equal(directions.length,2000);
+  assert.ok(directions.every(d=>(d.ra<10 || d.ra>=350) && d.dec>=0 && d.dec<=90));
+  assert.ok(Math.abs(directions.reduce((sum,d)=>sum+Math.sin(d.dec*Math.PI/180),0)/directions.length-.5)<.03);
+  assert.deepEqual(change,generateSources(world,items,'sky',spec));
+  const other=generateSources(world,items,'sky',{...spec,distribution:'coordinates',count:3,exposure:2});
+  assert.equal(other.world.data.observations.length,5);
+  assert.notDeepEqual(other.models.model.scenario.config.sources[1].dec_rad,change.models.model.scenario.config.sources[1].dec_rad);
+  assert.equal(items.model.scenario.config.sources.length,1);
+  assert.equal(world.data.components.length,1);
+  assert.throws(()=>generateSources(world,items,'sky',{...spec,count:1,exposure:1.5}));
+  assert.throws(()=>generateSources(other.world,other.models,'sky',{...spec,count:1}));
+});
+
+test('source conditions bind every matching request, retarget with the observation and preserve independent rules',async()=>{
+  const {syncSourceRules,addSourceRule,removeSourceRule}=await import('../../../src/app/web/src/world/goals.ts');
+  const {world}=skyFixture();
+  const first=addSourceRule(world,'sky','constraints',{name:'visible',kind:'hard',expression:{kind:'formula',source:'start >= 1'}});
+  const second=addSourceRule(first,'sky','state_conditions',{name:'reserve',component_id:'dish',phase:'abort',
+    state_source:'soap_ephemeris',expression:{kind:'threshold',field:'anti_sun_margin_deg',operator:'<',value:1,unit:'deg'}});
+  assert.deepEqual(second.data.constraints[1].expression.goal_ids,['obs','again']);
+  assert.deepEqual(second.data.state_conditions[0].goal_ids,['obs','again']);
+  assert.deepEqual(second.data.observations[0].predicates.env,['visible']);
+  assert.throws(()=>addSourceRule(world,'sky','constraints',{name:'prior',kind:'hard',expression:{kind:'formula',source:'start >= 1'}}));
+  second.data.observations[0].target_id='other';
+  const synced=syncSourceRules(second);
+  assert.deepEqual(synced.data.constraints[1].expression.goal_ids,['again']);
+  assert.deepEqual(synced.data.state_conditions[0].goal_ids,['again']);
+  assert.ok(!synced.data.observations[0].predicates?.env?.length);
+  assert.equal(synced.data.observations[1].predicates.env[0],'visible');
+  const removed=removeSourceRule(synced,'visible');
+  assert.deepEqual(removed.data.constraints,world.data.constraints);
+  assert.ok(!removed.data.observations[1].predicates?.env?.length);
+  assert.ok(!world.data.state_conditions);
+});
+
+test('source precedence keeps a single selected pair and never adds formula goal_ids',async()=>{
+  const {addSourceRule}=await import('../../../src/app/web/src/world/goals.ts');
+  const {world}=skyFixture();
+  const expression={kind:'precedence',before:'obs',after:'again',min_gap_s:5};
+  const timed=addSourceRule(world,'sky','constraints',{name:'order',kind:'hard',expression});
+  assert.deepEqual(timed.data.constraints[1].expression,expression);
+  assert.throws(()=>addSourceRule(world,'sky','constraints',{name:'invalid',kind:'hard',expression:{...expression,before:'again'}}));
+});

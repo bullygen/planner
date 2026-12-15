@@ -38,12 +38,12 @@ export async function insertRoute(page,dialog,output,phase,program) {
       await expect(dialog.getByLabel('Длительность, с',{exact:true})).toBeDisabled();
     }
   } else if(phase==='block'){
-    await button('Добавить слот').click();
-    const form=dialog.getByRole('region',{name:'Новый слот'});
-    await form.getByLabel('Вид слота и цель').selectOption({label:'Блок, Пара сканов'});
-    await form.getByLabel('Начало слота, с').fill('120');
-    await expect(form.getByLabel('Длительность слота, с')).toBeDisabled();
-    await expect(form.getByLabel('Длительность слота, с')).toHaveValue('45');
+    await button('Добавить действие').click();
+    const form=dialog.getByRole('region',{name:'Новое действие'});
+    await form.getByLabel('Заявка или блок').selectOption({label:'Блок, Пара сканов'});
+    await form.getByLabel('Начало действия, с').fill('120');
+    await expect(form.getByLabel('Длительность действия, с')).toBeDisabled();
+    await expect(form.getByLabel('Длительность действия, с')).toHaveValue('45');
     const members=dialog.getByRole('region',{name:'Состав блока'});
     await expect(members).toContainText('145–165');
     await button('Вставить в черновик').click();
@@ -66,13 +66,13 @@ export async function insertRoute(page,dialog,output,phase,program) {
     if(!imported.ok())throw Error(await imported.text());
     await expect(members).toContainText('60–80');
     await expect(dialog).not.toContainText(addition.insert.block_hash);
-    await dialog.getByText('Ремонт расписания',{exact:true}).click();
-    const scope=dialog.getByLabel('Область ремонта');
+    await dialog.getByText('Подобрать новое время',{exact:true}).click();
+    const scope=dialog.getByLabel('Какие действия переносить');
     await expect(scope.locator('option[value="local"]')).toHaveCount(0);
     await scope.selectOption('window');
     // Include the initial antenna slew before the fixed exposure at 60 s.
-    await dialog.getByLabel('Начало ремонта, с').fill('25');
-    await dialog.getByLabel('Конец ремонта, с').fill('165');
+    await dialog.getByLabel('Начало окна поиска, с').fill('25');
+    await dialog.getByLabel('Конец окна поиска, с').fill('165');
   } else if(verify) {
     await dialog.getByText('Правка и проверка',{exact:true}).click();
     await expect(action.locator('option')).toHaveCount(3);
@@ -91,7 +91,7 @@ export async function insertRoute(page,dialog,output,phase,program) {
     const first=before.actions.find(a=>a.goal_id===template);
     expect([60,120]).toContain(first.start_s);
     const free=first.start_s===60?120:60;
-    const form=dialog.getByRole('region',{name:'Новый слот'});
+    const form=dialog.getByRole('region',{name:'Новое действие'});
     const plot=dialog.locator('.aps-calendar-figure .nsewdrag').first();
     await expect(plot).toBeVisible();
     if(phase==='gesture'){
@@ -100,23 +100,23 @@ export async function insertRoute(page,dialog,output,phase,program) {
       // The drive is still tracking at 60 s. Only the end of the session is empty.
       const empty=250;
       await page.mouse.click(box.x+box.width*empty/before.horizon_s,box.y+box.height/2);
-      await expect(form.getByLabel('Начало слота, с')).toHaveValue(String(empty));
+      await expect(form.getByLabel('Начало действия, с')).toHaveValue(String(empty));
     }else{
-      await button('Добавить слот').click();
-      await form.getByLabel('Вид слота и цель').selectOption(template);
-      await form.getByLabel('Начало слота, с').fill(String(free));
+      await button('Добавить действие').click();
+      await form.getByLabel('Заявка или блок').selectOption(template);
+      await form.getByLabel('Начало действия, с').fill(String(free));
       await button('Вставить в черновик').click();
       await expect(action.locator('option')).toHaveCount(3);
       await button('Отменить вставку').click();
       await expect(action.locator('option')).toHaveCount(2);
-      await button('Добавить слот').click();
+      await button('Добавить действие').click();
     }
-    await form.getByLabel('Вид слота и цель').selectOption(template);
-    await form.getByLabel('Начало слота, с').fill(String(free));
-    await expect(form.getByLabel('Длительность слота, с')).toHaveValue('25');
+    await form.getByLabel('Заявка или блок').selectOption(template);
+    await form.getByLabel('Начало действия, с').fill(String(free));
+    await expect(form.getByLabel('Длительность действия, с')).toHaveValue('25');
     await button('Вставить в черновик').click();
     await expect(action).toHaveValue('slot-1');
-    await expect(preview).toContainText('Новый слот');
+    await expect(preview).toContainText('Новое действие');
     await expect(dialog.locator('.shapelayer path[data-action-id="slot-1"]').first()).toBeVisible();
     await start.fill(String(first.start_s));
     await button('Применить к черновику').click();
@@ -147,14 +147,14 @@ export async function insertRoute(page,dialog,output,phase,program) {
     await expect(preview).toContainText('Нарушений в плане');
     if(program)await expect(preview).toContainText('Разрешить перенос соседних заявок (1)');
     else {
-      await dialog.getByText('Ремонт расписания',{exact:true}).click();
-      await dialog.getByLabel('Начало ремонта, с').fill('50');
-      await dialog.getByLabel('Конец ремонта, с').fill('165');
+      await dialog.getByText('Подобрать новое время',{exact:true}).click();
+      await dialog.getByLabel('Начало окна поиска, с').fill('50');
+      await dialog.getByLabel('Конец окна поиска, с').fill('165');
     }
   }
   await dialog.getByLabel('Название плана',{exact:true}).fill(name);
   const evaluate=phase==='verify-insert'||phase==='verify-block';
-  const send=button(evaluate?'Проверить и пересчитать':verify?'Проверить в очереди':program?'Пересобрать и проверить программу':'Ремонт в очереди');
+  const send=button(evaluate?'Проверить и пересчитать':verify?'Проверить в очереди':program?'Пересобрать и проверить программу':'Запустить подбор времени');
   await expect(send).toBeEnabled();
   await send.scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(output,phase+'.png')});
@@ -206,7 +206,7 @@ try {
     if(errors.length)throw Error(errors.join('\n'));
     return;
   }
-  if(phase==='edit') await dialog.getByLabel('Выход расписания').selectOption('check');
+  if(phase==='edit') await dialog.getByLabel('Этап расчёта').selectOption('check');
   await dialog.getByText('Правка и проверка',{exact:true}).click();
   await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveValue(first.id);
   await expect(dialog.locator('.aps-calendar-figure .barlayer').first()).toBeVisible();
@@ -254,19 +254,19 @@ try {
   }
   if(phase==='repair'){
     await expect(dialog.getByRole('region',{name:'Нарушения расписания'})).toContainText('WINDOW');
-    await dialog.getByText('Ремонт расписания',{exact:true}).click();
+    await dialog.getByText('Подобрать новое время',{exact:true}).click();
     if(suffix){
-      await dialog.getByRole('combobox',{name:/^Область ремонта/}).selectOption('suffix');
-      await dialog.getByLabel('Начало ремонта, с').fill(repairStart);
+      await dialog.getByRole('combobox',{name:/^Какие действия переносить/}).selectOption('suffix');
+      await dialog.getByLabel('Начало окна поиска, с').fill(repairStart);
     }else{
-      await dialog.getByLabel('Начало ремонта, с').fill(repairStart);
-      await dialog.getByLabel('Конец ремонта, с').fill('145');
+      await dialog.getByLabel('Начало окна поиска, с').fill(repairStart);
+      await dialog.getByLabel('Конец окна поиска, с').fill('145');
     }
     await page.screenshot({path:path.join(output,'repair.png')});
   }
   const name=phase==='edit'?'calendar-draft':phase==='repair'?'calendar-checked':'calendar-accepted';
   await dialog.getByLabel('Название плана').fill(name);
-  const command=button(phase==='edit'?'Проверить в очереди':phase==='repair'?'Ремонт в очереди':'Сохранить план');
+  const command=button(phase==='edit'?'Проверить в очереди':phase==='repair'?'Запустить подбор времени':'Сохранить план');
   await expect(command).toBeEnabled({timeout:18000});
   const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/calendar'),{timeout:18000});
   response.catch(()=>{});

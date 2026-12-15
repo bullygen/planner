@@ -147,6 +147,14 @@ def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(cl
     page = owner.get(url+'?limit=1')
     assert page.status_code == 200, page.text
     first, = page.json()['actions']
+    compared = owner.get(url+'/compare', params={'other_job':job})
+    assert compared.status_code == 200, compared.text
+    assert compared.json()['unchanged'] == 2
+    assert users['stranger'].get(url+'/compare', params={'other_job':job}).status_code == 404
+    assert owner.get(url+'/compare', params={'other_job':'missing'}).status_code == 404
+    preview = owner.post(url+'/preview', json=dict(branch='work',step=None,changes=[],action_id=first['id'],forecast=True))
+    assert preview.status_code == 200, preview.text
+    assert len(preview.json()['group']) == 2
     request = dict(branch='work', step=None, changes=[dict(action_id=first['id'], patch={'locked':True})])
     original = owner.post(url+'/file', json=request).json()['content']
     download = owner.post(url+'/file', json=dict(request, readable=True))
@@ -239,3 +247,117 @@ def test_calendar_blocks_resolve_in_the_selected_branch_and_survive_exchange(cli
     saved = client.get(work).json()['project']['items']['added']
     assert len(saved['actions']) == 4 and len(saved['blocks']) == 1
     assert [a['start_s'] for a in saved['actions'] if a['block_id']] == [60.,85.]
+
+
+def _two_scans():
+    from planner.domain import Action, ScheduleCandidate
+    from tests.fixtures.antenna import demo_intent
+
+    intent = demo_intent(scan_count=2)
+    scans = []
+    for goal, start in zip(intent.goals.get_items(), (60., 95.), strict=True):
+        goal.windows[0].set({'start_s':60., 'end_s':150.})
+        scans.append(Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
+                            resources=goal.resources, start_s=start, duration_s=goal.duration_s))
+    return ScheduleCandidate(name='pair',scenario=intent.scenario,goals=intent.goals,actions=scans)
+
+
+def test_preview_shows_related_starts_and_distinguishes_blocked_or_displaced_neighbours():
+    from aps_app.projects.calendar import preview
+    plan = _two_scans()
+    def observe():
+        before = plan.to_dict()
+        service = NS(read_job=lambda *args, **kwargs: (plan, {}))
+        result = preview(service,'p','j','owner',branch='work',step=None,action_id='scan-0',
+                         changes=[dict(action_id='scan-0',patch={'start_s':95.})],forecast=True)
+        assert before == plan.to_dict()
+        starts = {s['start_s']:s['forecast'] for s in result['starts']}
+        assert starts[60.]['moves'] == []
+        return result['group'], starts[95.]
+    group, impact = observe()
+    assert [row['id'] for row in group] == ['scan-0','scan-1']
+    assert any(point['available'] for point in group[1]['points'])
+    assert impact['moves'][0]['id'] == 'scan-1'
+    assert impact['moves'][0]['start_s'] in (70.,120.)
+    assert not impact['risk']
+    plan.goals.get('scan-1').windows[0].set({'start_s':95.,'end_s':120.})
+    group, impact = observe()
+    assert not any(point['available'] for point in group[1]['points'])
+    assert impact['risk'] == ['scan-1'] and not impact['moves']
+    plan.actions[1].locked = True
+    group, impact = observe()
+    assert impact['fixed'] == ['scan-1'] and not impact['risk']
+
+
+def test_compare_pairs_full_plans_by_request_and_keeps_real_losses_separate():
+    from aps_app.projects.calendar import compare
+    left = _two_scans()
+    right = left.clone()
+    right.actions[0].start_s += 5.
+    right.actions[0].name='new-action-id'
+    right.actions[1].goal_id='new-goal'
+    right.actions[1].name='added'
+    service=NS(read_job=lambda p,job,actor,**kwargs: ({'left':left,'right':right}[job], {}))
+    diff=compare(service,'p','left','actor',other_job='right')
+    assert (diff['moved'],diff['lost'],diff['added']) == (1,1,1)
+    row=next(row for row in diff['rows'] if row['goal']=='scan-0')
+    assert (row['before']['start_s'],row['after']['start_s']) == (60.,65.)
+    assert row['before']['duration_s'] == 25.
+    assert any(row['goal']=='scan-1' and row['after'] is None for row in diff['rows'])
+    assert any(row['goal']=='new-goal' and row['before'] is None for row in diff['rows'])
+
+
+def test_compare_distinguishes_service_operations_from_missing_observation_requests():
+    from aps_app.projects.calendar import compare
+    from planner.errors import PlannerError
+    import pytest
+    left = _two_scans()
+    left.scenario.provenance['system_program'] = {'system_name':'w','observation_goals':{'target':['scan-0']}}
+    right = left.clone()
+    right.actions=[]
+    service=NS(read_job=lambda p,job,actor,**kwargs: ({'left':left,'right':right}[job], {}))
+    diff=compare(service,'p','left','actor',other_job='right')
+    assert diff['lost'] == 2 and diff['lost_requests'] == ['target']
+    right.scenario.epoch_utc='2027-01-01T00:00:00Z'
+    with pytest.raises(PlannerError,match='INPUT_INVALID'):
+        compare(service,'p','left','actor',other_job='right')
+
+
+def test_calendar_impact_follows_explicit_dependencies_and_preserves_preference_scores():
+    from aps_app.projects.calendar import preview
+    from tests.fixtures.observing_system import preference, order
+
+    plan = _two_scans()
+    second = plan.goals.get('scan-1')
+    second.resources = plan.actions[1].resources = ['remote']
+    plan.scenario.config['constraints'] = [
+        order('scan-0','scan-1',soft=True,min_gap_s=5.),
+        preference('scan-1','1 / (1 + abs(start - 95))',suitability=True)]
+    service = NS(read_job=lambda *args, **kwargs: (plan, {}))
+    report = preview(service,'p','j','owner',branch='work',step=None,action_id='scan-0',
+                     changes=[dict(action_id='scan-0',patch={'start_s':60.})],forecast=True)
+    assert report['related_count']==1
+    assert next(point for point in report['group'][1]['points'] if point['start_s']==95.)['suitability']==1.
+    assert next(t for t in report['starts'] if t['start_s']==55.)['forecast']['blocked']
+
+
+def test_calendar_impact_for_a_physically_checked_program_and_repeated_scan():
+    from aps_app.projects.calendar import preview
+    from tests.fixtures.observing_system import observing_system
+
+    planner,_,world=observing_system()
+    evaluation=planner.run_task(world,task='evaluate_experiment_system',repair_limit=0)
+    assert evaluation.feasible and evaluation.twin.success
+    plan=evaluation.schedule
+    first,second=sorted(plan.actions,key=lambda a:a.start_s)
+    service=NS(read_job=lambda *args,**kwargs:(plan,{'revision':'base'}),
+               read=lambda *args,**kwargs:{'project':{'items':{world.name:world.to_dict()}}})
+    options=dict(branch='work',step=None,forecast=True)
+    report=preview(service,'p','j','owner',action_id=first.name,changes=[],**options)
+    assert report['group'][1]['id']==second.name
+    assert report['group'][1]['points']
+    change=dict(action_id='repeat',insert={'goal_id':first.goal_id},patch=dict(start_s=first.start_s,duration_s=20.))
+    report=preview(service,'p','j','owner',action_id='repeat',changes=[change],**options)
+    assert any(row['id']==first.name for row in report['group'])
+    trial=next(t for t in report['starts'] if t['start_s']==first.start_s)
+    assert first.name in trial['forecast']['risk']

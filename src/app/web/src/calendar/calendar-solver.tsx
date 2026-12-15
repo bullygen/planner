@@ -1,3 +1,4 @@
+import {startScale} from './calendar-draft.ts';
 import type {ScanScope} from './calendar-picker.tsx';
 import {useEffect,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
@@ -64,7 +65,7 @@ function EvidenceView({e,selected,rulesVisible,table,network,fixed}:{e:Evidence;
   const variables=[...new Set([...(input?.windows.length?['Окно цели']:[]),...rules.map(r=>readableName(r.name))])];
   const resources=input?.resources ?? row?.resources ?? [];
   const loads=chosen && !chosen.omitted?row?.modes[chosen.mode] ?? []:[];
-  return <section aria-label="Устройство задачи CSP">
+  return <section aria-label="Условия и ресурсы">
     {network?null:fixed?<p className="scope-title">Ограничения для <b>{readableName(fixed.id)}</b></p>:
       <label>Цель<select value={goal} onChange={ev=>setPick(ev.target.value)}>
         {choices.map(name=><option key={name} value={name}>{readableName(name)}</option>)}</select></label>}
@@ -91,7 +92,7 @@ function EvidenceView({e,selected,rulesVisible,table,network,fixed}:{e:Evidence;
           return <tr key={g.action}><th>{readableName(g.goal)}</th><td>{g.size}</td>
             <td>{assigned?.omitted?'Пропущено':assigned?fmt(assigned.start_s):'Нет назначения'}</td></tr>;
         })}</tbody></table>
-      <p>Вариантов в задаче: {s.total_values.toLocaleString('ru-RU')}.</p>
+      <p>Проверяемых вариантов {s.total_values.toLocaleString('ru-RU')}.</p>
     </section>}
   </section>;
 }
@@ -110,16 +111,16 @@ export function SolverInspector({address,step,variant,selected,rules,table,netwo
   </section>;
 }
 
-type Trial = {start_s:number; duration_s:number; suitability:number|null; rules:{name:string;value:number}[];
+type Trial = {forecast?:Impact;start_s:number; duration_s:number; suitability:number|null; rules:{name:string;value:number}[];
   conflict_count:number; conflicts:{message:string;actions:string[];interval_s:number[]}[]};
-type Comparison = {original:Trial|null; starts:Trial[]; windows:number[][]; quantum_s:number; movable:string[]};
+type Comparison = {group?:StartRow[];related_count:number;original:Trial|null; starts:Trial[]; windows:number[][]; quantum_s:number; movable:string[]};
 const seconds=(v:number)=>v.toLocaleString('ru-RU',{maximumFractionDigits:9});
 const span=(t:Trial)=>seconds(t.start_s)+'–'+seconds(t.start_s+t.duration_s)+' с';
 const score=(t:Trial)=>t.suitability===null?'без предпочтений':'пригодность '+fmt(t.suitability);
 
 export function StartComparison({address,body,start,choose,movable,allow,actionTitle}:{
   actionTitle:(id:string)=>string;
-  address:string;body:unknown;start:number;choose:(time:number)=>void;movable:string[];allow:(ids:string[])=>void;
+  address:string;body:object;start:number;choose:(time:number)=>void;movable:string[];allow:(ids:string[])=>void;
 }) {
   const key=JSON.stringify(body);
   const [ready,setReady]=useState('');
@@ -128,7 +129,7 @@ export function StartComparison({address,body,start,choose,movable,allow,actionT
     return ()=>clearTimeout(timer);
   },[key]);
   const query=useQuery({queryKey:['start-comparison',address,key],enabled:ready===key,retry:false,
-    staleTime:Infinity,gcTime:30000,queryFn:()=>request<Comparison>(address+'/preview',body)});
+    staleTime:Infinity,gcTime:30000,queryFn:()=>request<Comparison>(address+'/preview',{...body,forecast:true})});
   const data=query.data, trial=data?.starts.find(t=>t.start_s===start);
   if(!data || !trial)return <div className="start-comparison" role="status">{query.error?String(query.error):'Сравнение времени…'}</div>;
   const conflicts=trial.conflicts;
@@ -136,14 +137,20 @@ export function StartComparison({address,body,start,choose,movable,allow,actionT
   return <section className="start-comparison" aria-label="Выбор времени">
     <div><strong>Выбор времени</strong>　Шаг {seconds(data.quantum_s)} с
       {data.windows.map(([a,b],i)=><span key={i}>　Окно {seconds(a)}–{seconds(b)} с</span>)}</div>
-    <p>{data.original ? <>Исходное время {span(data.original)}, {score(data.original)}.</> : 'Новый слот.'} Выбрано <b>{span(trial)}</b>, {score(trial)}.</p>
+    <p>{data.original ? <>Исходное время {span(data.original)}, {score(data.original)}.</> : 'Новое действие.'} Выбрано <b>{span(trial)}</b>, {score(trial)}.</p>
     <div className="start-options" role="group" aria-label="Начало в секундах">
       {data.starts.map(t=><button key={t.start_s} aria-label={'Начать в '+seconds(t.start_s)+' с'}
         aria-pressed={t===trial} className={t.conflict_count?'conflict':''}
         title={t.conflict_count?readableName(t.conflicts[0].message):score(t)} onClick={()=>choose(t.start_s)}>
         <b>{seconds(t.start_s)}</b><small>{t.conflict_count?'Конфликт':t.suitability==null?'Свободно':fmt(t.suitability)}</small>
+        {t.forecast && t.conflict_count>0 && <small>
+          {t.forecast.blocked?'Старт запрещён':t.forecast.fixed.length?'Закреплено':t.forecast.partial || t.forecast.unknown.length?'Неполная оценка'
+            :t.forecast.moves.length || t.forecast.risk.length?'Переносы '+t.forecast.moves.length+' · риск '+t.forecast.risk.length:'Нет переноса'}
+        </small>}
       </button>)}
     </div>
+    {trial.forecast && <ImpactView value={trial.forecast} title={actionTitle}/>}
+    {data.group && data.group.length>1 && <GroupScale rows={data.group} total={data.related_count} title={actionTitle}/>}
     {trial.rules.length>0 && <details><summary>Вклад условий</summary>
       <table><thead><tr><th>Условие</th><th>В расчёте</th><th>После переноса</th></tr></thead>
         <tbody>{trial.rules.map((r,i)=><tr key={i}><th>{readableName(r.name,'Предпочтение')}</th>
@@ -163,5 +170,85 @@ export function StartComparison({address,body,start,choose,movable,allow,actionT
       {alternatives.map(id=><label key={id}><input type="checkbox" checked={movable.includes(id)}
         onChange={e=>allow(e.target.checked?[...movable,id]:movable.filter(k=>k!==id))}/>{actionTitle(id)}</label>)}
     </details>}
+  </section>;
+}
+
+type Impact={blocked:boolean;moves:{id:string;start_s:number}[]; risk:string[]; fixed:string[]; unknown:string[]; partial:boolean};
+type StartRow={id:string;locked:boolean;start_s:number;points:{start_s:number;available:boolean|null;suitability:number|null}[]};
+type ActionTitle=(id:string)=>string;
+function GroupScale({rows,total,title}:{rows:StartRow[];total:number;title:ActionTitle}) {
+  const scale=startScale(rows);
+  const pointLabel=(point:StartRow['points'][number])=>seconds(point.start_s)+' с, '+
+    (point.available===null?'нет оценки':point.available===false?'конфликт':point.suitability===null?'свободно':'пригодность '+fmt(point.suitability));
+  return <section className="start-group" aria-label="Пригодность связанных наблюдений">
+    <strong>Пригодность связанных наблюдений</strong>
+    <div className="start-track"><span>Начало, с</span><div className="start-ticks">
+      {(scale.left===scale.right?[scale.left]:[scale.left,(scale.left+scale.right)/2,scale.right]).map(value=>
+        <span key={value}>{seconds(value)}</span>)}
+    </div></div>
+    {rows.map((row,index)=><div className="start-track" key={row.id}>
+      <span>{title(row.id)}<small>{index===0?'Выбрано':row.locked?'Закреплено':row.points.length?'Начало':'Без оценки'} · {seconds(row.start_s)} с</small></span>
+      <svg width="100%" height="54" role="img" aria-label={title(row.id)+', '+row.points.map(pointLabel).join('. ')}>
+        <line x1="0%" x2="100%" y1="42" y2="42" stroke="#96a9b5" />
+        <line x1={scale.percent(row.start_s)+'%'} x2={scale.percent(row.start_s)+'%'} y1="4" y2="50" stroke="#1b4c66" strokeWidth="2" />
+        {row.points.map(point=>{
+          const x=scale.percent(point.start_s)+'%';
+          const y=point.available ? 41-31*Math.max(0,Math.min(1,point.suitability ?? 1)) : 42;
+          return <g key={point.start_s}><title>{pointLabel(point)}</title>
+            {point.available===false?<svg x={x} y={y} width="12" height="12" overflow="visible">
+              <path d="M-4 -4 L4 4 M-4 4 L4 -4" stroke="#a92e20" strokeWidth="2.4"/></svg>
+            :<circle cx={x} cy={y} r={4} stroke={point.available?'#087464':'#657884'} strokeWidth="2"
+              fill={point.suitability===null||point.available===null?'white':'#087464'}/>}</g>;
+        })}
+      </svg>
+    </div>)}
+    <small>Черта отмечает начало скана. Чем выше точка, тем лучше выполнены предпочтения. Пустой круг означает отсутствие оценки предпочтений, крестик — конфликт. Промежутки между точками не проверены.</small>
+    {total>rows.length-1 && <small>Показано соседей {rows.length-1} из {total}.</small>}
+    <details><summary>Оценки по времени</summary>
+      {rows.map(row=><p key={row.id}><b>{title(row.id)}</b> {row.points.map(pointLabel).join(' · ') || (row.locked?'Время закреплено':'Нет оценки')}</p>)}
+    </details>
+  </section>;
+}
+
+function ImpactView({value,title}:{value:Impact;title:ActionTitle}) {
+  return <section aria-label="Прогноз переноса" className="start-impact">
+    <b>Прогноз для соседних заявок</b>
+    {value.blocked?<span> Выбранная заявка нарушает условие. Измените начало или длительность.</span>
+      :<span> Переносов {value.moves.length}, под угрозой пропуска {value.risk.length}.</span>}
+    {value.moves.map(move=><p key={move.id}>{title(move.id)} можно перенести на {seconds(move.start_s)} с.</p>)}
+    {!!value.risk.length && <p>Не нашлось места среди проверенных стартов — {value.risk.map(title).join(', ')}.</p>}
+    {!!value.fixed.length && <p>Время закреплено или задано в черновике — {value.fixed.map(title).join(', ')}.</p>}
+    {!!value.unknown.length && <p>Не удалось проверить — {value.unknown.map(title).join(', ')}.</p>}
+    {value.partial && <p>Учтены только первые 20 нарушений.</p>}
+    <small>Оценка учитывает прямые конфликты и ближайшие старты. Соседи проверяются по очереди. Время в черновике не меняется. Окончательный результат даст пересчёт.</small>
+  </section>;
+}
+
+type Timing={id:string;start_s:number;duration_s:number};
+type PlanDiff={moved:number;resized:number;lost:number;added:number;unchanged:number;lost_requests:string[];
+  rows:{goal:string;kind:string;target?:string;before:Timing|null;after:Timing|null}[]};
+
+export function PlanDifference({url}:{url:string}) {
+  const result=useQuery({queryKey:['calendar-compare',url],queryFn:()=>request<PlanDiff>(url),retry:false});
+  const [limit,setLimit]=useState(50);
+  const diff=result.data;
+  if (result.error) return <p role="alert">{String(result.error)}</p>;
+  if (!diff) return <p role="status">Сравниваем два полных плана…</p>;
+  const interval=(t:Timing|null)=>t ? seconds(t.start_s)+'–'+seconds(t.start_s+t.duration_s):'—';
+  return <section aria-label="Различия планов">
+    <p>Второй план по сравнению с открытым. Без изменений {diff.unchanged}, перенесено {diff.moved},
+      длительность изменилась у {diff.resized}, добавлено {diff.added}, отсутствует действий {diff.lost}.</p>
+    <strong>Потерянные заявки ({diff.lost_requests.length})</strong> {diff.lost_requests.map(goal=>readableName(goal,'Заявка')).join(', ')}
+    {diff.rows.length>0 && <div className="plan-difference">
+      <table><thead><tr><th>Заявка или действие</th><th>Открытый план, с</th><th>Второй план, с</th><th>Сдвиг начала, с</th></tr></thead>
+        <tbody>{diff.rows.slice(0,limit).map(({goal,target,before,after},i)=><tr key={i} className={!after?'absent':''}>
+          <th>{readableName(goal || before?.id || after?.id,'Действие')}{target && <small>{readableName(target,'Цель')}</small>}</th>
+          <td>{interval(before)}</td><td>{interval(after)}</td>
+          <td>{!before?'Добавлено':!after?'Отсутствует':(after.start_s>before.start_s?'+':'')+seconds(after.start_s-before.start_s)}</td>
+        </tr>)}</tbody>
+      </table>
+      {limit<diff.rows.length && <button onClick={()=>setLimit(limit+50)}>Ещё изменения</button>}
+    </div>}
+    <small>Сравниваются все опубликованные действия, включая скрытые дорожки. Изменения черновика не учтены.</small>
   </section>;
 }

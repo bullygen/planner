@@ -26,7 +26,7 @@ async function select(kind){
         events.push({kind,error:await pane.getByRole('alert').first().innerText()});
         return;
     }
-    if(kind==='eop')await pane.getByLabel('Выход расписания').selectOption('check');
+    if(kind==='eop')await pane.getByLabel('Этап расчёта').selectOption('check');
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data?.find(t=>t.name==='Действия')?.customdata ?? []).size).catch(()=>0),
         {timeout:14000}).toBe(record.actions);
     await expect.poll(()=>fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').length)).toBe(0);

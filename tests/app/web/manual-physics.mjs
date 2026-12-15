@@ -47,7 +47,7 @@ async function choose(kind,name,world=''){
 }
 async function clickSaved(name){
   const done=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'),{timeout:20000});
-  await btn(name).click();const r=await done;assert.ok(r.ok(),await r.text());
+  if(name)await btn(name).click();const r=await done;assert.ok(r.ok(),await r.text());
 }
 const changed=[];
 try {
@@ -88,7 +88,7 @@ try {
   await sketchWorld(primary,recipe.worlds[primary]);
   await btn('Вычисления').click();await expect(page.locator('.canvas .react-flow__node')).toHaveCount(0);
   const names={};
-  for(const alias of Object.keys(recipe.ports)){await openPalette();await palette.getByLabel('Имя входа').fill(alias);await btn('Добавить вход').click();names[alias]=alias;}
+  for(const alias of Object.keys(recipe.ports)){await openPalette();if(!await palette.locator('#input-object').isVisible())await palette.getByText('Настроить вход вручную',{exact:true}).click();await palette.getByLabel('Имя входа').fill(alias);await btn('Добавить вход').click();names[alias]=alias;}
   const catalogue=Object.values((await get(root+'/api/catalogue')).public_operations);
   for(const [index,row] of recipe.steps.entries()){
     await openPalette();
@@ -99,7 +99,7 @@ try {
     if(await source.inputValue()!==from){
       await source.selectOption(from);
       const checked=Object.hasOwn(recipe.ports,from)?null:page.waitForResponse(r=>r.url().endsWith('/connections/check'));
-      await btn('Проверить и связать').click();
+      await btn('Подключить данные').click();
       if(checked){const review=await (await checked).json();if(review.status==='UNKNOWN')await btn('Оставить непроверенную связь в черновике').click();else assert.equal(review.status,'COMPATIBLE');}
     }
     await expect(page.locator('[data-id="data:'+from+':'+step+'"]')).toHaveCount(1);metrics.links++;
@@ -114,7 +114,7 @@ try {
   const sketch=await page.evaluate(()=>({clicks:window.authoringClicks,choices:window.choices,textFields:window.textFields,numericInputs:window.numericEdits}));
   assert.equal(sketch.numericInputs,0);
   assert.deepEqual(Object.keys((await get(base)).project.items),['metadata']);
-  await expect(btn('Сохранить вычисления')).toBeDisabled();
+  await expect(btn('Сохранить вычисления')).toHaveCount(0);
   await expect(btn('Запустить')).toBeDisabled();
   await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
   const drawn=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/sketch'));
@@ -212,7 +212,7 @@ try {
       await lib.getByRole('button',{name:'Добавить в мир'}).click();await expect(lib.getByRole('status')).toContainText('Добавлено');
     }
     const saved=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
-    await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+    await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
     const response=await saved;assert.ok(response.ok(),await response.text());
     createdWorlds[world]=response.request().postDataJSON().entity.name;
   }
@@ -229,10 +229,10 @@ try {
       await settings.getByRole('button',{name:'Применить к шагу'}).click();metrics.settings++;
   }
   for(const [alias,name] of Object.entries(recipe.ports)){
-    await openPalette();await palette.getByLabel('Имя входа').fill(alias);await palette.locator('#input-object').selectOption(createdWorlds[name]??name);
+    await openPalette();if(!await palette.locator('#input-object').isVisible())await palette.getByText('Настроить вход вручную',{exact:true}).click();await palette.getByLabel('Имя входа').fill(alias);await palette.locator('#input-object').selectOption(createdWorlds[name]??name);
     await btn('Изменить вход').click();
   }
-  await clickSaved('Сохранить вычисления');
+  await clickSaved();
   const graphDone=performance.now();
   const accepted=await get(base), graph=accepted.active_workflow, current=accepted.project.items;
   assert.equal(graph,restoredSketch.graph.name);

@@ -55,11 +55,10 @@ try {
   await input.fill(JSON.stringify(step, null, 2));
   await button('Применить поля').click();
   const saving = page.waitForResponse(r => r.url().endsWith('/configure') && r.request().method() === 'POST');
-  await button('Сохранить вычисления').click();
   const saved = await saving;
   if (!saved.ok()) throw Error(await saved.text());
   const revision = (await saved.json()).revision;
-  await expect(page.locator('.status-strip')).toContainText('Вычисления сохранены');
+  await expect(page.locator('.status-strip')).toContainText('Схема вычислений сохранена');
   expect(saved.request().postDataJSON().entity.name).toBe(graph);
   expect(revision).not.toBe(initial.revision);
   const current = await readJson(page,base), previous = await readJson(page,base,{revision:initial.revision});

@@ -79,7 +79,7 @@ try {
   await expect(code).toContainText('planner.prepare(world)',{timeout:15000});
   const codeSeconds=(Date.now()-codeRequested)/1000;
   await expect(code).toContainText('planner.simulate(');
-  await expect(button('Сохранить вычисления')).toBeDisabled();
+  await expect(button('Сохранить вычисления')).toHaveCount(0);
   const draftCode=await code.innerText();
   await button('IDE').click();
   await expect(page.locator('.source-view')).toBeVisible();
@@ -88,12 +88,12 @@ try {
   await button('Мир и модели').click();
   await expect(page.locator('.world-node-component')).toHaveCount(components.length);
 
-  await palette();await button('Программа и общие настройки мира').click();
+  await palette();await button('Время, наблюдения и ограничения').click();
   await set(settings.locator('#input_experiment_system_data_epoch_utc'),'2025-01-01T00:00:00Z');
   await set(settings.locator('#input_experiment_system_data_horizon_s'),86400);
   // The missing fields in each original mounting can now be completed independently.
   for(let i=0;i<relations.filter(([kind])=>kind==='mount').length;i++){
-    await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+    await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
     await page.locator('.world-issues button').first().click();
     const field=key=>settings.locator('input[id$="_'+key+'"]');
     for(let j=0;j<3;j++)await set(field('position_m_'+j),0);
@@ -101,10 +101,10 @@ try {
   }
   const response=()=>page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
   const worldSaved=response();
-  await page.locator('.board-modes').getByRole('button',{name:'Сохранить мир'}).click();
+  await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
   assert.ok((await worldSaved).ok());
   await button('Вычисления').click();
-  const graphSaved=response(); await button('Сохранить вычисления').click();
+  const graphSaved=response();
   const r=await graphSaved;assert.ok(r.ok());
   const {revision}=await r.json();
   const branch=await page.evaluate(async url=>(await fetch(url)).json(),r.url().replace(/\/configure$/,''));

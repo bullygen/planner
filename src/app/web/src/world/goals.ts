@@ -88,3 +88,85 @@ export function editWorldRow(world:World, section:string, id:string, value:Recor
   rows[index]={...value,id};
   return draft;
 }
+
+export type RuleSection='constraints'|'state_conditions';
+type Rule=Record<string,any>;
+type Link={source:string;section:RuleSection;name:string;inactive?:Rule;fieldTitle?:string};
+export function sourceLinks(world:World):Link[]{
+  const rows=(world.provenance as Record<string,any>|undefined)?.source_rules;
+  return Array.isArray(rows)?rows.filter(row=>row && ['constraints','state_conditions'].includes(row.section)
+    && typeof row.name==='string' && typeof row.source==='string'):[];
+}
+function setLinks(world:World,links:Link[]) {
+  world.provenance={...world.provenance as object,source_rules:links};
+}
+
+function scopeRule(world:World,link:Link,remove=false) {
+  const {name,source,section}=link;
+  const rows:Rule[]=world.data[section]??=[];
+  const index=rows.findIndex(row=>row.name===name);
+  const rule=rows[index] ?? link.inactive;
+  if(!rule)return;
+  const pair=rule.expression?.kind==='precedence'?rule.expression:null;
+  const ids:string[]=[];
+  for(const obs of world.data.observations as Rule[]){
+    const applies=!remove && obs.target_id===source && (!pair || pair.after===obs.id);
+    if(applies) ids.push(obs.id);
+    if(section==='state_conditions') continue;
+    const group=rule?.kind==='soft'?'urgency':'env';
+    const names:string[]=obs.predicates?.[group] ?? [];
+    if(applies && !names.includes(name)) {
+      obs.predicates??={};
+      obs.predicates[group]=[...names,name];
+    }else if(!applies && names.includes(name)) {
+      obs.predicates[group]=names.filter(key=>key!==name);
+      if(!obs.predicates[group].length)delete obs.predicates[group];
+      if(!Object.keys(obs.predicates).length) delete obs.predicates;
+    }
+  }
+  if(!ids.length) {
+    if(index>=0)rows.splice(index,1);
+    link.inactive=rule;
+  }else{
+    if(section==='state_conditions')rule.goal_ids=ids;
+    else if(!pair)rule.expression.goal_ids=ids;
+    if(index<0)rows.push(rule);
+    delete link.inactive;
+  }
+}
+
+/** Only the rules explicitly attached in the source editor follow a reassigned observation. */
+export function syncSourceRules(world:World) {
+  if(!sourceLinks(world).length)return world;
+  const draft=structuredClone(world);
+  const links=sourceLinks(draft);
+  for(const link of links)scopeRule(draft,link);
+  return draft;
+}
+
+export function addSourceRule(world:World,source:string,section:RuleSection,rule:Rule,fieldTitle?:string) {
+  const links=sourceLinks(world);
+  if(!rule.name?.trim() || [...world.data.constraints??[],...world.data.state_conditions??[],...links].some(r=>r.name===rule.name))
+    throw Error('Укажите новое имя условия.');
+  const draft=structuredClone(world);
+  if(rule.expression.kind==='precedence'){
+    const {before,after,min_gap_s,max_gap_s}=rule.expression;
+    const available=world.data.observations as Rule[];
+    if(before===after || !available.some(o=>o.id===after && o.target_id===source) || !available.some(o=>o.id===before))
+      throw Error('Выберите два разных наблюдения.');
+    if(max_gap_s!==undefined && max_gap_s<min_gap_s)throw Error('Максимальный разрыв меньше минимального.');
+  }
+  const link={name:rule.name,source,section,...(fieldTitle?{fieldTitle}:{})};
+  setLinks(draft,[...sourceLinks(draft),link]);
+  (draft.data[section]??=[]).push(structuredClone(rule));
+  scopeRule(draft,link);
+  return draft;
+}
+
+export function removeSourceRule(world:World,name:string) {
+  const draft=structuredClone(world);
+  const links=sourceLinks(draft),link=links.find(r=>r.name===name);
+  if(link)scopeRule(draft,link,true);
+  setLinks(draft,links.filter(r=>r.name!==name));
+  return draft;
+}

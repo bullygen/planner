@@ -869,6 +869,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             job = self.jobs.queue.get(job_id, connection=connection)
             if not result and field is None and not calendar:
                 return self._job_state(job, submission)
+            if job['status'] == 'DELETED':
+                raise PlannerError('JOB_NOT_FOUND', 'Результат удалён')
             if job['status'] != 'COMPLETE':
                 raise PlannerError('JOB_NOT_COMPLETE', 'Результат ещё не опубликован')
             if calendar:

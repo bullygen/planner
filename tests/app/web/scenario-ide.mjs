@@ -106,7 +106,7 @@ try {
     const objects=board.getByRole('tab',{name:'Объекты',exact:true});
     if(role!=='world' || scenario==='S08'){
       if(await objects.getAttribute('aria-selected')!=='true')await objects.click();
-      await board.getByLabel('Сохранённый состав',{exact:true}).selectOption(bindings[role]);
+      await board.getByLabel('Мир проекта',{exact:true}).selectOption(bindings[role]);
     }
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const model=boardItems[bindings[role]].data.model_bindings.find(r=>r.object_id==='instrument:radiometer').input_ref;
@@ -149,7 +149,7 @@ try {
     if(route==='publish-field'){
       const save=async(name)=>{
         const reply=board.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===base+'/configure');
-        await btn(name==='Сохранить мир'?board.locator('.board-modes'):board,name).click();
+        if(name)await btn(name==='Сохранить мир'?board.locator('.board-tools'):board,name).click();
         const response=await reply;
         if(!response.ok())throw Error('Не сохранено: '+name+' ('+response.status()+')');
         return response.request().postDataJSON();
@@ -158,7 +158,7 @@ try {
       const {entity:savedWorld}=await save('Сохранить мир');
       await btn(board,'Вычисления').click();
       const acceptedAt=started();
-      const {entity:nextGraph,bindings:submitted}=await save('Сохранить вычисления');
+      const {entity:nextGraph,bindings:submitted}=await save();
       const nextName=nextGraph.name;
       expect(submitted.world).toBe(savedWorld.name);
       expect(nextName).toBe(saved.graph);
@@ -240,8 +240,8 @@ try {
     }else{
       await position('main.py',oldCall,'checked');
       await board.locator('.react-flow__node[data-id="'+execute+'"]').click();
-      await inspector.getByLabel('Источник объекта').selectOption(schedule);
-      await btn(inspector,'Проверить и связать').click();
+      await inspector.getByLabel('Данные для операции').selectOption(schedule);
+      await btn(inspector,'Подключить данные').click();
       const unknown=btn(inspector,'Оставить непроверенную связь в черновике');
       if(await unknown.isVisible())await unknown.click();
       const from=started();
@@ -250,8 +250,6 @@ try {
       await expect.poll(asText,soon).toContain(newCall);
       timings.boardConnectionToEditorMs=elapsed(from);
       await capturePreview();
-      await checkUnpublished();
-      await btn(board,'Сохранить вычисления').click();
       await expect.poll(async()=>await source('main.py'),{timeout:17000}).toContain(newCall);
       await goToPython(editor,'main.py',editedLine+1);
       await expect.poll(asText,soon).toContain(newCall);
@@ -259,10 +257,10 @@ try {
       expect((await readJson(board,base)).revision).not.toBe(accepted);
     }
   }
-  const goals=board.getByRole('dialog',{name:'Список целей'});
+  const goals=board.getByRole('region',{name:'Список целей'});
   const exposure=goals.getByLabel(/Длительность наблюдения/);
   async function openGoal(){
-    await btn(board,'Список целей').click();
+    await btn(board,'Цели').click();
     await btn(goals,'Открыть цель point-0').click();
     await expect(exposure).toBeVisible();
   }
@@ -280,7 +278,7 @@ try {
       const extra="'exposure': 5000 * u.ms,";
       charAt=await edit('world.py',entry,entry+'\n                '+extra,',',',\n                '+extra);
       await expect(exposure).toHaveValue('5',soon);rendered=started();
-      await btn(goals,'Закрыть таблицу целей').click();
+      await btn(board,'Мир и модели').click();
     }else if(scenario==='S02'){
       await details();await scientificValue(1000);
       charAt=await edit('world.py','1000.0 * u.Jy','1.8 * u.kJy');

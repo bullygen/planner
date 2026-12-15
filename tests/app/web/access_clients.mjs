@@ -57,7 +57,7 @@ try {
   await expect(member.locator('[data-file-hash]')).toHaveCount(0);
   await button(board,'Вычисления').click();
   await expect(draft).toHaveCount(0);
-  await expect(button(board,'Сохранить вычисления')).toBeDisabled();
+  await expect(button(board,'Сохранить вычисления')).toHaveCount(0);
   assert.equal((await readJson(board,branchUrl)).active_workflow,null);
   // A change of read scope starts a new editor view; returning to the old scope restores its draft.
   await setScope(true);

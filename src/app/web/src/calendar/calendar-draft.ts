@@ -127,3 +127,9 @@ export async function scheduleUpload(file:Blob) {
   }
   return new TextDecoder('utf-8',{fatal:true}).decode(compact.subarray(0,length));
 }
+
+export function startScale(group:{start_s:number;points:{start_s:number}[]}[]) {
+  const values=group.flatMap(row=>[row.start_s,...row.points.map(point=>point.start_s)]);
+  const left=Math.min(...values), right=Math.max(...values);
+  return {left,right,percent:(time:number)=>left===right?50:100*(time-left)/(right-left)};
+}

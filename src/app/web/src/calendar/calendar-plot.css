@@ -18,3 +18,16 @@
 .start-options button { display:grid; padding:.25rem .4rem; min-width:4rem; background:#fff; border:1px solid #90989e; color:var(--accent); }
 .start-options button.conflict { color:#8d2d18; background:#fff4ea; border-color:#c49c87; }
 .start-options button[aria-pressed=true], .start-options button:hover { outline:2px solid #164d75; outline-offset:-2px; }
+.start-impact, .start-group, .plan-comparison { padding: .65rem .8rem; border-left: 3px solid #287a86; margin: .6rem 0; background: #fff; }
+.start-impact p, .start-group p { margin: .3rem 0; }
+.start-impact small, .start-group small, .plan-comparison small { display: block; color: #415968; margin-top: .2rem; }
+.start-track { display: grid; grid-template-columns: minmax(9rem, 24%) 1fr; gap: 1.2rem; align-items: center; padding-right: .55rem; }
+.start-track + .start-track { border-top: 1px solid #e0e9ed; }
+.start-track span { overflow-wrap: anywhere; }
+.start-track svg { overflow: visible; }
+.start-ticks { display: flex; justify-content: space-between; font-size: .88rem; padding-block: .4rem; }
+.start-ticks span:only-child { margin-inline: auto; }
+.plan-difference { max-height: 22rem; overflow: auto; font-variant-numeric: tabular-nums; }
+.plan-difference :is(th,td) { text-align: left; padding: .4rem .8rem; }
+.plan-difference thead th { position: sticky; top: 0; background: #eaf1f5; }
+.plan-difference .absent { color: #93301d; background: #fff1ed; }

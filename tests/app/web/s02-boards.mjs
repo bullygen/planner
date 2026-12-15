@@ -36,7 +36,7 @@ export async function checkBoards(page){
   await expect(button('Запустить')).toBeDisabled();
   await button('Вычисления').click();
   await expect(button('Запустить')).toBeDisabled();
-  await expect(button('Сохранить вычисления')).toBeDisabled();
+  await expect(button('Сохранить вычисления')).toHaveCount(0);
   await button('Мир и модели').click();
   await moveAndUndo(sensor);
   await sensor.click();
@@ -90,6 +90,11 @@ export async function checkBoards(page){
   await expect(step).toBeVisible();
   const from=blocks.filter({hasText:'Подготовка сеанса'}).first();
   const result=page.waitForResponse(r=>r.url().endsWith('/connections/check') && r.request().method()==='POST');
+  await expect.poll(async()=>page.locator('.canvas .react-flow__viewport').evaluate(async el=>{
+    const transform=el.style.transform;
+    await new Promise(resolve=>setTimeout(resolve,240));
+    return transform===el.style.transform;
+  })).toBe(true);
   await from.locator('[data-handleid="result"]').dragTo(step,{steps:20});
   assert.equal((await (await result).json()).status,'COMPATIBLE');
   const edge=page.locator('.canvas .react-flow__edge[data-id="data:'+await from.getAttribute('data-id')+':'+await step.getAttribute('data-id')+'"]');

@@ -29,7 +29,7 @@ import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './ca
 import { changesOf, editsOf, followCalendar, insertions, latestCalendar, nextSlotId, repairScopes, scheduleUpload, selectedAction, type Patch, type Slot } from './calendar-draft.ts';
 import SlotForm, { BlockMembers } from './calendar-slots.tsx';
 import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
-import {SlotOrigin,StartComparison} from './calendar-solver.tsx';
+import {SlotOrigin,StartComparison,PlanDifference} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
 import BenchmarkResult from '../workflow/benchmark-result.tsx';
 
@@ -48,8 +48,8 @@ type Intent = { key: string; mode: Mode; body: { base_revision: string; job: str
   movable?: string[]; changes?: ReturnType<typeof changesOf>; content?: string }; attributes: Record<string, unknown>; environment: EnvironmentChoice };
 type Draft = { movable?:string[]; previous?:{id:string; patch?:Patch; movable?:string[]}; edits: Record<string, Patch>; name: string; base: string; pending?: Intent };
 const planName=()=> 'План ' + new Date().toLocaleString('ru-RU').replaceAll(':','-');
-const stageLabels: Record<string,string> = {schedule:'После планирования', check:'После проверки', repair:'После ремонта'};
-const repairLabels: Record<string,string> = {local:'Окно выбранной цели',window:'Свободные действия в окне',suffix:'Окно и суффикс',global:'Весь план'};
+const stageLabels: Record<string,string> = {schedule:'После планирования', check:'После проверки', repair:'После перепланирования'};
+const repairLabels: Record<string,string> = {local:'Только выбранное действие',window:'Незакреплённые действия в окне',suffix:'От выбранного времени до конца',global:'Весь план'};
 const number = (value: string) => value.trim() === '' ? NaN : Number(value);
 
 function CandidateObservation({value}:{value:unknown}) {
@@ -179,7 +179,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         if (mode === 'repair' && method) attributes.solver_method = method;
         if (mode === 'repair' && scope !== 'global') {
           const a = number(repairStart), b = scope === 'suffix' ? plan.horizon_s : number(repairEnd);
-          if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) throw Error('Проверьте область ремонта в секундах.');
+          if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) throw Error('Укажите начало и конец окна поиска в секундах.');
           attributes.window_s = [a,b];
           if (scope === 'local' && action) attributes.goal_ids = [action.goal];
         }
@@ -266,7 +266,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
       <MenuButton icon={CalendarRange} label="Показать период" onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
         visit([a,b]); } else setError('Проверьте границы периода.'); }}/></details></div>
-    {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Нарушения последнего кандидата ({plan.diagnostics.last_candidate_violation_count})</summary>
+    {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Почему последний вариант не подошёл ({plan.diagnostics.last_candidate_violation_count})</summary>
       {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
         <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
       {plan.diagnostics.stop_reason==='physical_check_budget' && <p>{searchStop(plan.diagnostics.stop_reason)}{plan.diagnostics.physical_checks!=null && ', '+plan.diagnostics.physical_checks}.</p>}
@@ -274,7 +274,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         {v.observed!=null && <CandidateObservation value={v.observed}/>}</details>)}
     </details>}
     <div className="calendar-controls" role="group" aria-label="Действия с расписанием">
-      {editable && <MenuButton icon={CalendarPlus} label="Добавить слот" aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}/>}
+      {editable && <MenuButton icon={CalendarPlus} label="Добавить действие" aria-expanded={inserting} disabled={!canEdit || unapplied} onClick={()=>beginSlot()}/>}
       <MenuButton icon={Download} label="Скачать расписание" disabled={busy || !!draft.pending || unapplied || inserting} onClick={download}/>
       {editable && <><MenuButton icon={Upload} label="Загрузить расписание" disabled={!canEdit || unapplied} onClick={()=>chooser.current?.click()}/>
         <input ref={chooser} hidden type="file" accept=".json,application/json" aria-label="Файл расписания"
@@ -290,7 +290,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         <MenuButton icon={X} label="Отменить загрузку" disabled={busy} onClick={()=>setUpload(null)}/>
       </div>
     </section>}
-    {inserting && <section className="slot-form" aria-label="Новый слот">
+    {inserting && <section className="slot-form" aria-label="Новое действие">
       <MenuButton icon={X} label="Отменить добавление" onClick={()=>setInserting(false)}/>
       {slots.data && ready && <SlotForm quantum={plan.quantum_s} horizon={plan.horizon_s} labels={plan.resource_labels ?? {}}
         start={slotStart} setStart={setSlotStart}
@@ -301,7 +301,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
     </section>}
     {slots.error && (inserting || hasInsertions) && <p role="alert">{String(slots.error)}
       <button onClick={()=>void slots.refetch()}>Повторить загрузку целей</button></p>}
-    {slots.isSuccess && missingSlots && <p role="alert">Состав доступных слотов изменился. Удалите недоступный слот в разделе «Изменения в черновике» и выберите новый.</p>}
+    {slots.isSuccess && missingSlots && <p role="alert">Состав доступных заявок изменился. В разделе «Изменения в черновике» удалите недоступное действие и выберите другое.</p>}
     <div className="calendar-controls" role="group" aria-label="Масштаб расписания">
       <span id="calendar-gestures">{editable && <>Нажмите на свободное место для вставки или перетащите действие с шагом {plan.quantum_s} с. </>}Масштаб — колесо, выделение — Shift и мышь.</span>
     </div>
@@ -354,11 +354,11 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         <button disabled={!canEdit} onClick={()=>{
           const edits={...draft.edits};delete edits[key];
           retain({...draft,edits,previous:undefined,movable:Object.keys(edits).length?draft.movable:[]});
-        }}>{v.insert?'Удалить слот':'Вернуть исходное время'}</button></p>)}
+        }}>{v.insert?'Удалить действие':'Вернуть исходное время'}</button></p>)}
     </details>}
     {!!plan.recalculate?.length && <details><summary>Требуют пересчёта — {plan.recalculate.length}</summary>
       <ul>{plan.recalculate.map(row=><li key={row.job+row.step}>{stepLabel(row.step)} — {readableName(row.operation,'Обработка')} — {readableName(row.name,'значение шага')}</li>)}</ul></details>}
-    {Object.keys(plan.diagnostics).length>0 && <details><summary>Диагностика L2</summary>
+    {Object.keys(plan.diagnostics).length>0 && <details><summary>Как рассчитано расписание (L2)</summary>
       {plan.diagnostics.engine && <p>Планировщик — {schedulerTitle(plan.diagnostics.engine.name)}</p>}
       {plan.diagnostics.search_window_s && <p>Область поиска, с — {plan.diagnostics.search_window_s.join(' … ')}</p>}
       {plan.diagnostics.gds_grid_cells !== undefined && <p>Ячеек GDS — {plan.diagnostics.gds_grid_cells}</p>}
@@ -367,7 +367,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
       {plan.diagnostics.gds_counters && <details><summary>Счётчики GDS</summary><pre>{shownJson(plan.diagnostics.gds_counters)}</pre></details>}
       {plan.entry_states.filter(row=>row.action_id===id).map((row,i)=><details key={i}><summary>Входное состояние — {readableName(row.station_id ?? row.action_id,'Участник')}</summary>
         <pre>{shownJson(row.entry_state)}</pre></details>)}</details>}
-    {plan.repair_receipt != null && <details><summary>Квитанция ремонта</summary><pre>{'Результат относится к проверенному исходному плану.'}</pre></details>}
+    {plan.repair_receipt != null && <details><summary>Результат перепланирования</summary><pre>{'Результат относится к проверенному исходному плану.'}</pre></details>}
     {plan.program_source && <p>Исходная программа — {readableName(plan.program_source,'программа опыта')}. Правка задаёт точное время заявки. Остальные заявки сохраняют начало, пока вы не разрешите их перенос.</p>}
     {editable && <><div className="calendar-controls"><label>Название плана<input value={draft.name} disabled={!canEdit}
       onChange={e => retain({...draft,name:e.target.value})} /></label>
@@ -376,15 +376,15 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
       {!programEdit && <MenuButton icon={RefreshCw} label="Проверить и пересчитать" disabled={!canSave || !canRun} onClick={() => void submit('evaluate')}
         title="Проверить выбранные времена, повторить исполнение L3 и доступные измерения L4"/>}</div>
       {!programEdit && plan.program_source && !scopes.length && <p>Для изменения программы выберите заявку, укажите её начало и примените правку к черновику.</p>}
-      {!programEdit && !!scopes.length && <details><summary>Ремонт расписания</summary><div className="calendar-controls">
-        {methods.length>0 && <label>Алгоритм ремонта<select value={method} onChange={e=>setMethod(e.target.value)}>
+      {!programEdit && !!scopes.length && <details><summary>Подобрать новое время</summary><div className="calendar-controls">
+        {methods.length>0 && <label>Метод поиска<select value={method} onChange={e=>setMethod(e.target.value)}>
           <option value="">Автоматически</option>{methods.map(key=><option value={key} key={key}>{titles.get(key)}</option>)}</select></label>}
-        <label>Область ремонта<select value={scope} onChange={e => setScope(e.target.value)}>
+        <label>Какие действия переносить<select value={scope} onChange={e => setScope(e.target.value)}>
           {scopes.map(key=><option key={key} value={key}>{repairLabels[key]}</option>)}</select></label>
-        {scope !== 'global' && <label>Начало ремонта, с<input type="number" value={repairStart} onChange={e => setRepairStart(e.target.value)} /></label>}
-        {(scope === 'local' || scope === 'window') && <label>Конец ремонта, с<input type="number" value={repairEnd} onChange={e => setRepairEnd(e.target.value)} /></label>}
-        {scope==='local' && (action?.locked || draft.edits[id]?.locked) && <p>Выбранное действие закреплено. Для переноса соседей выберите «Свободные действия в окне».</p>}
-        <MenuButton icon={Wrench} label="Ремонт в очереди" disabled={!canSave || !canRun || scope==='local' && (!action || action.locked || draft.edits[id]?.locked)} onClick={() => void submit('repair')}/></div></details>}
+        {scope !== 'global' && <label>Начало окна поиска, с<input type="number" value={repairStart} onChange={e => setRepairStart(e.target.value)} /></label>}
+        {(scope === 'local' || scope === 'window') && <label>Конец окна поиска, с<input type="number" value={repairEnd} onChange={e => setRepairEnd(e.target.value)} /></label>}
+        {scope==='local' && (action?.locked || draft.edits[id]?.locked) && <p>Выбранное действие закреплено. Для переноса соседей выберите «Незакреплённые действия в окне».</p>}
+        <MenuButton icon={Wrench} label="Запустить подбор времени" disabled={!canSave || !canRun || scope==='local' && (!action || action.locked || draft.edits[id]?.locked)} onClick={() => void submit('repair')}/></div></details>}
       {draft.base !== branch.revision && !draft.pending && <button onClick={() => retain({...draft,base:branch.revision})}>Использовать текущие данные ветви</button>}
       {draft.pending && <button disabled={busy} onClick={() => void submit(draft.pending!.mode)}>Повторить неподтверждённое действие</button>}</>}
     </details>{error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
@@ -437,7 +437,12 @@ export default function Calendar(props: Props) {
     else if (latest.data===null && jobs.hasNextPage) void jobs.fetchNextPage();
   },[automatic,latest.data,latest.isFetching,latest.error,jobs.isFetching,jobs.hasNextPage,storage]);
   const state = useQuery({ queryKey:['calendar-job',project,job], enabled:!!job, queryFn:()=>request<Job>(root+'/jobs/'+job),
-    refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED'].includes(q.state.data?.status ?? '') ? false : 1200 });
+    refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED','DELETED'].includes(q.state.data?.status ?? '') ? false : 1200 });
+  useEffect(()=>{
+    if (state.data?.status !== 'DELETED') return;
+    sessionStorage.removeItem(storage);sessionStorage.removeItem(storage+':output');
+    setSelection(null);setJob('');setEditing(false);setLookup(true);setMode('auto');
+  },[state.data?.status,storage]);
   const outputs = useInfiniteQuery({ queryKey:['calendar-outputs',project,job], enabled:state.data?.status==='COMPLETE',
     initialPageParam: 0, queryFn:({pageParam})=>readOutputs(job,pageParam),
     getNextPageParam:page=>page.next_offset ?? undefined });
@@ -451,6 +456,30 @@ export default function Calendar(props: Props) {
   const runs=distinctTitles(history.map(run=>({
     id:run.id, title:runTitle(run)+' ('+when(run.created_at)+')'+(allBranches?', '+readableName(run.branch_id,'ветвь'):''),
   })), 'Задание');
+  const [comparison,setComparison]=useState(false);
+  const [second,setSecond]=useState<string|null>(null);
+  const [secondKey,setSecondKey]=useState<string|null>(null);
+  const complete=new Set(history.filter(row=>row.status==='COMPLETE').map(row=>row.id));
+  const alternatives=runs.filter(run=>complete.has(run.id));
+  const otherJob=second && complete.has(second) ? second
+    : choices.filter(row=>row.available!==false).length>1 ? job : alternatives.find(run=>run.id!==job)?.id ?? job;
+  const other=useInfiniteQuery({queryKey:['calendar-outputs',project,otherJob],
+    enabled:!!otherJob && comparison && !props.spatial && !!chosen && otherJob!==job,
+    initialPageParam:0,queryFn:({pageParam})=>readOutputs(otherJob,pageParam),
+    getNextPageParam:page=>page.next_offset ?? undefined});
+  const publications=otherJob===job?outputs:other;
+  const otherChoices=publications.data?.pages.flatMap(page=>page.outputs) ?? [];
+  const usable=otherChoices.filter(row=>row.available!==false && !(chosen && otherJob===job && choiceKey(row)===choiceKey(chosen)));
+  const comparisonPlan=usable.find(row=>choiceKey(row)===secondKey) ?? usable[0];
+  const compareParams=new URLSearchParams({other_job:otherJob});
+  if(chosen?.step!=null) compareParams.set('step',chosen.step);
+  if(chosen?.variant!=null) compareParams.set('variant',chosen.variant);
+  if(comparisonPlan?.step!=null) compareParams.set('other_step',comparisonPlan.step);
+  if(comparisonPlan?.variant!=null) compareParams.set('other_variant',comparisonPlan.variant);
+  const compareUrl=root+'/jobs/'+job+'/calendar/compare?'+compareParams;
+  const choiceTitle=(row:Choice,list:Choice[])=>row.variant!==undefined
+    ? 'Вариант '+(list.indexOf(row)+1)+(row.available===false?' (план недоступен)':'')
+    : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'));
   return <div className="calendar-pane" role="region" aria-labelledby="calendar-title">
     <header><h2 id="calendar-title">{props.spatial?'Карта и орбита':'Расписание'}</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
@@ -463,12 +492,28 @@ export default function Calendar(props: Props) {
       {jobs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё задания" onClick={()=>void jobs.fetchNextPage()}/>}
       {job && state.data?.status==='COMPLETE' &&
         <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={()=>props.openResult(job)}/>}
-      {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Выход расписания<select aria-label="Выход расписания"
+      {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Этап расчёта<select aria-label="Этап расчёта"
         value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
-          {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
-      {outputs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё варианты" onClick={()=>void outputs.fetchNextPage()}/>}</div>
+          {choiceTitle(row,choices)}</option>)}</select></label>}
+      {outputs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё варианты" onClick={()=>void outputs.fetchNextPage()}/>}
+      {chosen && !props.spatial && <button aria-pressed={comparison} onClick={()=>setComparison(!comparison)}>Сравнить планы</button>}
+    </div>
+    {chosen && comparison && !props.spatial && <section className="plan-comparison" aria-label="Сравнение расписаний">
+      <div className="calendar-controls">
+        <label>Второй расчёт<select value={otherJob} onChange={event=>{setSecond(event.target.value);setSecondKey(null);}}>
+          {alternatives.map(run=><option key={run.id} value={run.id}>{run.title}</option>)}
+        </select></label>
+        {comparisonPlan && <label>Второй этап<select value={choiceKey(comparisonPlan)} onChange={event=>setSecondKey(event.target.value)}>
+          {usable.map(row=><option key={choiceKey(row)} value={choiceKey(row)}>{choiceTitle(row,otherChoices)}</option>)}
+        </select></label>}
+        {publications.hasNextPage && <button onClick={()=>void publications.fetchNextPage()}>Ещё планы</button>}
+      </div>
+      {publications.error?<p role="alert">{String(publications.error)}</p>
+        :comparisonPlan?<PlanDifference key={compareUrl} url={compareUrl}/>
+        :<p>{publications.isFetching?'Загрузка планов…':'Выберите другой завершённый расчёт или этап с расписанием.'}</p>}
+    </section>}
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>readableName(k,'Оценка')+' '+v.toLocaleString('ru-RU',{maximumSignificantDigits:7})+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
     {automatic && latest.error && <p role="alert">{String(latest.error)}</p>}
     {job && state.data && state.data.status!=='COMPLETE' && <p role="status">{state.data.status}</p>}

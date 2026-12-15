@@ -48,7 +48,9 @@ export function appendOperation(pipeline: Pipeline, bindings: Record<string,stri
     const candidates=[...last.map(([key])=>key),...Object.keys(bindings)].filter(accepts);
     input=context.selected && accepts(context.selected) ? context.selected : candidates.length===1 ? candidates[0] : '';
   }
-  const step={operation:operation.operation, obj:input ? '@'+input : null, after:input && pipeline.steps[input] ? [input] : [],
+  // The Python execution order is independent of the selected data port.
+  const predecessor=previous ?? (input && pipeline.steps[input] ? input : undefined);
+  const step={operation:operation.operation, obj:input ? '@'+input : null, after:predecessor ? [predecessor] : [],
     attributes:operation.task ? {task:operation.task} : {}};
   return {id,pipeline:{...pipeline,steps:{...pipeline.steps,[id]:step}}};
 }
@@ -323,6 +325,8 @@ export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:
   const known=new Set([...Object.keys(pipeline.steps),...Object.keys(bindings)]);
   if (!known.has(id)) throw Error('Выберите блок на доске.');
   const steps={...pipeline.steps}, inputs={...bindings};
+  const before=steps[id]?.after;
+  const predecessors=typeof before==='string'?[before]:before ?? [];
   delete steps[id];
   delete inputs[id];
   let previous=Object.keys(bindings).at(-1);
@@ -336,7 +340,7 @@ export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:
     const order=typeof after==='string'?[after]:after ?? [];
     const retained=order.filter(value=>value.replace(/^@/,'')!==id);
     if (disconnect || retained.length!==order.length)
-      steps[key]={...step,...(disconnect?{obj:null}:{}),...(retained.length!==order.length?{after:retained}:{})};
+      steps[key]={...step,...(disconnect?{obj:null}:{}),...(retained.length!==order.length?{after:[...new Set([...retained,...predecessors])]}:{})};
   }
   return {pipeline:{...pipeline,steps},bindings:inputs};
 }

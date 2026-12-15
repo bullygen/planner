@@ -14,6 +14,13 @@ def spacecraft_state_sources(scenario):
         **{f"vel_{axis}": f"Скорость, {axis}" for axis in "xyz"},
         **{f"quat_{axis}": f"Компонента кватерниона, {axis}" for axis in "wxyz"},
     }
+    # geometry_trace appends these margins to the actual ephemeris samples read by L3.
+    orientation = scenario.config.get("orientation", {})
+    for body, label in (("Sun", "Солнце"), ("Earth", "Земля"), ("Moon", "Луна")):
+        if body in orientation.get("max_anti_body_angle_deg", {}):
+            ephemeris[f"anti_{body.lower()}_margin_deg"] = f"Угловой запас до предела ориентации ({label})"
+    for face in orientation.get("shield_face_constraints", []):
+        ephemeris[f"shield_{face['name']}_margin_deg"] = f"Угловой запас грани экрана «{face['name']}»"
     resources = {
         "battery_charge_ah": "Заряд батареи",
         "battery_reserve_margin_ah": "Запас заряда над резервом",

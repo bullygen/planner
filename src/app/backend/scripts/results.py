@@ -132,7 +132,7 @@ def _output(projects, project, connection, job_id, revision=None):
     return snapshot, index, snapshot.get_item(row['result_name']), row['operation']
 
 
-def page(projects, project, connection, job_id, offset, limit, branch):
+def page(projects, project, connection, job_id, offset, limit, branch, *, actor=None):
     projects._page(limit, offset)
     manual = []
     project_bytes = 0
@@ -144,8 +144,8 @@ def page(projects, project, connection, job_id, offset, limit, branch):
         schedules = _manual_schedules(snapshot)
         manual = [dict(manual_schedule=name, revision=head, title=label(name, f'Правка {i}'))
                   for i, name in enumerate(islice(schedules, offset, offset+limit+1), offset+1)]
-        query = _runs(project).order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit+1)
-        rows = [dict(job_id=r.id, revision=r.revision, created_at=r.created_at,
+        query = _runs(project).add_columns(submissions.c.user_id).order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit+1)
+        rows = [dict(job_id=r.id, revision=r.revision, created_at=r.created_at, can_delete=r.user_id == actor,
                      title=label(r.object_name, _TITLES.get(r.operation, 'Расчёт'))) for r in connection.execute(query)]
         key = 'runs'
     else:

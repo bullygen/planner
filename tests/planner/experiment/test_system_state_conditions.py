@@ -224,3 +224,41 @@ def test_functional_external_l3_declares_the_same_state_contract_without_a_new_o
         system_product("external-state", value), task="evaluate_experiment_system", repair_limit=0
     )
     assert result.feasible and result.twin.provenance["condition_assessment"]["complete"]
+
+
+def test_s02_source_uses_current_coordinates_and_native_orientation_margin():
+    import runpy
+    from pathlib import Path
+    from planner import MissionPlanner
+    from planner.plugins.twin.spacecraft.telemetry.state_conditions import spacecraft_state_sources
+
+    program = runpy.run_path(str(Path(__file__).parents[3] / 'tutorials/scenarios/13_single_dish_program.py'))
+    project = program['make_project']()
+    model = project.get_item('spacecraft-demo')
+    fields = spacecraft_state_sources(model.scenario)['soap_ephemeris']['fields']
+    for body in ('earth', 'sun', 'moon'):
+        assert fields[f'anti_{body}_margin_deg']['unit'] == 'deg'
+        assert 'запас' in fields[f'anti_{body}_margin_deg']['title'].lower()
+    original = model.goals.get('point-0').parameters['target_quaternion_wxyz']
+    model.scenario.config['sources'][0]['ra_rad'] += 0.02
+    world = project.get_item('radiometer-world')
+    on = [r for r in world.data['observations'] if r['target_id'] == 'synthetic-point']
+    ids = [r['id'] for r in on]
+    world.data['state_conditions'] = [dict(name='sun-reserve', component_id='spacecraft',
+        state_source='soap_ephemeris', phase='abort', goal_ids=ids,
+        expression=dict(kind='threshold', field='anti_sun_margin_deg', operator='<', value=2, unit='deg'))]
+    world.data['constraints'] = [dict(name='when-visible', kind='hard',
+        expression=dict(kind='formula', source='start >= 2 and start + duration <= 450', goal_ids=ids))]
+    for row in on:
+        row['predicates'] = {'env':['when-visible']}
+    with MissionPlanner(project) as planner:
+        bound = planner.run_task(world, task='bind_experiment_system')
+        intent = planner.run_task(bound, task='compile_experiment_system')
+        for identity in ids:
+            params = intent.goals.get(identity).parameters
+            assert params['target_quaternion_wxyz'] != original
+            assert params['predicates']['env'] == ['when-visible']
+            rule, = params['routine_abort_conditions']
+            assert rule['expression']['state_fields'] == {'value':'anti_sun_margin_deg'}
+            assert rule['units']['value'] == 'deg'
+        assert not intent.goals.get('point-2').parameters.get('routine_abort_conditions')

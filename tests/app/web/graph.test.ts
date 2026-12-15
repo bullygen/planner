@@ -230,3 +230,18 @@ test('a six-step scenario fits a laptop in two rows, retaining manual placements
   assert.equal(node('simulate').data.reversePorts,true);
   assert.deepEqual(node('infer').position,{x:80,y:210});
 });
+
+test('Python order stays sequential when adding a different input or deleting the middle step',async()=>{
+  const {removeBlock}=await import('../../../src/app/web/src/workflow/graph.ts');
+  const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
+    end:{operation:'simulate',after:['middle'],obj:'@middle'},
+    first:{operation:'prepare',after:[],obj:'@world'},
+    middle:{operation:'schedule',after:['first'],obj:'@first'},
+  }};
+  const added=appendOperation(graph,{world:'demo'},{operation:'inspect'},{});
+  assert.equal(added.pipeline.steps[added.id].obj,null);
+  assert.deepEqual(added.pipeline.steps[added.id].after,['end']);
+  const next=removeBlock(graph,{world:'demo'},'middle').pipeline;
+  assert.equal(next.steps.end.obj,null);
+  assert.deepEqual(next.steps.end.after,['first']);
+});

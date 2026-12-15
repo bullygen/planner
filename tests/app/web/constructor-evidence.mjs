@@ -44,18 +44,18 @@ try {
   const programs = canvas.getByRole('button', { name: /^Цели,/ });
   for (let i = 0; i < await programs.count(); i++) {
     await programs.nth(i).click();
-    const dialog = page.getByRole('dialog', { name: 'Список целей' });
+    const dialog = page.getByRole('region', { name: 'Список целей' });
     await expect(dialog.locator('tbody tr').first()).toBeVisible();
     await capture('goals-' + (i + 1) + '.png', 'Цели, ресурсы и окна');
     await dialog.getByRole('tab', { name: 'Источники' }).click();
     if (await dialog.locator('tbody tr').count()) await capture('sources-' + (i + 1) + '.png', 'Источники и привязки');
-    await dialog.getByRole('button', { name: 'Закрыть таблицу целей' }).click();
+    await button('Вычисления').click();
   }
   await button('Мир и модели').click();
   const world = page.locator('.world-canvas');
   // A project may contain several worlds. Only show a world whose name occurs
   // in the selected graph's input bindings, as displayed by the constructor.
-  const worldName = (await page.locator('.board-modes span').allTextContents())[0]?.split(', ')[0];
+  const worldName = (await page.locator('.board-tools span').allTextContents())[0]?.split(', ')[0];
   const inputs = labels.filter(n => !JSON.parse(steps).includes(n.id));
   if (worldName && inputs.some(n => n.label.split('\n').some(line => line === worldName))) {
     await expect(world.locator('.world-node').first()).toBeVisible();
