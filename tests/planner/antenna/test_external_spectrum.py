@@ -1,27 +1,17 @@
 """Настоящие SciPy-генерация/обработка и антенный L3; неизвестные результаты сохраняются."""
-import importlib.util
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from planner.errors import PlannerError
+from tests.planner.fixtures.scipy_examples import scipy_example
 
 
 @pytest.fixture(scope='module')
 def module():
-    try:
-        import scipy_spectrum_example
-        return scipy_spectrum_example
-    except ImportError:
-        path = Path(__file__).resolve().parents[3] / 'tutorials/antenna/16_external_spectrum.py'
-        spec = importlib.util.spec_from_file_location('external_spectrum_example', path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
+    yield from scipy_example('antenna/16_external_spectrum.py', 'external_spectrum_example',
+                             installed='scipy_spectrum_example')
 
 
 @pytest.fixture(scope='module')

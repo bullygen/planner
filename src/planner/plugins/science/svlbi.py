@@ -13,6 +13,7 @@ from scipy.interpolate import CubicHermiteSpline
 from scipy.optimize import lsq_linear
 
 from planner.runtime.engines.implementation import engine_spec
+from planner.plugins.science.visibility.units import configuration_unit as input_unit
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
@@ -264,11 +265,7 @@ class VisibilityObservationEngine:
 
     observation_assessment = staticmethod(masks.data_assessment)
 
-    def configuration_unit(self, path, scenario):
-        """Единицы конфигурации visibility, без единиц ресурсной модели КА."""
-        from planner.domain.data.parameter_units import matched_unit
-        from planner.plugins.science.visibility.units import CONFIGURATION_UNITS
-        return matched_unit(path, CONFIGURATION_UNITS)
+    configuration_unit = staticmethod(input_unit)
 
     def __init__(self, *, artifact_store=None, project_id=None):
         self.artifact_store, self.project_id = artifact_store, project_id
@@ -349,11 +346,7 @@ class VisibilityScienceEngine:
                             "receiver_bands": '../../physics/instrumentation/instrument_bands.py',
                             "ground_array_contract": 'astrometry/ground_array.py'}
 
-    def configuration_unit(self, path, scenario):
-        """Явные единицы входной sky model и precision восстановления."""
-        from planner.domain.data.parameter_units import matched_unit
-        from planner.plugins.science.visibility.units import CONFIGURATION_UNITS
-        return matched_unit(path, CONFIGURATION_UNITS)
+    configuration_unit = staticmethod(input_unit)
     # L4 SVLBI: эти скалярные метрики безразмерны; fisher_image в inference имеет Jy^-2.
     METRIC_UNITS = {key: "1" for key in ("observations", "image_nrmse", "image_ssim", 'image_fidelity', 'image_peak_normalized_rmse',
                                         "image_normalized_correlation", "fisher_rank", "weighted_residual_chi2")}

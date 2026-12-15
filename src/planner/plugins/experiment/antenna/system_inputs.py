@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from planner.errors import PlannerError
-from planner.physics.astrometry.geometry import source_coordinates
+from planner.plugins.experiment.experiment_system import catalogue_targets
 
 
 def describe_antenna_input(intent):
@@ -30,11 +30,7 @@ def describe_antenna_input(intent):
         for name, instrument in instruments.items():
             objects.append({'id': 'instrument:' + name, 'title': instrument['title'], 'roles': ['instrument'],
                 'stateful': False, 'state_owner_id': 'station:' + instrument['carrier_id'], 'identity': instrument})
-        for source in scene.config['sources']:
-            ra, dec = source_coordinates(source)
-            identity = source['source_id']
-            objects.append({'id': 'source:' + identity, 'title': source.get('name') or identity,
-                'roles': ['target'], 'stateful': False, 'identity': {'frame': 'ICRF', 'ra_rad': ra, 'dec_rad': dec}})
+        objects.extend(catalogue_targets(scene.config['sources']))
     except PlannerError:
         raise
     except (KeyError, TypeError, ValueError) as error:

@@ -1,7 +1,4 @@
 """Исключения внешнего SciPy не должны скрывать остановку или отказ evaluator."""
-import importlib.util
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -9,19 +6,12 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.plugins.builtin import application_plugin
+from tests.planner.fixtures.scipy_examples import scipy_example
 
 
 @pytest.fixture
 def module():
-    name = 'scipy_plugin_contract_test'
-    spec = importlib.util.spec_from_file_location(name, Path('tutorials/optimization/07_external_optimizer.py'))
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-        yield module
-    finally:
-        del sys.modules[name]
+    yield from scipy_example('optimization/07_external_optimizer.py', 'scipy_plugin_contract_test')
 
 
 def test_mid_scipy_cancellation_retains_planner_error_and_does_not_evaluate(module, tmp_path, monkeypatch):

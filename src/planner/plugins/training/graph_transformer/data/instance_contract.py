@@ -7,6 +7,7 @@ Bindings — декларативные пути к сохранённым зн�
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.plugins.training.core.storage import read_json
 from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
 from planner.plugins.training.graph_transformer.model.graph import (
@@ -192,7 +193,6 @@ def validate_instance(value, *, dataset=False):
 
 def read_instance(planner, reference):
     """CAS подтверждает байты; контракт проверяет смысл полей до L2/L3/обучения."""
-    from planner.plugins.training.core.storage import read_json
     return validate_instance(read_json(planner, reference))
 
 
@@ -208,7 +208,7 @@ def restore_intent(instance):
 def restore_plan(planner, record):
     """Собрать plan из одного общего instance; status не удостоверяется сохранённым JSON."""
     from planner.domain import Action, ObservationGoal, ScheduleCandidate
-    instance = read_instance(planner, record['instance_ref'])
+    instance = read_json(planner, record['instance_ref'])
     intent = restore_intent(instance)
     from planner.domain.block_decisions import prepare_block_candidate
     intent, rejected = prepare_block_candidate(intent)

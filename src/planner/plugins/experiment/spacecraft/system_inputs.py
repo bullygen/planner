@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 from planner.errors import PlannerError
-from planner.physics.astrometry.geometry import source_coordinates
+from planner.plugins.experiment.experiment_system import catalogue_targets
 
 
 def describe_spacecraft_input(intent):
@@ -32,11 +32,7 @@ def describe_spacecraft_input(intent):
             objects.append({'id': 'transmitter:' + name, 'title': transmitter['title'],
                 'roles': ['transmitter'], 'stateful': False, 'state_owner_id': 'spacecraft',
                 'identity': transmitter})
-        for source in scene.config.get('sources', []):
-            ra, dec = source_coordinates(source)
-            identity = source['source_id']
-            objects.append({'id': 'source:' + identity, 'title': source.get('name') or identity,
-                'roles': ['target'], 'stateful': False, 'identity': {'frame': 'ICRF', 'ra_rad': ra, 'dec_rad': dec}})
+        objects.extend(catalogue_targets(scene.config.get('sources', [])))
     except PlannerError:
         raise
     except (KeyError, TypeError, ValueError) as error:

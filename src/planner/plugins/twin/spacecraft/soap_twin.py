@@ -18,6 +18,7 @@ import math
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from planner.plugins.scheduler.spacecraft.program import labels as program
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
@@ -112,10 +113,7 @@ class SoapTwin:
             for command in commands
         )
 
-    def exposure_actions(self, schedule):
-        """Исполнение целей наблюдений; пригодность измерений определяет только L4."""
-        goals = {g.name for g in schedule.goals.get_items() if g.parameters.get('produces_observations')}
-        return [a.name for a in schedule.actions if a.goal_id in goals]
+    exposure_actions = program.exposure_actions
 
     IMPLEMENTATION_FILES = {
         'project_files': 'soap_storage.py',
@@ -378,8 +376,7 @@ class SoapTwin:
         cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-        from planner.plugins.scheduler.spacecraft.program.labels import validate as validate_programs
-        validate_programs(schedule.scenario, schedule.goals.get_items())
+        program.validate(schedule.scenario, schedule.goals.get_items())
         normalization(schedule.scenario)
         payload = deepcopy(config["soap_payload"])
         payload["simulation"]["start_time"] = schedule.scenario.epoch_utc.removesuffix("Z")

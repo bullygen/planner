@@ -13,7 +13,7 @@ from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.science.spacecraft.spacecraft_observations import programs
-from planner.plugins.scheduler.spacecraft.program.labels import labels
+from planner.plugins.scheduler.spacecraft.program import labels as program
 
 
 class SingleDishObservationEngine:
@@ -30,21 +30,17 @@ class SingleDishObservationEngine:
         self.spec = engine_spec(type(self), "observation", "single_dish", physical_source_model=False,
                                 observation_assessment=True, hardware_data_masks=True, fault_models=[*masks.KINDS, 'ground_station_unavailable'])
 
-    def exposure_actions(self, schedule):
-        """Single Dish: цели, у которых явно задан produces_observations."""
-        goals = {g.name for g in schedule.goals.get_items() if g.parameters.get("produces_observations")}
-        return [a.name for a in schedule.actions if a.goal_id in goals]
+    exposure_actions = program.exposure_actions
 
     def generate(self, twin, seed=42):
         """Экспозиция не эквивалентна научной точности; predicted_snr остаётся null."""
-        from planner.plugins.scheduler.spacecraft.program.labels import validate
-        validate(twin.schedule.scenario, twin.schedule.goals.get_items())
+        program.validate(twin.schedule.scenario, twin.schedule.goals.get_items())
         from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_violations
         calibration_errors = calibration_violations(twin.schedule)
         invalid_calibration = {name for error in calibration_errors for name in error.activity_ids}
         executed = {a.goal_id: a for a in twin.executed_actions}
         losses = masks.execution_losses(twin)
-        goals = {g.name: g for g in twin.schedule.goals.get_items() if g.parameters.get("produces_observations")}
+        goals = program.observation_goals(twin.schedule.goals.get_items())
         scheduled = {a.goal_id for a in twin.schedule.actions}
         records, usable = [], {}
         for action in twin.executed_actions:
@@ -54,13 +50,15 @@ class SingleDishObservationEngine:
             flags = ["exposure_proxy", "source_instrument_model_unavailable"]
             calibration = executed.get(goal.parameters.get('calibration_goal_id'))
             bands = action.parameters.get('bands') or [None]
-            calibration_ok = (not goal.parameters.get("flag_is_calibration_needed") or
-                              calibration is not None and action.name not in invalid_calibration and all(
-                                  masks.complete(twin.schedule, calibration, band, losses=losses) for band in bands))
-            by_band = [{'band': band, 'intervals_s': masks.usable_intervals(twin.schedule, action, band, losses=losses)
-                        if not goal.parameters.get('flag_is_calibration_needed') or calibration is not None and
-                        action.name not in invalid_calibration and masks.complete(twin.schedule, calibration, band, losses=losses)
-                        else []} for band in bands]
+            calibration_ok = True
+            by_band = []
+            for band in bands:
+                calibrated = not goal.parameters.get('flag_is_calibration_needed') or (
+                    calibration is not None and action.name not in invalid_calibration
+                    and masks.complete(twin.schedule, calibration, band, losses=losses))
+                calibration_ok = calibration_ok and calibrated
+                usable_band = masks.usable_intervals(twin.schedule, action, band, losses=losses) if calibrated else []
+                by_band.append({'band': band, 'intervals_s': usable_band})
             intervals = masks.intersect(row['intervals_s'] for row in by_band)
             usable[action.name] = intervals
             exposure = masks.duration(intervals)
@@ -91,7 +89,7 @@ class SingleDishObservationEngine:
                                                   "scientific_value": g.parameters.get("scientific_value"),
                                                   "urgency": g.parameters.get("urgency"),
                                                   "optional": g.optional, "scheduled": g.name in scheduled,
-                                                  "high_priority": labels(g)['high_priority'],
+                                                  "high_priority": program.labels(g)['high_priority'],
                                                   "low_priority_too": g.parameters.get("low_priority_too", False),
                                                   "survey_id": g.parameters.get("survey_id"),
                                                   "required_exposure_s": g.duration_s} for g in goals.values()]},

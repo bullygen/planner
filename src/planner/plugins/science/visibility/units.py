@@ -1,5 +1,7 @@
 """Входы L4 SVLBI: видности и восстановление изображения; не ресурсная модель КА."""
 
+from planner.domain.data.parameter_units import matched_unit
+
 CONFIGURATION_UNITS = {
     'science.delay_model.block_s': 's', 'science.delay_model.sample_s': 's',
     'science.delay_model.orbit_max_gap_s': 's',
@@ -24,3 +26,8 @@ CONFIGURATION_UNITS = {
     "science.reconstruction.ridge_precision_jy_minus2": "1/Jy2",
     'science.geometry.sample_interval_s': 's', 'science.geometry.beam_grid.pixel_direction_cosine': '1',
 }
+
+
+def configuration_unit(path, scenario):
+    """Единицы модели видности, входного изображения и параметров восстановления."""
+    return matched_unit(path, CONFIGURATION_UNITS)

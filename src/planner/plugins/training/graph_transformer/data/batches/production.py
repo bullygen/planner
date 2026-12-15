@@ -23,7 +23,7 @@ from planner.plugins.training.core.storage import (
     require_storage,
 )
 from planner.plugins.training.graph_transformer.data.instance_contract import (
-    build_instance, physical_identity, read_instance, restore_intent, restore_plan,
+    build_instance, physical_identity, restore_intent, restore_plan,
 )
 from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
 from planner.plugins.training.graph_transformer.environment.teachers import (
@@ -114,8 +114,7 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
         """Result cache находится внутри данного run и зависит от software manifest."""
         nonlocal count
         for row in iter_records(planner, reference):
-            instance = read_instance(planner, row['reference'])
-            original = restore_intent(instance)
+            original = restore_intent(read_json(planner, row['reference']))
             gate.adapter(original.scenario.scenario, training_domain(original.scenario.scenario, plugins=planner.registry.application_plugins()))
             if physical_checks:
                 gate.engine(planner.registry.resolve('twin', original.scenario))

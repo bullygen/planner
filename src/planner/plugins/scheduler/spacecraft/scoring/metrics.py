@@ -9,6 +9,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter
+from planner.plugins.scheduler.spacecraft.program.labels import observation_goals
 from planner.plugins.scheduler.spacecraft.scoring.contract import METRICS
 from planner.plugins.scheduler.spacecraft.scoring.contract import mode_value
 
@@ -102,7 +103,7 @@ def summarize(execution, goals, policy, *, origin_s=0., locked_actions=()):
     by_goal = {a.goal_id: a for a in observations}
     if len(by_goal) != len(observations):
         raise PlannerError('PREFERENCE_ACTION_DUPLICATE', 'Вариант содержит повторную цель наблюдений')
-    requested = {g.name: g for g in goals if g.parameters.get('produces_observations')}
+    requested = observation_goals(goals)
     fractions = {key: min(1., by_goal[key].duration_s / goal.duration_s) if key in by_goal else 0.
                  for key, goal in requested.items()}
     values['missed_observation_priority'] = math.fsum(goal.priority * (1. - fractions[key]) for key, goal in requested.items())

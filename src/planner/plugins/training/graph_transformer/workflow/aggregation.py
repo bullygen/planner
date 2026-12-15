@@ -85,11 +85,8 @@ def collect_model_plans(planner, instances, entries, configuration):
                 raise PlannerError("AGGREGATION_HOLDOUT_FORBIDDEN", "Новые on-policy trajectories разрешены только в train")
             if count >= config["max_instances"]:
                 raise PlannerError("AGGREGATION_BUDGET", "Instances превышают согласованный aggregation budget")
-            from planner.plugins.training.graph_transformer.data.instance_contract import (
-                read_instance,
-                restore_intent,
-            )
-            instance = read_instance(planner, row['reference'])
+            from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
+            instance = read_json(planner, row['reference'])
             intent = restore_intent(instance)
             gate.adapter(intent.scenario.scenario, training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins()))
             graph = instance["graph"]

@@ -1,8 +1,5 @@
 """Реальный SciPy L2 и антенная динамика, без подмены алгоритма или модели."""
-import importlib.util
-import sys
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,20 +7,13 @@ import pytest
 from planner.domain import TimeWindow
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
+from tests.planner.fixtures.scipy_examples import scipy_example
 
 
 @pytest.fixture
 def module():
-    try:
-        import scipy_scheduler_example
-        return scipy_scheduler_example
-    except ImportError:
-        path = Path(__file__).resolve().parents[3] / 'tutorials/optimization/08_external_scheduler.py'
-        spec = importlib.util.spec_from_file_location('external_scheduler_example', path)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-        return module
+    yield from scipy_example('optimization/08_external_scheduler.py', 'external_scheduler_example',
+                             installed='scipy_scheduler_example')
 
 
 def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, monkeypatch):

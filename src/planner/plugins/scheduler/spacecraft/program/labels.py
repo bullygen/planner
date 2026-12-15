@@ -3,6 +3,17 @@
 from planner.errors import PlannerError
 
 
+def observation_goals(goals):
+    """L2–L4 отбирают только явно обозначенные научные цели."""
+    return {g.name: g for g in goals if g.parameters.get('produces_observations')}
+
+
+def exposure_actions(self, schedule):
+    """Исполнение целей наблюдений. Пригодность измерений определяет только L4."""
+    goals = observation_goals(schedule.goals.get_items())
+    return [action.name for action in schedule.actions if action.goal_id in goals]
+
+
 def labels(goal):
     """Числовой priority и признак важной программы имеют разный смысл."""
     result = {key: goal.parameters.get(key, False) for key in ('high_priority', 'critical')}

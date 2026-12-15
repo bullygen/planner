@@ -22,6 +22,16 @@ SYSTEM_FORMAT = 'experiment-system-1.0'
 ROLES = ('carrier', 'instrument', 'transmitter', 'receiver', 'target', 'processor')
 
 
+def catalogue_targets(sources):
+    """Единое представление неподвижного источника для моделей станции и аппарата."""
+    from planner.physics.astrometry.geometry import source_coordinates
+    for source in sources:
+        ra, dec = source_coordinates(source)
+        identity = source['source_id']
+        yield {'id': 'source:' + identity, 'title': source.get('name') or identity,
+               'roles': ['target'], 'stateful': False, 'identity': {'frame': 'ICRF', 'ra_rad': ra, 'dec_rad': dec}}
+
+
 def rename_references(data, renamed):
     """Rebind a world's model inputs in place without changing scientific identities."""
     def replace(node):

@@ -20,6 +20,7 @@ import numpy as np
 from scipy.linalg import cho_factor, cho_solve, cholesky, solve_triangular
 
 from planner.runtime.engines.implementation import engine_spec
+from planner.plugins.science.astrometry.metadata.eop_units import configuration_unit as input_unit
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -53,10 +54,7 @@ class EopObservationEngine:
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution/measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
-    def configuration_unit(self, path, scenario):
-        """Единицы фоновых процессов и параметров модели задержек."""
-        from planner.plugins.science.astrometry.metadata.eop_units import configuration_unit
-        return configuration_unit(path, scenario)
+    configuration_unit = staticmethod(input_unit)
 
     def __init__(self, *, artifact_store=None, project_id=None):
         self.artifact_store, self.project_id = artifact_store, project_id
@@ -231,10 +229,7 @@ class FisherScienceEngine:
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "progress": '../antenna/antenna_progress.py', 'label_sources': '../label_sources.py', 'estimator': '../../../physics/statistics/linear_gaussian.py', 'covariance': '../../../physics/statistics/statistics.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
-    def configuration_unit(self, path, scenario):
-        """Те же единицы физических EOP/nuisance входов, что у генератора."""
-        from planner.plugins.science.astrometry.metadata.eop_units import configuration_unit
-        return configuration_unit(path, scenario)
+    configuration_unit = staticmethod(input_unit)
     # L4 antennaarray: scaled Fisher относится к явно заданным scales параметров.
     METRIC_UNITS: ClassVar = {
         **QUALITY_UNITS,
