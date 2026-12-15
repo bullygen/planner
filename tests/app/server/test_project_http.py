@@ -306,3 +306,43 @@ def test_admin_project_overview_presence_and_forks(clients):
     assert overview()[0]['signed_in'] == 2
     app.state.auth.clock = lambda: now + app.state.auth.idle_seconds + 1
     assert overview()[0]['signed_in'] == 1
+
+
+def test_personal_branch_opens_editable_copy_without_resetting_or_granting_others(clients):
+    _, sessions = clients
+    owner, stranger = sessions['owner'], sessions['stranger']
+    source = owner.post('/api/v1/projects', json={'title': 'Template'}).raise_for_status().json()
+    base = '/api/v1/projects/' + source['project_id']
+    owner.put(base + '/visibility', json={'revision': source['revision'], 'version': 0}).raise_for_status()
+    copied = stranger.post(base + '/forks', json={'revision': source['revision'], 'title': 'My template'},
+                           headers={'Idempotency-Key': 'copy'}).raise_for_status().json()
+    root = '/api/v1/projects/' + copied['project_id']
+    opened = stranger.post(root + '/personal-branch', json={})
+    assert opened.is_success, opened.text
+    assert opened.json()['branch_id'] == 'work'
+    work = root + '/branches/work'
+    assert not stranger.get(work).json()['protected']
+    changed = stranger.post(work + '/configure', json={'base_revision': copied['revision'],
+        'entity': {'type': 'DataProduct', 'name': 'editable', 'format_id': 'test', 'data': {'value': 8}}})
+    assert changed.is_success, changed.text
+    reopened = stranger.post(root + '/personal-branch', json={}).raise_for_status().json()
+    assert reopened['branch_id'] == 'work' and reopened['revision'] == changed.json()['revision']
+    main = stranger.get(root + '/branches/main').json()
+    assert main['protected'] and main['revision'] == copied['revision']
+    assert owner.post(root + '/personal-branch', json={}).status_code == 404
+    stranger.put(root + '/members/owner', json={'role': 'editor'}).raise_for_status()
+    assert owner.post(root + '/personal-branch', json={}).status_code == 403
+
+
+def test_personal_branch_respects_existing_branch_ownership(clients):
+    _, sessions = clients
+    owner, editor = sessions['owner'], sessions['editor']
+    project = owner.post('/api/v1/projects', json={'title': 'Shared'}).raise_for_status().json()
+    root = '/api/v1/projects/' + project['project_id']
+    owner.put(root + '/members/editor', json={'role': 'editor'}).raise_for_status()
+    editor.post(root + '/branches', json={'revision': project['revision'], 'branch_id': 'work'}).raise_for_status()
+    opened = owner.post(root + '/personal-branch', json={}).raise_for_status().json()
+    assert opened['branch_id'].startswith('work-')
+    assert owner.post(root + '/personal-branch', json={}).json() == opened
+    assert editor.get(root + '/branches/work').json()['is_branch_owner']
+    assert owner.get(root + '/branches/' + opened['branch_id']).json()['is_branch_owner']

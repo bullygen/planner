@@ -5,6 +5,7 @@ import GitBranch from 'lucide-react/icons/git-branch';
 import GitFork from 'lucide-react/icons/git-fork';
 import { when, readableName, shownJson, technicalField } from '../presentation.ts';
 import { useState } from 'react';
+import X from 'lucide-react/icons/x';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from '../api.ts';
 import type { Branch } from '../api.ts';
@@ -70,7 +71,7 @@ function Difference({ project, before, after }: { project: string; before: strin
 }
 
 function BranchHistory({ project, branch, branches, canPublish, user, onOpen, onCopy }: {
-  project: string; branch: BranchInfo; branches: BranchInfo[]; canPublish: boolean; user: string; onOpen: (branch: string) => void; onCopy: (id: string) => void }) {
+  project: string; branch: BranchInfo; branches: BranchInfo[]; canPublish: boolean; user: string; onOpen: (branch: string) => void; onCopy: (id: string, branch: string) => void }) {
   const [chosen, setChosen] = useState(''), [base, setBase] = useState('');
   const [anchor, setAnchor] = useState(branch.head_revision);
   const [name, setName] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -131,23 +132,43 @@ function BranchHistory({ project, branch, branches, canPublish, user, onOpen, on
   </section>;
 }
 
-export default function ProjectHistory({ project, title, canPublish, user, onBack, onOpen, onCopy }: {
-  project: string; title: string; canPublish: boolean; user: string; onBack: () => void; onOpen: (branch: string) => void; onCopy: (id: string) => void }) {
-  useProjectEvents(project);
-  const [branch, setBranch] = useState('main');
+type HistoryProps = {
+  project: string; title: string; canPublish: boolean; user: string; onBack: () => void;
+  onOpen: (branch: string) => void; onCopy: (id: string, branch: string) => void;
+};
+
+export default function ProjectHistory(props: HistoryProps) {
+  useProjectEvents(props.project);
+  return <HistoryPanel {...props}/>;
+}
+
+export function HistoryPanel({ project, title, canPublish, user, onBack, onOpen, onCopy, active, openGit }: HistoryProps & {
+  active?: Branch; openGit?: () => void;
+}) {
+  const [branch, setBranch] = useState(active?.branch_id ?? 'main');
   const listing = useInfiniteQuery({ queryKey: ['history-branches', project], initialPageParam: '',
     queryFn: ({ pageParam }) => request<{ branches: BranchInfo[]; next_after: string | null }>(projectUrl(project) +
       '/branches?after=' + encodeURIComponent(pageParam)), getNextPageParam: page => page.next_after });
   const all = listing.data?.pages.flatMap(page => page.branches) ?? [];
+  // The current branch may be beyond the first page.
+  if (active && !all.some(row => row.id === active.branch_id)) all.unshift({
+    id: active.branch_id, head_revision: active.head_revision, protected: active.protected,
+    owner: active.is_branch_owner ? user : '', owner_name: active.is_branch_owner ? 'Вы' : null,
+  });
   const selected = all.find(row => row.id === branch) ?? all[0];
-  return <main className="projects project-history"><header><h1>{title}, История</h1><MenuButton icon={Folders} label="К проектам" onClick={onBack}/></header>
+  return <section className="projects project-history"><header><h1>{title}, История</h1>
+    <MenuButton icon={active ? X : Folders} label={active ? "Закрыть историю" : "К проектам"} onClick={onBack}/></header>
+    {openGit && <div className="git-context">
+      <button onClick={openGit}>История Git в IDE</button>
+      <span>Ctrl+S сохраняет файлы в личном Git. «Применить вычисления» переносит изменения в ветвь проекта.</span>
+    </div>}
     {listing.error ? <p role="alert">{String(listing.error)}</p> : selected && <>
       <label>Ветвь проекта<select value={selected.id} onChange={e => setBranch(e.target.value)}>
-        {all.map(row => <option key={row.id} value={row.id}>{readableName(row.id,'Ветвь')}, {readableName(row.owner_name ?? row.owner,'Участник')}</option>)}
+        {all.map(row => <option key={row.id} value={row.id}>{row.id} · {row.protected ? 'защищена' : row.owner === user ? 'моя' : readableName(row.owner_name ?? row.owner,'Участник')}</option>)}
       </select></label>
       {listing.hasNextPage && <button onClick={() => void listing.fetchNextPage()}>Ещё ветви</button>}
       <MenuButton icon={GitBranch} label="Открыть ветвь" onClick={() => onOpen(selected.id)}/>
       <BranchHistory key={selected.id} project={project} branch={selected} branches={all} canPublish={canPublish} user={user} onOpen={onOpen} onCopy={onCopy} />
     </>}
-  </main>;
+  </section>;
 }

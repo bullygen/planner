@@ -7,7 +7,7 @@ from aps_app.db.schema import jobs, submissions, workspace_runs
 from aps_app.projects.access import require
 
 
-def list_runs(projects, project_id, branch_id, actor, *, offset, limit, revision, all_branches):
+def list_runs(projects, project_id, branch_id, actor, *, offset, limit, revision, all_branches, by_completion=False):
     projects._page(limit, offset)
     with projects.database.transaction() as connection:
         _, policy = projects._access(connection, project_id, actor)
@@ -22,6 +22,9 @@ def list_runs(projects, project_id, branch_id, actor, *, offset, limit, revision
         if revision is not None:
             projects._revision(connection, project_id, revision)
             query = query.where(submissions.c.revision == revision)
+        if by_completion:
+            # COMPLETE is terminal. A long run can publish after a newer submission.
+            query = query.add_columns(jobs.c.updated_at).order_by(jobs.c.updated_at.desc())
         rows = connection.execute(query.order_by(jobs.c.created_at.desc(), jobs.c.id).offset(offset).limit(limit)).mappings()
         return {'runs': [dict(row) for row in rows], 'offset': offset}
 
@@ -88,10 +91,10 @@ def run_context(projects, project_id, job_id, actor):
 def install_routes(app, projects, authorize):
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/runs')
     def runs(project_id: str, branch_id: str, request: Request, offset: int = 0, limit: int = 20,
-             revision: str | None = None, all_branches: bool = False):
+             revision: str | None = None, all_branches: bool = False, by_completion: bool = False):
         actor = authorize(request, capability='read')['user_id']
         return list_runs(projects, project_id, branch_id, actor, offset=offset, limit=limit,
-                         revision=revision, all_branches=all_branches)
+                         revision=revision, all_branches=all_branches, by_completion=by_completion)
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/training-results')
     def training(project_id: str, branch_id: str, request: Request, revision: str,

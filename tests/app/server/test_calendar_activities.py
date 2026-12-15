@@ -140,14 +140,20 @@ def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(cl
     assert submitted.status_code == 200, submitted.text
     job = submitted.json()['job_id']
     run_worker(app.state.store.root, once=True, job_id=job)
+    recent = owner.get(work+'/runs?by_completion=true').json()['runs']
+    assert recent[0]['id'] == job and recent[0]['updated_at'] >= recent[0]['created_at']
+    assert owner.get(project+'/branches/main/runs?by_completion=true').json()['runs'] == []
     url = project+'/jobs/'+job+'/calendar'
     page = owner.get(url+'?limit=1')
     assert page.status_code == 200, page.text
     first, = page.json()['actions']
     request = dict(branch='work', step=None, changes=[dict(action_id=first['id'], patch={'locked':True})])
-    download = owner.post(url+'/file', json=request)
+    original = owner.post(url+'/file', json=request).json()['content']
+    download = owner.post(url+'/file', json=dict(request, readable=True))
     assert download.status_code == 200, download.text
     content = download.json()['content']
+    assert '\n  "actions": [\n    {' in content
+    assert '\n' not in original and json.loads(content) == json.loads(original)
     file = json.loads(content)
     assert len(file['actions']) == 2 and file['source']['revision'] == revision
     assert first['id'] in owner.get(url+'/slots?branch=work').json()['used_ids']

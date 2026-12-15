@@ -60,8 +60,8 @@ try {
   await expect(page.locator('.world-canvas:visible')).toBeVisible();
   if (scenario==='S05') {
     const world=data.project.items[project.world].data;
-    await button('Программа действий').click();
-    const dialog=page.getByRole('dialog',{name:'Программа действий'});
+    await button('Список целей').click();
+    const dialog=page.getByRole('dialog',{name:'Список целей'});
     for (const [section,row] of [['observations',world.observations[0]],['transfers',world.transfers[0]]]) {
       assert.ok(row && !Object.hasOwn(row,'window_s'),section+' starts on the full horizon');
       await dialog.getByRole('button',{name:'Открыть цель '+row.id,exact:true}).click();
@@ -194,7 +194,7 @@ try {
     await button('Вычисления').click();
     if (await palette.getAttribute('aria-selected')!=='true') await palette.click();
     await page.getByLabel('Поиск операции').fill('propose');
-    await menu.locator('.operation-list button').filter({hasText:/^propose/}).first().click();
+    await menu.locator('[data-operation="propose"]').click();
     const learning=page.getByRole('region',{name:'Входы обучения'});
     await expect(learning).toContainText('Для предложения расписания нужен результат обучения');
     await expect(learning).toContainText('Не выбран набор семейств');

@@ -118,7 +118,7 @@ try {
       await inspect('Изменить физическую модель');
       if(await tab('Объекты').getAttribute('aria-selected')==='true')await tab('Объекты').click();
     }
-    const table=page.getByRole('dialog',{name:'Программа действий'});
+    const table=page.getByRole('dialog',{name:'Список целей'});
     if(await table.isVisible()){
       await table.getByRole('tab',{name:'Источники'}).click();
       await inspect('Каталог источников');

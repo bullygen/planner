@@ -72,3 +72,58 @@ export function slotTime(plot: Record<string,Axis>, x:number, y:number, step:num
       bar.start <= time && time < bar.start + bar.duration)) return null;
   return Number((Math.round(time/step)*step).toPrecision(14));
 }
+
+export function followCalendar(mode:'manual'|'auto', editing:boolean) {
+  return mode==='auto' && !editing;
+}
+
+type OutputPage = {outputs:{available?:boolean}[]; next_offset:number|null};
+
+/** Runs arrive in reverse publication order. A successful job may only contain reports. */
+export async function latestCalendar(
+  runs: {id:string; status:string}[],
+  read: (id:string,offset:number) => Promise<OutputPage>,
+  signal?:AbortSignal
+) {
+  for (const run of runs) {
+    if (run.status !== 'COMPLETE') continue;
+    let offset:number|null = 0;
+    while (offset !== null) {
+      signal?.throwIfAborted();
+      const page:OutputPage|null = await read(run.id,offset).catch(error=>{
+        if (error?.status===404 || error?.status===410) return null;
+        throw error;
+      });
+      if (!page) break;
+      if (page.outputs.some(row=>row.available !== false)) return run.id;
+      offset = page.next_offset;
+    }
+  }
+  return null;
+}
+
+/** Strip formatting before the existing upload limit. Never round-trip numbers through JS Number. */
+export async function scheduleUpload(file:Blob) {
+  const maxBytes=4*1024**2;
+  const compact=new Uint8Array(Math.min(file.size,maxBytes));
+  let length=0, quoted=false, escaped=false, gap=false;
+  for (let offset=0; offset<file.size; offset+=65536) {
+    const bytes=new Uint8Array(await file.slice(offset,offset+65536).arrayBuffer());
+    for (const byte of bytes) {
+      if (!quoted && (byte===32 || byte===9 || byte===10 || byte===13)) {
+        gap=true;
+        continue;
+      }
+      // Whitespace inside a broken number must not turn it into a valid number.
+      if (gap && length && !'[{,:'.includes(String.fromCharCode(compact[length-1]))
+          && !']},:'.includes(String.fromCharCode(byte))) throw Error('Проверьте разделители в JSON расписания.');
+      gap=false;
+      if (escaped) escaped=false;
+      else if (quoted && byte===92) escaped=true;
+      else if (byte===34) quoted=!quoted;
+      if (length>=maxBytes) throw Error('Выберите расписание JSON до 4 МиБ без отступов.');
+      compact[length++]=byte;
+    }
+  }
+  return new TextDecoder('utf-8',{fatal:true}).decode(compact.subarray(0,length));
+}

@@ -69,7 +69,7 @@ export function PublicationSettings({ project, revision }: { project: string; re
 }
 
 export type Published = { id: string; title: string; revision: string };
-export function ForkForm({ project, revision, user, onCopy }: { project: string; revision: string; user: string; onCopy: (id: string) => void }) {
+export function ForkForm({ project, revision, user, onCopy }: { project: string; revision: string; user: string; onCopy: (id: string, branch: string) => void }) {
   const slot = ['aps-copy', user, project, revision].join('/');
   const [title, setTitle] = useState(() => restoredTitle(slot)), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const queries = useQueryClient();
@@ -78,9 +78,10 @@ export function ForkForm({ project, revision, user, onCopy }: { project: string;
     setBusy(true); setError('');
     try {
       const result = await request<{ project_id: string }>(projectUrl(project) + '/forks', { revision, title }, keyForTitle(sessionStorage, slot, title));
+      const opened = await request<{branch_id:string}>(projectUrl(result.project_id) + '/personal-branch', {});
       sessionStorage.removeItem(slot);
       await queries.invalidateQueries({ queryKey: ['projects'] });
-      onCopy(result.project_id);
+      onCopy(result.project_id, opened.branch_id);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
   return <details><summary>Форк в мой проект</summary><p>Копию сможете открыть вы и приглашённые участники. Вы станете владельцем.</p>
@@ -103,7 +104,7 @@ export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (p
   </section>;
 }
 
-export function PublishedProject({ info, user, onBack, onCopy }: { info: Published; user: string; onBack: () => void; onCopy: (id: string) => void }) {
+export function PublishedProject({ info, user, onBack, onCopy }: { info: Published; user: string; onBack: () => void; onCopy: (id: string, branch: string) => void }) {
   const root = projectUrl(info.id) + '/published/' + encodeURIComponent(info.revision);
   const access = useQuery({ queryKey: ['published-access', info.id, info.revision],
     queryFn: () => request<{ scope_key: string }>(root + '/status'), refetchInterval: 4000, refetchIntervalInBackground: true, gcTime: 0 });

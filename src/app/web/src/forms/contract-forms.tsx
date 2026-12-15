@@ -1,9 +1,9 @@
 import {readableName, shownJson, technicalField} from '../presentation.ts';
 import { Component, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import Form from '@rjsf/core';
+import Form, {getDefaultRegistry} from '@rjsf/core';
 import { createPrecompiledValidator } from '@rjsf/validator-ajv8';
-import type { FieldProps, RJSFSchema, WidgetProps } from '@rjsf/utils';
+import type { IconButtonProps, OptionalDataControlsTemplateProps, FieldProps, RJSFSchema, WidgetProps } from '@rjsf/utils';
 import compiled from '../../generated/validators.ts';
 import {FieldValue,fieldTitle} from '../world/authoring-library.tsx';
 import ExperimentFields from './experiment-fields.tsx';
@@ -30,6 +30,24 @@ function UnitWidget(props: WidgetProps) {
     readOnly={readonly} value={value ?? ''} onChange={event => onChange(event.target.value === '' ? undefined : Number(event.target.value))}
     onBlur={event => onBlur(id, event.target.value)} onFocus={event => onFocus(id, event.target.value)} />
     {typeof unit === 'string' && <span>{unit}</span>}</div>;
+}
+
+// The default icon buttons require a separate Bootstrap glyph font.
+function formAction(label: string) {
+  return ({id, onClick, disabled}: IconButtonProps) =>
+    <button className="form-action" type="button" id={id} onClick={onClick} disabled={disabled}>{label}</button>;
+}
+const ButtonTemplates = {
+  ...getDefaultRegistry().templates.ButtonTemplates,
+  AddButton: formAction('Добавить запись'), CopyButton: formAction('Копировать'),
+  MoveUpButton: formAction('Выше'), MoveDownButton: formAction('Ниже'),
+  RemoveButton: formAction('Удалить запись'), ClearButton: formAction('Очистить'),
+};
+function OptionalDataControlsTemplate({id, onAddClick, onRemoveClick}: OptionalDataControlsTemplateProps) {
+  if (!onAddClick && !onRemoveClick) return null;
+  return <button className="form-action" type="button" id={id} onClick={onAddClick ?? onRemoveClick}>
+    {onAddClick ? 'Задать значение' : 'Убрать значение'}
+  </button>;
 }
 
 function EnumWidget({ id, value, required, disabled, readonly, onChange, schema }: WidgetProps) {
@@ -201,7 +219,8 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   return <FormBoundary key={id}><div className="contract-form">
     {context && id==='input:spacecraft_model' && <PassportFields {...{context,data,onChange,disabled}}/>}
     <Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
-    formData={data} disabled={disabled} templates={['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : undefined} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField, engineParameters: EngineParametersField }}
+    formData={data} disabled={disabled} templates={{ButtonTemplates, OptionalDataControlsTemplate,
+      ...(['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : {})}} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField, engineParameters: EngineParametersField }}
     formContext={{ ...context, rootData: rootData ?? data, rootPath: rootPath ?? [], updateRoot: onRootChange ?? onChange, readOnlyFields }} uiSchema={{ 'ui:globalOptions': { enableOptionalDataFieldForType: ['object', 'array'] } }}
     experimental_defaultFormStateBehavior={{ arrayMinItems: { populate: 'never' }, emptyObjectFields: 'skipDefaults', constAsDefaults: 'never' }}
     onChange={event => onChange(event.formData ?? {})} onSubmit={event => onSubmit?.(event.formData ?? {})}>

@@ -18,7 +18,19 @@ export function connectionSources(world:World, relation:string) {
 export function compatibleTargets(world: World, source: string, relation: string) {
   if (!connectionSources(world,relation).some(component=>component.id===source)) return [];
   const targetRole = relation==='mount' ? 'carrier' : 'receiver';
-  return world.data.components.filter(row => row.id !== source && row.roles.includes(targetRole));
+  const excluded=new Set([source]);
+  if (relation==='mount') {
+    // A component may act as both carrier and instrument. Its own payload
+    // and all payloads below it are invalid mounting points.
+    const children=new Map<string,string[]>();
+    for (const mount of world.data.mounts ?? []) {
+      const ids=children.get(mount.carrier_id) ?? [];
+      ids.push(mount.instrument_id);
+      children.set(mount.carrier_id,ids);
+    }
+    for (const id of excluded) for (const child of children.get(id) ?? []) excluded.add(child);
+  }
+  return world.data.components.filter(row => !excluded.has(row.id) && row.roles.includes(targetRole));
 }
 
 export type WorldIssue = { label: string; field: string; selection: WorldSelection };
@@ -38,4 +50,15 @@ export function missingWorldFields(world: World): WorldIssue[] {
     }
   }
   return issues;
+}
+
+export function worldWire(world:World, source:string, target:string, kind:string, targetHandle?:string|null){
+  if (!target.startsWith('component:')) return false;
+  const id=target.slice('component:'.length);
+  if (kind==='model') return source.startsWith('model:') && (!targetHandle || targetHandle==='model')
+    && world.data.components.some(component=>component.id===id);
+  if (!source.startsWith('component:') || !['mount','link-out'].includes(kind)) return false;
+  const expected=kind==='mount' ? 'carrier' : 'link-in';
+  return (!targetHandle || targetHandle.split(':')[0]===expected) &&
+    compatibleTargets(world,source.slice('component:'.length),kind).some(component=>component.id===id);
 }

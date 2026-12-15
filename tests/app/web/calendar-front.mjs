@@ -21,8 +21,8 @@ try {
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   await dialog.getByRole('combobox',{name:/Задание ветви/}).selectOption(experiment.job_id);
   const variants=dialog.getByLabel('Выход расписания',{exact:true});
-  await expect(variants).toHaveValue('');
-  await expect(dialog.getByRole('combobox',{name:/^Действие/})).toHaveCount(0);
+  const first=experiment.choices.find(row=>row.available!==false);
+  await expect(variants).toHaveValue(JSON.stringify([first.step,first.variant]));
   const selected=experiment.choices[1];
   await variants.selectOption(JSON.stringify([selected.step,selected.variant]));
   await dialog.getByText('Правка и проверка',{exact:true}).click();

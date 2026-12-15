@@ -1,3 +1,4 @@
+import { operationFor, outputPort, portMatch, type ConnectionContext } from './typed-graph.ts';
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '../api.ts';
 
@@ -33,15 +34,21 @@ export function missingBindings(bindings: Record<string,string>) {
   return Object.keys(bindings).filter(alias=>!bindings[alias]);
 }
 
-export function appendOperation(pipeline: Pipeline, bindings: Record<string,string>, operation: {operation:string;task?:string|null}) {
+export function appendOperation(pipeline: Pipeline, bindings: Record<string,string>, operation: {operation:string;task?:string|null}, context?:ConnectionContext) {
   let index=1;
   while (pipeline.steps['step_'+index] || Object.hasOwn(bindings,'step_'+index)) index++;
   const id='step_'+index, steps=Object.entries(pipeline.steps);
   const parents=new Set(steps.flatMap(([,step])=>step.after ?? []));
   const last=steps.filter(([key])=>!parents.has(key));
   const previous=last.length===1 ? last[0][0] : undefined;
-  const input=previous ?? Object.keys(bindings)[0];
-  const step={operation:operation.operation, obj:input ? '@'+input : null, after:previous ? [previous] : [],
+  let input=previous ?? Object.keys(bindings)[0];
+  if (context) {
+    const port=operationFor(operation,context.operations ?? {})?.input_port;
+    const accepts=(key:string)=>portMatch(outputPort(key,pipeline,bindings,context),port,context.types)==='match';
+    const candidates=[...last.map(([key])=>key),...Object.keys(bindings)].filter(accepts);
+    input=context.selected && accepts(context.selected) ? context.selected : candidates.length===1 ? candidates[0] : '';
+  }
+  const step={operation:operation.operation, obj:input ? '@'+input : null, after:input && pipeline.steps[input] ? [input] : [],
     attributes:operation.task ? {task:operation.task} : {}};
   return {id,pipeline:{...pipeline,steps:{...pipeline.steps,[id]:step}}};
 }
@@ -124,7 +131,9 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
       const column=columns.get(level) ?? [];
       column.push(node);columns.set(level,column);
     }
-    const last=Math.max(...columns.keys()),width=last>=9?6:last+1;
+    const last=Math.max(...columns.keys());
+    // Keep a typical six-step experiment legible without zooming out on a laptop.
+    const width=last>=9 ? 6 : last>=5 ? Math.ceil((last+1)/2) : last+1;
     for(let start=0;start<=last;start+=width){
       const reverse=Math.floor(start/width)%2===1;
       let height=0;
@@ -133,9 +142,9 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
         height=Math.max(height,column.length);
         const x=reverse?width-1-offset:offset;
         column.forEach((node,lane)=>{
-          if(positions[node.id])return;
-          node.position={x:x?340+(x-1)*280:30,y:50+(firstLane+lane)*140};
           if(reverse)node.data.reversePorts=true;
+          if(positions[node.id])return;
+          node.position={x:x?355+(x-1)*315:30,y:50+(firstLane+lane)*172};
         });
       }
       firstLane+=height;
@@ -306,4 +315,28 @@ export function graphWindow(graph: { nodes: Node[]; edges: Edge[] }, page: numbe
   const nodes = graph.nodes.slice(start, start + graphPageSize);
   const ids = new Set(nodes.map(node => node.id));
   return { nodes, edges: graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) };
+}
+
+// Removing a source disconnects direct references. A parameter referring to
+// that source must be edited explicitly, never silently rewritten or dropped.
+export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:string) {
+  const known=new Set([...Object.keys(pipeline.steps),...Object.keys(bindings)]);
+  if (!known.has(id)) throw Error('Выберите блок на доске.');
+  const steps={...pipeline.steps}, inputs={...bindings};
+  delete steps[id];
+  delete inputs[id];
+  let previous=Object.keys(bindings).at(-1);
+  for (const [key,step] of Object.entries(pipeline.steps)) {
+    const {obj,after,...parameters}=step;
+    const disconnect=obj==='@'+id || (obj===undefined && previous===id);
+    previous=key;
+    if (key===id) continue;
+    if (references([parameters,disconnect ? null : obj],known).includes(id))
+      throw Error('Блок используется в параметрах другого шага. Сначала измените ссылку в этом шаге.');
+    const order=typeof after==='string'?[after]:after ?? [];
+    const retained=order.filter(value=>value.replace(/^@/,'')!==id);
+    if (disconnect || retained.length!==order.length)
+      steps[key]={...step,...(disconnect?{obj:null}:{}),...(retained.length!==order.length?{after:retained}:{})};
+  }
+  return {pipeline:{...pipeline,steps},bindings:inputs};
 }

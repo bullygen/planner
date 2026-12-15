@@ -100,8 +100,8 @@ async function inspect(){
     const heading=await properties.locator('h2').first().innerText();
     for(const size of screens){
       await page.setViewportSize(size);
-      await btn(page,'Программа действий').click({timeout:3000});
-      const table=page.getByRole('dialog',{name:'Программа действий'});
+      await btn(page,'Список целей').click({timeout:3000});
+      const table=page.getByRole('dialog',{name:'Список целей'});
       await expect(table.getByRole('row').nth(1)).toBeVisible();
       await btn(table,'Закрыть таблицу целей').click();
       await expect(properties.locator('h2').first()).toHaveText(heading);

@@ -114,10 +114,10 @@ function Application() {
     setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] });
     setOpened({ id: value.project_id, branch: value.branch_id });
   }
-  function openCopy(id: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch: 'main' }); }
+  function openCopy(id: string, branch: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch }); }
   if (opened) return <Suspense fallback={<p role="status">Открывается проект…</p>}>
     <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
-      user={user.user_id} onOpenScenario={openScenario} onBack={() => setOpened(null)} />
+      user={user.user_id} onOpenScenario={openScenario} onCopy={openCopy} onBranch={branch=>setOpened({id:opened.id,branch})} onBack={() => setOpened(null)} />
   </Suspense>;
   if (history) return <ProjectHistory key={user.user_id + history.id} project={history.id} title={history.title} user={user.user_id}
     canPublish={history.is_owner} onCopy={openCopy}
@@ -131,6 +131,13 @@ function Application() {
       await request(projectUrl(id), undefined, undefined, 'DELETE');
       await Promise.all([queries.invalidateQueries({queryKey:['projects']}), queries.invalidateQueries({queryKey:['public-projects']})]);
       setDeleting(null);
+    } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
+  }
+  async function openProject(id: string, owner: boolean) {
+    setBusy(true); setError('');
+    try {
+      const branch = owner ? (await request<{branch_id:string}>(projectUrl(id) + '/personal-branch', {})).branch_id : 'main';
+      setOpened({ id, branch });
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
   async function fork(id: string) {
@@ -183,7 +190,7 @@ function Application() {
     <ul className="project-list">{listed.map(project => <li key={project.id} data-project-id={project.id} data-source-revision={project.source_revision}>
       <div className="project-name"><strong>{project.title}</strong>
         {project.source_project && <small>Независимая копия проекта</small>}</div>
-      <MenuButton icon={FolderOpen} label="Открыть проект" compact onClick={() => setOpened({ id: project.id, branch: 'main' })}/>
+      <MenuButton icon={FolderOpen} label="Открыть проект" compact disabled={busy} onClick={() => void openProject(project.id, project.is_owner)}/>
       <MenuButton icon={History} label="История проекта" compact onClick={() => setHistory(project)}/>
       {project.is_owner && <MenuButton icon={Users} label="Участники и доступ" compact onClick={() => setMembers(project)}/>}
       {project.can_read_inputs && <MenuButton icon={Files} label="Входные файлы" compact onClick={() => setInputProject(project.id)}/>}

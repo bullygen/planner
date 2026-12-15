@@ -28,6 +28,7 @@ try {
   }
   await page.locator('.react-flow__node[data-id="measure_a"]').click();
   await page.getByRole('button', { name: 'IDE', exact: true }).click();
+  await page.getByRole('button', { name: 'Инструменты IDE', exact: true }).click();
   await page.getByText('Принятый код вычислений', { exact: true }).click();
   const navigation = page.getByRole('navigation', { name: 'Шаги в исходнике' });
   await expect(navigation.getByRole('button', { name: 'measure_a', exact: true })).toHaveAttribute('aria-pressed', 'true');

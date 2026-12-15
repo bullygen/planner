@@ -75,3 +75,50 @@ test('a free tap uses the current zoom and L2 grid, never another plot or an occ
   assert.equal(slotTime(plot, 185, 175, 5, bars), null);
   assert.equal(slotTime(plot, 80, 65, 5, bars), null);
 });
+
+test('auto-open the last completed branch job with an available schedule, including paged variants', async () => {
+  const { latestCalendar } = await import('../../../src/app/web/src/calendar/calendar-draft.ts');
+  const runs = [
+    {id:'busy',status:'RUNNING'}, {id:'bad',status:'FAILED'}, {id:'empty',status:'COMPLETE'},
+    {id:'best',status:'COMPLETE'}, {id:'older',status:'COMPLETE'}
+  ];
+  const calls:string[] = [];
+  const found = await latestCalendar(runs, async (id:string,offset:number) => {
+    calls.push(id + ':' + offset);
+    if (id === 'empty') return {outputs:[],next_offset:null};
+    if (!offset) return {outputs:[{available:false}],next_offset:50};
+    return {outputs:[{available:true}],next_offset:null};
+  });
+  assert.equal(found,'best');
+  assert.deepEqual(calls,['empty:0','best:0','best:50']);
+  assert.equal(await latestCalendar(runs, async () => ({outputs:[],next_offset:null})), null);
+});
+
+test('upload removes only JSON whitespace and preserves exact numbers, quoted punctuation and duplicate keys', async () => {
+  const { scheduleUpload } = await import('../../../src/app/web/src/calendar/calendar-draft.ts');
+  const text = String.raw`{
+    "id": 9007199254740993,
+    "delta": 1.23000000000000007e-30,
+    "title": "Источник:  \" A \\",
+    "id": 9007199254740994
+  }`;
+  assert.equal(await scheduleUpload(new Blob([text])),
+    String.raw`{"id":9007199254740993,"delta":1.23000000000000007e-30,"title":"Источник:  \" A \\","id":9007199254740994}`);
+  const large = new Blob(['[\n', ' '.repeat(4 * 1024**2), '42\n]']);
+  assert.equal(await scheduleUpload(large),'[42]');
+  await assert.rejects(scheduleUpload(new Blob(['"','я'.repeat(2 * 1024**2),'"'])),/4 МиБ/);
+  await assert.rejects(scheduleUpload(new Blob(['[1 2]'])));
+});
+
+test('reopening a calendar follows the newest valid job without overriding a selection or draft', async () => {
+  const { latestCalendar, followCalendar } = await import('../../../src/app/web/src/calendar/calendar-draft.ts');
+  assert.equal(followCalendar('auto',false),true);
+  assert.equal(followCalendar('manual',false),false);
+  assert.equal(followCalendar('auto',true),false);
+  const runs=[{id:'gone',status:'COMPLETE'},{id:'valid',status:'COMPLETE'}];
+  assert.equal(await latestCalendar(runs,async id=>{
+    if(id==='gone')throw Object.assign(new Error('gone'),{status:404});
+    return {outputs:[{}],next_offset:null};
+  }), 'valid');
+  await assert.rejects(latestCalendar(runs,async ()=>{throw Object.assign(new Error('forbidden'),{status:403});}),/forbidden/);
+});

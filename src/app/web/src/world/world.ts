@@ -112,7 +112,7 @@ export function worldScienceProfile(world: World, items: Record<string, Entity>,
 }
 
 export function worldProjection(world: World, pipeline: Pipeline, bindings: Record<string, string>, positions: Positions,
-  items: Record<string, Entity>, visibleModels: string[] = [], engines: Record<string, any>[] = []) {
+  items: Record<string, Entity>, visibleModels: string[] = [], engines: Record<string, any>[] = [], draftOrigin?: string) {
   const nodes: Node[] = [], edges: Edge[] = [];
   const labelFor=projectLabels(items,world.name);
   const data = world.data ?? {};
@@ -239,7 +239,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   const sourceCount = new Set((Array.isArray(data.observations) ? data.observations : [])
     .map((row: any) => row?.target_id).filter((id: unknown) => typeof id === 'string')).size;
   nodes.push({ id: 'goal-collection', type: 'world', position: positions['goal-collection'] ?? { x: 1000+offsetX, y: 270 },
-    data: { kind: 'goals', label: 'Программа действий', subtitle: `Задания: ${goalCount}, Источники: ${sourceCount}`, description: 'Задания и связанные источники' } });
+    data: { kind: 'goals', label: 'Список целей', subtitle: `Задания: ${goalCount}, Источники: ${sourceCount}`, description: 'Задания и связанные источники' } });
   edges.push({ id: 'program-goals', source: 'goal-collection', target: 'world', sourceHandle: 'goals', targetHandle: 'goals',
     label: 'цели', className: 'world-edge-data', deletable: false });
   for (const [index, row] of modelBindings.entries()) {
@@ -270,7 +270,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       labelBgPadding:[7,4],
       className:'world-edge-link', deletable:false});
   }
-  const aliases = Object.entries(bindings).filter(([, name]) => name === world.name).map(([alias]) => alias);
+  const aliases = Object.entries(bindings).filter(([, name]) => name === world.name || name === draftOrigin).map(([alias]) => alias);
   if (aliases.length) {
     const graph = projection(pipeline, bindings, {});
     // In a comparison the world board follows data from the selected world.
@@ -370,6 +370,11 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));
+  }
+  for (const edge of edges) {
+    if (edge.markerEnd || edge.className === 'world-edge-member') continue;
+    const color = edge.className === 'world-edge-mount' ? '#378c92' : edge.className === 'world-edge-data' ? '#91621e' : '#7867ac';
+    edge.markerEnd = {type:MarkerType.ArrowClosed, color, width:9, height:9};
   }
   const visibleEdges = boardEdges(nodes, edges);
   if (visibleEdges.length !== edges.length) nodes.find(node => node.id === 'world')!.data.description += ', Не разрешены связи: ' + (edges.length - visibleEdges.length);

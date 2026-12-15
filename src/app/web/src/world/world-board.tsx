@@ -1,13 +1,14 @@
 import {readableName} from '../presentation.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { Background, Controls, Handle, Position, ReactFlow, useNodesState, useNodesInitialized, useReactFlow } from '@xyflow/react';
-import type { Node, NodeProps } from '@xyflow/react';
+import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import type { Entity } from '../api.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
-import { compatibleTargets } from './world-composition.ts';
+import { droppedNode } from '../workflow/typed-graph.ts';
+import { compatibleTargets, worldWire } from './world-composition.ts';
 import { worldProjection } from './world.ts';
 import type { World, WorldSelection } from './world.ts';
-import type { WorldActions } from './world-tools.tsx';
+import { componentKinds, type WorldActions } from './world-tools.tsx';
 
 function WorldNode({ data, isConnectable }: NodeProps) {
   const roles = (data.roles ?? []) as string[];
@@ -15,14 +16,14 @@ function WorldNode({ data, isConnectable }: NodeProps) {
   return <div className={'world-node world-node-' + (data.kind==='ground_drive'?'model':data.kind==='science_profile'?'instrument_model':data.kind)}>
     <small>{readableName(data.subtitle,'')}</small><strong>{readableName(data.label,'Объект')}</strong>
     <small>{readableName(data.description,'')}</small>
-    {(data.kind === 'model' || data.kind === 'ground_drive') && <Handle id="model" type="source" position={Position.Right} isConnectable={isConnectable && data.kind==='model'} />}
+    {(data.kind === 'model' || data.kind === 'ground_drive') && <Handle id="model" title="Протяните к объекту модели" type="source" position={Position.Right} isConnectable={isConnectable && data.kind==='model'} />}
     {data.kind==='science_profile' && <>
       <Handle id="participants" type="target" position={Position.Left} isConnectable={false}/>
       <Handle id="profile-out" type="source" position={Position.Right} isConnectable={false}/>
     </>}
     {data.kind === 'instrument_model' && <Handle id="measurement" type="source" position={Position.Right} isConnectable={false} />}
     {data.kind === 'component' && <>
-      <Handle id="model" type="target" position={Position.Left} isConnectable={isConnectable} />
+      <Handle id="model" title="Вход модели" type="target" position={Position.Left} isConnectable={isConnectable} />
       <Handle id="member" type="source" position={Position.Right} isConnectable={false} />
       {roles.includes('carrier') && <Handle id="carrier" title="Носитель для прибора" type="target" position={Position.Bottom} isConnectable={isConnectable} />}
       {roles.some(role => ['instrument', 'transmitter', 'receiver'].includes(role)) && <Handle id="mount" title="Крепление на носителе" type="source" position={Position.Top} isConnectable={isConnectable} />}
@@ -33,12 +34,12 @@ function WorldNode({ data, isConnectable }: NodeProps) {
     </>}
     {data.kind === 'system' && <><Handle id="member" type="target" position={Position.Left} isConnectable={false} />
       <Handle id="goals" type="target" position={Position.Bottom} isConnectable={false} />
-      <Handle id="data-out" type="source" position={Position.Right} isConnectable={false} /></>}
+      <Handle id="data-out" title="Протяните к операции" type="source" position={Position.Right} isConnectable={isConnectable} /></>}
     {data.kind === 'goals' && <Handle id="goals" type="source" position={Position.Top} isConnectable={false} />}
     {['operation', 'input'].includes(String(data.kind)) && <>
       {data.profilePort===true && <Handle id="profile-in" type="target" position={Position.Left} isConnectable={false}/>}
-      {data.kind === 'operation' && <Handle id="data-in" type="target" position={data.reversePorts?Position.Bottom:Position.Top} isConnectable={false} />}
-      <Handle id="data-out" type="source" position={data.reversePorts?Position.Top:Position.Bottom} isConnectable={false} />
+      {data.kind === 'operation' && <Handle id="data-in" title="Вход операции" type="target" position={data.reversePorts?Position.Bottom:Position.Top} isConnectable={isConnectable} />}
+      <Handle id="data-out" title="Протяните к следующей операции" type="source" position={data.reversePorts?Position.Top:Position.Bottom} isConnectable={isConnectable} />
     </>}
   </div>;
 }
@@ -55,30 +56,63 @@ function FitWorld({ identity }: { identity: string }) {
   return null;
 }
 
-export default function WorldBoard({ world, pipeline, bindings, positions, items, editable, select, connect, move, visibleModels, actions }:
+export default function WorldBoard({ world, pipeline, bindings, positions, items, editable, select, connect, move, visibleModels, actions, draftOrigin, clear, canConnect, checkConnection }:
   { world: World | null; pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; items: Record<string, Entity>;
-    editable: boolean; select: (value: WorldSelection) => void; connect: (source: string, target: string, kind: string) => void;
+    draftOrigin?:string; clear:()=>void; canConnect:(source:string,target:string)=>boolean;
+    checkConnection:(source:string,target:string)=>Promise<void>; editable: boolean; select: (value: WorldSelection) => void; connect: (source: string, target: string, kind: string) => void;
     move: (value: Positions) => void; visibleModels: string[]; actions: WorldActions }) {
+  const view = useRef<ReactFlowInstance<Node> | null>(null);
   const [port, setPort] = useState<{source:string; kind:string} | null>(null);
   const [targetFilter, setTargetFilter] = useState('');
   const targets = useMemo(()=>!world || !port ? [] : port.kind==='model' ? world.data.components :
     compatibleTargets(world,port.source.slice('component:'.length),port.kind),[world,port]);
-  const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines]);
+  const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines, draftOrigin) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines,draftOrigin]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
-  useEffect(() => setNodes(graph.nodes), [graph]);
+  useEffect(() => setNodes(graph.nodes.map(node=>({...node,selected:!!actions.selection &&
+    node.data.kind===actions.selection.section && node.data.ref===actions.selection.id}))), [graph,actions.selection]);
+  const aliases=Object.keys(bindings).filter(key=>bindings[key]===world?.name || bindings[key]===draftOrigin);
+  const calculation=(id:string)=>id==='world' && aliases.length===1 ? aliases[0]
+    : id.startsWith('calculation:') ? id.slice('calculation:'.length) : '';
+  function valid(source:string,target:string,kind:string,handle?:string|null){
+    if (!world || !editable) return false;
+    if (kind==='data-out') return (!handle || handle==='data-in') && !!calculation(source) &&
+      target.startsWith('calculation:') && canConnect(calculation(source),calculation(target));
+    return worldWire(world,source,target,kind,handle);
+  }
+  function wire(source:string,target:string,kind:string){
+    setPort(null);
+    if (kind==='data-out') void checkConnection(calculation(source),calculation(target));
+    else connect(source,target,kind);
+  }
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
     <ReactFlow nodes={nodes} edges={graph.edges} nodeTypes={types} onNodesChange={onNodesChange} minZoom={0.1}
       fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable} nodesDraggable={!actions.privatePreview}
-      onConnectStart={(_,params)=>{setTargetFilter(''); setPort(params.handleType==='source' && params.nodeId && params.handleId
-        ? {source:params.nodeId, kind:params.handleId} : null);}}
-      isValidConnection={edge=>{
-        if (!world || !edge.source || !edge.target) return false;
-        if (edge.sourceHandle==='model') return edge.source.startsWith('model:') && edge.target.startsWith('component:') && edge.targetHandle==='model';
-        const expected = edge.sourceHandle==='mount' ? 'carrier' : 'link-in';
-        return edge.target.startsWith('component:') && edge.targetHandle?.split(':')[0]===expected
-          && compatibleTargets(world,edge.source.slice('component:'.length),edge.sourceHandle ?? '').some(c=>'component:'+c.id===edge.target);
+      onInit={instance=>{view.current=instance;}}
+      onDragOver={event=>{
+        if (editable && world && event.dataTransfer.types.includes('application/x-aps-component')) event.preventDefault();
       }}
-      onPaneClick={()=>setPort(null)}
+      onDrop={event=>{
+        const kind=event.dataTransfer.getData('application/x-aps-component');
+        const item=componentKinds.find(entry=>entry.kind===kind);
+        if (!editable || !item || !world || !view.current) return;
+        event.preventDefault();
+        const point=view.current.screenToFlowPosition({x:event.clientX,y:event.clientY});
+        actions.addComponent(item.kind,item.roles,item.title,{x:point.x-115,y:point.y-45});
+      }}
+      onConnectStart={(_,params)=>{setTargetFilter(''); setPort(params.handleType==='source' && params.nodeId && params.handleId && params.handleId!=='data-out'
+        ? {source:params.nodeId, kind:params.handleId} : null);}}
+      isValidConnection={edge=>valid(edge.source,edge.target,edge.sourceHandle ?? '',edge.targetHandle)}
+      onConnectEnd={(event,state)=>{
+        if (state.isValid || !state.fromHandle) return;
+        const id=droppedNode(event);
+        if (!id) return;
+        const from=state.fromHandle;
+        const source=from.type==='source'?from.nodeId:id, target=from.type==='source'?id:from.nodeId;
+        const kind=from.type==='source' ? from.id : ({carrier:'mount',model:'model','link-in':'link-out','data-in':'data-out'} as Record<string,string>)[from.id?.split(':')[0] ?? ''];
+        if (kind && valid(source,target,kind)) wire(source,target,kind);
+        else setPort(null);
+      }}
+      onPaneClick={()=>{setPort(null);clear();}}
       onNodeDragStop={(_, node) => move({ ...positions, [node.id]: node.position })}
       onNodeClick={(_, node) => node.data.kind === 'goals' ? actions.openGoals()
         : select({ section: String(node.data.kind), id: String(node.data.ref ?? 'world') })}
@@ -87,7 +121,7 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
         if (['mount', 'connection', 'binding'].includes(section)) select({ section, id: rest.join(':') });
         if (section === 'measurement') select({ section: 'instrument_model', id: rest.join(':') });
       }}
-      onConnect={edge => { setPort(null); if (edge.source && edge.target) connect(edge.source, edge.target, edge.sourceHandle ?? ''); }}>
+      onConnect={edge => wire(edge.source,edge.target,edge.sourceHandle ?? '')}>
       <FitWorld identity={(world?.name ?? '') + ':' + graph.nodes.map(node => node.id).join('|')} />
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>

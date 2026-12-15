@@ -26,8 +26,8 @@ export async function editPreparedWorld(page, edit, {world,branch,project_id}) {
   await button(params,'Сохранить параметры в код').click();
   await expect(params.getByRole('status')).toContainText('Параметры сохранены в личном коде');
   await button(page,'Скрыть панель: Настройки').click();
-  await button(page,'Программа действий').click();
-  const table=page.getByRole('dialog',{name:'Программа действий',exact:true});
+  await button(page,'Список целей').click();
+  const table=page.getByRole('dialog',{name:'Список целей',exact:true});
   await button(table,'Открыть цель '+edit.row).click();
   await button(table,'Переопределить строку в коде').click();
   const input=table.locator('input[id$="_duration_s"]');

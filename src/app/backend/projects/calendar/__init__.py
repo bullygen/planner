@@ -1,5 +1,6 @@
 """Resource/time projections and versioned overlays of immutable MSB job results."""
 
+import json
 import math
 from itertools import accumulate
 
@@ -159,14 +160,16 @@ def slots(service, project_id, job_id, actor, branch, step, variant):
     return dict(slots=schedule_slots(plan, program=program, blocks=blocks), used_ids=sorted(used))
 
 
-def download(service, project_id, job_id, actor, *, branch, step, changes, movable=None, variant=None):
+def download(service, project_id, job_id, actor, *, branch, step, changes, movable=None, variant=None, readable=False):
     from planner.authoring import export_schedule
     if not isinstance(changes, list):
         raise PlannerError('INPUT_INVALID', 'Укажите список правок')
     plan, source, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
                                                include_blocks=_uses_blocks(changes))
     data = export_schedule(plan, program=program, blocks=blocks, source=source, changes=changes, movable=movable)
-    return dict(content=data.decode('utf-8'), source=source)
+    # Python clients retain the original compact transfer; the browser requests a readable file.
+    content = json.dumps(json.loads(data), ensure_ascii=False, indent=2) + '\n' if readable else data.decode('utf-8')
+    return dict(content=content, source=source)
 
 
 def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None):

@@ -15,7 +15,7 @@ import Upload from 'lucide-react/icons/upload';
 import Wrench from 'lucide-react/icons/wrench';
 import { requestId } from '../request-id.ts';
 import { Activity, useEffect, useMemo, useRef, useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
 import type { Branch, Job } from '../api.ts';
 import { budgetErrors, environmentError } from '../workflow/submission.ts';
@@ -26,7 +26,7 @@ import { distinctTitles, downloadText, inputFilename, planStatus, runTitle, sche
 import CalendarFigure from './calendar-figure.tsx';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
-import { changesOf, editsOf, insertions, nextSlotId, repairScopes, selectedAction, type Patch, type Slot } from './calendar-draft.ts';
+import { changesOf, editsOf, followCalendar, insertions, latestCalendar, nextSlotId, repairScopes, scheduleUpload, selectedAction, type Patch, type Slot } from './calendar-draft.ts';
 import SlotForm, { BlockMembers } from './calendar-slots.tsx';
 import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin,StartComparison} from './calendar-solver.tsx';
@@ -66,7 +66,7 @@ function CandidateObservation({value}:{value:unknown}) {
   </>;
 }
 
-function Editor({ props, job, step, variant, onJob }: { props: Props; job: string; step: string | null; variant?: string; onJob: (id: string) => void }) {
+function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(value:boolean)=>void; props: Props; job: string; step: string | null; variant?: string; onJob: (id: string) => void }) {
   const { project, branch, user, editable, budget, environment, options } = props;
   const root = branchUrl(project, branch.branch_id), address = projectUrl(project) + '/jobs/' + job + '/calendar';
   const storage = JSON.stringify(['aps-calendar', user, project, branch.branch_id, job, step, variant]);
@@ -165,7 +165,7 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
     setBusy(true);setError('');setMessage('');
     try {
       const {content} = await request<{content:string}>(address+'/file', {
-        branch:branch.branch_id,step,variant,changes:changesOf(draft.edits),movable:draft.movable ?? []});
+        branch:branch.branch_id,step,variant,readable:true,changes:changesOf(draft.edits),movable:draft.movable ?? []});
       downloadText('Расписание.json',content,'application/json');
     } catch (reason) {setError(String(reason));} finally {setBusy(false);}
   }
@@ -183,10 +183,9 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
           attributes.window_s = [a,b];
           if (scope === 'local' && action) attributes.goal_ids = [action.goal];
         }
-        if(file && file.size>4*1024**2)throw Error('Выберите расписание JSON до 4 МиБ.');
         pending = { key: requestId(), mode, environment, attributes, body: { base_revision: draft.base,
           job, step, ...(variant !== undefined ? { variant } : {}), name: draft.name,
-          ...(file ? {content:new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())}
+          ...(file ? {content:await scheduleUpload(file)}
             : {changes:changesOf(draft.edits), ...(plan.program_source && Object.keys(draft.edits).length ? {movable:draft.movable ?? []} : {})}) } };
         retain({ ...draft, pending });
       }
@@ -214,13 +213,15 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
       }
     } finally { setBusy(false); }
   }
+  const typed={start_s:number(start),duration_s:action?.members ? action.duration_s : number(duration)};
+  const unapplied=editable && !!interval && (typed.start_s!==interval.start_s || typed.duration_s!==interval.duration_s);
+  const editing=unapplied || inserting || busy || !!upload || !!draft.pending || Object.keys(draft.edits).length>0;
+  useEffect(()=>onEditing(editing),[editing,onEditing]);
   if (query.isPending) return <p>Загрузка интервалов…</p>;
   if (!plan || query.error) return <p role="alert">{String(query.error)}</p>;
   const ready = editable && !busy && !draft.pending && !query.isPlaceholderData;
   const canEdit = ready && !inserting && !upload, canRun = !!options && !!budget &&
     branch.access.capabilities.includes('run') && !budgetErrors(budget, options.budget.limits.worker).length && !environmentError(environment, options);
-  const typed={start_s:number(start),duration_s:action?.members ? action.duration_s : number(duration)};
-  const unapplied=editable && !!interval && (typed.start_s!==interval.start_s || typed.duration_s!==interval.duration_s);
   const missingSlots=slots.isPlaceholderData || actions.length < plan.actions.length+inserted.length;
   const actionLabels=new Map(actionTitles(actions,draft.edits).map(a=>[a.id,a.title]));
   const actionTitle=(key:string)=>actionLabels.get(key) ?? readableName(key,'Действие');
@@ -393,30 +394,72 @@ function Editor({ props, job, step, variant, onJob }: { props: Props; job: strin
 export default function Calendar(props: Props) {
   const { project, branch, user } = props, root = projectUrl(project);
   const storage = JSON.stringify(['aps-calendar-source', user, project, branch.branch_id]);
-  const [job, setJob] = useState(() => sessionStorage.getItem(storage) ?? '');
+  const cache=useQueryClient();
+  const [job,setJob]=useState('');
+  const [mode,setMode]=useState<'manual'|'auto'>('auto');
+  const [editing,setEditing]=useState(false);
+  const [lookup,setLookup]=useState(true);
+  // Activity reconnects effects when returning to the board. Map and calendar share one Activity.
+  useEffect(()=>{setLookup(true);},[storage]);
   const [allBranches, setAllBranches] = useState(false);
   type Choice = { step: string | null; operation?:string; name: string; variant?: string; available?: boolean; objectives?: Record<string, number>; units?: Record<string,string> };
   const choiceKey = (row: Choice) => row.variant === undefined ? row.step ?? '' : JSON.stringify([row.step,row.variant]);
   const [selection, setSelection] = useState<string | null>(() => sessionStorage.getItem(storage + ':output'));
-  function openJob(id: string) { setJob(id); setSelection(null); sessionStorage.removeItem(storage + ':output'); sessionStorage.setItem(storage,id); }
+  function openJob(id:string, automatic=false) {
+    setJob(id);
+    setMode(automatic ? 'auto' : 'manual');
+    setLookup(false);
+    if (!automatic || sessionStorage.getItem(storage)!==id) {
+      setSelection(null);
+      sessionStorage.removeItem(storage+':output');
+    }
+    sessionStorage.setItem(storage,id);
+  }
   const jobs = useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id, allBranches], initialPageParam:0,
-    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
+    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?by_completion=true&limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
     getNextPageParam:(page,_,offset) => page.runs.length===20 ? offset+20 : undefined, refetchInterval:4000 });
+  type Outputs={outputs:Choice[]; benchmark_steps?:(string|null)[]; next_offset:number|null};
+  const readOutputs = (id:string,offset:number) => cache.fetchQuery({
+    queryKey:['calendar-output-page',project,id,offset], staleTime:60000, retry:false,
+    queryFn:()=>request<Outputs>(root+'/jobs/'+id+'/calendar/outputs?offset='+offset)
+  });
+  const history=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
+  const automatic=lookup && followCalendar(mode,editing) && !allBranches && jobs.isFetchedAfterMount && !jobs.error;
+  const latest=useQuery({
+    queryKey:['latest-calendar',project,branch.branch_id,history.filter(row=>row.status==='COMPLETE').map(row=>row.id)],
+    enabled:automatic,
+    queryFn:({signal})=>latestCalendar(history,readOutputs,signal)
+  });
+  useEffect(()=>{
+    // Select only on entry. Polling must never replace a manual choice or an open draft.
+    if (!automatic || latest.isFetching || jobs.isFetching || latest.error) return;
+    if (latest.data) openJob(latest.data,true);
+    else if (latest.data===null && jobs.hasNextPage) void jobs.fetchNextPage();
+  },[automatic,latest.data,latest.isFetching,latest.error,jobs.isFetching,jobs.hasNextPage,storage]);
   const state = useQuery({ queryKey:['calendar-job',project,job], enabled:!!job, queryFn:()=>request<Job>(root+'/jobs/'+job),
     refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED'].includes(q.state.data?.status ?? '') ? false : 1200 });
   const outputs = useInfiniteQuery({ queryKey:['calendar-outputs',project,job], enabled:state.data?.status==='COMPLETE',
-    initialPageParam: 0, queryFn:({pageParam})=>request<{outputs:Choice[]; benchmark_steps?:(string|null)[]; next_offset:number | null}>(root+'/jobs/'+job+'/calendar/outputs?offset='+pageParam),
+    initialPageParam: 0, queryFn:({pageParam})=>readOutputs(job,pageParam),
     getNextPageParam:page=>page.next_offset ?? undefined });
   const choices=outputs.data?.pages.flatMap(page=>page.outputs) ?? [];
-  const chosen=choices.find(row=>choiceKey(row)===selection) ?? choices.find(row=>row.variant===undefined);
-  const runs=distinctTitles((jobs.data?.pages.flatMap(page=>page.runs) ?? []).map(run=>({
+  const chosen=choices.find(row=>row.available!==false && choiceKey(row)===selection)
+    ?? choices.find(row=>row.variant===undefined && row.available!==false)
+    ?? choices.find(row=>row.available!==false);
+  useEffect(()=>{
+    if(!chosen && outputs.hasNextPage && !outputs.isFetching && !outputs.error) void outputs.fetchNextPage();
+  },[chosen,outputs.hasNextPage,outputs.isFetching,outputs.error]);
+  const runs=distinctTitles(history.map(run=>({
     id:run.id, title:runTitle(run)+' ('+when(run.created_at)+')'+(allBranches?', '+readableName(run.branch_id,'ветвь'):''),
   })), 'Задание');
-  return <div className="calendar-pane">
+  return <div className="calendar-pane" role="region" aria-labelledby="calendar-title">
     <header><h2 id="calendar-title">{props.spatial?'Карта и орбита':'Расписание'}</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
+      <button aria-pressed={allBranches} onClick={()=>{
+        setAllBranches(!allBranches);
+        if(allBranches) {setMode('auto');setLookup(true);setEditing(false);setJob('');}
+      }}>Все ветви</button>
       {jobs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё задания" onClick={()=>void jobs.fetchNextPage()}/>}
       {job && state.data?.status==='COMPLETE' &&
         <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={()=>props.openResult(job)}/>}
@@ -427,13 +470,12 @@ export default function Calendar(props: Props) {
           {row.variant ? 'Вариант '+(choices.indexOf(row)+1) + (row.available===false ? ' (план недоступен)' : '') : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'))}</option>)}</select></label>}
       {outputs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё варианты" onClick={()=>void outputs.fetchNextPage()}/>}</div>
     {chosen?.objectives && <p>Исходный вариант L1 — {Object.entries(chosen.objectives).map(([k,v])=>readableName(k,'Оценка')+' '+v.toLocaleString('ru-RU',{maximumSignificantDigits:7})+' '+(chosen.units?.[k] ?? '')).join(', ')}</p>}
-    <label><input type="checkbox" checked={allBranches} onChange={event => setAllBranches(event.target.checked)} />
-      Задания всех ветвей</label>
+    {automatic && latest.error && <p role="alert">{String(latest.error)}</p>}
     {job && state.data && state.data.status!=='COMPLETE' && <p role="status">{state.data.status}</p>}
     {state.data?.error != null && <pre role="alert">{shownJson(state.data.error)}</pre>}
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
-    {chosen && !state.error && !outputs.error && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} />}
+    {chosen && !state.error && !outputs.error && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} onEditing={setEditing} />}
     {!props.spatial && outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
   </div>;
 }

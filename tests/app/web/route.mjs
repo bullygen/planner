@@ -111,7 +111,7 @@ try {
     await page.getByLabel('Объект', { exact: true }).selectOption(mode === '--concurrent' ? 'python-input' : 'input');
     await page.getByRole('button', { name: 'Добавить вход', exact: true }).click();
     await page.getByLabel('Поиск операции').fill('inspect');
-    await page.getByRole('button', { name: 'inspect Вход: object. Результат: object', exact: true }).click();
+    await page.locator('[data-operation="inspect"]').click();
     const settings = page.getByRole('tab', { name:'Настройки', exact:true });
     if (await settings.getAttribute('aria-selected') !== 'true') await settings.click();
     await page.getByLabel('get (JSON)', { exact: true }).fill('"data"');
@@ -143,6 +143,7 @@ try {
     assert.equal(first.revision, (await firstSave.json()).revision);
     if (['--source', '--workspace'].includes(mode)) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
+      await page.getByRole('button', { name: 'Инструменты IDE', exact: true }).click();
       await page.getByText('Принятый код вычислений', { exact: true }).click();
       const source = page.getByLabel('main.py', { exact: true });
       await expect(source).toHaveValue(/with MissionPlanner\(project\) as planner:/);
@@ -154,7 +155,7 @@ try {
       const selectedSource = await source.evaluate(element => element.value.slice(element.selectionStart, element.selectionEnd));
       if (!selectedSource.includes('planner.inspect(') || !selectedSource.includes('data')) throw new Error('SourceMap did not select the operation span');
       if (mode === '--workspace') {
-        await page.getByText('Файлы и задания', { exact: true }).click();
+        await page.getByText('Внешний редактор', { exact: true }).click();
         await page.locator('.workspace-controls > summary').click();
         await page.getByRole('button', { name: 'Создать или открыть рабочую область', exact: true }).click();
         await expect(page.getByRole('link', { name: 'Скачать рабочие файлы', exact: true })).toBeVisible();

@@ -1,4 +1,5 @@
 import type { Entity } from '../api.ts';
+import type { World } from './world.ts';
 
 export type GoalRow = { key: string; section: string; index: number; id: string; kind: string;
   target: string; participants: string; window: string; duration: string; description: string; value: Record<string, any> };
@@ -76,4 +77,14 @@ export function filterGoals(rows: GoalRow[], query: string, kind = '') {
   return rows.filter(row => (!kind || row.kind === kind) && terms.every(term =>
     [row.id, row.kind, row.target, row.participants, row.description, row.window, row.duration]
       .join(' ').toLocaleLowerCase().includes(term)));
+}
+
+/** Target rows are filtered and paged, so update the source collection by stable ID. */
+export function editWorldRow(world:World, section:string, id:string, value:Record<string,unknown>) {
+  const draft=structuredClone(world);
+  const rows=draft.data[section];
+  const index=rows.findIndex((row:{id:string})=>row.id===id);
+  if(index<0) throw new Error('Строка больше не входит в мир. Откройте список целей заново.');
+  rows[index]={...value,id};
+  return draft;
 }

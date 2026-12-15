@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {GitHistory} from '../projects/git-history.ts';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { basicSetup, EditorView } from 'codemirror';
 import { EditorState } from '@codemirror/state';
@@ -87,7 +88,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const editor=useRef<EditorView|null>(null);
   const buffers=useRef<Buffers>(new Map());
   const [selection,select]=useState<Selection>();
-  const [history,setHistory]=useState(false);
+  const [history,setHistory]=useContext(GitHistory);
   const [data,setData]=useState(true), [sidebar,setSidebar]=useState(true);
   const [ignored,ignore]=useState(0);
   const [path,activate] = useState(paths.find(p=>p in changes) ?? (paths.includes('main.py') ? 'main.py' : paths[0]??''));
@@ -374,6 +375,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
           {runs.actions}
         </div>
       </div>
+    {history && dirty && <p role="status">Сохраните файлы, чтобы открыть историю Git.</p>}
     {history && !dirty && <History key={head_commit} base={base} head={head_commit} restore={(p,text)=>{
       setHistory(false);setPath(p);draft({[p]:text});
     }}/>}

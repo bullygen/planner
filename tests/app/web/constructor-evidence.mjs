@@ -44,7 +44,7 @@ try {
   const programs = canvas.getByRole('button', { name: /^Цели,/ });
   for (let i = 0; i < await programs.count(); i++) {
     await programs.nth(i).click();
-    const dialog = page.getByRole('dialog', { name: 'Программа действий' });
+    const dialog = page.getByRole('dialog', { name: 'Список целей' });
     await expect(dialog.locator('tbody tr').first()).toBeVisible();
     await capture('goals-' + (i + 1) + '.png', 'Цели, ресурсы и окна');
     await dialog.getByRole('tab', { name: 'Источники' }).click();

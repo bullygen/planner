@@ -8,7 +8,9 @@ import Orbit from 'lucide-react/icons/orbit';
 import PanelsTopLeft from 'lucide-react/icons/panels-top-left';
 import Play from 'lucide-react/icons/play';
 import Save from 'lucide-react/icons/save';
-import {FolderOpen, BookOpen, Workflow, CodeXml, GitBranch} from './workspace/editor/icons.ts';
+import {HistoryPanel} from './projects/project-history.tsx';
+import {GitHistory} from './projects/git-history.ts';
+import {FolderOpen, BookOpen, Workflow, CodeXml, GitBranch, Ellipsis} from './workspace/editor/icons.ts';
 import { requestId } from './request-id.ts';
 import GraphSource from './workflow/graph-source.tsx';
 import SketchControls,{type ReturnedSketch} from './workflow/sketch-controls.tsx';
@@ -18,20 +20,18 @@ import {useWorkspacePreview,type BoardDraft} from './workspace/workspace-preview
 import './workbench-vendors.css';
 import { boardEdges, downloadText, projectLabels, stepLabel, readableName, shownJson, technicalField } from './presentation.ts';
 import { Activity, createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { DockviewReact, themeLight } from 'dockview-react';
-import type { DockviewReadyEvent, IDockviewPanelProps } from 'dockview-react';
-import { Background, Controls, Handle, Panel, Position, ReactFlow, useNodesState } from '@xyflow/react';
+import { Background, Controls, Handle, MarkerType, Panel, Position, ReactFlow, useNodesState } from '@xyflow/react';
 import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
 import { ApiError, branchUrl, projectUrl, request } from './api.ts';
 import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
-import { appendOperation, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, workflowOverview } from './workflow/graph.ts';
+import { appendOperation, removeBlock, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, workflowOverview } from './workflow/graph.ts';
 import type { Pipeline, Positions, Step } from './workflow/graph.ts';
 import { useProjectEvents } from './projects/project-events.ts';
 import ContractForm from './forms/contract-forms.tsx';
-import { connectObject, formatLabel, operationFor, portLabel, trainingStepTitle } from './workflow/typed-graph.ts';
-import type { ConnectionCheck, PortOperation } from './workflow/typed-graph.ts';
+import { canWire, droppedNode, outputPort, connectObject, formatLabel, operationFor, portLabel, trainingStepTitle } from './workflow/typed-graph.ts';
+import type { TypeCatalogue, ConnectionCheck, PortOperation } from './workflow/typed-graph.ts';
 import TrainingInputs from './forms/training-inputs.tsx';
 import RunSettings from './workflow/run-settings.tsx';
 import SavedResult from './workflow/saved-result.tsx';
@@ -61,7 +61,7 @@ const Calendar = lazy(() => import('./calendar/calendar.tsx'));
 const SourceView = lazy(() => import('./workspace/source-view.tsx'));
 const boardTitles = {world: 'Мир и модели', pipeline: 'Схема вычислений', calendar: 'Расписание', spatial: 'Карта и орбита'};
 type BoardMode = keyof typeof boardTitles;
-type RuntimeCatalogue = { catalogue: { operations: Record<string, PortOperation>; engines: Record<string, any>[] };
+type RuntimeCatalogue = { catalogue: { types:TypeCatalogue; operations: Record<string, PortOperation>; engines: Record<string, any>[] };
   input_forms: Record<string, any>; system_inputs: Record<string, any>; form_schemas: Record<string, FormDescriptor> };
 type ProposedConnection = { source: string; target: string; pipeline: Pipeline; bindings: Record<string, string>; result: ConnectionCheck };
 type GraphDraft = { key: string; pipeline: Pipeline; bindings: Record<string, string>; positions: Positions; baseRevision: string | null;
@@ -74,10 +74,11 @@ type Operation = { id: string; operation: string; task: string | null; descripti
 type Work = { branch: Branch; savedGraph: boolean; pipeline: Pipeline; setPipeline: (value: Pipeline) => void;
   bindings: Record<string, string>; setBindings: (value: Record<string, string>) => void;
   positions: Positions; setPositions: (value: Positions) => void; selected: string | null;
-  select: (value: string | null) => void; operations: Operation[]; editable: boolean; busy: boolean;
+  select: (value: string | null, onBoard?: boolean) => void; operations: Operation[]; editable: boolean; busy: boolean;
   saveEntity: (entity: Entity, jsonOrigin?: string, revision?: string|null, profile?: ProfileRef) => Promise<{ revision: string }>; job: Job | undefined; result: unknown; jobId: string | null;
   runOptions?: RunOptions; environment: EnvironmentChoice; runtime: RuntimeCatalogue | undefined; formDraft: { id: string; data: Record<string, unknown> } | null;
   setFormDraft: (value: { id: string; data: Record<string, unknown> }) => void;
+  canConnect:(source:string,target:string)=>boolean; clearWorld:()=>void; draftOrigin?:string;
   checkConnection: (source: string, target: string) => Promise<void>; proposed: ProposedConnection | null;
   acceptConnection: () => void; pending: Submission[]; retry: (submission: Submission) => Promise<void>;
   reconcile: (submission: Submission) => Promise<void>; canRun: boolean;
@@ -101,13 +102,13 @@ function ContractNode({ data, isConnectable }: NodeProps) {
     <Handle id="result" type="source" position={Position.Right} isConnectable={false}/>
   </div>;
   return <div className="contract-node">
-    {!!data.input && <><Handle id="obj" type="target" position={data.reversePorts?Position.Right:Position.Left} isConnectable={isConnectable} />
-      <small>{String(data.input)}</small></>}
-    <strong>{String(data.label)}</strong><small>{String(data.output ?? 'Тип не описан')}</small>
+    {!!data.input && <><Handle id="obj" title="Вход операции" type="target" position={data.reversePorts?Position.Right:Position.Left} isConnectable={isConnectable} />
+      <small>Вход · {String(data.input)}</small></>}
+    <strong>{String(data.label)}</strong><small>Выход · {String(data.output ?? 'Тип не описан')}</small>
     {data.unavailable === true && <small>Операция отсутствует в локальном каталоге</small>}
     {typeof data.openGoals === 'function' && <button className="nodrag" onClick={event => { event.stopPropagation(); (data.openGoals as () => void)(); }}>
       Цели, {String(data.goalCount)}</button>}
-    <Handle id="result" type="source" position={data.reversePorts?Position.Left:Position.Right} isConnectable={isConnectable} />
+    <Handle id="result" title="Протяните к следующей операции" type="source" position={data.reversePorts?Position.Left:Position.Right} isConnectable={isConnectable} />
   </div>;
 }
 const nodeTypes = { contract: ContractNode };
@@ -122,9 +123,22 @@ const workflowNames: Record<string,string> = {
   ScenarioGeneratorConfig:'Семейства сеансов',
 };
 
+function placeOperation(work:Work, operation:Operation, position?:{x:number;y:number}) {
+  if (!work.editable || work.busy) return;
+  const next=appendOperation(work.pipeline, work.bindings, operation, {...work.runtime?.catalogue,
+    items:work.branch.project.items, selected:work.selected});
+  work.setPipeline(next.pipeline);
+  if (position) work.setPositions({...work.positions,[next.id]:position});
+  work.select(next.id, !!position);
+}
+
 function Canvas() {
   const work = useWork();
   const [goalsEntity, setGoalsEntity] = useState<Entity | null>(null);
+  const currentWorld=work.worldActions.world;
+  const origin=(currentWorld?.provenance as {derived_from?:{object_name:string}}|undefined)?.derived_from;
+  const goalsWorld=currentWorld && (currentWorld.name===goalsEntity?.name ||
+    work.worldActions.dirty && origin?.object_name===goalsEntity?.name) ? currentWorld : null;
   const [group, setGroup] = useState(0);
   const fullGraph = useMemo(() => projection(work.pipeline, work.bindings, work.positions),
     [work.pipeline, work.bindings, work.positions]);
@@ -160,8 +174,9 @@ function Canvas() {
           unavailable: !!work.runtime && (members ?? [node.id]).some(id =>
             work.pipeline.steps[id] && !verbs.has(work.pipeline.steps[id].operation)) } };
       }
-      return { ...node, type: 'contract', data: { ...node.data, label: String(node.data.label ?? node.id).split('\n')
-        .map(line=>step && line===node.id ? stepLabel(line) : line===work.bindings[node.id] ? work.worldActions.labelFor(line) : readableName(line,'Объект')).join('\n'),
+      const title=step && (workflowNames[String(step.attributes?.task ?? step.task ?? step.operation)] ?? readableName(step.operation,'Операция'));
+      const name=step ? stepLabel(node.id) : work.worldActions.labelFor(work.bindings[node.id] || node.id,'Вход');
+      return { ...node, type:'contract', data:{ ...node.data, label: title && title!==name ? title+'\n'+name : name,
         ...(!step && hasGoalCollection(input) ? { goalCount: goalRows(input!).length, openGoals: () => setGoalsEntity(input!) } : {}),
         unavailable: !!work.runtime && !!step && !verbs.has(step.operation),
         input: step ? portLabel(op?.input_port) : null,
@@ -171,7 +186,9 @@ function Canvas() {
     const edges = view.edges.map(edge => {
       const pair = edge.source + ':' + edge.target;
       const combined = edgeIds.has('data:' + pair) && edgeIds.has('order:' + pair);
-      return { ...edge, sourceHandle: 'result', targetHandle: 'obj', labelStyle:overview ? {fontSize:14} : undefined, label: combined
+      return { ...edge, sourceHandle: 'result', targetHandle: 'obj',
+        className: combined ? 'combined-dependency' : edge.className,
+        markerEnd: {type:MarkerType.ArrowClosed, color:'#486a80', width:10, height:10}, labelStyle:overview ? {fontSize:14} : {fontSize:11}, label: combined
         ? (edge.id === 'order:' + pair ? 'данные и порядок' : undefined) : edge.label };
     });
     return { nodes, edges: boardEdges(nodes, edges) };
@@ -185,7 +202,7 @@ function Canvas() {
   }, [grouped, work.selected, fullGraph.edges, graph.nodes]);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
   const [view, setView] = useState<ReactFlowInstance<Node> | null>(null);
-  useEffect(() => setNodes(graph.nodes), [graph]);
+  useEffect(() => setNodes(graph.nodes.map(node=>({...node,selected:node.id===work.selected}))), [graph,work.selected]);
   useEffect(() => {
     const timer = setTimeout(() => { void view?.fitView({ padding: 40, maxZoom: 1 }); }, 50);
     return () => clearTimeout(timer);
@@ -193,7 +210,29 @@ function Canvas() {
   return <div className="canvas" aria-label="Схема вычислений">
     <ReactFlow nodes={nodes} nodeTypes={nodeTypes} edges={graph.edges} elevateEdgesOnSelect={false} minZoom={0.1} fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} onInit={setView}
       nodesConnectable={!overview && work.editable} nodesDraggable={!overview && !work.worldActions.privatePreview} deleteKeyCode={null}
+      onDragOver={event=>{
+        if (work.editable && !work.busy && event.dataTransfer.types.includes('application/x-aps-operation')) event.preventDefault();
+      }}
+      onDrop={event=>{
+        const id=event.dataTransfer.getData('application/x-aps-operation');
+        const operation=work.operations.find(item=>item.id===id);
+        if (!view || !operation || !work.editable || work.busy) return;
+        event.preventDefault();
+        const point=view.screenToFlowPosition({x:event.clientX,y:event.clientY});
+        setDetails(true);
+        placeOperation(work,operation,{x:point.x-90,y:point.y-50});
+      }}
       onNodesChange={onNodesChange}
+      onPaneClick={()=>work.select(null)}
+      isValidConnection={({source,target})=>work.canConnect(source,target)}
+      onConnectEnd={(event,state)=>{
+        if (!state.fromHandle || state.isValid || overview || !work.editable) return;
+        const id=droppedNode(event);
+        if (!id) return;
+        const from=state.fromHandle;
+        const source=from.type==='source'?from.nodeId:id, target=from.type==='source'?id:from.nodeId;
+        if (work.canConnect(source,target)) void work.checkConnection(source,target);
+      }}
       onNodeClick={(_, node) => {
         if (Array.isArray(node.data.members)) {
           setDetails(true);
@@ -228,19 +267,20 @@ function Canvas() {
       <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
     {!graph.nodes.length && <p className="canvas-hint">Добавьте вход из проекта и операцию из палитры.</p>}
-    {goalsEntity && <GoalsTable entity={goalsEntity} labelFor={work.worldActions.labelFor} close={() => setGoalsEntity(null)} />}
+    {goalsEntity && <GoalsTable entity={goalsWorld ?? goalsEntity} actions={goalsWorld ? work.worldActions : undefined}
+      labelFor={work.worldActions.labelFor} close={() => setGoalsEntity(null)} />}
   </div>;
 }
 
-function MainBoard({api}: IDockviewPanelProps) {
+function MainBoard() {
   const work = useWork();
-  useEffect(() => { api.setTitle(boardTitles[work.boardMode]); }, [api, work.boardMode]);
   return <>
     <Activity mode={work.boardMode === 'calendar' || work.boardMode === 'spatial' ? 'visible' : 'hidden'}>{work.calendar}</Activity>
     {work.boardMode === 'pipeline' && <Canvas />}
     {work.boardMode === 'world' && <WorldBoard world={work.worldActions.world} pipeline={work.pipeline}
     bindings={work.bindings} positions={work.worldPositions} move={work.setWorldPositions} visibleModels={work.visibleModels}
-    items={work.branch.project.items ?? {}} editable={work.editable} select={work.worldActions.select} connect={work.worldConnect} actions={work.worldActions} />}
+    canConnect={work.canConnect} checkConnection={work.checkConnection} draftOrigin={work.draftOrigin} clear={work.clearWorld}
+    items={work.branch.project.items ?? {}} editable={work.editable && !work.busy} select={work.worldActions.select} connect={work.worldConnect} actions={work.worldActions} />}
   </>;
 }
 
@@ -253,6 +293,14 @@ function Palette() {
   const {labelFor}=work.worldActions;
   const inputs = Object.values(work.branch.project.items ?? {}).filter(item => !boardWorkflow(item));
   const [search, setSearch] = useState('');
+  const [allOperations, setAllOperations] = useState(false);
+  const query = search.trim().toLowerCase();
+  const common = ['prepare', 'schedule', 'check', 'simulate', 'synthesize', 'infer'];
+  const used = new Set(Object.values(work.pipeline.steps).map(step =>
+    operationFor(step, work.runtime?.catalogue.operations ?? {})?.contract.id));
+  const matches = work.operations.filter(op => query
+    ? [op.id, readableName(op.id), workflowNames[op.id], op.description].join(' ').toLowerCase().includes(query)
+    : allOperations || used.has(op.id) || common.includes(op.id));
   const [object, setObject] = useState('');
   const [alias, setAlias] = useState('input');
   const [entityText, setEntityText] = useState('{\n  "type": "DataProduct",\n  "name": "input",\n  "format_id": "user-data",\n  "data": {}\n}');
@@ -273,17 +321,37 @@ function Palette() {
   }) : [];
   return <section className="panel-content">
     {work.boardMode === 'world' && <><WorldPalette actions={work.worldActions} /><AuthoringLibrary world={work.worldActions} save={(entity,profile)=>work.saveEntity(entity,undefined,undefined,profile)}/></>}
-    <h2>Объекты проекта</h2>
+    {work.boardMode === 'pipeline' && <>
+      <h2>Добавить операцию</h2>
+      <div className="operation-filter">
+        <label>Поиск операции<input type="search" value={search} placeholder="По всем операциям" onChange={event => setSearch(event.target.value)} /></label>
+        <button aria-pressed={allOperations} onClick={() => {setAllOperations(!allOperations); setSearch('');}}>
+          {allOperations ? 'Основные' : 'Все операции (' + work.operations.length + ')'}
+        </button>
+      </div>
+      {work.runtime && !matches.length && <p>Операции не найдены.</p>}
+      <ul className="operation-list">{matches.map(op => {
+        const name = workflowNames[op.id] ?? readableName(op.id,'Операция');
+        return <li key={op.id}><button data-operation={op.id} title={op.description} disabled={!work.editable || work.busy}
+          draggable={work.editable && !work.busy} onDragStart={event=>event.dataTransfer.setData('application/x-aps-operation',op.id)}
+          onClick={()=>placeOperation(work,op)}>{name}{workflowNames[op.id] && <small>{op.id}</small>}
+          <small>{op.input_types.length ? portLabel({types:op.input_types}) : 'Проект'} → {op.result_types.length ? portLabel({types:op.result_types}) : 'Результат'}</small>
+        </button></li>;
+      })}</ul>
+    </>}
+    {!!inputs.length && <h2>Объекты проекта</h2>}
     <ul className="object-list">{inputs.map(item => <li key={item.name}>
-      <button onClick={() => {
-        if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
-        else setObject(item.name);
+      <button disabled={work.boardMode !== 'pipeline' && item.format_id !== 'experiment-system-1.0' &&
+        (!work.editable || work.busy || !work.runtime?.form_schemas['type:' + item.type])} onClick={() => {
+        if (work.boardMode === 'pipeline') setObject(item.name);
+        else if (item.format_id === 'experiment-system-1.0') work.worldActions.open(item);
+        else if (work.copyConfiguration(item)) setConfigurationOpen(true);
       }}>{labelFor(item.name)}<small>{item.type === 'PipelineDefinition' ? 'Обработка результата' : item.type}</small></button>
-      {work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
+      {(work.boardMode === 'pipeline' || item.format_id === 'experiment-system-1.0') && work.runtime?.form_schemas['type:' + item.type] && <button className="text-button"
         disabled={!work.editable || work.busy} onClick={() => { if (work.copyConfiguration(item)) setConfigurationOpen(true); }}>
         Изменить {labelFor(item.name)}</button>}
       </li>)}</ul>
-    <fieldset disabled={!(work.editable || work.canRun) || work.busy}>
+    {work.boardMode === 'pipeline' && <fieldset disabled={!work.editable || work.busy}>
       <legend>Вход вычислений</legend>
       <label htmlFor="input-object">Объект</label><select id="input-object" value={object} onChange={event => setObject(event.target.value)}>
         <option value="">Выберите объект</option>{inputs.map(item =>
@@ -295,7 +363,7 @@ function Palette() {
         }
         setError(''); work.setBindings({ ...work.bindings, [alias]: object });
       }}>{Object.hasOwn(work.bindings,alias) ? 'Изменить вход' : 'Добавить вход'}</button>
-    </fieldset>
+    </fieldset>}
     <details open={configurationOpen} onToggle={event => setConfigurationOpen(event.currentTarget.open)}><summary>Добавить конфигурацию</summary>
       <label>Форма конфигурации<select value={work.formDraft?.id ?? ''} onChange={event => {
         if (!event.target.value) { work.selectFormDraft(null); return; }
@@ -338,13 +406,6 @@ function Palette() {
         Вернуть форму {labelFor(item.value.data.name || work.runtime?.form_schemas[item.value.id]?.title || item.value.id)}</button>)}
     </details>}
     {error && <p role="alert">{error}</p>}
-    <h2>Операции</h2>
-    <label>Поиск операции<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-    <ul className="operation-list">{work.operations.filter(op => (op.id + readableName(op.id) + op.description).toLowerCase().includes(search.toLowerCase())).map(op =>
-      <li key={op.id}><button data-operation={op.id} disabled={!work.editable} onClick={() => {
-        const next=appendOperation(work.pipeline,work.bindings,op);
-        work.setPipeline(next.pipeline); work.select(next.id);
-      }}>{readableName(op.id,'Операция')}<small>Вход: {op.input_types.join(', ')}. Результат: {op.result_types.join(', ')}</small></button></li>)}</ul>
   </section>;
 }
 
@@ -466,9 +527,9 @@ function Execution({jobKey,onPublished}:{jobKey:string;onPublished:(revision:str
   </section>;
 }
 
-const components = { canvas: MainBoard };
 
-type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void; onOpenScenario:(value:CreatedScenario)=>void};
+type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; user:string; onBack:()=>void; onOpenScenario:(value:CreatedScenario)=>void;
+  onCopy:(id:string, branch:string)=>void; onBranch:(branch:string)=>void};
 
 export function Workbench(props: WorkbenchProps) {
   const {project,branchName,onBack} = props;
@@ -483,8 +544,11 @@ export function Workbench(props: WorkbenchProps) {
     branch={query.data} scope={scope} connected={connected} refreshBranch={query.refetch}/>;
 }
 
-function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpenScenario, branch, scope, connected, refreshBranch}:
+function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpenScenario, onCopy, onBranch, branch, scope, connected, refreshBranch}:
     WorkbenchProps & {branch:Branch; scope:string; connected:boolean; refreshBranch:()=>Promise<{data?:Branch}>}) {
+  const historyDialog = useRef<HTMLDialogElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const gitHistory = useState(false);
   const base = branchUrl(project, branchName);
   const catalogue = useQuery({ queryKey: ['catalogue'], staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
   const runtime = useQuery({ queryKey: ['runtime-catalogue', project], staleTime:60000, queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
@@ -612,12 +676,32 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     while (branch?.project.items?.[name]) name = original + '_copy_' + index++;
     return name;
   }
+  // The graph and world are immutable drafts. One user action can update
+  // several of them together, so remember a single snapshot per render.
+  const snapshot={pipeline,bindings,positions,world,worldPositions,worldDirty,worldSelection,selected,dirty,saved};
+  const history=useRef<(typeof snapshot)[]>([]);
+  useEffect(()=>{history.current=[];},[draftKey,branch.revision,sourceOrigin,worldOrigin]);
+  function remember(){
+    if (history.current.at(-1)===snapshot) return;
+    history.current.push(snapshot);
+    if (history.current.length>30) history.current.shift();
+  }
+  function undoBoard(){
+    const prior=history.current.pop();
+    if (!prior) return;
+    changePipeline(prior.pipeline); changeBindings(prior.bindings); setPositions(prior.positions);
+    changeWorld(prior.world); setWorldPositions(prior.worldPositions); setWorldDirty(prior.worldDirty);
+    if (formDraft?.id==='input:experiment_system' && prior.world) changeFormDraft({...formDraft,data:prior.world});
+    setWorldSelection(prior.worldSelection); select(prior.selected);
+    setDirty(prior.dirty); setSaved(prior.saved); setProposed(null); setMessage('Изменение отменено.');
+  }
   const setPipeline = (value: Pipeline) => {
+    remember();
     changePipeline(value);
     setDirty(true); setSaved(null); setProposed(null);
   };
   const setBindings = (value: Record<string, string>) => {
-    changeBindings(value); setDirty(true); setProposed(null);
+    remember(); changeBindings(value); setDirty(true); setProposed(null);
     if (saved && (saved.pinned || missingBindings(value).length)) {
       setSaved(null);
     } else if (saved && branch) setSaved({ ...saved, revision: branch.revision });
@@ -628,6 +712,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     if (value?.id === 'input:experiment_system') { changeWorld(value.data as World); setWorldDirty(true); setWorldOrigin(null); }
   }
   function updateWorld(value: World) {
+    remember();
     let next = value;
     if (worldOrigin && value.name === worldOrigin.name) {
       next = { ...value, name: versionName(value.name), provenance: { ...(value.provenance as object ?? {}), derived_from: { project_id: project,
@@ -678,6 +763,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     let name = 'world', index = 2; while (branch?.project.items?.[name]) name = 'world_' + index++;
     value.name = name; value.data.system_id = name;
     setShowWorldIssues(false); modelTarget.current = null;
+    history.current=[];
     changeWorld(value); setWorldOrigin(null); setWorldDirty(true); setWorldPositions({}); setVisibleModels([]);
     setBoardMode('world'); setWorldSelection({ section: 'system', id: 'world' }); showPanel('palette');
   }
@@ -710,12 +796,13 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
       setMessage(rebound ? 'Мир подключён к черновику. Сохраните вычисления перед запуском.' : 'Мир сохранён.');
     } catch (error) { setMessage(String(error)); }
   }
-  function addComponent(kind: string, roles: string[], title: string) {
+  function addComponent(kind: string, roles: string[], title: string, position?: {x:number;y:number}) {
     if (!world) return;
     const value = structuredClone(world);
     let n=1;
     while (value.data.components.some(c=>c.id===kind+'_'+n)) n++;
     const id=kind+'_'+n;
+    if (position) setWorldPositions({...worldPositions,['component:'+id]:position});
     value.data.components.push({ id, kind, roles, title: n===1 ? title : title+' '+n }); updateWorld(value); setWorldSelection({ section: 'component', id });
   }
   function worldConnect(source: string, target: string, kind: string) {
@@ -812,6 +899,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   }
   function restoreGraph(value: GraphDraft) {
     try { stashGraph(); } catch (error) { setMessage('Не удалось сохранить черновик: ' + String(error)); return; }
+    history.current=[];
     changePipeline({ ...value.pipeline, name: branch.active_workflow ?? value.pipeline.name });
     changeBindings(value.bindings); setPositions(value.positions); setBaseRevision(value.baseRevision);
     setSaved(null); setBudget(value.budget); setEnvironment(value.environment); setProposed(null); setDirty(true);
@@ -819,7 +907,19 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     sessionStorage.removeItem(value.key); setGraphDrafts(previous => previous.filter(item => item.key !== value.key));
     setMessage('Открыт черновик вычислений с исходными данными.');
   }
+  const graphEdges=useMemo(()=>{
+    let edges:ReturnType<typeof projection>['edges']|undefined;
+    return ()=>edges ??= projection(pipeline,bindings,{}).edges;
+  },[pipeline,bindings]);
+  function canConnect(source:string,target:string) {
+    if (!runtime.data || !canEdit || busy || !pipeline.steps[target] || !(pipeline.steps[source] || Object.hasOwn(bindings,source))) return false;
+    const catalogue=runtime.data.catalogue;
+    const input=operationFor(pipeline.steps[target],catalogue.operations)?.input_port;
+    const output=outputPort(source,pipeline,bindings,{operations:catalogue.operations,items:branch.project.items});
+    return canWire(graphEdges(),source,target,output,input,catalogue.types);
+  }
   async function checkConnection(source: string, target: string) {
+    if (!canConnect(source,target)) {setMessage('Связь недоступна. Проверьте тип данных и порядок выполнения.');return;}
     if (!runtime.data || !branch || busy || branch.protected || !branch.access.capabilities.includes('edit')) return;
     const destination = pipeline.steps[target] && operationFor(pipeline.steps[target], runtime.data.catalogue.operations);
     const origin = pipeline.steps[source] && operationFor(pipeline.steps[source], runtime.data.catalogue.operations);
@@ -840,7 +940,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
       if (latest.current.pipeline !== pipeline || latest.current.bindings !== bindings) {
         setMessage('Схема изменилась во время проверки. Проверьте связь ещё раз.'); return;
       }
-      selectNode(target);
+      if (boardMode==='world') selectWorld({section:'operation',id:target});
+      else selectNode(target);
       if (result.status === 'COMPATIBLE') setPipeline(connectObject(pipeline, source, target));
       setProposed({ source, target, pipeline, bindings, result });
     } catch (error) { setMessage(String(error)); }
@@ -930,14 +1031,11 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     } catch (error) { setMessage(String(error)); } finally { setActivity(null); }
   }
   async function submit() {
-    if (!saved || missingBindings(bindings).length || !budget || !options.data || pending.length) return;
+    if (!saved || usesDraftWorld || missingBindings(bindings).length || !budget || !options.data || pending.length) return;
     const invalid = [...budgetErrors(budget, options.data.budget.limits[queue]), environmentError(environment, options.data)].filter(Boolean);
     if (invalid.length) { setMessage(invalid.join(' ')); return; }
     try { await send(snapshotSubmission(requestId(), saved, bindings, budget, environment, queue)); }
     catch (error) { setMessage('Не удалось отправить расчёт. ' + String(error)); }
-  }
-  function ready(event: DockviewReadyEvent) {
-    event.api.addPanel({ id: 'canvas', component: 'canvas', title: boardTitles[boardMode] });
   }
   const editable = !branch.protected && branch.is_branch_owner !== false && branch.access.capabilities.includes('edit');
   const canRun = branch.access.capabilities.includes('run') && branch.access.read_paths.includes('');
@@ -989,14 +1087,15 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const invalidRun = missingVerb || !options.data || budgetErrors(budget, options.data.budget.limits[queue]).length > 0 || !!environmentError(environment, options.data);
   const worldRunBlocked = boardMode === 'world' && (!world || worldDirty || !Object.values(bindings).includes(world.name));
   const unassigned=missingBindings(bindings);
-  const usesDraftWorld = worldDirty && !!world && Object.values(bindings).includes(world.name);
+  const usesDraftWorld = worldDirty && !!worldAlias;
   const conflict = baseRevision !== null && baseRevision !== branch.revision;
   const formContext: DomainContext | undefined = runtime.data ? { projectId: project, branchId: branchName, revision: branch.revision, project: shownBranch.project, readPaths: branch.access.read_paths,
     capabilities: branch.access.capabilities, protected: branch.protected,
     catalogue: { ...runtime.data.catalogue, input_forms: runtime.data.input_forms, system_inputs: runtime.data.system_inputs } as FormCatalogue, forms: runtime.data.form_schemas } : undefined;
   const worldIssues = showWorldIssues && world ? missingWorldFields(world) : [];
   const shownSelection=peer && peerSelection?.node!==undefined ? peerSelection.node : selected;
-  const inspectNode=(node:string|null)=>{
+  const inspectNode=(node:string|null,onBoard=false)=>{
+    if (onBoard && !peer) {select(node);showPanel(null);return;}
     if(!node)showPanel(null);
     if(!peer){selectNode(node);return;}
     setPeerSelection(previous=>({...previous,node}));if(node){setBoardMode('pipeline');showPanel('inspector');}
@@ -1016,6 +1115,33 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     if(accepted)void openWorld(accepted);
   };
   const labelFor=useMemo(()=>projectLabels(shownBranch.project.items,shownWorld?.name),[shownBranch.project.items,shownWorld?.name]);
+  useEffect(()=>{
+    if (space!=='constructor' || !canEdit || busy || goalsOpen || !['world','pipeline'].includes(boardMode)) return;
+    function onKey(event:KeyboardEvent){
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+        document.querySelector('dialog[open], [role="dialog"]:not([hidden])') ||
+        event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable],.cm-editor')) return;
+      if (event.ctrlKey || event.metaKey) {
+        if (event.code==='KeyZ' && history.current.length) {event.preventDefault();undoBoard();}
+        return;
+      }
+      if (!['Backspace','Delete'].includes(event.key) || event.repeat) return;
+      if (boardMode==='world' && worldSelection?.section==='component') {
+        event.preventDefault(); worldActions.removeComponent(worldSelection.id);
+        return;
+      }
+      const id=boardMode==='pipeline' ? selected : worldSelection?.section==='operation' ? worldSelection.id : null;
+      if (!id) return;
+      event.preventDefault();
+      try {
+        const updated=removeBlock(pipeline,bindings,id);
+        setPipeline(updated.pipeline); changeBindings(updated.bindings);
+        select(null); setWorldSelection(null); showPanel(null); setMessage('Блок удалён. Для отмены нажмите Ctrl+Z.');
+      } catch(error) {setMessage(String(error));}
+    }
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  });
   const worldActions: WorldActions = { world:shownWorld, labelFor, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
     openGoals: () => setGoalsOpen(true),
     dirty: worldDirty, start: startWorld, open: chooseWorld, update: updateWorld, applyPhysical, select: inspectWorld, addComponent,
@@ -1036,7 +1162,9 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     },
     addWorkflow: addWorldWorkflow, connect: worldConnect, copyModel: entity => { if (copyConfiguration(entity,true)) showPanel('palette'); },
     removeComponent: id => { if (world) { try { updateWorld(removeComponent(world, id)); setWorldSelection(null); } catch (error) { setMessage(String(error)); } } } };
-  return <Context.Provider value={{ branch:shownBranch, savedGraph: !dirty && saved?.revision===branch.revision && saved.name===pipeline.name, pipeline:shownGraph, setPipeline, bindings:shownBindings, setBindings, positions, setPositions:peer?()=>{}:setPositions,
+  return <Context.Provider value={{ branch:shownBranch, savedGraph: !dirty && saved?.revision===branch.revision && saved.name===pipeline.name, pipeline:shownGraph, setPipeline, bindings:shownBindings, setBindings, positions,
+    setPositions:value=>{if(!peer){remember();setPositions(value);}},
+    canConnect, clearWorld:()=>{setWorldSelection(null);showPanel(null);}, draftOrigin:!peer && worldDirty ? worldOrigin?.name : undefined,
     selected:shownSelection, select:inspectNode, operations, editable:canEdit, busy, saveEntity, job: jobQuery.data, result: result.data, jobId,
     runtime: runtime.data, runOptions:options.data, environment, formDraft:peer?null:formDraft, setFormDraft, checkConnection, proposed, acceptConnection,
     pending, retry: send, reconcile, canRun, selectFormDraft, copyConfiguration, configDrafts, restoreConfiguration,
@@ -1045,26 +1173,40 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           openResult={id=>{setJobId(id);showPanel('execution');}}
           solverField={runtime.data?.form_schemas['operation:repair']?.schema.properties?.solver_method}
           schedulers={Object.fromEntries((runtime.data?.catalogue.engines ?? []).filter(e=>e.kind==='scheduler').map(e=>[e.plugin_id, e.capabilities ?? {}]))}
-          onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:peer?()=>{}:setWorldPositions, visibleModels, worldConnect }}><main className={'workbench-shell'+(space==='code'?' ide-workbench':'')}>
+          onRevision={() => { void refreshBranch(); }} /></Suspense>, worldActions, worldPositions, setWorldPositions:value=>{if(!peer){remember();setWorldPositions(value);}}, visibleModels, worldConnect }}><main className={'workbench-shell'+(space==='code'?' ide-workbench':'')}>
     <header className="work-header"><div className="project-switch"><strong>{projectTitle || readableName(branch.project.items?.metadata?.title, 'Проект')}</strong><button onClick={onBack} title="Сменить проект" aria-label="Сменить проект"><FolderOpen size={17} aria-hidden="true"/></button></div>
       <nav aria-label="Пространства проекта"><button aria-pressed={space === 'knowledge'} onClick={() => setSpace('knowledge')} title="Документация"><BookOpen size={16} aria-hidden="true"/>Документация</button>
         <button aria-pressed={space === 'constructor'} onClick={() => setSpace('constructor')} title="Конструктор"><Workflow size={16} aria-hidden="true"/>Конструктор</button>
-        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')} title="IDE"><CodeXml size={16} aria-hidden="true"/>IDE</button></nav><span className="branch-title"><GitBranch size={15}/>{branchName}</span>
+        <button aria-pressed={space === 'code'} onClick={() => setSpace('code')} title="IDE"><CodeXml size={16} aria-hidden="true"/>IDE</button></nav><button className="branch-title" aria-haspopup="dialog"
+          title={'Ветви и версии проекта · ' + branchName}
+          onClick={() => {setHistoryOpen(true); historyDialog.current?.showModal();}}>
+          <GitBranch size={15}/>Git и ветви <b>{branchName}</b>
+        </button>
+      {space === 'code' && <MenuButton icon={Ellipsis} compact label="Инструменты IDE" popoverTarget="ide-tools"/>}
     {space==='code' && editable && branch.access.read_paths.includes('') &&
       <SketchControls project={project} branch={branch} graph={sourceOrigin??saved?.name??''} apply={restoreSketch}
         sketch={world && (dirty || worldDirty)?{world,graph:pipeline,bindings,positions,world_positions:worldPositions}:null}/>}
 
       {space === 'constructor' && <>
       <ScenarioPicker onOpen={onOpenScenario} />
-      <MenuButton icon={Play} label="Запустить" className="run-project" disabled={!!peer || !canRun || busy || !saved || !!unassigned.length || invalidRun || !!pending.length || worldRunBlocked} onClick={() => void submit()}/>
+      <MenuButton icon={Play} label="Запустить" className="run-project" disabled={!!peer || !canRun || busy || !saved || !!unassigned.length || invalidRun || !!pending.length || worldRunBlocked || usesDraftWorld} onClick={() => void submit()}/>
       </>}
     </header>
+    <dialog ref={historyDialog} className="branch-dialog" aria-label="Git и ветви" onClose={() => setHistoryOpen(false)}>
+      {historyOpen && <HistoryPanel project={project} title={projectTitle || 'Проект'} user={user} active={branch}
+        canPublish={branch.access.capabilities.includes('members')} onCopy={onCopy}
+        openGit={branch.access.capabilities.includes('edit') && branch.access.read_paths.includes('') ? () => {
+          historyDialog.current?.close(); gitHistory[1](true); setSpace('code');
+        } : undefined}
+        onOpen={name => {historyDialog.current?.close(); if (name !== branchName) onBranch(name);}}
+        onBack={() => historyDialog.current?.close()}/>}
+    </dialog>
     <div className="status-strip" aria-live="polite">{message || (dirty ? 'Есть несохранённые изменения' : space === 'knowledge' ? 'Документация проекта' : space === 'code' ? 'IDE проекта' : 'Конструктор проекта')}
       <span className="connection-status" data-testid="project-stream">{connected ? 'Изменения подключены' : 'Соединение с потоком изменений восстанавливается'}</span>
       {conflict && (dirty || worldDirty || formDraft
         ? <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>
         : <span> В ветви появились изменения. Открыто выбранное состояние.</span>)}
-      {branch.protected && <strong> Исходная ветвь защищена. Создайте свой вариант в списке проектов.</strong>}
+      {branch.protected && <strong> Ветвь защищена.{branch.access.capabilities.includes('fork') && ' Выберите или создайте рабочую ветвь в «Git и ветви».'}</strong>}
     </div>
     {space==='constructor' && (privateView.view || privateView.message) && <div className="live-preview-controls">
       {privateView.view && <><MenuButton icon={CodeXml} label="Предпросмотр из IDE" aria-pressed={!!peer} onClick={()=>setPreviewMode('editor')}/>
@@ -1093,7 +1235,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         {branch.access.read_paths.includes('') && (['calendar','spatial'] as const).map(mode=>
           <MenuButton icon={mode==='calendar'?CalendarDays:Orbit} label={boardTitles[mode]} key={mode} aria-pressed={boardMode===mode} onClick={()=>{setBoardMode(mode);showPanel(null);}}/>)}
         {boardMode === 'world' && shownWorld && <><span>{labelFor(shownWorld.name,'Мир')}, {peer ? 'предпросмотр' : worldDirty ? 'черновик мира' : 'сохранённый мир'}</span>
-          <MenuButton icon={ListChecks} label="Программа действий" onClick={worldActions.openGoals}/>
+          <MenuButton icon={ListChecks} label="Список целей" onClick={worldActions.openGoals}/>
           <MenuButton icon={Save} label="Сохранить мир" disabled={!canEdit || busy || !worldDirty} onClick={() => void saveWorld()}/></>}
       </nav>
       {goalsOpen && shownWorld && boardMode==='world' &&
@@ -1123,9 +1265,9 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
               project={project} user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'
               ? boardMode === 'world' ? { world: world?.name, selected: worldSelection } : { graph: pipeline.name, node: selected, draft: dirty }
               : space === 'knowledge' ? knowledgeContext : codeContext} /></Suspense> }}
-        canvas={space === 'constructor' ? <DockviewReact components={components} onReady={ready} theme={themeLight} />
-          : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><SourceView project={project} branch={branch} user={user} onContext={setCodeContext}
-          saving={busy} selected={selected} onSelect={id => { selectNode(id); setSpace('constructor'); }} /></Suspense>
+        canvas={space === 'constructor' ? <MainBoard />
+          : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><GitHistory.Provider value={gitHistory}><SourceView project={project} branch={branch} user={user} onContext={setCodeContext}
+          saving={busy} selected={selected} onSelect={id => { selectNode(id); setSpace('constructor'); }} /></GitHistory.Provider></Suspense>
       : !catalogue.data ? <p role={catalogue.error ? 'alert' : 'status'}>{catalogue.error ? String(catalogue.error) : 'Загрузка справки…'}</p>
       : <Suspense fallback={<p role="status">Загрузка пространства «Документация»…</p>}><Knowledge key={JSON.stringify(branch.access)} project={project} branch={branch}
           graph={{ definition: pipeline, bindings, dirty, revision: baseRevision }}
@@ -1133,7 +1275,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
           onAdd={identifier => {
             const op = operations.find(value => value.id === identifier);
             if (!op || !editable) { setMessage('Операция недоступна в этой ветви или схеме вычислений.'); return; }
-            const next=appendOperation(pipeline,bindings,op);
+            const next=appendOperation(pipeline,bindings,op,{...runtime.data?.catalogue,items:branch.project.items,selected});
             setPipeline(next.pipeline); selectNode(next.id); setSpace('constructor');
           }} /></Suspense> } />
     </div>

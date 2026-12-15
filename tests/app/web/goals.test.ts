@@ -13,6 +13,7 @@ test('large observing program remains one collection node; row projection does n
   } };
   const before = JSON.stringify(world), graph = worldProjection(world, newPipeline('workflow'), {}, {}, {});
   assert.equal(graph.nodes.filter(node => node.data.kind === 'goals').length, 1);
+  assert.equal(graph.nodes.find(node => node.data.kind === 'goals')?.data.label, 'Список целей');
   assert.equal(graph.nodes.length, 2);
   const rows = goalRows(world);
   assert.equal(rows.length, 10000);
@@ -81,4 +82,22 @@ test('an observed spacecraft stays a physical carrier; missing source descriptio
   assert.equal(rows[0].id, 'unavailable');
   assert.equal(rows[0].component, null);
   assert.equal(rows[0].requests, 1);
+});
+
+test('edits in the target list update the source in the world, not the filtered row number', async () => {
+  const { editWorldRow } = await import('../../../src/app/web/src/world/goals.ts');
+  const world:World={type:'DataProduct',format_id:'experiment-system-1.0',name:'test',data:{
+    system_id:'test',mounts:[],connections:[],components:[
+      {id:'dish',title:'Антенна',roles:['carrier'],kind:'antenna'},
+      {id:'sky',title:'Цель',roles:['target'],kind:'sky_source'}
+    ],observations:[{id:'obs',target_id:'sky',duration_s:12}]}};
+  const source=sourceRows(world)[0];
+  const draft=editWorldRow(world,'components',source.id,{...source.component,title:'Квазар'});
+  assert.equal(world.data.components[1].title,'Цель');
+  assert.equal(draft.data.components[0].title,'Антенна');
+  assert.equal(sourceRows(draft)[0].title,'Квазар');
+  const goal=goalRows(draft)[0];
+  const updated=editWorldRow(draft,goal.section,goal.id,{...goal.value,duration_s:17});
+  assert.equal(goalRows(updated)[0].duration,'17');
+  assert.equal(sourceRows(updated)[0].requests,1);
 });

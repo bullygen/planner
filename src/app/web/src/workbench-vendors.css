@@ -1,2 +1,1 @@
 @import '@xyflow/react/dist/style.css' layer(workbench-vendors);
-@import 'dockview/dist/styles/dockview.css' layer(workbench-vendors);

@@ -93,6 +93,7 @@ try {
   for(const [index,row] of recipe.steps.entries()){
     await openPalette();
     const op=catalogue.find(op=>op.operation===row.op && (op.task??null)===row.task);assert.ok(op,row.id);
+    await palette.getByLabel("Поиск операции").fill(op.id);
     await palette.locator('[data-operation="'+op.id+'"]').click();metrics.steps++;
     const step='step_'+(index+1),from=names[row.obj],source=inspect.locator('#step-source');
     if(await source.inputValue()!==from){

@@ -75,7 +75,7 @@ export default function SourceView({ project, branch, user, saving, selected, on
   return <>{waiting && <p role="status">Сохранение проекта…</p>}
   <section className="source-view" aria-busy={waiting} inert={waiting}>
     <HostedIDE key={user + ':' + project + ':' + branch.branch_id} project={project} branch={branch} graph={graph} autoOpen={!saving} onVisible={setIdeWorkspace} />
-    <div className="ide-extra">
+    <div className="ide-extra" id="ide-tools" popover="auto">
     <details className="source-fallback" name="ide-info"><summary><Braces size={14}/>Принятый код вычислений</summary><div>
     <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
       : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`

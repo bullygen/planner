@@ -322,6 +322,27 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 auth_tokens.c.account_id == user_id).values(revoked=1))
             self._event(connection, project_id, 'access.changed')
 
+    def personal_branch(self, project_id, actor):
+        """Resume the owner's editable branch, including projects copied before work existed."""
+        with self.database.transaction(write=True) as connection:
+            project, access = self._access(connection, project_id, actor, lock=True)
+            require(access, 'fork')
+            if project['owner'] != actor:
+                raise PlannerError('PROJECT_FORBIDDEN', 'Откройте свою ветвь через историю проекта')
+            own = connection.execute(select(branches.c.id, branches.c.head_revision).where(
+                branches.c.project_id == project_id, branches.c.owner == actor, branches.c.protected == 0
+            ).order_by((branches.c.id == 'work').desc(), branches.c.id).limit(1)).first()
+            if own:
+                return {'project_id': project_id, 'branch_id': own.id, 'revision': own.head_revision}
+            revision = self._branch(connection, project_id, 'main')['head_revision']
+            taken = connection.execute(select(branches.c.id).where(
+                branches.c.project_id == project_id, branches.c.id == 'work')).first()
+            name = 'work-' + uuid.uuid4().hex[:12] if taken else 'work'
+            connection.execute(insert(branches).values(project_id=project_id, id=name, head_revision=revision,
+                owner=actor, protected=0, base_revision=revision))
+            self._event(connection, project_id, 'branch.created', name, revision)
+            return {'project_id': project_id, 'branch_id': name, 'revision': revision}
+
     def fork(self, project_id, revision_id, branch_id, actor, *, request_key=None):
         if not isinstance(branch_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', branch_id):
             raise PlannerError('BRANCH_INVALID', 'Некорректное имя ветви')

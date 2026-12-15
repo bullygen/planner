@@ -266,3 +266,15 @@ test('model copies retain baseline labels and address the new physical inputs', 
   draft.data.joint_science.observation='third-party';
   assert.deepEqual(replaceWorldInputs(draft,names).data.joint_science.config.participants.ship,{instrument:'feed'});
 });
+
+test('editing the linked world retains the MSB chain while an unrelated session stays separate',()=>{
+  const graph=addL2L3(addL2L3(newPipeline('both'),'left'),'right');
+  const bindings={left:'world',right:'other'};
+  const draft={...removeComponent(world,'sensor'),name:'world_copy'};
+  const steps=(value:World,origin?:string)=>worldProjection(value,graph,bindings,{}, {},[],[],origin)
+    .nodes.filter(n=>n.data.kind==='operation').map(n=>n.id);
+  assert.equal(steps(world).length,3);
+  assert.deepEqual(steps(draft,'world'),steps(world));
+  assert.deepEqual(steps(draft),[]);
+  assert.equal(bindings.left,'world');
+});

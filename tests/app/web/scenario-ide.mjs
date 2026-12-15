@@ -259,10 +259,10 @@ try {
       expect((await readJson(board,base)).revision).not.toBe(accepted);
     }
   }
-  const goals=board.getByRole('dialog',{name:'Программа действий'});
+  const goals=board.getByRole('dialog',{name:'Список целей'});
   const exposure=goals.getByLabel(/Длительность наблюдения/);
   async function openGoal(){
-    await btn(board,'Программа действий').click();
+    await btn(board,'Список целей').click();
     await btn(goals,'Открыть цель point-0').click();
     await expect(exposure).toBeVisible();
   }

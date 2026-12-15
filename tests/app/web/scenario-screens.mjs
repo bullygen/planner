@@ -194,8 +194,8 @@ try{
         await button(page,'Вычисления').click();
         edited='as_of_s';
       }else if(timedGoal){
-        await button(page,'Программа действий').click();
-        const goals=page.getByRole('dialog',{name:'Программа действий'});
+        await button(page,'Список целей').click();
+        const goals=page.getByRole('dialog',{name:'Список целей'});
         await goals.getByRole('button',{name:'Открыть цель '+timedGoal,exact:true}).click();
         const duration=goals.locator('input[id$="_duration_s"]');
         const head=await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch);
@@ -401,6 +401,7 @@ try{
       await expect(page.locator('#edge-inspector')).toBeHidden();
       await checkStages(flow);
       await button(page,'IDE').click();
+      await page.getByRole('button', { name: 'Инструменты IDE', exact: true }).click();
       await page.getByText('Принятый код вычислений',{exact:true}).click();
       const source=page.getByRole('navigation',{name:'Шаги в исходнике'});
       await button(source,'measure').click();

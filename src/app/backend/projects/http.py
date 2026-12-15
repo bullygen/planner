@@ -153,6 +153,11 @@ def install_routes(app, service, authorize, json_body, check_paths):
                 access['write_paths'] = []
         return result
 
+    @app.post('/api/v1/projects/{project_id}/personal-branch')
+    def personal_branch(project_id: str, request: Request):
+        actor = authorize(request, mutation=True, capability='fork')['user_id']
+        return service.personal_branch(project_id, actor)
+
     @app.post('/api/v1/projects/{project_id}/branches')
     async def fork(project_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='fork')['user_id']
@@ -334,7 +339,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def calendar_file(project_id: str, job_id: str, request: Request):
         from aps_app.projects.calendar import download
         actor = signed_in(request, capability='read', mutation=True)
-        body = await json_body(request, 'branch', 'step', 'changes', optional=('variant','movable'))
+        body = await json_body(request, 'branch', 'step', 'changes', optional=('variant','movable','readable'))
         return await run_in_threadpool(download, service, project_id, job_id, actor, **body)
 
     @app.post('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/preview')

@@ -199,7 +199,7 @@ try {
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
   const phaseJob=phase.startsWith('verify-')?phase.slice(7):phase==='repair'?'check':'repair';
   const job=['edit','insert','gesture','block'].includes(phase)?original:JSON.parse(await readFile(path.join(output,phaseJob+'-job.json'),'utf8')).job_id;
-  await dialog.getByLabel('Задания всех ветвей').check();
+  await dialog.getByRole('button',{name:'Все ветви',exact:true}).click();
   await dialog.getByLabel('Задание проекта').selectOption(job);
   if(['insert','gesture','block','verify-insert','verify-gesture','verify-block'].includes(phase)){
     await insertRoute(page,dialog,output,phase,false);

@@ -15,7 +15,7 @@ try{
   await page.getByLabel('Рабочая ветвь').fill(branch);await page.locator('[data-project-id="'+project+'"]').getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await page.getByRole('button',{name:'Расписание',exact:true}).click();
   const pane=page.getByRole('region',{name:'Расписание',exact:true});
-  await pane.getByLabel('Задания всех ветвей').check();
+  await pane.getByRole('button',{name:'Все ветви',exact:true}).click();
   await pane.getByLabel('Задание проекта').selectOption(job);
   await pane.getByLabel('Выход расписания').selectOption('check');
   const picker=await openSelection(pane);

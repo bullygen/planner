@@ -188,3 +188,45 @@ test('a comparison condenses two sessions and binds their nine outputs by data f
   pipeline.steps.a4.obj='@z5';reject();
   delete pipeline.steps.a4;reject();
 });
+
+test('deleting one block detaches downstream steps without removing their parameters',async()=>{
+  const {removeBlock}=await import('../../../src/app/web/src/workflow/graph.ts');
+  const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
+    a:{operation:'prepare',obj:'@world'},
+    b:{operation:'schedule',after:'a',attributes:{iterations:7}},
+    c:{operation:'simulate',obj:'@a',after:['@a','b']},
+  }};
+  const result=removeBlock(graph,{world:'system'},'a');
+  assert.deepEqual(result.pipeline.steps,{
+    b:{operation:'schedule',obj:null,after:[],attributes:{iterations:7}},
+    c:{operation:'simulate',obj:null,after:['b']},
+  });
+  assert.equal(graph.steps.a.obj,'@world');
+  assert.deepEqual(removeBlock(graph,{world:'system'},'world').bindings,{});
+  graph.steps.c.attributes={other:'@a.part'};
+  assert.throws(()=>removeBlock(graph,{world:'system'},'a'),/параметр/);
+});
+
+test('appending from a selected step requires compatible contracts and a single source',()=>{
+  const op=(operation:string,from:string,to:string)=>({contract:{operation,id:operation,task:null},
+    input_port:{types:[from]},output_port:{types:[to]}});
+  const operations={prepare:op('prepare','World','Intent'), schedule:op('schedule','Intent','Plan'),simulate:op('simulate','Plan','Run')};
+  const pipeline:Pipeline={type:'PipelineDefinition',name:'test',steps:{a:{operation:'prepare'},b:{operation:'schedule',after:['a']}}};
+  const add=(operation:string,selected?:string)=>appendOperation(pipeline,{}, {operation},{operations,selected}).pipeline.steps.step_1;
+  assert.equal(add('prepare').obj,null);
+  assert.equal(add('schedule','a').obj,'@a');
+  assert.equal(add('simulate').obj,'@b');
+  pipeline.steps.c={operation:'schedule',after:['a']};
+  assert.equal(add('simulate').obj,null);
+});
+
+test('a six-step scenario fits a laptop in two rows, retaining manual placements',()=>{
+  const keys=['prepare','schedule','check','simulate','synthesize','infer'];
+  const steps=Object.fromEntries(keys.map((operation,i)=>[operation,{operation,obj:'@'+(keys[i-1]??'world')}]));
+  const graph=projection({type:'PipelineDefinition',name:'test',steps},{world:'world'},{infer:{x:80,y:210}});
+  const node=(key:string)=>graph.nodes.find(n=>n.id===key)!;
+  assert.ok(Math.max(...graph.nodes.map(n=>n.position.x))<1050);
+  assert.ok(node('simulate').position.y>node('check').position.y);
+  assert.equal(node('simulate').data.reversePorts,true);
+  assert.deepEqual(node('infer').position,{x:80,y:210});
+});

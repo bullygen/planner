@@ -202,8 +202,8 @@ try {
         await page.screenshot({ path: path.join(output, 'generator-parameters.png'), fullPage: true });
         if (collectionStudy) {
           await page.getByRole('button', { name: 'Скрыть панель: Настройки', exact: true }).click();
-          await page.getByRole('button', { name: 'Программа действий', exact: true }).click();
-          const table = page.getByRole('dialog', { name: 'Программа действий', exact: true });
+          await page.getByRole('button', { name: 'Список целей', exact: true }).click();
+          const table = page.getByRole('dialog', { name: 'Список целей', exact: true });
           await table.getByRole('button', { name: 'Источник target', exact: true }).click();
           await expect(table.getByRole('tab', { name: 'Задания', exact: true })).toHaveAttribute('aria-selected', 'true');
           await expect(table.getByRole('region', { name: 'Объект наблюдения', exact: true })).toContainText('source:target');
@@ -352,6 +352,7 @@ try {
     await page.screenshot({ path: path.join(output, 'execution.png'), fullPage: true });
     if (gallery) {
       await page.getByRole('button', { name: 'IDE', exact: true }).click();
+      await page.getByRole('button', { name: 'Инструменты IDE', exact: true }).click();
       await page.getByText('Принятый код вычислений', { exact: true }).click();
       await expect(page.getByRole('textbox', { name: 'workflow.py', exact: true })).toHaveValue(/PipelineDefinition/);
       await page.screenshot({ path: path.join(output, 'code.png'), fullPage: true });
@@ -385,7 +386,7 @@ try {
       await expect(page.locator('.world-node-goals')).toHaveCount(1);
       await expect(page.locator('.world-node-goals')).toContainText('Задания: 1000, Источники: 1');
       await page.locator('.react-flow__node[data-id="goal-collection"]').click();
-      const table = page.getByRole('dialog', { name: 'Программа действий', exact: true });
+      const table = page.getByRole('dialog', { name: 'Список целей', exact: true });
       await expect(table.locator('tbody tr')).toHaveCount(50);
       await page.screenshot({ path: path.join(output, 'goals-table.png'), fullPage: true });
       await table.getByRole('button', { name: 'Источник target', exact: true }).first().click();

@@ -57,7 +57,7 @@ try{
   await card.getByRole('button',{name:'Открыть рабочую ветвь'}).click();
   await expect(button('Расписание')).toBeVisible({timeout:20000});await button('Расписание').click();
   const dialog=page.getByRole('region',{name:'Расписание',exact:true});
-  await dialog.getByLabel('Задания всех ветвей').check();
+  await dialog.getByRole('button',{name:'Все ветви',exact:true}).click();
   await dialog.getByLabel('Задание проекта').selectOption(job);
   await dialog.getByLabel('Выход расписания',{exact:true}).selectOption('check');
   await expect(figure.locator('.barlayer')).toBeVisible({timeout:15000});

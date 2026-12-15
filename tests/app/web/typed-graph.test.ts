@@ -34,3 +34,20 @@ test('typed links change only the canonical MSB object reference and retain IDs 
   assert.equal(portLabel({types:['Measured'], formats:['antenna-log-2.1'], frame:'ICRF'}), 'Measured, antenna log, ICRF');
   assert.equal(portLabel(undefined), 'Тип не описан');
 });
+
+test('snapping a line rejects cycles and known incompatible data while respecting subtypes',async()=>{
+  const {canWire}=await import('../../../src/app/web/src/workflow/typed-graph.ts');
+  const edges=[{source:'a',target:'b'},{source:'b',target:'c'}];
+  const base={types:['Base']},value={types:['Value']},types={Base:{},Value:{lineage:['Value','Base']},Other:{}};
+  assert.equal(canWire(edges,'c','a',value,value,types),false);
+  assert.equal(canWire(edges,'a','a',base,base),false);
+  assert.equal(canWire(edges,'a','c',value,base,types),true);
+  assert.equal(canWire(edges,'a','c',value,{types:['Other']},types),false);
+  assert.equal(canWire(edges,'a','c',{...value,unit:'m'},{...value,unit:'s'}),false);
+  assert.equal(canWire(edges,'a','c',{...value,formats:['x']},{...base,format_variants:{Value:['y']}},types),false);
+});
+
+test('the main ports describe the data exchanged in a scenario',()=>{
+  assert.equal(portLabel({types:['ScheduleCandidate']}),'Вариант расписания');
+  assert.equal(portLabel({types:['SyntheticDataset']}),'Синтетические измерения');
+});

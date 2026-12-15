@@ -19,11 +19,11 @@ export type WorldActions = { world: World | null; selection: WorldSelection | nu
   labelFor:(name:unknown,fallback?:string)=>string;
   openGoals: () => void;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;
-  addComponent: (kind: string, roles: string[], title: string) => void; showModel: (name: string) => void;
+  addComponent: (kind: string, roles: string[], title: string, position?: {x:number;y:number}) => void; showModel: (name: string) => void;
   save: () => Promise<void>; addWorkflow: () => void; copyModel: (entity: Entity) => void; removeComponent: (id: string) => void;
   prepareModel: (component:Component) => void; connect: (source: string, target: string, kind: string) => void };
 
-const kinds = [
+export const componentKinds = [
   { kind: 'spacecraft', roles: ['carrier'], title: 'Космический аппарат' },
   { kind: 'instrument', roles: ['instrument'], title: 'Прибор / сенсор' },
   { kind: 'antenna', roles: ['carrier'], title: 'Антенна' },
@@ -71,7 +71,8 @@ export function WorldPalette({ actions }: { actions: WorldActions }) {
     {actions.world && <>
       <WorldFiles actions={actions}/>
       <p>{actions.labelFor(actions.world.name,'Новый состав')}, {actions.dirty ? 'черновик' : 'сохранено'}</p>
-      <ConnectedModels actions={actions}/><div className="world-component-menu">{kinds.map(item => <button key={item.kind} disabled={!actions.editable}
+      <ConnectedModels actions={actions}/><div className="world-component-menu">{componentKinds.map(item => <button key={item.kind} disabled={!actions.editable}
+        draggable={actions.editable} onDragStart={event=>event.dataTransfer.setData('application/x-aps-component', item.kind)}
         onClick={() => actions.addComponent(item.kind, item.roles, item.title)}>+ {item.title}</button>)}</div>
       <label htmlFor="world-model">Вход внешнего цифрового двойника</label><select id="world-model" value={model} onChange={event => setModel(event.target.value)}>
         <option value="">Выберите вход модели</option>{models.map(item => <option key={String(item.value)} value={String(item.value)}>{item.label}</option>)}

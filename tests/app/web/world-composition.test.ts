@@ -25,3 +25,21 @@ test('all missing physical values identify their editor fields and instrument',(
   assert.deepEqual(issues.map(x=>x.field),['input_experiment_system_data_epoch_utc','world_part_mounts_0_position_m_1']);
   assert.match(issues[1].label,/Радиометр.*Y/);
 });
+
+test('dropping on a card resolves the matching mount or radio port without guessing',async()=>{
+  const {worldWire}=await import('../../../src/app/web/src/world/world-composition.ts');
+  assert.equal(worldWire(world,'component:feed','component:dish','mount'),true);
+  assert.equal(worldWire(world,'component:feed','component:dish','mount','model'),false);
+  assert.equal(worldWire(world,'component:send','component:receive','link-out'),true);
+  assert.equal(worldWire(world,'component:receive','component:send','link-out'),false);
+  assert.equal(worldWire(world,'component:feed','component:receive','mount'),false);
+  assert.equal(worldWire(world,'component:send','component:send','mount'),false);
+});
+
+test('mounts cannot close a cycle when two components also act as carriers',()=>{
+  const combined=structuredClone(world);
+  combined.data.components[0].roles.push('instrument');
+  combined.data.components[1].roles.push('carrier');
+  combined.data.mounts.push({instrument_id:'feed',carrier_id:'dish'});
+  assert.deepEqual(compatibleTargets(combined,'dish','mount'),[]);
+});
