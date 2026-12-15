@@ -1,7 +1,7 @@
 """Saved scenarios are editable private revisions with the actual tutorial graph and inputs."""
 import pytest
 
-from aps_app.projects.inputs.scenarios import SCENARIOS
+from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS
 from tests.app.server.test_project_http import clients as clients
 
 
@@ -263,3 +263,49 @@ def test_component_catalogue_offers_extended_physics_without_creating_more_proje
                                       {'format_id': 'experiment-system-1.0', 'data': settings})
             assert {'ephemeris', 'eop'} <= files.keys()
     assert owner.get('/api/v1/authoring-library/S09-missing').status_code == 400
+
+
+@pytest.mark.parametrize('scenario', [*SCENARIOS, *VARIANTS])
+def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
+    """Recreate from executable Python, then edit and restore through the board's writer."""
+    from aps_app.projects.code import physical_sources as board
+    from aps_app.projects.inputs.scenarios import load
+    from planner.domain import MissionProject
+    from planner.domain.content import digest
+    from planner.world_source import load_world_project
+
+    _, snapshot, source = load(scenario.partition('-')[0])
+    data = snapshot['variants'][scenario] if scenario in VARIANTS else snapshot['project']
+    project = MissionProject.from_dict(data)
+    initial = board.draft_inputs(project)
+    first = board.canonical_program(source, initial)
+    files = first['files']
+    worlds = first['manifest']['physical_worlds']
+    names = [stem + '.py' for stem in worlds.values()]
+    for path, text in files.items():
+        (tmp_path / path).write_text(text, encoding='utf-8')
+    restored = load_world_project(tmp_path / 'main.py', *names)
+    board.verify_worlds(first['manifest'], files, first['bindings'], restored)
+    read = board.draft_inputs(restored)
+    for item in restored.get_items():
+        assert digest(item.to_dict()) == digest(initial(item.name))
+    regenerated = board.canonical_program(source, read)
+    # A blank board has no lesson comments. The generated body must be identical.
+    blank = board.board_program(source['entity'], source['bindings'], read_input=read)
+    parsed = board.parse(first['manifest'], files)
+    changed = dict(parsed.bindings)
+    edited = {}
+    for alias in worlds:
+        model = read(changed[alias])
+        model['name'] += '_edited'
+        model['data']['system_id'] += ' Edit'
+        changed[alias] = model['name']
+        edited[model['name']] = model
+    update = board.refresh(parsed, parsed.bindings, changed, lambda key: edited.get(key) or read(key))
+    again = board.refresh(update, changed, parsed.bindings, read)
+    for path in names:
+        assert ' Edit' in update.files[path]
+    for path in [*names, *({'telescope.py'} & files.keys())]:
+        assert regenerated['files'][path] == files[path]
+        assert again.files[path] == files[path]
+        assert files[path].endswith(blank.files[path])

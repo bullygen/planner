@@ -392,10 +392,15 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     placements = _placements(data,models) if explicit_models else None
     if placements:
         body.extend(_call('place', fields, stored) for fields in placements)
-    for key, value in data.items():
+    # WorldSketch initializes collections in a different order than saved projects.
+    # Order sections only, retaining the user-defined order of observations and actions.
+    canonical = explicit_models and not _legacy_fields
+    for key, value in (sorted(data.items()) if canonical else data.items()):
         if key == 'schema_version' or key in clock or placements and key in ('components','mounts','model_bindings'):
             continue
         if key in rows and isinstance(value, list) and all(isinstance(row, dict) for row in value):
+            if canonical and key in ('observations', 'transfers'):
+                value = [dict(sorted(request.items())) for request in value]
             if explicit_models and key=='observations':
                 records = program.observations(value, models)
             elif explicit_models and key=='transfers':
