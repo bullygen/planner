@@ -12,7 +12,7 @@ export async function checkCalendarChoices(page) {
   const diff=await diffResult.json();
   await expect(panel.getByRole('region',{name:'Различия планов'})).toContainText('Потерянные заявки');
   const first=await panel.getByLabel('Этап расчёта',{exact:true}).inputValue();
-  const second=await panel.getByLabel('Второй этап',{exact:true}).inputValue();
+  const second=await panel.getByRole('combobox',{name:'Второй этап',exact:true}).inputValue();
   assert.notEqual(first,second);
   console.log('Сравнение',first,second,'без изменений',diff.unchanged,'переносов',diff.moved,'потери',diff.lost_requests);
   await compare.click();
