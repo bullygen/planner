@@ -6,12 +6,9 @@ import json
 import zipfile
 from pathlib import Path
 
+from scripts.checks.build import checksum
+
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def checksum(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def check(wheel, prefix, source):

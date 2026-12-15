@@ -158,8 +158,7 @@ def main(book):
         missing = [list(key) for key in expected if key not in latest]
         complete = not failed and not missing and latest.keys() == expected.keys()
         report = {'status': 'PASS' if complete else 'INCOMPLETE', 'examples': len(current),
-                  'observed': len(latest), 'passed': sum(record['exit_code'] == 0 and
-                    (record.get('kind'), record['code_sha256']) == expected.get(key) for key, record in latest.items()),
+                  'observed': len(latest), 'passed': len(latest) - len(failed),
                   'kinds': Counter(row['kind'] for row in current), 'current_source_coverage': complete, 'original_plan_changed': current != rows,
                   'scientific_acceptance': False, 'missing': missing, 'failures': failed,
                   'reruns': [{'file': key[0], 'name': key[1], 'attempts': records}

@@ -30,6 +30,20 @@ def submit(queue, *, project='project', kind='worker', number=0):
     return identifier
 
 
+@pytest.fixture
+def claimed(queue):
+    store, clock = queue
+    identifier = submit(store)
+    return store, clock, identifier, store.claim(job_id=identifier)
+
+
+@pytest.fixture
+def expired(claimed):
+    store, clock, identifier, first = claimed
+    clock[0] += 31
+    return store, identifier, first
+
+
 def test_independent_submissions_keep_same_content_identity(queue):
     store, _ = queue
     first, second = submit(store), submit(store)
@@ -53,11 +67,8 @@ def test_claims_are_unique_across_concurrent_connections_and_pools(queue):
     assert store.claim(kind='trainer')['id'] == trainer
 
 
-def test_expiry_does_not_imply_executor_death_or_retry(queue):
-    store, clock = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
-    clock[0] += 31
+def test_expiry_does_not_imply_executor_death_or_retry(expired):
+    store, identifier, first = expired
     assert store.claim(job_id=identifier) is None
     assert [item['id'] for item in store.expired()] == [identifier]
     with pytest.raises(PlannerError, match='JOB_LEASE_EXPIRED'):
@@ -67,11 +78,8 @@ def test_expiry_does_not_imply_executor_death_or_retry(queue):
     assert store.get(identifier)['status'] == 'RUNNING'
 
 
-def test_new_attempt_fences_every_old_update_and_publication(queue):
-    store, clock = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
-    clock[0] += 31
+def test_new_attempt_fences_every_old_update_and_publication(expired):
+    store, identifier, first = expired
     store.recover_stopped(identifier, first['token'], first['fencing_token'], executor_stopped=True)
     store.transition(identifier, 'PAUSED', 'QUEUED', None)
     second = store.claim(job_id=identifier)
@@ -89,10 +97,8 @@ def test_new_attempt_fences_every_old_update_and_publication(queue):
     assert published == ['current']
 
 
-def test_heartbeat_preserves_generation_and_extends_lease(queue):
-    store, clock = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
+def test_heartbeat_preserves_generation_and_extends_lease(claimed):
+    store, clock, identifier, first = claimed
     clock[0] += 20
     store.update(identifier, first['token'], {'progress': {'step': 1}})
     clock[0] += 15
@@ -102,10 +108,8 @@ def test_heartbeat_preserves_generation_and_extends_lease(queue):
     assert not store.expired()
 
 
-def test_row_lock_serializes_publication_and_revocation(queue):
-    store, _ = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
+def test_row_lock_serializes_publication_and_revocation(claimed):
+    store, _, identifier, first = claimed
     entering, changed = threading.Event(), threading.Event()
     order = []
     def revoke():
@@ -123,11 +127,8 @@ def test_row_lock_serializes_publication_and_revocation(queue):
     assert order == ['published', 'revoked']
 
 
-def test_unknown_external_outcome_is_explicit_and_not_claimable(queue):
-    store, clock = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
-    clock[0] += 31
+def test_unknown_external_outcome_is_explicit_and_not_claimable(expired):
+    store, identifier, first = expired
     store.recover_stopped(identifier, first['token'], first['fencing_token'], executor_stopped=True,
                           external_outcome_unknown=True)
     assert store.get(identifier)['status'] == 'UNKNOWN_EXTERNAL_OUTCOME'
@@ -135,10 +136,8 @@ def test_unknown_external_outcome_is_explicit_and_not_claimable(queue):
 
 
 @pytest.mark.parametrize(('unknown', 'expected'), [(False, 'CANCELLED'), (True, 'UNKNOWN_EXTERNAL_OUTCOME')])
-def test_stopped_executor_preserves_the_cancel_request(queue, unknown, expected):
-    store, clock = queue
-    identifier = submit(store)
-    claim = store.claim(job_id=identifier)
+def test_stopped_executor_preserves_the_cancel_request(claimed, unknown, expected):
+    store, clock, identifier, claim = claimed
     store.transition(identifier, 'RUNNING', 'RUNNING', 'cancel')
     clock[0] += 31
     args = dict(executor_stopped=True, external_outcome_unknown=unknown)
@@ -148,11 +147,8 @@ def test_stopped_executor_preserves_the_cancel_request(queue, unknown, expected)
     assert store.claim(job_id=identifier) is None
 
 
-def test_publication_reconciliation_can_acknowledge_expired_own_claim_only(queue):
-    store, clock = queue
-    identifier = submit(store)
-    first = store.claim(job_id=identifier)
-    clock[0] += 31
+def test_publication_reconciliation_can_acknowledge_expired_own_claim_only(expired):
+    store, identifier, first = expired
     with pytest.raises(PlannerError, match='JOB_LEASE_EXPIRED'), store.publication_guard(identifier, first['token']):
         pytest.fail('An expired executor cannot publish')
     store.update(identifier, first['token'], {'status': 'COMPLETE'}, allow_expired=True)

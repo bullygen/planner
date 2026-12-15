@@ -15,12 +15,8 @@ from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from scripts.checks.build import checksum as fingerprint
 from scripts.planner.dependencies import verify_model_wheel
-
-
-def fingerprint(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def python_packages(roots):

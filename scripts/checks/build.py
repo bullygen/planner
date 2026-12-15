@@ -23,11 +23,14 @@ def run(*arguments):
     subprocess.run([str(arg) for arg in arguments], cwd=ROOT, check=True)
 
 
+def checksum(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
 def receipt(path):
     path = Path(path).resolve()
-    with path.open('rb') as stream:
-        checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
-    return {'file': str(path), 'sha256': checksum, 'size_bytes': path.stat().st_size}
+    return {'file': str(path), 'sha256': checksum(path), 'size_bytes': path.stat().st_size}
 
 
 def environment(output, wheels, *, dependency_site=None):

@@ -26,6 +26,22 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         headers = {'Cache-Control': 'private, no-store'}
         return Response(status_code=204, headers=headers) if value is None else JSONResponse(value, headers=headers)
 
+    saved = {'saved': 200, 'conflict': 409, 'invalid': 400}
+    accepted = {'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}
+
+    def register_edit(path, operation, *fields, statuses, name=None, optional=None, message=None, **options):
+        @app.post(prefix + '/{workspace_id}/' + path, name=name or operation.__name__)
+        async def edit(project_id: str, workspace_id: str, request: Request):
+            actor = authorize(request, mutation=True, capability='edit')['user_id']
+            body = await json_body(request, 'version', *fields, optional=optional, message=message)
+            result = await run_in_threadpool(
+                operation, project_id, actor, workspace_id,
+                request_key=request.headers.get('idempotency-key'), **options, **body,
+            )
+            if statuses is None:
+                return result
+            return JSONResponse(result, status_code=statuses[result['status']])
+
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/live-preview')
     def live_workspace(project_id: str, branch_id: str, request: Request, graph_name: str):
         actor = preview_actor(request)
@@ -55,13 +71,8 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     def read(project_id: str, workspace_id: str, request: Request):
         return service.read(project_id, authorize(request, capability='read')['user_id'], workspace_id)
 
-    @app.post(prefix + '/{workspace_id}/sketch')
-    async def save_sketch(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request,'version','revision','world','graph','bindings','positions','world_positions')
-        result = await run_in_threadpool(service.save_sketch,project_id,actor,workspace_id,
-                                         request_key=request.headers.get('idempotency-key'),**body)
-        return JSONResponse(result,status_code={'saved':200,'conflict':409,'invalid':400}[result['status']])
+    register_edit('sketch', service.save_sketch, 'revision', 'world', 'graph', 'bindings',
+                  'positions', 'world_positions', statuses=saved)
 
     @app.get(prefix + '/{workspace_id}/sketch')
     def read_sketch(project_id: str, workspace_id: str, request: Request):
@@ -93,13 +104,7 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     def git_revision(project_id: str, workspace_id: str, commit: str, request: Request):
         return service.git_revision(project_id, authorize(request, capability='read')['user_id'], workspace_id, commit)
 
-    @app.post(prefix + '/{workspace_id}/files')
-    async def save(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'changes', optional=('message',))
-        result = await run_in_threadpool(service.save, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), **body)
-        return JSONResponse(result, status_code={'saved': 200, 'conflict': 409, 'invalid': 400}[result['status']])
+    register_edit('files', service.save, 'changes', optional=('message',), statuses=saved)
 
     @app.post(prefix + '/{workspace_id}/validate')
     async def validate(project_id: str, workspace_id: str, request: Request):
@@ -107,12 +112,7 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         body = await json_body(request, 'version', 'base_revision', 'bindings')
         return await run_in_threadpool(service.validate, project_id, actor, workspace_id, source_guard=check_paths, **body)
 
-    @app.post(prefix + '/{workspace_id}/merges')
-    async def merge_preview(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'target_revision', 'target_graph')
-        return await run_in_threadpool(service.merge_preview, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), **body)
+    register_edit('merges', service.merge_preview, 'target_revision', 'target_graph', statuses=None)
 
     @app.get(prefix + '/{workspace_id}/merges/{merge_id}/file')
     def merge_file(project_id: str, workspace_id: str, merge_id: str, request: Request, path: str):
@@ -126,13 +126,8 @@ def install_routes(app, projects, authorize, json_body, check_paths):
             request_key=request.headers.get('idempotency-key'), **body)
         return JSONResponse(result, status_code={'merged': 200, 'conflict': 409, 'invalid': 400}[result['status']])
 
-    @app.post(prefix + '/{workspace_id}/apply')
-    async def apply(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'graph_name', 'bindings')
-        result = await run_in_threadpool(service.apply, project_id, actor, workspace_id, source_guard=check_paths,
-            request_key=request.headers.get('idempotency-key'), **body)
-        return JSONResponse(result, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']])
+    register_edit('apply', service.apply, 'base_revision', 'graph_name', 'bindings',
+                  source_guard=check_paths, statuses=accepted)
 
     @app.post(prefix + '/{workspace_id}/jobs')
     async def submit(project_id: str, workspace_id: str, request: Request):
@@ -170,13 +165,8 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         body = await json_body(request, 'inputs', 'results')
         return private_answer(await run_in_threadpool(service.local_inputs, project_id, actor, workspace_id, **body))
 
-    @app.post(prefix + '/{workspace_id}/scripts')
-    async def apply_script(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'name', 'configuration')
-        result = await run_in_threadpool(service.apply_script, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), **body)
-        return JSONResponse(result, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[result['status']])
+    register_edit('scripts', service.apply_script, 'base_revision', 'name', 'configuration',
+                  statuses=accepted)
 
     @app.post(prefix + '/{workspace_id}/scripts/jobs')
     async def submit_script(project_id: str, workspace_id: str, request: Request):
@@ -186,21 +176,11 @@ def install_routes(app, projects, authorize, json_body, check_paths):
             request_key=request.headers.get('idempotency-key'),
             attribution={key: principal[key] for key in ('credential_id', 'agent_id') if key in principal}, **body)
 
-    @app.post(prefix + '/{workspace_id}/preparations')
-    async def preparation_preview(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'job_id', 'output_name')
-        return await run_in_threadpool(service.preparation_preview, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), source_guard=check_paths, **body)
+    register_edit('preparations', service.preparation_preview, 'base_revision', 'job_id',
+                  'output_name', source_guard=check_paths, statuses=None)
 
-    @app.post(prefix + '/{workspace_id}/parameters')
-    async def source_parameters(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'object_name', 'values',
-            optional=('auto_names',))
-        result = await run_in_threadpool(service.patch_parameters, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), **body)
-        return JSONResponse(result, status_code={'saved': 200, 'conflict': 409, 'invalid': 400}[result['status']])
+    register_edit('parameters', service.patch_parameters, 'base_revision', 'object_name', 'values',
+                  name='source_parameters', optional=('auto_names',), statuses=saved)
 
     @app.get(prefix + '/{workspace_id}/parameters')
     def source_parameter_state(project_id: str, workspace_id: str, request: Request, base_revision: str, object_name: str,
@@ -213,14 +193,9 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         return service.generator_state(project_id, authorize(request, capability='read')['user_id'], workspace_id,
             base_revision=base_revision, object_name=object_name)
 
-    @app.post(prefix + '/{workspace_id}/generator')
-    async def save_generator(project_id: str, workspace_id: str, request: Request):
-        actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'object_name', 'execution',
-            message='Нужны версия, ревизия, объект и параметры подготовки')
-        result = await run_in_threadpool(service.patch_generator, project_id, actor, workspace_id,
-            request_key=request.headers.get('idempotency-key'), **body)
-        return JSONResponse(result, status_code={'saved': 200, 'conflict': 409, 'invalid': 400}[result['status']])
+    register_edit('generator', service.patch_generator, 'base_revision', 'object_name', 'execution',
+                  name='save_generator', statuses=saved,
+                  message='Нужны версия, ревизия, объект и параметры подготовки')
 
     @app.get(prefix + '/{workspace_id}/preparations/{request_id}')
     def preparation_document(project_id: str, workspace_id: str, request_id: str, request: Request):
