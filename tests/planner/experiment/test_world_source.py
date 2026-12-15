@@ -249,6 +249,12 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     models = {row['input_ref']: project.get_item(row['input_ref']).to_dict() for row in bindings}
     result = render_world(world, models, explicit_models=True)
     source = result['source_text']
+    assert source.count('**deepcopy(mount),') == len(world['data']['mounts'])
+    edited = source.replace('**deepcopy(mount),', "**deepcopy(mount), 'position_m': [0.1, 0., 0.],", 1)
+    positions = deepcopy(world['data']['mounts'])
+    positions[0]['position_m'][0] = 0.1
+    assert execute_world(tmp_path, edited, result['physical_inputs']).definition['mounts'] == positions
+    assert read_world_source(edited, world, models)['world']['data']['mounts'] == positions
     groups = [
         arg.value for call in ast.walk(ast.parse(source))
         if isinstance(call, ast.Call) and ast.unparse(call.func) == 'world.bind'
@@ -257,6 +263,9 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     assert groups and all(len({key.lineno for key in group.keys}) == len(group.keys) for group in groups)
     executed = execute_world(tmp_path, source, result['physical_inputs']).build().data
     assert executed == world['data']
+    sketch = execute_world(tmp_path, source, result['physical_inputs'])
+    sketch.definition['mounts'][0]['position_m'][0] = 0.1
+    assert sketch.definition['mounts'] == positions
     parsed = read_world_source(source, world, models, physical_inputs=result['physical_inputs'])
     assert parsed['world']['data'] == executed
 
@@ -364,3 +373,28 @@ def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
     assert changed == executed.project.get_item(source.name).to_dict() == updated["models"][source.name]
     model = changed['scenario']['config']['system_instruments']['rx_a']['measurement_model']
     assert model['parameters'] == dict(parameters, reference='another')
+
+
+def test_shared_program_fields_allow_individual_edits(tmp_path, dish):
+    world = dish.get_item('radiometer-world').to_dict()
+    model = dish.get_item('spacecraft-demo').to_dict()
+    models = {model['name']: model}
+    rendered = render_world(world, models, explicit_models=True)
+    source = rendered['source_text']
+    goals = model['goals']['items']
+    attitude = goals['point-0']['parameters']['target_quaternion_wxyz']
+    assert source.count(repr(attitude[0])) == 1
+    assert source.count("'sample_rate_hz':") == 1
+    assert source.count("'max_thrust_n':") == 1
+    override = [1., 0., 0., 0.]
+    live = execute_world(tmp_path, source, rendered['physical_inputs']).project.get_item(model['name'])
+    live.goals['point-0'].parameters['target_quaternion_wxyz'][0] = 1.
+    assert live.goals['point-1'].parameters['target_quaternion_wxyz'] == attitude
+    field = "'target_quaternion_wxyz': "
+    edited = source.replace(field + 'deepcopy(target_quaternion_wxyz)', field + repr(override), 1)
+    assert edited != source
+    inputs = rendered['physical_inputs']
+    changed = read_world_source(edited, world, models, physical_inputs=inputs)['models']
+    goals['point-0']['parameters']['target_quaternion_wxyz'] = override
+    assert changed == models
+    assert execute_world(tmp_path, edited, inputs).project.get_item(model['name']).to_dict() == model

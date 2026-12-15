@@ -125,7 +125,18 @@ def _geometry(source):
     exposure = _argument(goals.value, "exposure")
     if not exposure:
         return None
-    return model, goals, name, exposure, _surfaces(model)
+    # Keep local settings used by the telescope in the same scope as its model.
+    start = fn.body.index(model)
+    local = set()
+    while start and isinstance(stmt := fn.body[start - 1], ast.Assign):
+        if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name) or stmt.targets[0].id == 'world':
+            break
+        local.add(stmt.targets[0].id)
+        start -= 1
+    if any(isinstance(n, ast.Name) and n.id in local
+           for stmt in fn.body[fn.body.index(goals) + 1:] for n in ast.walk(stmt)):
+        return None
+    return fn.body[start].lineno, local, model, goals, name, exposure, _surfaces(model)
 
 
 def _replace(source, first, last, replacements):
@@ -174,7 +185,9 @@ def shared_telescope(files, worlds, *, previous=None):
     wrappers = []
     for path, shape in zip(paths, shapes):
         source = files[path]
-        model, goals, name, exposure, surfaces = shape
+        first, local, model, goals, name, exposure, surfaces = shape
+        if local.intersection(parameters):
+            return
         arguments = dict(zip(panel_keys, surfaces[indices[0]]))
         arguments["exposure"] = exposure
         names = [
@@ -184,10 +197,10 @@ def shared_telescope(files, worlds, *, previous=None):
             if isinstance(n, ast.Constant) and n.value == name.value
         ]
         names.extend((node, key) for key, node in arguments.items())
-        body = _replace(source, model.lineno, goals.end_lineno, names)
+        body = _replace(source, first, goals.end_lineno, names)
         # Every free value needed by the extracted declarations must be an explicit template parameter.
         if {n.id for n in ast.walk(ast.parse("def configure():\n" + body)) if isinstance(n, ast.Name)} - {
-            "world", "u", *parameters,
+            "world", "u", "deepcopy", *parameters, *local,
         }:
             return
         bodies.append(body)
@@ -199,12 +212,13 @@ def shared_telescope(files, worlds, *, previous=None):
             + "    )\n"
         )
         lines = source.splitlines(keepends=True)
-        wrappers.append("".join(lines[: model.lineno - 1]) + replacement + "".join(lines[goals.end_lineno :]))
+        wrappers.append("".join(lines[: first - 1]) + replacement + "".join(lines[goals.end_lineno :]))
     if bodies[0] != bodies[1]:
         return
     result = dict(zip(paths, wrappers))
     result["telescope.py"] = (
-        "from astropy import units as u\n\n\n"
+        ("from copy import deepcopy\n" if "deepcopy(" in bodies[0] else "")
+        + "from astropy import units as u\n\n\n"
         f"def configure(world, *, {', '.join(parameters)}):\n" + bodies[0]
     )
     return result

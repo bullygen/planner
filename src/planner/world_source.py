@@ -89,7 +89,7 @@ def _spectral_expression(key, value):
 class _SharedFields:
     """Name identical parts of physical models once in the exported Python."""
 
-    def __init__(self, models, input_files):
+    def __init__(self, calls, input_files):
         self.counts = Counter()
         self.names = {}
         self.calibrations = {}
@@ -98,11 +98,9 @@ class _SharedFields:
         self.owner = ''
         self.precedence = {}
         self.lines = []
-        self.used = {'world', 'u', 'Path', 'WorldSketch'}
+        self.used = {'world', 'u', 'Path', 'WorldSketch', 'deepcopy'}
 
         def scan(key, value):
-            if not isinstance(value, (dict, list)):
-                return
             signature = self.signature(key, value)
             if signature:
                 self.counts[signature] += 1
@@ -111,12 +109,12 @@ class _SharedFields:
             if isinstance(value, dict):
                 for field, child in value.items():
                     scan(field, child)
-            else:
+            elif isinstance(value, list):
                 for child in value:
                     scan('', child)
 
-        for model in models.values():
-            scan('', model)
+        for _, _, fields in calls:
+            scan('', fields)
 
     def file_name(self, role, ref):
         if self.input_files.get(role) == ref:
@@ -130,20 +128,20 @@ class _SharedFields:
         return name
 
     @staticmethod
-    def signature(key, value):
+    def signature(key, value, *, required=False):
         if not key or not isinstance(value, (dict, list)):
             return None
         encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
-        # A common setup stays editable in Python even when its values are short.
-        setup = ('filenames', 'forces', 'simulation', 'transition', 'observation_contract')
-        if key in setup and isinstance(value, dict) and len(value) >= 3:
+        # Common hardware settings stay editable even if the literal is short.
+        setup = ('filenames', 'forces', 'simulation', 'transition', 'observation_contract',
+                 'eop', 'mount', 'recording_streams', 'target_quaternion_wxyz')
+        if required or len(encoded) >= 180 or key in setup and value:
             return key, encoded
-        return (key, encoded) if len(encoded) >= 180 else None
 
     def declare(self, key, value, stored):
         import keyword
 
-        signature = (key, json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':')))
+        signature = self.signature(key, value, required=True)
         if signature not in self.names:
             prefix = re.sub(r'\W+', '_', key).strip('_') or 'model_fields'
             if not prefix.isidentifier() or keyword.iskeyword(prefix):
@@ -157,7 +155,9 @@ class _SharedFields:
             self.names[signature] = name
             expr = _expression(value, stored, 4, self, key, reuse=False)
             self.lines.append('    ' + name + ' = ' + expr)
-        return self.names[signature]
+        name = self.names[signature]
+        # A Python edit to one receiver or pointing must not mutate another.
+        return f'deepcopy({name})' if key in ('mount', 'target_quaternion_wxyz', 'recording_streams', 'eop') else name
 
 
 def _model_fields(item, *, legacy=False):
@@ -256,14 +256,14 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
             return collection('[', rendered, ']')
     if isinstance(value, dict):
         file_refs = key == 'file_refs' and shared and shared.named_files
-        private = {k:v for k,v in value.items() if _TECHNICAL.search(k) or _OPAQUE.search(k)}
         parts = ['**' + defaults[0]] if defaults else []
         if defaults:
-            private = {field:item for field,item in private.items() if field not in defaults[1]}
+            value = {k:v for k,v in value.items() if k not in defaults[1]}
+        private = {k:v for k,v in value.items() if _TECHNICAL.search(k) or _OPAQUE.search(k)}
         if private:
             parts.append('**' + save(private))
         for key,item in value.items():
-            if key in private or defaults and key in defaults[1]:
+            if key in private:
                 continue
             if goal_row and key=='duration_s':
                 parts.append(f"'exposure': {item!r} * u.s")
@@ -280,13 +280,20 @@ def _expression(value, stored, indent=None, shared=None, key='', defaults=None, 
     if isinstance(value, list):
         if len(value)>=5 and type(value[0]) in (int,float) and all(type(item) is type(value[0]) and item==value[0] for item in value[1:]):
             return f'[{value[0]!r}] * {len(value)}'
+        if shared and key == 'mounts' and all(isinstance(row, dict) and {'position_m', 'quaternion_wxyz'} <= row.keys() for row in value):
+            entries = []
+            for row in value:
+                pose = {k: row[k] for k in ('position_m', 'quaternion_wxyz')}
+                defaults = shared.declare('mount', pose, stored), pose
+                entries.append(_expression(row, stored, nested, shared, defaults=defaults))
+            return collection('[', entries, ']')
         common = None
         # Distinct sources and surfaces can have equal coordinates or normals.
         if (shared and len(value)>=3 and all(isinstance(row,dict) for row in value)
                 and key != 'sources' and 'normal' not in value[0]):
             fields = {k:v for k,v in value[0].items() if k not in ('id','name','parameter_id','value','label')
                       and all(k in row and type(v) is type(row[k]) and row[k]==v for row in value[1:])}
-            if len(fields)>=3:
+            if len(fields)>=3 or len(fields)==2 and len(value)>=4:
                 label = 'calibration' if 'parameter_id' in value[0] else key or 'record'
                 common = (shared.declare(label+'_defaults', fields, stored), fields)
         return collection('[', [_expression(x, stored, nested, shared, defaults=common, goal_row=key=='goals') for x in value], ']')
@@ -361,23 +368,26 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
     shared = None
     if explicit_models:
         del rows['constraints']  # Render the whole list together to recognize sequences.
+        if not partial and isinstance(data.get('mounts'), list) and len(data['mounts']) >= 4:
+            del rows['mounts']
         declared = {name:_model_fields(model, legacy=_legacy_fields) for name,model in models.items()}
         configs = {name: fields.get('config') for name, (fields, _, _) in declared.items()}
     else:
         configs = {name: model.get('scenario', {}).get('config') for name, model in models.items()}
     modes = measurements.receiver_modes(data, configs, extract=explicit_models)
     if explicit_models:
-        shared = _SharedFields({name:{**fields, 'goals':goals} for name,(fields, goals, _) in declared.items()},
-                               None if _legacy_fields else (input_files or {}))
+        calls = []
         for model_name, (fields, goals, _) in declared.items():
-            shared.owner = model_name
             for key in ('epoch_utc','horizon_s'):
                 if key in clock and fields.get(key)==clock[key]:
                     del fields[key]
-            body.append(_call('model', fields, stored, shared))
+            calls.append((model_name, 'model', fields))
             native_goals = [({'goal_key':key, **goal} if key!=goal['name'] else goal) for key,goal in goals.items()]
             for method, fields in program.goal_series(native_goals):
-                body.append(_call(method, {**({'model_name':model_name} if len(models)>1 else {}), **fields}, stored, shared))
+                calls.append((model_name, method, {'model_name':model_name, **fields} if len(models)>1 else fields))
+        shared = _SharedFields(calls, None if _legacy_fields else (input_files or {}))
+        for shared.owner, method, fields in calls:
+            body.append(_call(method, fields, stored, shared))
         shared.owner = entity['name']
     placements = _placements(data,models) if explicit_models else None
     if placements:
@@ -425,6 +435,8 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
         'from planner import World', '', '', 'def make_world():',
         '    world = World.draft(' + ', '.join(args) + ')', *first, *(shared.lines if shared else []), *body, '    return world', '', '',
         'if __name__ == "__main__":', '    world = make_world()', '']
+    if any('deepcopy(' in line for line in lines):
+        lines.insert(0, 'from copy import deepcopy')
     if explicit_models:
         physical_inputs['items'] = {}
         if shared.input_files:
@@ -441,6 +453,9 @@ def render_world(entity, models, *, explicit_models=False, input_file="physical_
 
 def _value(node, sketch, names=None):
     from astropy import units as u
+    if (isinstance(node, ast.Call) and ast.unparse(node.func) == 'deepcopy' and not node.keywords
+            and len(node.args) == 1 and isinstance(node.args[0], ast.Name)):
+        node = node.args[0]  # All references to local declarations already return independent values.
     if isinstance(node, ast.Call) and len(node.args) == 1 and not node.keywords and isinstance(node.args[0], ast.Constant):
         name, value = ast.unparse(node.func), node.args[0].value
         if name == 'world.saved' and type(value) is int:
@@ -589,7 +604,8 @@ def refresh_world_source(previous, generated):
     result = ''.join(before)
     if 'World.draft(' in generated and 'from planner import World' not in result:
         result = result.replace('from planner.world_source import WorldSketch','from planner.world_source import WorldSketch\nfrom planner import World',1)
-    if 'Path(__file__)' in generated and 'from pathlib import Path' not in result:
-        marker = 'from planner import World' if 'from planner import World' in result else 'from planner.world_source import WorldSketch'
-        result = result.replace(marker, 'from pathlib import Path\n'+marker, 1)
+    marker = 'from planner import World' if 'from planner import World' in result else 'from planner.world_source import WorldSketch'
+    for required in ('from pathlib import Path', 'from copy import deepcopy'):
+        if required in generated and required not in result:
+            result = result.replace(marker, required + '\n' + marker, 1)
     return result
