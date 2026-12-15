@@ -3,7 +3,7 @@ import {request} from '../../api.ts';
 import {shownJson} from '../../presentation.ts';
 import {analysis,validInputName,type Input} from './analysis.ts';
 
-type Reply={output:string;report?:string;preview?:string;error?:string};
+type Reply={output:string;files?:{name:string;blob:Blob}[];report?:string;preview?:string;error?:string};
 type Run=Reply & {path:string;running:boolean};
 const assets=new Map<string,Promise<ArrayBuffer>>();
 function asset(name:string){
@@ -61,7 +61,10 @@ export function useLocalPython(base:string){
             || (data.error!=null && typeof data.error!=='string'))return;
         try {
           const preview=data.report && shownJson(JSON.parse(data.report));
-          finish({output:data.output,error:data.error,report:data.report,preview});
+          const files:Reply['files']=data.files??[];
+          if(!Array.isArray(files)||files.length>64||files.some(f=>!(f?.blob instanceof Blob)||typeof f.name!=='string')
+            ||files.reduce((sum,f)=>sum+f.blob.size,0)>16*1024**2)return;
+          finish({output:data.output,error:data.error,report:data.report,files,preview});
         }catch{finish({output:data.output,error:'Не удалось показать отчёт JSON.'});}
       };
       set({path,running:true,output:'Выполняется в браузере…'});

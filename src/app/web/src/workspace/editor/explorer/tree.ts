@@ -32,8 +32,8 @@ function exists(path:string,paths:string[]){
 }
 
 export function pathError(path:string, paths:string[]):string{
-  if(!path.trim() || /^[-/]|[\\\x00-\x1f\x7f]/.test(path) ||
-      path.split('/').some(part=>['','.','..','.git','.aps'].includes(part.toLowerCase())))
+  if(!path.trim() || path in Object.prototype || /^[-/]|[\\\x00-\x1f\x7f]/.test(path) ||
+      path.split('/').some(part=>['','.','..','.git','.aps','.aps-editor'].includes(part.toLowerCase())))
     return 'Введите относительное имя файла, например расчёты/опыт.py.';
   if(new TextEncoder().encode(path).length>240) return 'Сократите путь до 240 байт UTF-8.';
   if(exists(path,paths)) return 'Такое имя уже занято.';

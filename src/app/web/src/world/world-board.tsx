@@ -1,6 +1,7 @@
+import {useBoard} from '../workflow/board-controls.tsx';
 import {readableName} from '../presentation.ts';
 import { useEffect, useMemo, useState, useRef } from 'react';
-import { Background, Controls, Handle, Position, ReactFlow, useNodesState, useNodesInitialized, useReactFlow } from '@xyflow/react';
+import { Background, Controls, Handle, Position, ReactFlow, useNodesInitialized, useReactFlow } from '@xyflow/react';
 import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import type { Entity } from '../api.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
@@ -67,9 +68,6 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
   const targets = useMemo(()=>!world || !port ? [] : port.kind==='model' ? world.data.components :
     compatibleTargets(world,port.source.slice('component:'.length),port.kind),[world,port]);
   const graph = useMemo(() => world ? worldProjection(world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines, draftOrigin) : { nodes: [], edges: [] }, [world, pipeline, bindings, positions, items, visibleModels, actions.context?.catalogue.engines,draftOrigin]);
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(graph.nodes);
-  useEffect(() => setNodes(graph.nodes.map(node=>({...node,selected:!!actions.selection &&
-    node.data.kind===actions.selection.section && node.data.ref===actions.selection.id}))), [graph,actions.selection]);
   const aliases=Object.keys(bindings).filter(key=>bindings[key]===world?.name || bindings[key]===draftOrigin);
   const calculation=(id:string)=>id==='world' && aliases.length===1 ? aliases[0]
     : id.startsWith('calculation:') ? id.slice('calculation:'.length) : '';
@@ -84,9 +82,27 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
     if (kind==='data-out') void checkConnection(calculation(source),calculation(target));
     else connect(source,target,kind);
   }
+  const board=useBoard({graph,positions,move,
+    focus:graph.nodes.find(n=>n.data.kind===actions.selection?.section && n.data.ref===actions.selection?.id)?.id,
+    compatible:(from,id)=>{
+      if(!from.nodeId || !from.handleId)return false;
+      if(from.handleType==='source')return valid(from.nodeId,id,from.handleId);
+      const output=sourcePort(from.handleId);
+      return !!output && valid(id,from.nodeId,output,from.handleId);
+    },
+    clear:()=>{setPort(null);clear();},
+    inspect:node=>node.data.kind==='goals'?actions.openGoals():select({section:String(node.data.kind),id:String(node.data.ref??'world')}),
+    inspectEdge:edge=>{
+      const [section,...rest]=edge.id.split(':');
+      if(['mount','connection','binding'].includes(section))select({section,id:rest.join(':')});
+      if(section==='measurement')select({section:'instrument_model',id:rest.join(':')});
+    }});
+  function sourcePort(id?:string|null){
+    return ({carrier:'mount',model:'model','link-in':'link-out','data-in':'data-out'} as Record<string,string>)[id?.split(':')[0]??''];
+  }
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
-    <ReactFlow nodes={nodes} edges={graph.edges} nodeTypes={types} onNodesChange={onNodesChange} minZoom={0.1}
-      fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable} nodesDraggable={!actions.privatePreview}
+    <ReactFlow {...board.props} nodeTypes={types} minZoom={0.1}
+      fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable} nodesDraggable={editable}
       onInit={instance=>{view.current=instance;}}
       onDragOver={event=>{
         if (editable && world && event.dataTransfer.types.includes('application/x-aps-component')) event.preventDefault();
@@ -99,32 +115,25 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
         const point=view.current.screenToFlowPosition({x:event.clientX,y:event.clientY});
         actions.addComponent(item.kind,item.roles,item.title,{x:point.x-115,y:point.y-45});
       }}
-      onConnectStart={(_,params)=>{setTargetFilter(''); setPort(params.handleType==='source' && params.nodeId && params.handleId && params.handleId!=='data-out'
+      onConnectStart={(event,params)=>{board.props.onConnectStart?.(event,params);setTargetFilter(''); setPort(params.handleType==='source' && params.nodeId && params.handleId && params.handleId!=='data-out'
         ? {source:params.nodeId, kind:params.handleId} : null);}}
       isValidConnection={edge=>valid(edge.source,edge.target,edge.sourceHandle ?? '',edge.targetHandle)}
       onConnectEnd={(event,state)=>{
+        board.end();
         if (state.isValid || !state.fromHandle) return;
         const id=droppedNode(event);
         if (!id) return;
         const from=state.fromHandle;
         const source=from.type==='source'?from.nodeId:id, target=from.type==='source'?id:from.nodeId;
-        const kind=from.type==='source' ? from.id : ({carrier:'mount',model:'model','link-in':'link-out','data-in':'data-out'} as Record<string,string>)[from.id?.split(':')[0] ?? ''];
+        const kind=from.type==='source'?from.id:sourcePort(from.id);
         if (kind && valid(source,target,kind)) wire(source,target,kind);
         else setPort(null);
       }}
-      onPaneClick={()=>{setPort(null);clear();}}
-      onNodeDragStop={(_, node) => move({ ...positions, [node.id]: node.position })}
-      onNodeClick={(_, node) => node.data.kind === 'goals' ? actions.openGoals()
-        : select({ section: String(node.data.kind), id: String(node.data.ref ?? 'world') })}
-      onEdgeClick={(_, edge) => {
-        const [section, ...rest] = edge.id.split(':');
-        if (['mount', 'connection', 'binding'].includes(section)) select({ section, id: rest.join(':') });
-        if (section === 'measurement') select({ section: 'instrument_model', id: rest.join(':') });
-      }}
       onConnect={edge => wire(edge.source,edge.target,edge.sourceHandle ?? '')}>
       <FitWorld identity={(world?.name ?? '') + ':' + graph.nodes.map(node => node.id).join('|')} />
-      <Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
+      {board.map}<Background /><Controls fitViewOptions={{ padding: 40, maxZoom: 1 }} />
     </ReactFlow>
+    {board.overlay}
     {world && port && <div className="world-port-targets" aria-label="Совместимые объекты">
       <strong>{port.kind==='mount'?'Установить на носитель':port.kind==='link-out'?'Передать на приёмник':'Подключить модель к объекту'}</strong>
       {targets.length>24 && <label>Найти объект<input type="search" value={targetFilter} onChange={event=>setTargetFilter(event.target.value)}/></label>}

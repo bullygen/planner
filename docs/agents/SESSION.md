@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Конструктор, IDE и упрощение](tasks/2026-12-15-board-sloc/task.md) · [Проверки досок](tasks/2026-12-15-board-sloc/log-board.md)
+
 [Редактирование и просмотр S02](tasks/2026-12-15-s02-workbench/task.md) · [Проверки S02](tasks/2026-12-15-s02-workbench/log.md)
 
 [Codex Desktop для всех проектов](tasks/2026-12-14-desktop/task.md) · [Проверки подключения](tasks/2026-12-14-desktop/log.md)

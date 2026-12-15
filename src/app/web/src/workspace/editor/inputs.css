@@ -82,3 +82,7 @@
 }
 .ide-data-alias small { grid-column: 1 / -1; }
 .ide-data-link .ide-data-caption small { white-space:normal; overflow-wrap:anywhere; }
+
+.output-content .result-file { flex-wrap:wrap; margin:5px 0; overflow-wrap:anywhere; }
+.output-content .result-file a { margin-left:0; }
+.output-content .result-file input { width:18ch; }

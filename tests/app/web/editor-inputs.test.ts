@@ -78,3 +78,36 @@ test('the last removal clears only the active script bindings',()=>{
 test('the example keeps schedule feasibility visible alongside the duration',()=>{
   assert.match(inputs.example({}),/plan\.get\("status"/);
 });
+
+test('quick analysis declares literal files for the server without requiring a report',()=>{
+  const text=`# np.savetxt("comment.txt",x)
+note = 'savefig("ignored.png")'
+np.savetxt("data.txt", data)
+plt.savefig(fname='plot.png')
+np.savetxt("data.txt", data)
+`;
+  const result=inputs.analysis('data.py',{},0,text);
+  assert.deepEqual(Object.keys(result.outputs),['data.txt','plot.png']);
+  assert.equal(result.outputs['plot.png'].media_type,'image/png');
+  assert.equal(result.outputs['data.txt'].media_type,'text/plain');
+  assert.ok(result.disk_bytes >= result.log_bytes+Object.values(result.outputs).reduce((n,f)=>n+f.max_bytes,0));
+});
+
+test('quick analysis preserves the report and rejects unsafe output paths',()=>{
+  const example=inputs.example({});
+  const result=inputs.analysis('example.py',{},0,example+"\noutput_path('files/table.csv').write_text('1')");
+  assert.deepEqual(Object.keys(result.outputs),['report','files/table.csv']);
+  assert.equal(result.outputs.report.path,'report.json');
+  assert.equal(result.outputs['files/table.csv'].media_type,'text/csv');
+  assert.throws(()=>inputs.analysis('a.py',{},0,"np.savetxt('../elsewhere.txt', values)"),/путь/i);
+  assert.deepEqual(inputs.analysis('a.py',{},0,'plt.savefig(name)').outputs,inputs.analysis('a.py',{},0).outputs);
+});
+
+test('a direct report remains available next to a figure, without treating input files as outputs',()=>{
+  for(const write of ["Path('report.json').write_text('{}')","with open('report.json', 'w') as stream: stream.write('{}')"]){
+    const text=write+"\nfig.savefig('plot.png')";
+    assert.deepEqual(Object.keys(inputs.analysis('example.py',{},0,text).outputs),['report','plot.png']);
+  }
+  const read="Path('report.json').read_text()\nopen('report.json', 'r')\nfig.savefig('plot.png')";
+  assert.deepEqual(Object.keys(inputs.analysis('example.py',{},0,read).outputs),['plot.png']);
+});

@@ -123,7 +123,7 @@ function Application() {
     canPublish={history.is_owner} onCopy={openCopy}
     onBack={() => setHistory(null)} onOpen={branch => { setOpened({ id: history.id, branch }); setHistory(null); }} />;
   if (members) return <ProjectMembers key={user.user_id + members.id} project={members.id} title={members.title} onBack={() => setMembers(null)} />;
-  if (inputProject) return <ProjectInputs key={user.user_id + inputProject} project={inputProject} csrf={session.data.csrf_token} onBack={() => setInputProject('')} />;
+  if (inputProject) return <ProjectInputs key={user.user_id + inputProject} project={inputProject} onBack={() => setInputProject('')} />;
   if (publication) return <PublishedProject key={user.user_id + publication.id} info={publication} user={user.user_id} onBack={() => setPublication(null)} onCopy={openCopy} />;
   async function removeProject(id: string) {
     setBusy(true); setError('');

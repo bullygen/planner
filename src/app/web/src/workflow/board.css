@@ -1,0 +1,12 @@
+.board-arrange,.board-menu { display:flex; gap:3px; border:1px solid #aebfcc; background:white; padding:3px; border-radius:5px; }
+.board-arrange { position:absolute; top:10px; right:10px; z-index:6; }
+.board-arrange button { padding:4px; display:flex; }
+.board-arrange button[aria-pressed=true] { color:#075880; background:#deefff; }
+.board-arrange svg,.board-menu svg { width:17px; height:17px; }
+.board-menu { position:fixed; z-index:44; width:224px; flex-direction:column; box-shadow:0 6px 21px #25394c30; }
+.board-menu button { text-align:left; border:0; background:white; padding:.5rem; }
+.board-menu button:is(:hover,:focus) { background:#e2effa; }
+.canvas .react-flow__minimap { border:1px solid #a6b8c2; }
+.canvas .react-flow__node.can-connect { outline:4px solid #098663; outline-offset:3px; background:#e1faf3; }
+.canvas .react-flow__edge.selected .react-flow__edge-path { stroke:#075994; stroke-width:4; }
+.canvas .react-flow__nodesselection-rect { border:1px dashed #147bb1; }

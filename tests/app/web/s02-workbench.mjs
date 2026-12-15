@@ -54,7 +54,17 @@ try {
     console.log('Края полей и кнопок',rects);
     assert.ok(rects.every(([y,b])=>Math.abs(y-rects[0][0])<=1 && Math.abs(b-rects[0][1])<=1));
   };
-  if(view==='menus'){
+  if(view==='editing'){
+    await (await import('./s02-editing.mjs')).checkEditing(page);
+  }else if(view==='folding'){
+    await (await import('./s02-folding.mjs')).checkFolding(page);
+  }else if(view==='curve'){
+    await (await import('./s02-curve.mjs')).checkCurve(page);
+  }else if(view==='outputs'){
+    await (await import('./s02-outputs.mjs')).checkOutputs(page);
+  }else if(view==='files'){
+    await (await import('./s02-files.mjs')).checkFiles(page);
+  }else if(view==='menus'){
     await tab('Объекты').click();
     await expect(page.getByLabel('Мир проекта',{exact:true})).toBeVisible();
     await expect(page.getByRole('button',{name:'Сохранить мир',exact:true})).toHaveCount(1);

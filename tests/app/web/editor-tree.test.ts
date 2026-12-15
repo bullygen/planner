@@ -42,3 +42,27 @@ test('duplicates retain the extension and skip occupied names and folders',()=>{
   assert.equal(copyName('folder.1/README',[]),'folder.1/README_copy');
   assert.equal(copyName('.env',[]),'.env_copy');
 });
+
+test('dropped paths cannot overwrite hidden editor bindings or JavaScript object properties',()=>{
+  for (const name of ['.aps-editor/inputs.json','dir/.APS-EDITOR/book.py','__proto__','constructor','toString'])
+    assert.ok(pathError(name,[]),name);
+});
+
+import {inspectFiles,importIssue} from '../../../src/app/web/src/workspace/editor/explorer/imports.ts';
+
+test('dropped UTF-8 keeps BOM, line breaks and folder, binary and large data retain exact bytes',async()=>{
+  const text='\ufeff# проверка\r\nprint(7)\r\n';
+  const files=[new File([text],'словарь.py'),new File([Uint8Array.of(255,1)],'bad.txt'),
+    new File(['abc\0xyz'],'table.dat'),new File([new Uint8Array(512*1024+1)],'large.txt'),
+    new File(['PNG'],'plot.png',{type:'image/png'})];
+  const rows=await inspectFiles(files,'science',false);
+  assert.equal(rows[0].path,'science/словарь.py');
+  assert.equal(rows[0].text,text);
+  assert.deepEqual(rows.map(row=>row.shared),[false,true,true,true,true]);
+  assert.deepEqual(new Uint8Array(await rows[1].file.arrayBuffer()),Uint8Array.of(255,1));
+  assert.equal(importIssue(rows,{},true),'');
+  assert.match(importIssue(rows,{},false),/Нет права/);
+  assert.match(importIssue(rows,{[rows[0].path]:8},true),/занято/);
+  assert.match(importIssue(rows,{'large.py':8*1024**2},true),/8 МиБ/);
+  assert.equal((await inspectFiles(files.slice(0,1),'',true))[0].shared,true);
+});

@@ -1,3 +1,5 @@
+import {pythonLanguage} from '@codemirror/lang-python';
+
 export type Run = {can_delete?:boolean;job_id:string; revision:string; title:string; created_at:string};
 export type Output = {step:string|null; variant:string|null; title:string; description:string; size_bytes?:number};
 export type Manual = {manual_schedule:string; revision:string; title:string};
@@ -36,7 +38,48 @@ export function inputCall(alias:string,input:Input) {
   return (isPath(input)?'input_path':'read_result')+'('+JSON.stringify(alias)+')';
 }
 
-export function analysis(path:string, selected:Record<string,Input>, projectBytes:number) {
+const mediaTypes=new Map(Object.entries({
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',pdf:'application/pdf',
+  txt:'text/plain',csv:'text/csv',json:'application/json',tsv:'text/tab-separated-values',
+}));
+export const outputMedia=(name:string)=>mediaTypes.get(name.split('.').at(-1)!.toLowerCase())??'application/octet-stream';
+
+const MiB=1024**2;
+// RunScript needs a closed list before enqueueing. Only infer literal paths, never evaluate Python.
+function declaredOutputs(source:string){
+  const names=new Set<string>();
+  pythonLanguage.parser.parse(source).iterate({enter(cursor){
+    if(cursor.name!=='CallExpression')return;
+    const fn=cursor.node.firstChild, arg=fn?.nextSibling?.firstChild?.nextSibling;
+    if(!fn || !arg)return;
+    const call=source.slice(fn.from,fn.to).split('.').at(-1);
+    if(!call || !['savefig','savetxt','output_path','Path','open'].includes(call))return;
+    const value=source.slice(arg.from,arg.to)==='fname' && arg.nextSibling?.name==='AssignOp'
+      ? arg.nextSibling.nextSibling : arg;
+    if(value?.name!=='String')return;
+    const match=/^(['"])([^'"]+)\1$/.exec(source.slice(value.from,value.to));
+    if(!match)return;
+    const name=match[2];
+    if(call==='open' || call==='Path'){
+      if(name!=='report.json')return;
+      const write=call==='Path'?/^\s*\.write_(text|bytes)\s*\(/.test(source.slice(cursor.to,cursor.to+64))
+        : /^\s*,\s*(mode\s*=\s*)?['"][wx][tb]?['"]/.test(source.slice(value.to,cursor.to));
+      if(!write)return;
+    }
+    if(!validInputName(name))throw Error('Укажите относительный путь к результату без «..».');
+    names.add(name==='report.json' && call!=='output_path'?'report':name);
+  }});
+  if(!names.size)names.add('report');
+  if(names.size>64)throw Error('Можно получить до 64 файлов за запуск.');
+  const max=Math.min(16*MiB,Math.floor(480*MiB/names.size));
+  return Object.fromEntries([...names].map(name=>{
+    const path=name==='report'?'report.json':name, media_type=outputMedia(path);
+    const json=media_type==='application/json';
+    return [name,{path,media_type,max_bytes:json?MiB:max,json_schema:json?true:null}] as const;
+  }));
+}
+
+export function analysis(path:string, selected:Record<string,Input>, projectBytes:number,source='') {
   const inputs:Record<string,unknown>={}, results:Record<string,unknown>={};
   let bytes=projectBytes;
   for (const [key,{source,bytes:size}] of Object.entries(selected)) {
@@ -44,9 +87,11 @@ export function analysis(path:string, selected:Record<string,Input>, projectByte
     else results[key]=source;
     bytes+=size;
   }
-  return {files:[path],entrypoint:path,inputs,results,
-    outputs:{report:{path:'report.json',media_type:'application/json',max_bytes:1048576,json_schema:true}},
-    argv:[],environment:{},seed:42,network:'none',log_bytes:1048576,disk_bytes:Math.min(512*1024**2,32*1024**2+3*bytes)};
+  const outputs=declaredOutputs(source);
+  const space=Object.values(outputs).reduce((n,f)=>n+f.max_bytes,MiB);
+  return {files:[path],entrypoint:path,inputs,results,outputs,
+    argv:[],environment:{},seed:42,network:'none',log_bytes:MiB,
+    disk_bytes:Math.min(512*MiB,Math.max(32*MiB,space)+3*bytes)};
 }
 
 export function reportLine(name:string,call:string) {

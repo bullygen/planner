@@ -1,9 +1,11 @@
+import CurveEditor from './curve-editor.tsx';
+import {readCurve} from './curve.ts';
 import {useState} from 'react';
 import {useQueries} from '@tanstack/react-query';
-import {branchUrl,request} from '../api.ts';
-import type {Description} from '../forms/input-contracts.ts';
-import type {WorldActions} from './world-tools.tsx';
-import {addSourceRule,removeSourceRule,sourceLinks} from './goals.ts';
+import {branchUrl,request} from '../../api.ts';
+import type {Description} from '../../forms/input-contracts.ts';
+import type {WorldActions} from '../world-tools.tsx';
+import {addSourceRule,removeSourceRule,sourceLinks} from '../goals.ts';
 import {addObservation,directionChange,generateSources,type SkySpec} from './sky.ts';
 
 type Props={actions:WorldActions;id:string};
@@ -110,14 +112,18 @@ export function Conditions({actions,id}:Props) {
   const occupied=new Set([...world.data.constraints??[],...world.data.state_conditions??[],...sourceLinks(world)].map(r=>r.name));
   while(occupied.has(id+'-'+number))number++;
   const conditions=[...world.data.constraints??[],...world.data.state_conditions??[]];
+  const curve=readCurve(world,id);
   const applicable=conditions.filter(rule=>{
+    if(rule.name===curve?.name)return false;
     const expr=rule.expression, ids=rule.goal_ids??expr.goal_ids??(expr.kind==='precedence'?[expr.before,expr.after]:goalIds);
     return ids.some((key:string)=>goalIds.includes(key));
   });
+  const dormant=links.flatMap(l=>l.inactive && l.name!==curve?.name?[l.inactive]:[]);
   return <>
-    <details className="source-form"><summary>Условия наблюдения ({applicable.length+links.filter(l=>l.inactive).length})</summary>
+    <CurveEditor actions={actions} id={id}/>
+    <details className="source-form"><summary>Условия наблюдения ({applicable.length+dormant.length})</summary>
       <p>Источник «{id}». Наблюдений — {requests.length}. {kind==='order'?'Порядок задаётся для пары.':'Новое условие применяется ко всем наблюдениям источника.'}</p>
-      {[...applicable,...links.flatMap(l=>l.inactive?[l.inactive]:[])].map(rule=><div className="source-rule" key={rule.name}>
+      {[...applicable,...dormant].map(rule=><div className="source-rule" key={rule.name}>
         <strong>{rule.name}</strong> · {rule.kind==='soft'?'Предпочтительно':rule.phase==='abort'?'Прервать прогноз':'Обязательно'}
         <small>{rule.expression.source ?? (rule.expression.kind==='precedence'?'Сначала '+rule.expression.before+', затем '+rule.expression.after+', перерыв от '+(rule.expression.min_gap_s??0)+' с'+(rule.expression.max_gap_s!=null?' до '+rule.expression.max_gap_s+' с':''):
           [links.find(l=>l.name===rule.name)?.fieldTitle??rule.expression.field,rule.expression.operator,rule.expression.value,rule.expression.unit].join(' '))}</small>

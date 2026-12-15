@@ -3,7 +3,9 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { basicSetup, EditorView } from 'codemirror';
 import { EditorState } from '@codemirror/state';
-import { python } from '@codemirror/lang-python';
+import FoldVertical from 'lucide-react/icons/fold-vertical';
+import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language';
+import { fileLanguage, foldLevel } from './editor/folding.ts';
 import { ApiError, projectUrl, request, type Branch } from '../api.ts';
 import { requestId } from '../request-id.ts';
 import {useRuns,configuration} from './editor/runs.tsx';
@@ -11,6 +13,7 @@ import History from './editor/history.tsx';
 import {Save, FileCheck2, GitPullRequestArrow, Archive, History as HistoryIcon, TextSelect, FilePlus2,
   RefreshCw, X, Database, ChevronRight, ChevronDown, Circle, Check, RotateCw, PanelLeft} from './editor/icons.ts';
 import Tree from './editor/explorer/tree.tsx';
+import {useTransfers} from './editor/explorer/transfers.tsx';
 import Inputs from './editor/inputs.tsx';
 import {example, inputCall, type Input} from './editor/analysis.ts';
 import {linkFile,setLinks,insertion,serialize,type Links} from './editor/links.ts';
@@ -51,7 +54,7 @@ function PythonFile({path,initial,edit,editor,selection,line,buffers}:{
       parent: parent.current!, doc: initial,
       extensions: [
         ...(nonce ? [EditorView.cspNonce.of(nonce)] : []),
-        basicSetup, ...(path.endsWith('.py')?[python()]:[]),
+        basicSetup, fileLanguage(path),
         EditorState.lineSeparator.of(initial.includes('\r\n') ? '\r\n' : '\n'),
         EditorView.contentAttributes.of({'aria-label':path}),
       ],
@@ -73,6 +76,12 @@ function PythonFile({path,initial,edit,editor,selection,line,buffers}:{
   },[selection]);
   return <div ref={parent} className="browser-editor" />;
 }
+
+const folds = [
+  ['Свернуть блок', 'Ctrl+Shift+[', foldCode], ['Развернуть блок', 'Ctrl+Shift+]', unfoldCode],
+  ['Свернуть с таким отступом', 'Ctrl+Alt+,', foldLevel],
+  ['Свернуть всё', 'Ctrl+Alt+[', foldAll], ['Развернуть всё', 'Ctrl+Alt+]', unfoldAll],
+] as const;
 
 export default function BrowserEditor({ project, branch, initial, onClose }: {
   project: string; branch: Branch; initial: Workspace; onClose: () => void;
@@ -337,17 +346,25 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     queries.removeQueries({queryKey:draftKey});
     onClose();
   }
+  const transfer=useTransfers({project,base,head:head_commit,files:workspace.files,changes,notify:setStatus,
+    disabled:disabled||loading,canUpload:editable&&branch.access.write_paths.includes(''),
+    add:texts=>{
+      const first=Object.keys(texts)[0];
+      if(first){draft({...changes,...texts});setPath(first);}
+      setSidebar(true);setData(true);
+    }});
   const linked=Object.keys(selected).length;
-  return <div className={'ide-layout'+(sidebar?'':' hide-tree')}>
+  return <div className={'ide-layout'+(sidebar?'':' hide-tree')} {...transfer.drop}>
+    {transfer.modal}
     {sidebar && <aside className="ide-side">
-      <Tree paths={paths} path={path} dirty={Object.keys(changes)} open={setPath} change={manage} disabled={disabled||loading}/>
+      <Tree upload={transfer.upload} download={transfer.download} paths={paths} path={path} dirty={Object.keys(changes)} open={setPath} change={manage} disabled={disabled||loading}/>
       <div className="ide-data-heading">
         <button aria-expanded={data} onClick={()=>setData(!data)}>{data?<ChevronDown size={15}/>:<ChevronRight size={15}/>}<Database size={15}/>Данные</button>
         <Tool icon={RefreshCw} label="Обновить результаты" onClick={runs.update}/>
         <Tool icon={FilePlus2} label="Создать скрипт анализа" disabled={disabled} onClick={newAnalysis}/>
       </div>
-      {data && <div className="ide-data-body" inert={disabled||loading||!path.endsWith('.py')||!!showBoard||!editor.current&&!file.data&&!(path in changes)}>
-        <Inputs key={path} base={base} project={project} selected={selected} change={bind} insert={insert}/>
+      {data && <div className="ide-data-body">
+        <Inputs disabled={disabled||loading||!path.endsWith('.py')||!!showBoard||!editor.current&&!file.data&&!(path in changes)} key={path} base={base} project={project} selected={selected} change={bind} insert={insert}/>
       </div>}
     </aside>}
     <section className="ide-main">
@@ -364,6 +381,15 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
         <div className="ide-tools" role="toolbar" aria-label="Файлы проекта">
           {pending?<Tool icon={RotateCw} label="Повторить запрос" disabled={busy} onClick={()=>void run(pending.operation)}/>:
             <Tool icon={Save} label="Сохранить файлы" shortcut="Ctrl+S" disabled={disabled||!dirty} onClick={()=>void run('files')}/>}
+          {/\.(py|json)$/.test(path) && <details className="ide-fold"
+            onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}
+            onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;editor.current?.focus();}}}>
+            <summary className="ide-icon" title="Сворачивание кода" aria-label="Сворачивание кода"><FoldVertical size={17}/></summary>
+            <div>{folds.map(([name,shortcut,command])=><button key={name} onClick={()=>{
+              const view=editor.current;
+              if(view){command(view);view.focus();}
+            }}>{name}<kbd>{shortcut}</kbd></button>)}</div>
+          </details>}
           <Tool icon={HistoryIcon} label="История Git" aria-pressed={history} disabled={disabled||dirty} onClick={()=>setHistory(!history)}/>
           <Tool icon={RefreshCw} label="Перечитать файлы" title="Загрузить сохранённые файлы заново" disabled={busy||!!pending} onClick={close}/>
           <a className="ide-icon" aria-label="Скачать проект" title="Скачать проект" href={base+'/archive'}><Archive size={16}/></a>

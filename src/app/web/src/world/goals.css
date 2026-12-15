@@ -10,3 +10,12 @@
 .goals-dialog .source-form summary { cursor:pointer; font-weight:600; color:var(--accent); padding:.4rem 0; }
 .goals-dialog .source-rule { padding:.45rem 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .goals-dialog .source-rule button { margin-top:.4rem; }
+.curve svg { display:block; width:100%; margin:.5em 0; touch-action:none; cursor:crosshair; color:#27465a; font-size:12px; }
+.curve svg text { fill:currentColor; pointer-events:none; }
+.curve circle { cursor:grab; }
+.curve circle:active { cursor:grabbing; }
+.curve-points,.curve-values,.curve-actions { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0; }
+.curve-values label { flex:1; min-width:7rem; }
+.curve-points button { min-width:2.2rem; }
+.curve-points [aria-pressed=true],.curve-actions button:nth-child(3) { background:#126657; color:white; border-color:#126657; }
+.curve-points [aria-pressed=true]:hover,.curve-actions button:nth-child(3):hover:not(:disabled) { background:#0b5044; }

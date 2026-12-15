@@ -1,5 +1,5 @@
-import type { Entity } from '../api.ts';
-import type { World } from './world.ts';
+import type { Entity } from '../../api.ts';
+import type { World } from '../world.ts';
 
 type Items=Record<string,Entity>;
 type Row={source_id:string;frame:string;ra_rad:number;dec_rad:number;provenance?:Record<string,unknown>};

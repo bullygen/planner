@@ -40,3 +40,18 @@ export async function request<T>(path: string, body?: unknown, idempotencyKey?: 
 
 export const projectUrl = (id: string) => '/api/v1/projects/' + encodeURIComponent(id);
 export const branchUrl = (id: string, branch: string) => projectUrl(id) + '/branches/' + encodeURIComponent(branch);
+
+export type UploadedInput={filename:string;reference:{sha256:string;size_bytes:number;media_type:string}};
+export async function uploadInput(project:string,file:Blob,filename:string,replace?:string):Promise<UploadedInput> {
+  const params=new URLSearchParams({filename,size_bytes:String(file.size)});
+  if(replace)params.set('replace_sha256',replace);
+  const mime=file.type.split(';')[0].trim();
+  const response=await fetch(projectUrl(project)+'/inputs?'+params, {
+    method:'POST', credentials:'same-origin', body:file,
+    headers:{'X-CSRF-Token':csrf??'', 'Content-Type':mime||'application/octet-stream'}
+  });
+  const reference=await response.json();
+  if(!response.ok)throw new ApiError(response.status,reference);
+  const actual=response.headers.get('X-APS-Input-Name');
+  return {filename:actual?decodeURIComponent(actual):filename,reference};
+}

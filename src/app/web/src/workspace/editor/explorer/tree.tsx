@@ -1,5 +1,5 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent} from 'react';
-import {Check, ChevronDown, ChevronRight, Copy, Ellipsis, FilePlus2,
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
+import {Check, ChevronDown, ChevronRight, Copy, Download, Ellipsis, FilePlus2,
   Folder, FolderOpen, ListCollapse, Pencil, Trash2, X} from '../icons.ts';
 import {inputFilename} from '../../../presentation.ts';
 import {FileIcon, Tool} from '../actions.tsx';
@@ -8,6 +8,7 @@ import './tree.css';
 
 type Operation = 'create'|'rename'|'copy'|'delete';
 type Props = {
+  upload:ReactNode; download:(path:string)=>Promise<void>;
   paths:string[]; path:string; dirty:string[]; disabled:boolean;
   open:(path:string)=>void;
   change:(op:Operation,from:string,to:string)=>Promise<void>;
@@ -21,7 +22,7 @@ const actions = {
   delete: [Trash2,'Удалить','Delete'],
 } as const;
 
-export default function Tree({paths,path,dirty,open,change,disabled}:Props) {
+export default function Tree({upload,download,paths,path,dirty,open,change,disabled}:Props) {
   const [collapsed,fold]=useState(new Set<string>());
   const [cursor,point]=useState(path);
   const [menu,popup]=useState<Menu>();
@@ -162,7 +163,7 @@ export default function Tree({paths,path,dirty,open,change,disabled}:Props) {
         void submit({op:'rename',from:drag,name:(target?target+'/':'')+filename(drag)});
       dragging(undefined);highlight(undefined);
     }}>
-    <div className="tree-head"><strong>Файлы</strong>
+    <div className="tree-head"><strong>Файлы</strong>{upload}
       <Tool icon={FilePlus2} label="Новый файл" disabled={blocked||!!edit} onClick={()=>begin('create')}/>
       <Tool icon={ListCollapse} label="Свернуть папки" disabled={blocked||!!edit}
         onClick={()=>fold(new Set(rows(paths,new Set()).filter(row=>row.folder).map(row=>row.path)))}/>
@@ -211,6 +212,9 @@ export default function Tree({paths,path,dirty,open,change,disabled}:Props) {
           list[(list.indexOf(event.target as HTMLButtonElement)+(event.key==='ArrowDown'?1:-1)+list.length)%list.length]?.focus();
         }
       }}>
+      {menu.entry && !menu.entry.folder && <button role="menuitem" onClick={()=>{
+        popup(undefined);void download(menu.entry!.path);
+      }}><Download/>Скачать файл</button>}
       {menus.map(op=>{
         const [Icon,label,key]=actions[op];
         return <button key={op} role="menuitem" title={label} aria-label={label} className={op==='delete'?'tree-danger':''}

@@ -1,5 +1,5 @@
-import { Conditions, Coordinates, Generate } from './sky-controls.tsx';
-import { sourceDirections } from './sky.ts';
+import { Conditions, Coordinates, Generate } from './catalogue/sky-controls.tsx';
+import { sourceDirections } from './catalogue/sky.ts';
 import './goals.css';
 import {MenuButton} from '../menu-button.tsx';
 import Download from 'lucide-react/icons/download';

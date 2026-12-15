@@ -1,7 +1,7 @@
 import RemoveResult from '../../projects/result-removal.tsx';
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
-import {Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2, Link2, ListTree,
+import {Download,Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2, Link2, ListTree,
   CalendarDays, SquareCode, Unlink, X, type LucideIcon} from './icons.ts';
 import {request,projectUrl} from '../../api.ts';
 import {distinctTitles,fileChoices,readableName,stepLabel} from '../../presentation.ts';
@@ -13,6 +13,7 @@ type Page={next_offset:number|null};
 type Runs=Page & {runs:Run[];manual_schedules:Manual[];project_input_bytes:number};
 type Files={inputs:{filename:string;reference:{sha256:string;size_bytes:number}}[];next_after:string|null};
 type Bindings={
+  disabled:boolean;
   selected:Record<string,Input>;
   change:(next:Record<string,Input>,bytes:number)=>void;
   insert:(alias:string,input:Input)=>void;
@@ -34,14 +35,15 @@ function size(bytes:number) {
   return (bytes/1024**scale).toLocaleString('ru-RU',{maximumFractionDigits:1})+' '+['Б','КиБ','МиБ','ГиБ'][scale];
 }
 
-function Source({kind,icon:Icon,input,title,detail,picker}:{
+function Source({kind,icon:Icon,input,title,detail,picker,download}:{
+  download?:string;
   kind:'output'|'file'|'manual';icon:LucideIcon;input:Input;title:string;detail?:string;picker:Picker;
 }){
   const [name,edit]=useState<string|null>(null);
   const {selected,bytes,change,insert}=picker;
   const alias=inputAlias(selected,input), linked=Object.hasOwn(selected,alias);
   const custom=name?.trim()??'';
-  const unavailable=bytes===undefined || Object.keys(selected).length>=64;
+  const unavailable=picker.disabled || bytes===undefined || Object.keys(selected).length>=64;
   const invalid=!validInputName(custom) || Object.hasOwn(selected,custom);
   function bind(key:string,withCode:boolean){
     if(bytes===undefined)return;
@@ -55,12 +57,14 @@ function Source({kind,icon:Icon,input,title,detail,picker}:{
       <div className="ide-data-caption" title={[input.label,detail].filter(Boolean).join(' · ')}>
         <span>{title}</span>{detail && <small>{detail}</small>}
       </div>
+      {download && <a className="ide-icon" aria-label={'Скачать '+title} title={'Скачать '+title}
+        href={download} download><Download size={15}/></a>}
       <Tool icon={Link2} label="Добавить вход без изменения кода" aria-expanded={name!==null}
         disabled={unavailable} onClick={()=>edit(name===null?(linked?'':alias):null)}/>
       <Tool icon={SquareCode} label="Вставить в скрипт" title={'Вставить в скрипт · '+inputCall(alias,input)}
-        disabled={!linked && unavailable} onClick={()=>bind(alias,true)}/>
+        disabled={picker.disabled||!linked && unavailable} onClick={()=>bind(alias,true)}/>
     </div>
-    {name!==null && <div className="ide-data-alias">
+    {name!==null && !picker.disabled && <div className="ide-data-alias">
       <input aria-label="Имя в Python" placeholder="Имя в Python" autoFocus value={name}
         aria-invalid={invalid && !!name} onFocus={e=>e.currentTarget.select()} onChange={e=>edit(e.target.value)}
         onKeyDown={e=>{
@@ -125,7 +129,7 @@ export default function Inputs({base,project,...bindings}:Bindings & {base:strin
   const picker={...bindings,bytes:pages[0]?.project_input_bytes};
   const {selected,insert,change}=bindings;
   return <section className="ide-data" aria-label="Данные проекта">
-    {Object.entries(selected).map(([name,input])=><div key={name} className="ide-data-link ide-data-row">
+    {Object.entries(selected).map(([name,input])=><div key={name} className="ide-data-link ide-data-row" inert={bindings.disabled}>
       <Link2 size={14}/>
       <div className="ide-data-caption" title={input.label}>
         <code>{inputCall(name,input)}</code><small>{input.label}</small>
@@ -145,7 +149,7 @@ export default function Inputs({base,project,...bindings}:Bindings & {base:strin
     <More query={list} label="Ещё расчёты и правки"/>
     {!!options.length && <div className="ide-data-group">Входные файлы</div>}
     {options.map(({title,filename,reference})=><Source key={reference.sha256} kind="file" icon={File} title={title}
-      detail={size(reference.size_bytes)} picker={picker}
+      detail={size(reference.size_bytes)} download={projectUrl(project)+'/inputs/'+reference.sha256} picker={picker}
       input={{label:title,bytes:reference.size_bytes,source:{filename,sha256:reference.sha256}}}/>)}
     <More query={files} label="Ещё файлы"/>
     {list.isSuccess && files.isSuccess && !runs.length && !manual.length && !options.length &&

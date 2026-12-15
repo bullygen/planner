@@ -5,9 +5,9 @@ import Replace from 'lucide-react/icons/replace';
 import Upload from 'lucide-react/icons/upload';
 import { useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { projectUrl, request } from '../api.ts';
+import { projectUrl, request, uploadInput } from '../api.ts';
 import { useProjectEvents } from './project-events.ts';
-import { fileChoices, inputFilename, readableName } from '../presentation.ts';
+import { fileChoices, inputFilename } from '../presentation.ts';
 
 export type FileRef = { sha256: string; size_bytes: number; role?: string; [key: string]: unknown };
 type Input = { filename: string; reference: FileRef };
@@ -25,7 +25,7 @@ export function useProjectInputs(project: string) {
   return {root, files, choices: files.error ? [] : files.data?.choices ?? []};
 }
 
-export default function ProjectInputs({ project, csrf, onBack }: { project: string; csrf: string; onBack: () => void }) {
+export default function ProjectInputs({ project, onBack }: { project: string; onBack: () => void }) {
   useProjectEvents(project);
   const {root, files, choices} = useProjectInputs(project);
   const chooser = useRef<HTMLInputElement>(null);
@@ -43,14 +43,7 @@ export default function ProjectInputs({ project, csrf, onBack }: { project: stri
     if (!file || !filename.trim() || busy) return;
     setBusy(true); setError('');
     try {
-      const query = new URLSearchParams({ filename, size_bytes: String(file.size) });
-      if (replacing) query.set('replace_sha256', replacing.reference.sha256);
-      const response = await fetch(root + '?' + query, { credentials: 'same-origin',
-        method: 'POST', body: file, headers: { 'X-CSRF-Token': csrf, 'Content-Type': file.type || 'application/octet-stream' } });
-      const value = await response.json();
-      if (!response.ok) throw Error(readableName(value.message ?? value.code, 'Не удалось загрузить файл'));
-      const stored = response.headers.get('X-APS-Input-Name');
-      setSelected({ filename: stored ? decodeURIComponent(stored) : filename, reference: value });
+      setSelected(await uploadInput(project,file,filename,replacing?.reference.sha256));
       setFile(null); setReplacing(undefined);
       await files.refetch();
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }

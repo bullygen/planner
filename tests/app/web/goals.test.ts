@@ -116,7 +116,7 @@ function skyFixture() {
 }
 
 test('world source coordinates resolve by binding, preserve the original and never overwrite a signed catalogue', async ()=>{
-  const { directionChange, sourceDirections }=await import('../../../src/app/web/src/world/sky.ts');
+  const { directionChange, sourceDirections }=await import('../../../src/app/web/src/world/catalogue/sky.ts');
   const {world,items}=skyFixture();
   const next=directionChange(world,items,'sky',180,-30);
   const position=sourceDirections(world,next.models).get('sky');
@@ -130,7 +130,7 @@ test('world source coordinates resolve by binding, preserve the original and nev
 });
 
 test('generated rows respect wrapped RA, seeded equal area, collision-free bindings and the model clock', async ()=>{
-  const { generateSources, sourceDirections }=await import('../../../src/app/web/src/world/sky.ts');
+  const { generateSources, sourceDirections }=await import('../../../src/app/web/src/world/catalogue/sky.ts');
   const {world,items}=skyFixture();
   const spec={seed:0,count:2000,distribution:'solid' as const,prefix:'qso',raLow:350,raHigh:10,decLow:0,decHigh:90};
   const change=generateSources(world,items,'sky',spec);
@@ -177,4 +177,25 @@ test('source precedence keeps a single selected pair and never adds formula goal
   const timed=addSourceRule(world,'sky','constraints',{name:'order',kind:'hard',expression});
   assert.deepEqual(timed.data.constraints[1].expression,expression);
   assert.throws(()=>addSourceRule(world,'sky','constraints',{name:'invalid',kind:'hard',expression:{...expression,before:'again'}}));
+});
+
+test('one source curve follows its observations and can be reopened without replacing other preferences',async()=>{
+  const {curveSource,readCurve,saveCurve}=await import('../../../src/app/web/src/world/catalogue/curve.ts');
+  const {world}=skyFixture();
+  const knots=[[0,.25],[40,1],[100,.5]];
+  const draft=saveCurve(world,'sky',knots);
+  const reopened=JSON.parse(JSON.stringify(draft));
+  assert.deepEqual(readCurve(reopened,'sky')?.points,knots);
+  assert.equal(readCurve(reopened,'unrelated'),undefined);
+  assert.deepEqual(draft.data.constraints[1].expression.goal_ids,['obs','again']);
+  const edited=saveCurve(reopened,'sky',[[1,.3],[90,.7]]);
+  assert.equal(edited.data.constraints.length,2);
+  assert.equal(edited.data.constraints[1].name,draft.data.constraints[1].name);
+  assert.deepEqual(edited.data.constraints[0],world.data.constraints[0]);
+  assert.deepEqual(readCurve(reopened,'sky')?.points,knots);
+  assert.equal(edited.data.constraints[1].expression.source,curveSource([[1,.3],[90,.7]]));
+  edited.data.constraints[1].expression.source='1 / (1 + start)';
+  assert.equal(readCurve(edited,'sky'),undefined);
+  for(const invalid of [[[0,.5]],[[0,0],[4,1]],[[2,.1],[2,1]],[[4,1],[3,.1]],[[0,1],[101,.5]],[[0,1],[5,NaN]],[[0,1.01],[1,.2]]])
+    assert.throws(()=>saveCurve(world,'sky',invalid));
 });
