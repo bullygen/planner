@@ -81,3 +81,29 @@ def test_antenna_report_distinguishes_empty_scans_from_missing_action_selection(
     checked = check_schedule(plan)
     with pytest.raises(PlannerError, match=r'^[0-9]{4}_EXAMPLE_SCAN_SELECTION: .*action_kinds'):
         lesson['SummarizePlannedScans'](None).execute(checked, {})
+
+
+def test_lesson_programs_keep_physical_inputs_local_and_independent():
+    from runpy import run_path
+    from planner.errors import PlannerError
+    from planner.presets.antenna import build_antenna_input
+    from planner.presets.spacecraft import build_spacecraft_input, pointing_program
+
+    antenna = run_path('tutorials/antenna/08_antenna_visits.py')['build_antenna_input']
+    spacecraft = run_path('tutorials/spacecraft/02_spacecraft_scan_and_slew.py')['build_spacecraft_input']
+    network = antenna(seed=21, scan_count=11)
+    assert network.to_dict() == build_antenna_input(seed=21, scan_count=11).to_dict()
+    stations = network.scenario.config['stations']
+    stations[0]['initial_state']['az_deg'] = 2.
+    assert stations[1]['initial_state']['az_deg'] == 180.
+    short = spacecraft(exposure_s=3.)
+    assert short.to_dict() == build_spacecraft_input(exposure_s=3.).to_dict()
+    config = short.scenario.config
+    initial = config['soap_payload']['spacecraft']['quaternion'].copy()
+    rolled = pointing_program(seed=42, exposure_s=3., scan_count=2, config=config, max_angle_deg=79.95,
+                              roll_axis_body=[0., 0., 1.], roll_rad=0.25, pointing_tolerance_rad=0.0001,
+                              time_quantum_s=1.)
+    assert rolled.scenario.config['soap_payload']['spacecraft']['quaternion'] != initial
+    assert config['soap_payload']['spacecraft']['quaternion'] == initial
+    with pytest.raises(PlannerError, match='DEMO_CONFIG_INVALID'):
+        spacecraft(exposure_s=1.99)

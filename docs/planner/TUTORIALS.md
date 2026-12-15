@@ -2,6 +2,8 @@
 
 Каждый туториал запускается отдельно. Девять полных программ используют предметные операции planner и общие учебные настройки приборов. Укажите пути к научным таблицам. В примерах с флагом `--run` этот флаг включает расчёт.
 
+Параметры учебной сети меняйте в `build_antenna_input`. Функция `planner.presets.antenna.network_scan_program` переводит долготу, широту и высоту в геоцентрические координаты станций и задаёт поочерёдные сканы целей. Для космического телескопа задайте начальное состояние и геометрию в `soap_configuration`, баланс питания в `resource_inputs`, время и приёмники в `build_spacecraft_input`. Функция `planner.presets.spacecraft.pointing_program` вычисляет общее направление и разворачивает аппарат на источник в модели этого опыта.
+
 [Девять наблюдательных программ](experiment/scenarios/README.md), [Python API](architecture/API.md), [Подключение моделей L1–L5](architecture/EXTENSIONS.md), [Единицы величин](physics/README.md).
 
 <!-- tutorials: generated:start -->

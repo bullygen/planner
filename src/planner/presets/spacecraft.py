@@ -35,26 +35,17 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
                 "count": 3,
                 "parameters": [
                     {
-                        "position": [-1.025, 0.0, 0.0],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 6.4,
+                        "position": position_m,
+                        "normal": normal,
+                        "area": area_m2,
                         "reflectivity": 0.8656,
                         "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 1.265],
-                        "normal": [0.0, 0.0, 1.0],
-                        "area": 5.2,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 2.931],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 21.7,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
+                    }
+                    for position_m, normal, area_m2 in [
+                        ([-1.025, 0.0, 0.0], [-1.0, 0.0, 0.0], 6.4),
+                        ([0.0, 0.0, 1.265], [0.0, 0.0, 1.0], 5.2),
+                        ([0.0, 0.0, 2.931], [-1.0, 0.0, 0.0], 21.7),
+                    ]
                 ],
             },
             # Две панели: rai задаёт ось поворота SOAP (0=X, 1=Y, 2=Z; -1=неподвижна).
@@ -156,11 +147,12 @@ def example_direction(epoch_utc, position_km, *, max_angle_deg):
     return direction
 
 
-def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
-    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
+def pointing_program(*, seed, exposure_s, scan_count, max_angle_deg, roll_axis_body, roll_rad,
+                     pointing_tolerance_rad, time_quantum_s, config):
+    """Построить наблюдения одного синтетического источника для заданной модели аппарата.
 
-    Цели этого короткого опыта используют одно выбранное направление.
-    Параметры аппарата, источника и длительности заданы ниже явно.
+    Направление вычисляется по начальному состоянию. Кватернион наведения
+    заменяет начальную ориентацию только в модели этого опыта.
     """
     import math
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
@@ -171,32 +163,15 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
 
     if scan_count < 1 or exposure_s < 2:
         raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
-    payload = soap_configuration()
+    payload = config["soap_payload"]
     epoch = payload["simulation"]["start_time"] + "Z"
-    direction = example_direction(
-        epoch,
-        payload["spacecraft"]["state_vector"][:3],
-        max_angle_deg=79.95,
-    )
-    quaternion = attitude_for_target(direction, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0)
-    payload["spacecraft"]["quaternion"] = quaternion
-    payload["simulation"]["step"] = 0.5
-    payload["simulation"]["output_step"] = 1.0
-    horizon = float(scan_count * (exposure_s + 2) + 2)
-    payload["simulation"]["interval"] = horizon
-
+    direction = example_direction(epoch, payload["spacecraft"]["state_vector"][:3], max_angle_deg=max_angle_deg)
+    quaternion = attitude_for_target(direction, config["orientation"]["telescope_axis_body"], roll_axis_body, roll_rad)
     config = {
-        "description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
-        # Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
-        # RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
-        "receiver_bands": {
-            name: {"rf_range_ghz": list(limits), "max_bandwidth_hz": 4e9}
-            for name, limits in [
-                ("GP2", (33.0, 50.0)),
-                ("GP3", (84.0, 116.0)),
-                ("GP4", (211.0, 275.0)),
-                ("GP5", (300.0, 373.0)),
-            ]
+        **config,
+        "soap_payload": {
+            **payload,
+            "spacecraft": {**payload["spacecraft"], "quaternion": quaternion},
         },
         "sources": [
             {
@@ -208,27 +183,6 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 "provenance": {"synthetic": True},
             }
         ],
-        "soap_payload": payload,
-        "soap_timeout_s": 120.0,
-        "wheel_momentum_limits_nms": [6280.0 * 0.02388] * 4,
-        "resources": resource_inputs(horizon),
-        "eop": {"xp_rad": 0.0, "yp_rad": 0.0, "dut1_s": 0.0},
-        "orientation": {
-            "frame": "geometric_ICRF",
-            "ephemeris": "astropy_builtin",
-            "telescope_axis_body": [1.0, 0.0, 0.0],
-            "max_anti_body_angle_deg": {"Sun": 80.0, "Earth": 80.0, "Moon": 80.0},
-            "shield_face_constraints": [],
-            "safety_buffer_deg": 0.05,
-            "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
-        },
-        "transition": {
-            "angular_rate_tolerance_rad_s": 1e-05,
-            "max_native_evaluations": 100,
-            "routine_parameters": {"additional_power_w": 0.0},
-        },
-        "gds": {"iterations": 30, "restarts": 1, "repair_steps": 20},
-        "constraints": [],
         "planning_metrics": {"action_kinds": ["point"]},
         "objectives": [
             {
@@ -254,8 +208,8 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         name="spacecraft-demo",
         scenario="spacecraft",
         epoch_utc=epoch,
-        horizon_s=horizon,
-        time_quantum_s=1.0,
+        horizon_s=payload["simulation"]["interval"],
+        time_quantum_s=time_quantum_s,
         seed=seed,
         config=config,
         sandbox=True,
@@ -273,7 +227,7 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
                 parameters={
                     "soap": {"kind": "stop"},
                     "target_quaternion_wxyz": quaternion,
-                    "pointing_tolerance_rad": 0.0001,
+                    "pointing_tolerance_rad": pointing_tolerance_rad,
                     "produces_observations": True,
                     "scientific_value": 1.0,
                     "urgency": 0.0,
@@ -282,6 +236,56 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
             )
         )
     return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
+
+
+def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
+    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
+
+    Цели этого короткого опыта используют одно выбранное направление.
+    Параметры аппарата, источника и длительности заданы ниже явно.
+    """
+    horizon = float(scan_count * (exposure_s + 2) + 2)
+    config = {
+        "description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
+        # Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
+        # RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
+        "receiver_bands": {
+            name: {"rf_range_ghz": list(limits), "max_bandwidth_hz": 4e9}
+            for name, limits in [
+                ("GP2", (33.0, 50.0)),
+                ("GP3", (84.0, 116.0)),
+                ("GP4", (211.0, 275.0)),
+                ("GP5", (300.0, 373.0)),
+            ]
+        },
+        "soap_payload": soap_configuration(interval_s=horizon, step_s=0.5, output_step_s=1.0),
+        "soap_timeout_s": 120.0,
+        "wheel_momentum_limits_nms": [6280.0 * 0.02388] * 4,
+        "resources": resource_inputs(horizon),
+        "eop": {"xp_rad": 0.0, "yp_rad": 0.0, "dut1_s": 0.0},
+        "orientation": {
+            "frame": "geometric_ICRF",
+            "ephemeris": "astropy_builtin",
+            "telescope_axis_body": [1.0, 0.0, 0.0],
+            "max_anti_body_angle_deg": {"Sun": 80.0, "Earth": 80.0, "Moon": 80.0},
+            "shield_face_constraints": [],
+            "safety_buffer_deg": 0.05,
+            "provenance": {"synthetic": True, "shield_geometry_confirmed": False},
+        },
+        "transition": {
+            "angular_rate_tolerance_rad_s": 1e-05,
+            "max_native_evaluations": 100,
+            "routine_parameters": {"additional_power_w": 0.0},
+        },
+        "gds": {"iterations": 30, "restarts": 1, "repair_steps": 20},
+        "constraints": [],
+    }
+    # Одна точка ICRF, нулевой крен. Максимизируем время и минимальный запас заряда.
+    return pointing_program(
+        seed=seed, exposure_s=exposure_s, scan_count=scan_count, config=config,
+        max_angle_deg=79.95, roll_axis_body=[0.0, 0.0, 1.0], roll_rad=0.0,
+        pointing_tolerance_rad=0.0001, time_quantum_s=1.0,
+    )
 
 
 # Параметры питания, накопителей, тепловой модели и топлива:

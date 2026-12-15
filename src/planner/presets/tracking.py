@@ -375,8 +375,8 @@ def recording_cycles(definition, *, rounds, first_deadline_s, cycle_s=20.):
     definition["transfers"].append({**deepcopy(first_contact), "id":"deliver-second",
         "connection_id":"second-link", "instrument_ids":["second-receiver"]})
     # Каждый новый контакт доставляет запись именно своего цикла.
-    observations = deepcopy(definition["observations"])
-    transfers = deepcopy(definition["transfers"])
+    observations = tuple(definition["observations"])
+    transfers = tuple(definition["transfers"])
     for number in range(1, rounds):
         shift = cycle_s * number
         suffix = "-" + str(number + 1)

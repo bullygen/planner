@@ -19,7 +19,7 @@ remote = ["httpx==0.28.1"]
 models = [
   "scipy==1.16.2", "matplotlib==3.10.6", "pymoo==0.6.1.5",
   "astropy==7.1.1", "scikit-image==0.25.2", "psutil==7.1.0",
-  "astropy-healpix==2.0.1", "asc-gds==0.3.0", "asc-soap-adapter==0.2.6",
+  "astropy-healpix==2.0.1", "asc-gds==0.3.0", "asc-soap-adapter==0.2.7",
 ]
 test = ["pytest==8.4.2", "httpx==0.28.1", "hypothesis>=6.100", "ruff>=0.12"]
 training = ["torch==2.8.0"]

@@ -48,26 +48,17 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
                 "count": 3,
                 "parameters": [
                     {
-                        "position": [-1.025, 0.0, 0.0],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 6.4,
+                        "position": position_m,
+                        "normal": normal,
+                        "area": area_m2,
                         "reflectivity": 0.8656,
                         "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 1.265],
-                        "normal": [0.0, 0.0, 1.0],
-                        "area": 5.2,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 2.931],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 21.7,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
+                    }
+                    for position_m, normal, area_m2 in [
+                        ([-1.025, 0.0, 0.0], [-1.0, 0.0, 0.0], 6.4),
+                        ([0.0, 0.0, 1.265], [0.0, 0.0, 1.0], 5.2),
+                        ([0.0, 0.0, 2.931], [-1.0, 0.0, 0.0], 21.7),
+                    ]
                 ],
             },
             # Две панели: rai задаёт ось поворота SOAP (0=X, 1=Y, 2=Z; -1=неподвижна).

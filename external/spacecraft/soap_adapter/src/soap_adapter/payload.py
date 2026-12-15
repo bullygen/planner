@@ -166,7 +166,8 @@ def _validate_group_count(
 
 
 def _validate_attitude_modes(
-    payload: Mapping[str, Any], issues: list[SimulationIssue]
+    payload: Mapping[str, Any], issues: list[SimulationIssue],
+    simulation_start: datetime | None, duration_s: float | None,
 ) -> None:
     modes = payload.get("attitude_modes", {})
     if not isinstance(modes, Mapping):
@@ -178,23 +179,9 @@ def _validate_attitude_modes(
         "slew_motion": "163",
         "stop_motion": "164",
     }
-    simulation_start: datetime | None = None
-    simulation_stop: datetime | None = None
-    try:
-        simulation = payload.get("simulation", {})
-        if isinstance(simulation, Mapping):
-            simulation_start = parse_time(
-                simulation.get("start_time"), "simulation.start_time"
-            )
-            simulation_stop = simulation_start + timedelta(
-                seconds=_number(
-                    simulation.get("interval"),
-                    "simulation.interval",
-                    nonnegative=True,
-                )
-            )
-    except (TypeError, ValueError):
-        pass
+    simulation_stop = None
+    if simulation_start is not None and duration_s is not None:
+        simulation_stop = simulation_start + timedelta(seconds=duration_s)
     intervals: list[tuple[datetime, datetime, str, int]] = []
     for mode, group in modes.items():
         if mode not in code_by_mode:
@@ -236,9 +223,10 @@ def _validate_attitude_modes(
                 )
             intervals.append((start, stop, mode, index))
 
-    intervals.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+    intervals.sort()
     for left_index, left in enumerate(intervals):
-        for right in intervals[left_index + 1 :]:
+        for index in range(left_index + 1, len(intervals)):
+            right = intervals[index]
             if right[0] > left[1]:
                 break
             overlap = right[0] < left[1] and left[0] < right[1]
@@ -264,6 +252,7 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
     _validate_finite_tree(payload, issues)
     simulation = payload.get("simulation")
     spacecraft = payload.get("spacecraft")
+    start = duration = None
     if not isinstance(simulation, Mapping):
         issues.append(_issue("0643_LOCAL_SIMULATION", "simulation block is required"))
     else:
@@ -272,37 +261,25 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
         for field, code in (("interval", "1110_interval"), ("step", "1150_step"), ("start_time", "1140_start_time")):
             if field not in simulation:
                 issues.append(_issue(code, f"simulation.{field} is required"))
-        try:
-            if "interval" in simulation:
-                _number(simulation["interval"], "simulation.interval", nonnegative=True)
-        except (TypeError, ValueError) as exc:
-            issues.append(_issue("1111_interval", str(exc)))
-        try:
-            if "step" in simulation:
-                _number(simulation["step"], "simulation.step", positive=True)
-        except (TypeError, ValueError) as exc:
-            issues.append(_issue("1151_step", str(exc)))
-        try:
-            if "output_step" in simulation:
-                _number(simulation["output_step"], "simulation.output_step", positive=True)
-        except (TypeError, ValueError) as exc:
-            issues.append(_issue("1131_output_step", str(exc)))
-        try:
-            if "start_time" in simulation:
-                parse_time(simulation["start_time"], "simulation.start_time")
-        except ValueError as exc:
-            issues.append(_issue("1141_start_time", str(exc)))
-        if "start_time" in simulation and "interval" in simulation:
+        for field, code in (("interval", "1111_interval"), ("step", "1151_step"), ("output_step", "1131_output_step")):
+            if field not in simulation:
+                continue
+            try:
+                if field == "interval":
+                    duration = _number(simulation[field], "simulation.interval", nonnegative=True)
+                else:
+                    _number(simulation[field], f"simulation.{field}", positive=True)
+            except (TypeError, ValueError) as exc:
+                issues.append(_issue(code, str(exc)))
+        if "start_time" in simulation:
             try:
                 start = parse_time(simulation["start_time"], "simulation.start_time")
-                duration = _number(simulation["interval"], "simulation.interval", nonnegative=True)
-            except (TypeError, ValueError):
-                pass  # Отдельные ошибки этих полей уже сохранены выше.
-            else:
-                if not _uniform_utc_interval(start, duration):
-                    issues.append(_issue("0645_LOCAL_TIME_SCALE_UNSUPPORTED",
-                        "Интервал SOAP пересекает добавочную секунду UTC",
-                        "Текущие payload/output часы SOAP не поддерживают leap second; run не запускается."))
+            except ValueError as exc:
+                issues.append(_issue("1141_start_time", str(exc)))
+        if start is not None and duration is not None and not _uniform_utc_interval(start, duration):
+            issues.append(_issue("0645_LOCAL_TIME_SCALE_UNSUPPORTED",
+                "Интервал SOAP пересекает добавочную секунду UTC",
+                "Текущие payload/output часы SOAP не поддерживают leap second; run не запускается."))
 
     if not isinstance(spacecraft, Mapping):
         issues.append(_issue("0644_LOCAL_SPACECRAFT", "spacecraft block is required"))
@@ -416,7 +393,7 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
             if field in forces and not isinstance(forces[field], bool):
                 issues.append(_issue(code, f"forces.{field} must be boolean"))
 
-    _validate_attitude_modes(payload, issues)
+    _validate_attitude_modes(payload, issues, start, duration)
     filenames = payload.get("filenames", {})
     if not isinstance(filenames, Mapping):
         issues.append(_issue("0638_LOCAL_FILENAMES", "filenames must be an object"))

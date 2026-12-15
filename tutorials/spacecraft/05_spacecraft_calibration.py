@@ -19,6 +19,7 @@ from planner.domain.plans import freeze_selection, insert_block, require_checked
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
+from planner.presets.spacecraft import pointing_program
 
 
 def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
@@ -56,26 +57,17 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
                 "count": 3,
                 "parameters": [
                     {
-                        "position": [-1.025, 0.0, 0.0],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 6.4,
+                        "position": position_m,
+                        "normal": normal,
+                        "area": area_m2,
                         "reflectivity": 0.8656,
                         "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 1.265],
-                        "normal": [0.0, 0.0, 1.0],
-                        "area": 5.2,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
-                    {
-                        "position": [0.0, 0.0, 2.931],
-                        "normal": [-1.0, 0.0, 0.0],
-                        "area": 21.7,
-                        "reflectivity": 0.8656,
-                        "specularity": 0.134,
-                    },
+                    }
+                    for position_m, normal, area_m2 in [
+                        ([-1.025, 0.0, 0.0], [-1.0, 0.0, 0.0], 6.4),
+                        ([0.0, 0.0, 1.265], [0.0, 0.0, 1.0], 5.2),
+                        ([0.0, 0.0, 2.931], [-1.0, 0.0, 0.0], 21.7),
+                    ]
                 ],
             },
             # Две панели: rai задаёт ось поворота SOAP (0=X, 1=Y, 2=Z; -1=неподвижна).
@@ -143,51 +135,26 @@ def soap_configuration(*, interval_s=5.0, step_s=1.0, output_step_s=1.0):
 
 
 def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
-    """При exposure_s < 1200 пример проверяет только связь с SOAP.
+    """Рабочий SOAP sandbox; exposure<1200 — только короткая интеграционная проверка.
 
     Цели этого короткого опыта используют одно выбранное направление.
     Параметры аппарата, источника и длительности заданы ниже явно.
     """
-    import math
-    from planner.presets.spacecraft import example_direction
-    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    from planner.domain import Goals, ObservationGoal
-    from planner.errors import PlannerError
-    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
-    from planner.physics.spacecraft.orientation import attitude_for_target
-
-    if scan_count < 1 or exposure_s < 2:
-        raise PlannerError("DEMO_CONFIG_INVALID", "Нужны хотя бы одна цель и экспозиция ≥2 s")
-    payload = soap_configuration()
-    epoch = payload["simulation"]["start_time"] + "Z"
-    direction = example_direction(
-        epoch,
-        payload["spacecraft"]["state_vector"][:3],
-        max_angle_deg=79.95,
-    )
-    quaternion = attitude_for_target(direction, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 0.0)
-    payload["spacecraft"]["quaternion"] = quaternion
-    payload["simulation"]["step"] = 0.5
-    payload["simulation"]["output_step"] = 1.0
     horizon = float(scan_count * (exposure_s + 2) + 2)
-    payload["simulation"]["interval"] = horizon
-
     config = {
         "description": "SOAP integration sandbox; не flight acceptance и не годовая программа",
         # Имена радиоканалов и их RF/IF границы заданы в этом опыте явно.
         # RF в GHz; максимальная мгновенная полоса в Hz, не частота отсчётов.
-        "receiver_bands": {name: {'rf_range_ghz': list(limits), 'max_bandwidth_hz': 4e9} for name, limits in [('GP2', (33., 50.)), ('GP3', (84., 116.)), ('GP4', (211., 275.)), ('GP5', (300., 373.))]},
-        "sources": [
-            {
-                "source_id": "synthetic-point",
-                "ra_rad": math.atan2(direction[1], direction[0]) % (2 * math.pi),
-                "dec_rad": math.asin(direction[2]),
-                "frame": "ICRF",
-                "enabled": True,
-                "provenance": {"synthetic": True},
-            }
-        ],
-        "soap_payload": payload,
+        "receiver_bands": {
+            name: {"rf_range_ghz": list(limits), "max_bandwidth_hz": 4e9}
+            for name, limits in [
+                ("GP2", (33.0, 50.0)),
+                ("GP3", (84.0, 116.0)),
+                ("GP4", (211.0, 275.0)),
+                ("GP5", (300.0, 373.0)),
+            ]
+        },
+        "soap_payload": soap_configuration(interval_s=horizon, step_s=0.5, output_step_s=1.0),
         "soap_timeout_s": 120.0,
         "wheel_momentum_limits_nms": [6280.0 * 0.02388] * 4,
         "resources": resource_inputs(horizon),
@@ -208,59 +175,13 @@ def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
         },
         "gds": {"iterations": 30, "restarts": 1, "repair_steps": 20},
         "constraints": [],
-        "planning_metrics": {"action_kinds": ["point"]},
-        "objectives": [
-            {
-                "name": "scheduled_time",
-                "source": "planning",
-                "metric": "scheduled_time_s",
-                "direction": "max",
-                "unit": "s",
-            },
-            {
-                "name": "battery_margin",
-                "source": "telemetry",
-                "metric": "battery_reserve_margin_ah",
-                "reduction": "min",
-                "direction": "max",
-                "unit": "Ah",
-            },
-        ],
     }
-    scenario = ScenarioSnapshot(
-        frame="ICRF",
-        goal_reference_fields=goal_reference_fields("spacecraft"),
-        name="spacecraft-demo",
-        scenario="spacecraft",
-        epoch_utc=epoch,
-        horizon_s=horizon,
-        time_quantum_s=1.0,
-        seed=seed,
-        config=config,
-        sandbox=True,
-        profile=EngineProfile(name="spacecraft", twin="soap"),
+    # Одна точка ICRF, нулевой крен. Максимизируем время и минимальный запас заряда.
+    return pointing_program(
+        seed=seed, exposure_s=exposure_s, scan_count=scan_count, config=config,
+        max_angle_deg=79.95, roll_axis_body=[0.0, 0.0, 1.0], roll_rad=0.0,
+        pointing_tolerance_rad=0.0001, time_quantum_s=1.0,
     )
-    goals = Goals(name="spacecraft-demo-goals")
-    for index in range(scan_count):
-        goals.add(
-            ObservationGoal(
-                name=f"point-{index}",
-                target_id="synthetic-point",
-                kind="point",
-                duration_s=float(exposure_s),
-                resources=["spacecraft"],
-                parameters={
-                    "soap": {"kind": "stop"},
-                    "target_quaternion_wxyz": quaternion,
-                    "pointing_tolerance_rad": 0.0001,
-                    "produces_observations": True,
-                    "scientific_value": 1.0,
-                    "urgency": 0.0,
-                    "partial_science_allowed": False,
-                },
-            )
-        )
-    return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
 
 
 # Параметры питания, накопителей, тепловой модели и топлива:
