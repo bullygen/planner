@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="738" viewBox="0 0 1080 738" role="img" aria-labelledby="title description" lang="ru">
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="816" viewBox="0 0 1080 816" role="img" aria-labelledby="title description" lang="ru">
   <title id="title">Уровни планирования и моделирования наблюдений</title>
-  <desc id="description">L1 определяет параметры для L2. Расписание L2 передаётся L3, а выполненные наблюдения передаются L4. Результаты L2, L3 и L4 поступают в архив справа. По ним на L5 обучаются модели для L1 и L2. Нарушения из L3 учитываются на L2, а погрешности из L4 учитываются на L1.</desc>
+  <desc id="description">Для каждой особи популяции L1 передаёт на L2 значения переменных решения. При составлении расписания L2 запрашивает у цифровой модели L3 оценку длительности отдельного действия. После проверки расписание исполняется на цифровой модели, а на L4 генерируется и обрабатывается синтетическая научная информация. Результаты L2, L3 и L4 поступают в архив справа. На L5 по архивным данным обучаются модели для отбора вариантов на L1 и планирования на L2. Нарушения из L3 учитываются на L2, а погрешности из L4 учитываются на L1.</desc>
   <defs>
     <marker id="forward" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#415e7a"/>
@@ -8,11 +8,15 @@
     <marker id="feedback" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#18756d"/>
     </marker>
+    <marker id="estimate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#ad5918"/>
+    </marker>
     <style>
       text { font-family: Arial, "Liberation Sans", sans-serif; fill: #18324c; font-size: 17px }
       .line { fill: none; stroke-width: 2; stroke-linejoin: round }
       .direct { stroke: #415e7a; marker-end: url(#forward) }
       .return { stroke: #18756d; stroke-dasharray: 7 5; marker-end: url(#feedback) }
+      .estimate { stroke: #ad5918; marker-end: url(#estimate) }
       .return-label text { fill: #135f5b }
       .level rect { stroke-width: 1.6 }
       .level text { font-size: 19px; font-weight: 600 }
@@ -21,39 +25,51 @@
       .search { fill: #e6f5f2; stroke: #328578 }
     </style>
   </defs>
-  <rect width="1080" height="738" rx="14" fill="#fff"/>
+  <rect width="1080" height="816" rx="14" fill="#fff"/>
 
   <!-- Direct flow. -->
   <g class="line direct">
     <path d="M460 105 V176"/>
-    <path d="M460 256 V327"/>
-    <path d="M460 407 V478"/>
-    <path d="M648 235 H904 Q922 235 922 253 V292"/>
-    <path d="M648 367 H833"/>
-    <path d="M648 518 H864 Q882 518 882 500 V438"/>
-    <path d="M962 437 V632 Q962 650 944 650 H650"/>
+    <path d="M312 256 V387"/>
+    <path d="M460 467 V538"/>
+    <path d="M648 235 H904 Q922 235 922 253 V352"/>
+    <path d="M648 427 H833"/>
+    <path d="M648 578 H864 Q882 578 882 560 V498"/>
+    <path d="M962 497 V710 Q962 728 944 728 H650"/>
+  </g>
+  <!-- One action can be timed while L2 is still constructing the schedule. -->
+  <g id="action-duration">
+    <g class="line estimate">
+      <path d="M511 256 C439 281 442 354 511 386">
+        <title>Запрос L2 к L3. Параметры отдельного действия и начальное состояние</title>
+      </path>
+      <path d="M591 387 C663 362 660 289 591 257">
+        <title>Ответ L3 для L2. Расчётная длительность действия</title>
+      </path>
+    </g>
+    <text x="551" y="306" text-anchor="middle" style="fill:#914511">Быстрый расчёт<tspan x="551" dy="21">длительности</tspan><tspan x="551" dy="21">действия</tspan></text>
   </g>
   <!-- Independent return paths, routed around the data store. -->
   <g class="line return">
-    <path d="M272 367 H142 Q124 367 124 349 V234 Q124 216 142 216 H270"/>
-    <path d="M272 518 H94 Q76 518 76 500 V100 Q76 82 94 82 H270"/>
-    <path d="M272 669 H46 Q28 669 28 651 V66 Q28 48 46 48 H270"/>
-    <path d="M648 688 H1034 Q1052 688 1052 670 V215 Q1052 197 1034 197 H650"/>
+    <path d="M272 427 H142 Q124 427 124 409 V234 Q124 216 142 216 H270"/>
+    <path d="M272 578 H94 Q76 578 76 560 V100 Q76 82 94 82 H270"/>
+    <path d="M272 747 H46 Q28 747 28 729 V66 Q28 48 46 48 H270"/>
+    <path d="M648 766 H1034 Q1052 766 1052 748 V215 Q1052 197 1034 197 H650"/>
   </g>
   <g>
-    <text x="475" y="146">Параметры варианта</text>
-    <text x="475" y="297">Проверенное расписание</text>
-    <text x="475" y="448">Выполненные наблюдения</text>
+    <text x="475" y="136">Значения переменных решения (decision variables)<tspan x="475" dy="21">для каждой особи популяции</tspan></text>
+    <text x="327" y="316">Проверенное<tspan x="327" dy="21">расписание</tspan></text>
+    <text x="475" y="508">Выполненные наблюдения</text>
     <text x="782" y="224" text-anchor="middle">Планы</text>
-    <text x="741" y="333" text-anchor="middle">Состояния<tspan x="741" dy="21">приборов</tspan></text>
-    <text x="760" y="507" text-anchor="middle">Результаты оценивания</text>
-    <text x="804" y="639" text-anchor="middle">Обучающая выборка</text>
+    <text x="741" y="393" text-anchor="middle">Состояния<tspan x="741" dy="21">приборов</tspan></text>
+    <text x="760" y="567" text-anchor="middle">Результаты оценивания</text>
+    <text x="804" y="717" text-anchor="middle">Обучающая выборка</text>
   </g>
   <g class="return-label" text-anchor="middle">
-    <text x="197" y="285">Нарушения<tspan x="197" dy="21">ограничений</tspan></text>
-    <text x="177" y="482">Погрешности<tspan x="177" dy="21">оценок</tspan></text>
-    <text x="151" y="656">Отбор вариантов</text>
-    <text x="850" y="184">Выбор действий</text>
+    <text x="197" y="316">Нарушения<tspan x="197" dy="21">ограничений</tspan></text>
+    <text x="177" y="542">Погрешности<tspan x="177" dy="21">оценок</tspan></text>
+    <text x="151" y="734">Отбор вариантов</text>
+    <text x="850" y="184">Обученная модель планирования</text>
   </g>
 
   <g class="level" id="L1" transform="translate(272 26)">
@@ -68,27 +84,27 @@
     <text class="id" x="40" y="45">L2</text>
     <text x="80" y="46">Составление расписания</text>
   </g>
-  <g class="level" id="L3" transform="translate(272 328)">
+  <g class="level" id="L3" transform="translate(272 388)">
     <rect class="model" width="376" height="78" rx="12"/>
     <rect x="16" y="18" width="48" height="42" rx="8" fill="#325f8b"/>
     <text class="id" x="40" y="45">L3</text>
-    <text x="80" y="46">Моделирование исполнения</text>
+    <text x="80" y="35">Выполнение расписания<tspan x="80" dy="23">на цифровой модели</tspan></text>
   </g>
-  <g class="level" id="L4" transform="translate(272 479)">
-    <rect class="model" width="376" height="78" rx="12"/>
-    <rect x="16" y="18" width="48" height="42" rx="8" fill="#325f8b"/>
-    <text class="id" x="40" y="45">L4</text>
-    <text x="80" y="46">Оценивание параметров</text>
+  <g class="level" id="L4" transform="translate(272 539)">
+    <rect class="model" width="376" height="96" rx="12"/>
+    <rect x="16" y="27" width="48" height="42" rx="8" fill="#325f8b"/>
+    <text class="id" x="40" y="54">L4</text>
+    <text x="80" y="32">Генерация и обработка<tspan x="80" dy="23">синтетической научной</tspan><tspan x="80" dy="23">информации</tspan></text>
   </g>
-  <g class="level" id="L5" transform="translate(272 630)">
+  <g class="level" id="L5" transform="translate(272 708)">
     <rect class="search" width="376" height="78" rx="12"/>
     <rect x="16" y="18" width="48" height="42" rx="8" fill="#18756d"/>
     <text class="id" x="40" y="45">L5</text>
     <text x="80" y="46">Обучение моделей</text>
   </g>
   <g id="archive">
-    <path d="M835 314 A87 20 0 0 1 1009 314 V420 A87 20 0 0 1 835 420Z" fill="#f3f0fa" stroke="#76609c" stroke-width="1.6"/>
-    <ellipse cx="922" cy="314" rx="87" ry="20" fill="#e5dff3" stroke="#76609c" stroke-width="1.6"/>
-    <text x="922" y="370" text-anchor="middle" style="fill:#493765;font-size:19px;font-weight:600">Архив<tspan x="922" dy="23">расчётов</tspan></text>
+    <path d="M835 374 A87 20 0 0 1 1009 374 V480 A87 20 0 0 1 835 480Z" fill="#f3f0fa" stroke="#76609c" stroke-width="1.6"/>
+    <ellipse cx="922" cy="374" rx="87" ry="20" fill="#e5dff3" stroke="#76609c" stroke-width="1.6"/>
+    <text x="922" y="430" text-anchor="middle" style="fill:#493765;font-size:19px;font-weight:600">Архив<tspan x="922" dy="23">расчётов</tspan></text>
   </g>
 </svg>
