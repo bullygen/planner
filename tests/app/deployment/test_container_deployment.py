@@ -279,7 +279,7 @@ def test_update_app_wheel_excludes_files_left_by_previous_setuptools_build(fake_
     (obsolete / 'removed.py').write_text('removed = True')
     (obsolete / 'web_assets/previous.js').write_text('previous UI')
     for path in ('src/app/pyproject.toml', 'src/app/setup.py', 'scripts/app/build_consumer.py', 'scripts/app/build_reference.py',
-                 'scripts/checks/build.py', 'README.md', 'tutorials/README.md',
+                 'scripts/checks/build.py', 'README.md', 'LICENSE', 'src/app/LICENSE', 'tutorials/README.md',
                  'external/learning/decision_transformer/aps_decision_transformer.py',
                  'external/learning/decision_transformer/pyproject.toml',
                  'external/learning/decision_transformer/requirements-extra.lock'):
@@ -299,6 +299,8 @@ def test_update_app_wheel_excludes_files_left_by_previous_setuptools_build(fake_
     wheel, = (state / 'active/wheels').glob('aps_app-*.whl')
     with zipfile.ZipFile(wheel) as archive:
         assert archive.read('aps_app/web_assets/index.html') == b'current UI'
+        license_file, = (name for name in archive.namelist() if name.endswith('.dist-info/licenses/LICENSE'))
+        assert archive.read(license_file) == (checkout / 'LICENSE').read_bytes()
         assert 'aps_app/removed.py' not in archive.namelist()
         assert 'aps_app/web_assets/previous.js' not in archive.namelist()
 

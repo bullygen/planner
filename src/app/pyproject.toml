@@ -7,6 +7,8 @@ name = "aps-app"
 version = "0.1.1"
 description = "APS project services, queue and user interfaces"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "asc-mission-planner==0.1.1", "fastapi==0.118.0", "uvicorn==0.37.0",
   "argon2-cffi==25.1.0", "psutil==7.1.0", "matplotlib==3.10.6",

@@ -7,6 +7,8 @@ name = "asc-mission-planner"
 version = "0.1.1"
 description = "Модульное планирование научных космических экспериментов"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "msb_arch==3.3.0", "numpy==2.3.3",
   "jsonschema==4.25.1",

@@ -19,6 +19,7 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
               if 'agents' not in page.parts and 'personal' not in page.parts and '/sources/project/' not in page.as_posix()
               and '/sources/articles/' not in page.as_posix()}
     assert public == {name for name in book.entries if name.startswith('docs/')}
+    assert book.read('README.md')['links']['LICENSE']['kind'] == 'reference'
     assert set(book.entries) == {path.relative_to(ROOT).as_posix() for path in source_files()}
     expected = {path.as_posix() for path in Path('tutorials').rglob('*.py')}
     actual = {row['id'] for row in book.index(book='tutorials', limit=200)['entries'] if row['kind'] == 'tutorial'}

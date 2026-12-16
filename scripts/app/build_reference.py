@@ -17,7 +17,7 @@ LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 
 def source_files():
-    paths = [ROOT / 'README.md', ROOT / 'tutorials/README.md']
+    paths = [ROOT / 'README.md', ROOT / 'LICENSE', ROOT / 'tutorials/README.md']
     docs = ROOT / 'docs'
     if (ROOT / '.git').exists():
         tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', 'docs/*.md'], cwd=ROOT)
@@ -89,7 +89,7 @@ def build():
         raise RuntimeError('Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
     manifest = {'format_id': 'aps-reference-book-1.0',
         'source_commit': commit,
-        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'docs', ':(exclude)docs/agents',
+        'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'LICENSE', 'docs', ':(exclude)docs/agents',
             'tutorials','external/learning/decision_transformer'], cwd=ROOT)) if checkout else None,
         'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
         'tutorial_execution': 'not_run_by_packaging'}

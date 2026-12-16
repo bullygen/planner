@@ -32,7 +32,7 @@ def main():
             raise SystemExit('Use a fresh output for a new app build')
         with tempfile.TemporaryDirectory(prefix='app-build-', dir=work) as staging:
             staging = Path(staging)
-            for name in ('pyproject.toml', 'setup.py'):
+            for name in ('pyproject.toml', 'setup.py', 'LICENSE'):
                 shutil.copy2(ROOT / 'src/app' / name, staging / name)
             shutil.copytree(ROOT / 'src/app/backend', staging / 'backend',
                 ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
