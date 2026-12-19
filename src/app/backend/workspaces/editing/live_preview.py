@@ -182,7 +182,7 @@ class LivePreviews:
                 type(body.get('clear', False)) is not bool or set(body) - {*CONTEXT, 'side','client_id','seq',key,'clear'}):
             raise PlannerError('INPUT_INVALID', 'Проверьте номер и поля изменения')
         changes = body.get(key, {})
-        if not isinstance(changes, dict) or (side == 'board' and set(changes) - {'graph','bindings','worlds'}):
+        if not isinstance(changes, dict) or (side == 'board' and set(changes) - {'graph','bindings','worlds','inputs'}):
             raise PlannerError('INPUT_INVALID', 'Проверьте поля предпросмотра')
         with self.service.database.transaction() as connection:
             row, epoch = self.context(connection, project, actor, workspace, body, write=True)

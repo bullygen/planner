@@ -19,7 +19,30 @@ from planner.domain import (
     TrainingInstances,
     TrainingRun,
 )
+from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor, object_schema
+
+
+def _validate_training(subject, attributes, context):
+    """Check the selected external L5 before enqueue, without starting training or opening weights."""
+    if not isinstance(subject, ExperimentIntent):
+        return
+    from planner.plugins.training.core.external import selected_trainer
+    from planner.runtime.engines.function_context import _parameters, module_settings
+
+    if context is None:
+        raise PlannerError('OPERATION_CONTEXT_REQUIRED', 'Для проверки вычислителей нужен реестр')
+    module = attributes.get('module')
+    if not module and not isinstance(subject.scenario.config.get('training_module', ''), str):
+        raise PlannerError('MODULE_INVALID', 'Укажите имя обучающего модуля')
+    engine = selected_trainer(context, subject, module)
+    if subject.scenario.scenario not in engine.spec.scenarios:
+        raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модуль не поддерживает эту задачу',
+                           kind='training', plugin_id=engine.spec.plugin_id, scenario=subject.scenario.scenario)
+    schema = engine.spec.capabilities.get('parameters_schema')
+    if schema is not None:
+        settings = module_settings(subject.scenario, engine.spec.plugin_id, attributes.get('parameters') or {})
+        _parameters(schema, settings)
 
 
 def operation_contracts(*, provider_id='asc-mission-planner', provider_version=__version__):
@@ -51,6 +74,7 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
         declare('train', (ExperimentIntent, DatasetManifest), TrainingRun,
                 {'module': {'type': ['string', 'null']}, 'parameters': {'type': ['object', 'null']}, 'resume': boolean,
                  'training_data': reference, 'initial_model': reference},
+                request_validator=_validate_training,
                 parameter_variants={'DatasetManifest': object_schema({'configuration': mapping}, required=('configuration',))}),
         declare('register_model', TrainingRun, ModelRegistryEntry,
                 {'benchmark': reference, 'benchmarks': array}),

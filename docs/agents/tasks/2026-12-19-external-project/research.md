@@ -1,0 +1,5 @@
+# Фактические границы проекта
+
+Опорные примеры указаны в docs/planner/L1_optimizer/external.md, L2_scheduler/external.md, L3_simulator/external.md, L4_science/external.md и L5_training/external.md. Внешний пакет регистрирует application_plugin в окружении каждого исполнителя. Module.use изменяет профиль (outer, scheduler, twin, observation или science), для L5 записывает training_module, параметры сохраняет в module_parameters. Это часть ExperimentIntent. Установка расширения не должна происходить при чтении присланного пользователем проекта.
+
+В world_source.read_world_source нет разбора scheduler_module.use(intent, ...), а несколько уровней имеют разные требования к типу модели. Граф сборки с прямыми ExperimentIntent без системного мира выводит MissionProject.from_dict в main.py. Проекция сервера восстанавливает входы на пустой ветви только для physical_worlds. Обычный учебный L3 для механизма не является космическим аппаратом и требует своей постановки. Для внешнего L5 установлены ограничения при подготовке системного мира. Проверить каждую границу от скомпилированной модели до метода и обратно и повторить с реальными поставщиками.

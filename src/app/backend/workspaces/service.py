@@ -477,7 +477,7 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     @staticmethod
     def _physical_updates(parsed, snapshot, description):
-        if all(item.name == 'metadata' for item in snapshot.get_items()):
+        if description.get('physical_worlds') and all(item.name == 'metadata' for item in snapshot.get_items()):
             from aps_app.projects.inputs.scenarios import installed_files
             objects, choices = physical_sources.source_inputs(parsed)
             return parsed, objects, installed_files(choices)
@@ -492,7 +492,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             snapshot = self.projects._snapshot(project, revision)
             parsed = self.projection(row)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
-                if hasattr(parsed, 'manifest') and parsed.manifest.get('physical_worlds'):
+                if hasattr(parsed, 'manifest'):
                     parsed, inputs, _ = self._physical_updates(parsed, snapshot, parsed.manifest)
                     physical_sources.configure_inputs(planner, inputs)
                 effective_bindings = parsed.bindings if hasattr(parsed, 'bindings') else bindings
@@ -535,7 +535,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 declared = parsed.bindings
                 original = parsed.files
                 inputs, library_files = {}, {}
-                if parsed.manifest.get('physical_worlds'):
+                if parsed.manifest.get('physical_worlds') or 'MissionProject' in parsed.text:
                     with self.database.transaction() as connection:
                         snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,base_revision))
                     parsed, inputs, library_files = self._physical_updates(parsed, snapshot, original_manifest)

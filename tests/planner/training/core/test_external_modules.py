@@ -216,3 +216,46 @@ def test_external_transfer_pins_dataset_parent_and_independent_resume(tmp_path):
         changed=second.clone();changed.data['value']=9
         with pytest.raises(HandlerError,match='EXTERNAL_CHECKPOINT_MISSING'):
             planner.train(intent,training_data=changed,initial_model=base,resume=True)
+
+
+def test_external_training_preflight_selects_engine_and_validates_without_running(tmp_path):
+    planner, intent, module = setup(tmp_path)
+    world = intent.clone()
+    world.scenario.config['training_module'] = 'missing'
+    world.scenario.config['module_parameters'] = {module.name: {'steps': 0}}
+    before = world.to_dict()
+    with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
+        planner.validate_request('train', world)
+    with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
+        planner.validate_request('train', intent, {'module': 'missing'})
+    with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
+        planner.validate_request('train', world, {'module': module.name})
+    chosen = {'module': module.name, 'parameters': {'steps': 2}}
+    assert planner.validate_request('train', world, chosen) == chosen
+    assert world.to_dict() == before
+    assert not (planner.artifact_store.project_path(planner.project.name) / 'external-training').exists()
+    world.scenario.scenario = 'unsupported'
+    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+        planner.validate_request('train', world, chosen)
+
+
+def test_external_training_preflight_rejects_non_string_world_selection(tmp_path):
+    planner, intent, module = setup(tmp_path)
+    world = intent.clone()
+    world.scenario.config['training_module'] = [module.name]
+    with pytest.raises(PlannerError, match='MODULE_INVALID'):
+        planner.validate_request('train', world)
+    assert planner.validate_request('train', world, {'module': module.name})['module'] == module.name
+
+
+def test_training_pipeline_preflight_checks_explicit_step_module(tmp_path):
+    from planner.domain import EngineProfile, PipelineDefinition
+
+    planner, intent, module = setup(tmp_path)
+    graph = PipelineDefinition(name='training', profile=EngineProfile(name='explicit'), steps={
+        'learn': {'operation': 'train', 'obj': '@world', 'module': 'missing'}})
+    request = {'bindings': {'world': intent.name}}
+    with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
+        planner.validate_request('run_training_pipeline', graph, request)
+    graph.steps['learn']['module'] = module.name
+    assert planner.validate_request('run_training_pipeline', graph, request) == request

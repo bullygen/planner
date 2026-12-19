@@ -49,6 +49,10 @@ def verify(description, files, project):
 
 
 def export(description, files, before, after, get):
+    if before != after:
+        from aps_app.projects.code.preparation import direct_models
+        if direct_models.read(description, files, before):
+            return direct_models.write(description, files, {name: get(name) for name in after.values()})
     parsed = read(description, files)
     if not parsed:
         return files

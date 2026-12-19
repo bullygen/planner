@@ -406,3 +406,41 @@ def test_integer_receiver_from_board_runs_with_native_python_numbers(tmp_path, d
         assert actual.get('sefd').value == pytest.approx(expected)
         parsed = read_world_source(source, world, models)
         assert parsed['models'].get(model['name'], model) == executed.to_dict()
+
+
+def test_installed_module_use_in_world_matches_execution(tmp_path, monkeypatch):
+    from importlib.metadata import EntryPoint
+    import sys
+    from types import ModuleType
+    from planner.integration import Module, plugin
+    from planner.runtime import extensions
+    from planner.errors import PlannerError
+
+    def compute(intent, context):
+        raise AssertionError('Projection must not execute a scheduler')
+
+    provider = ModuleType('lab_provider')
+    provider.solver = Module('lab-scheduler', 'L2', compute, ('spacecraft',), parameters={
+        'type': 'object', 'properties': {'slots': {'type': 'array', 'items': {'type': 'number'}}},
+        'required': ['slots'], 'additionalProperties': False})
+    provider.application_plugin = plugin(provider.solver)
+    monkeypatch.setitem(sys.modules, 'lab_provider', provider)
+    entry = EntryPoint(name='lab', value='lab_provider:application_plugin', group='planner.plugins')
+    monkeypatch.setattr(extensions, '_plugin_entries', lambda: iter([entry]))
+    from pathlib import Path
+    code = 'from lab_provider import solver as custom\n' + Path('tutorials/scenarios/S02/world.py').read_text()
+    code = code.replace('    return world\n', '''    intent = world.project.get_item("spacecraft-demo")
+    custom.use(intent, slots=[5., 7.])
+    return world
+''', 1)
+    executed = execute_world(tmp_path, code)
+    expected = executed.project.get_item('spacecraft-demo').to_dict()
+    assert expected['scenario']['profile']['scheduler'] == 'lab-scheduler'
+    entity = {'name': 'radiometer-world'}
+    parsed = read_world_source(code, entity, {})
+    assert parsed['models']['spacecraft-demo'] == expected
+    for invalid in [code.replace('lab_provider', 'nonexistent_provider'),
+                    code.replace('slots=[5., 7.]', 'slots=23'),
+                    code.replace('slots=[5., 7.]', 'slots=unknown()')]:
+        with pytest.raises(PlannerError):
+            read_world_source(invalid, entity, {})

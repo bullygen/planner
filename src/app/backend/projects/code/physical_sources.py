@@ -6,6 +6,7 @@ from functools import cache
 import json
 
 from aps_app.projects.code.managed import generate
+from aps_app.projects.code.preparation import direct_models
 from aps_app.projects.code.project_source import bind_inputs, fail, finish, generate_calculation, parse, symbol
 from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
@@ -249,7 +250,26 @@ def source_inputs(parsed):
 def updates(parsed, project):
     """Read declared physical edits, allocate immutable names, and rebind the program once."""
     if not parsed.manifest.get("physical_worlds"):
-        return parsed, {}
+        models = direct_models.read(parsed.manifest, parsed.files, parsed.bindings)
+        if not models:
+            return parsed, {}
+        changes, targets = {}, {}
+        for name, model in models.items():
+            previous = project.get_item(name)
+            if previous is not None and previous.to_dict() == model:
+                continue
+            target = name if previous is None else _copy_name(name, project, models.keys() | changes.keys())
+            changes[target] = {**model, 'name': target}
+            targets[name] = target
+        if not changes:
+            return parsed, {}
+        bindings = {key: targets.get(name, name) for key, name in parsed.bindings.items()}
+        desired = {name: changes.get(name) or models[name] for name in bindings.values()}
+        files = direct_models.write(parsed.manifest, parsed.files, desired)
+        updated = parse(parsed.manifest, files)
+        desc = deepcopy(parsed.manifest)
+        bind_inputs(updated, bindings, desc, files)
+        return finish(desc, files), changes
     entities, bindings, files = {}, dict(parsed.bindings), dict(parsed.files)
     desc = deepcopy(parsed.manifest)
     _check_builder(desc, files)
@@ -565,6 +585,8 @@ def rename_inputs(source, old_world, new_world, models):
                 field = arg.keyword.value if isinstance(arg.keyword, cst.Name) else None
                 if name in ("World.draft", "WorldSketch") and i == 0 and field is None and value == old_world:
                     args[i] = arg.with_changes(value=patch_literal(arg.value, new_world))
+                elif name == "world.project.get_item" and i == 0 and value in models:
+                    args[i] = arg.with_changes(value=patch_literal(arg.value, models[value]))
                 elif (name, field) in {
                     ("world.model", "name"),
                     ("world.use", "model_name"),
@@ -619,6 +641,16 @@ def board_program(entity, bindings, *, read_input=None, input_files=None, partia
     files = {}
     if _add_worlds(desc, files, bindings, read_input, occupied, partial=partial, input_files=input_files):
         _world_main(desc, files, body, partial=partial)
+    elif inputs and all(item and item.get('type') == 'ExperimentIntent' for item in inputs.values()):
+        from pprint import pformat
+        desc['sections']['project'].pop('versions', None)
+        files['main.py'] = '\n'.join([
+            'from planner.domain import MissionProject',
+            'from planner.client.project_inputs import run_local_experiment',
+            '', 'def make_project():',
+            '    return MissionProject.from_dict(' + pformat(snapshot, sort_dicts=False, width=110) + ')',
+            '', body, '', 'def main():', '    return run_local_experiment(make_project(), run_experiment)',
+            '', 'if __name__ == "__main__":', '    main()', ''])
     else:
         from pprint import pformat
         files["main.py"] = "\n".join([

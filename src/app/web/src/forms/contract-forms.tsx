@@ -11,9 +11,11 @@ import { PassportFields } from './passport-fields.tsx';
 import { PhysicalObject } from './physical-form.tsx';
 import { DomainSchemaField } from './domain-fields.tsx';
 import type { DomainContext, FieldContext } from './domain-fields.tsx';
-import {inputContract, moduleContract, type FormDescriptor, type Path} from './input-contracts.ts';
+import {inputContract, type FormDescriptor, type Path} from './input-contracts.ts';
 import {engineOptions} from './module-model.js';
-import TwinConnectionHelp from '../world/twin-connection-view.tsx';
+import {ModulePanel} from './blocks/module-panel.tsx';
+import {MethodRows} from './blocks/method-rows.tsx';
+import {rowsOf} from './blocks/methods.ts';
 
 // A precompiled validator is valid only for the complete schema it was built from.
 export function canonical(value: unknown): string {
@@ -122,25 +124,34 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
       const field = definition as RJSFSchema;
       const locked = disabled || !!field.readOnly || !!field['x-fixed'] || field.const !== undefined || !!readOnlyFields?.includes(key);
       const required = descriptor.schema.required?.includes(key) ?? false;
-      const value = data[key] ?? field.const;
+      const value = Object.hasOwn(data,key)?data[key]:field.const;
+      const title=field.title ?? (descriptor.kind==='engine-parameters' ? fieldTitle(key) : key);
+      const label=title+(typeof field['x-unit']==='string'?', '+field['x-unit']:'');
+      const rows=rowsOf(field);
+      if(rows)return <div key={key} data-module-parameter={key}>
+        <MethodRows label={label} field={field} kind={rows} value={value} disabled={locked} change={next=>change(key,next)}/>
+        {field.description && <small>{field.description}</small>}
+      </div>;
+      const type=Array.isArray(field.type)?field.type.find(t=>t!=='null'):field.type;
+      const hint=field.default===undefined?undefined:'По умолчанию '+String(field.default);
       const choices = field.enum ?? (field.type === 'boolean' ? [true, false] : undefined);
       let control;
       if (choices) {
         control = <select disabled={locked} required={required} value={value === undefined ? '' : JSON.stringify(value)}
           onChange={e => change(key, e.target.value ? JSON.parse(e.target.value) : undefined)}>
           <option value="">Не задано</option>{choices.map(option =>
-            <option key={JSON.stringify(option)} value={JSON.stringify(option)}>{String(option)}</option>)}</select>;
-      } else if (field.type === 'number' || field.type === 'integer') {
+            <option key={JSON.stringify(option)} value={JSON.stringify(option)}>{field['x-enum-labels']?.[String(option)]??(option===true?'Да':option===false?'Нет':String(option))}</option>)}</select>;
+      } else if (type === 'number' || type === 'integer') {
         control = <input type="number" disabled={locked} required={required} value={typeof value === 'number' ? value : ''}
-          min={field.minimum} max={field.maximum} step={field.multipleOf ?? (field.type === 'integer' ? 1 : 'any')}
+          placeholder={hint} min={field.minimum} max={field.maximum} step={field.multipleOf ?? (type === 'integer' ? 1 : 'any')}
           onChange={e => change(key, Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : undefined)} />;
-      } else if (field.type === 'string' || typeof field.const === 'string') {
+      } else if (type === 'string' || typeof field.const === 'string') {
         control = <input disabled={locked} required={required} value={typeof value === 'string' ? value : ''}
-          minLength={field.minLength} maxLength={field.maxLength} onChange={e => change(key, e.target.value)} />;
+          placeholder={hint} minLength={field.minLength} maxLength={field.maxLength} onChange={e => change(key, e.target.value)} />;
       } else {
         control = <JsonProperty disabled={locked} value={value} onChange={next => change(key, next)} />;
       }
-      return <label key={key}>{field.title ?? (descriptor.kind==='engine-parameters' ? fieldTitle(key) : key)}{typeof field['x-unit'] === 'string' && ', ' + field['x-unit']}
+      return <label key={key} data-module-parameter={key}>{label}
         {control}{field.description && <small>{field.description}</small>}</label>;
     })}
     {onSubmit && <button type={tagName === 'form' ? 'submit' : 'button'} disabled={disabled}
@@ -160,32 +171,6 @@ function EngineParametersField(props: FieldProps) {
       onChange={value => props.onChange(value, props.fieldPathId.path)} />
       : <p>Выберите установленный модуль и режим; неизвестные параметры доступны в JSON.</p>}
   </fieldset>;
-}
-
-function ModulePanel({ data, context, disabled, onChange, idPrefix }: { data: Record<string, any>; context: DomainContext;
-  disabled: boolean; onChange: (value: Record<string, any>) => void; idPrefix: string }) {
-  const scene = data.scenario;
-  if (!scene) return null;
-  return <details className="module-panel"><summary>Вычислительные модули входа</summary>
-    <p>Выбор входит в новую конфигурацию. Регистрация модуля не подтверждает наличие научных входов или валидацию модели.</p>
-    {moduleContract.roles.map(({kind, title, optional}) => {
-      const available = engineOptions(moduleContract.choices(data, context.catalogue, kind));
-      const selected = (kind === 'training' ? scene.config?.training_module : scene.profile?.[kind]) ?? '';
-      const id = 'engine:' + kind + ':' + selected, descriptor = context.forms[id];
-      return <fieldset key={kind} disabled={disabled}><legend>{title}</legend>
-        <label>{kind === 'twin' ? 'Внешний цифровой двойник динамики (L3)' : title + ': модуль'}<select value={selected} onChange={event => onChange(moduleContract.select(data, context.catalogue, kind, event.target.value))}>
-          <option value="" disabled={!optional}>Выключено / не выбрано</option>
-          {selected && !available.some(engine => engine.value === selected) && <option value={selected} disabled>{readableName(selected,'Модель')}, недоступно</option>}
-          {available.map(engine => <option key={engine.value} value={engine.value}>{engine.label}</option>)}
-        </select></label>
-        {kind === 'twin' && <TwinConnectionHelp scene={scene} catalogue={context.catalogue} />}
-        {descriptor && <ContractForm id={id} idPrefix={idPrefix + '_' + kind} tagName="div" descriptor={descriptor}
-          data={scene.config?.module_parameters?.[selected] ?? {}} disabled={disabled} context={context}
-          onChange={value => onChange({ ...data, scenario: { ...scene, config: { ...scene.config,
-            module_parameters: { ...scene.config?.module_parameters, [selected]: value } } } })} />}
-      </fieldset>;
-    })}
-  </details>;
 }
 
 export default function ContractForm({ id, descriptor, data, disabled, onChange, onSubmit, submitLabel, context, tagName = 'form', idPrefix,
@@ -208,6 +193,7 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   if (!Object.hasOwn(compiled, id) && descriptor.schema.type === 'object' && descriptor.schema.properties) {
     if (id==='type:ExperimentIntent' && data.scenario) return <section className="contract-form">
       <ExperimentFields {...{data,disabled,onChange}}/>
+      {context && <ModulePanel {...{data,disabled,onChange,context}} idPrefix={idPrefix??id}/>}
       {context && ['spacecraft','svlbi'].includes((data.scenario as any)?.scenario) && <PassportFields {...{context,data,disabled,onChange}}/>}
       <FieldValue field="Все поля физического входа" value={data} disabled={disabled}
         readOnlyFields={readOnlyFields} onChange={onChange}/>

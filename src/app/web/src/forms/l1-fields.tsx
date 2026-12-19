@@ -1,3 +1,5 @@
+import ContractForm from "./contract-forms.tsx";
+import type {DomainContext} from "./domain-fields.tsx";
 import {useState} from 'react';
 import {FieldValue} from '../world/authoring-library.tsx';
 import {searchOf,type Search} from './population.ts';
@@ -167,4 +169,48 @@ function ExposureVariable({observations,add}:{observations:{id:string;duration_s
       choose('');lower('');upper('');
     }}>Добавить диапазон</button>
   </details>;
+}
+
+// planner.optimize takes its engine from ExperimentIntent.profile.outer.
+// Its decision variables describe goals, unlike system-design's component paths.
+export function IntentOptimizer({model,engine,values,context,save,disabled}:{
+  model:Record<string,any>; engine:Record<string,any>; values:Record<string,any>; context:DomainContext;
+  save:(patch:Record<string,unknown>)=>void; disabled:boolean;
+}){
+  const [goal,choose]=useState(''),[low,lower]=useState(''),[high,upper]=useState('');
+  const mode=values.mode??'pareto';
+  const modes=Object.keys(engine.capabilities?.optimizer_modes??{});
+  const titles:Record<string,string>={pareto:'Фронт Парето',extrema:'Экстремумы',sensitivity:'Чувствительность'};
+  const id='engine:outer:'+engine.plugin_id+':'+mode;
+  const form=context.forms[id];
+  const variables=Array.isArray(values.variables)?values.variables:[];
+  const goals=Object.keys(model.goals?.items??{});
+  return <fieldset className="block-settings"><legend>Оптимизация L1</legend>
+    <p>Алгоритм входа «{model.name}» · {engine.plugin_id}. Его можно изменить в вычислительных модулях входа.</p>
+    <label>Режим<select value={mode} onChange={e=>save({mode:e.target.value,parameters:undefined,
+      ...(e.target.value==='sensitivity'?{variables:undefined}:{configurations:undefined})})}>
+      {!modes.includes(mode)&&<option disabled value={mode}>{mode}, недоступно</option>}
+      {modes.map(key=><option key={key} value={key}>{titles[key]??key}</option>)}
+    </select></label>
+    {form&&<ContractForm key={id} id={id} tagName="div" descriptor={form} context={context}
+      data={values.parameters??{}} disabled={disabled} onChange={parameters=>save({parameters})}/>}
+    {mode!=='sensitivity' && <>
+      {variables.map((item:any,index:number)=><div key={index}>
+        <FieldValue field={'Переменная '+(index+1)} value={item} initialOpen
+          onChange={next=>save({variables:variables.map((row:any,i:number)=>i===index?next:row)})}/>
+        <button onClick={()=>save({variables:variables.filter((_:any,i:number)=>i!==index)})}>Убрать переменную</button>
+      </div>)}
+      <label>Цель для изменения экспозиции<select value={goal} onChange={e=>choose(e.target.value)}>
+        <option value="">Выберите цель</option>{goals.map(name=><option key={name}>{name}</option>)}
+      </select></label>
+      <label>От, с<input type="number" step="any" value={low} onChange={e=>lower(e.target.value)}/></label>
+      <label>До, с<input type="number" step="any" value={high} onChange={e=>upper(e.target.value)}/></label>
+      <button disabled={!goal||!(Number(low)>0 && Number(high)>Number(low))} onClick={()=>{
+        save({variables:[...variables,{kind:'duration',goal_id:goal,bounds:[Number(low),Number(high)]}]});
+        choose('');lower('');upper('');
+      }}>Добавить диапазон экспозиции</button>
+    </>}
+    {mode==='sensitivity' && <FieldValue field="Конфигурации" value={values.configurations??[]}
+      onChange={configurations=>save({configurations})}/>}
+  </fieldset>;
 }

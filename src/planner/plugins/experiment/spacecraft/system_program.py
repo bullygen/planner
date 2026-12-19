@@ -33,6 +33,7 @@ CONFIGURATION_FIELDS = {
     "system_support_goal_ids",
     "system_transmitters",
     "module_parameters",
+    "training_module",
     "parameter_registry",
     "parameter_registry_binding",
     "concurrent_actions",

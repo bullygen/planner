@@ -57,3 +57,25 @@ def test_multiple_model_states_require_explicit_common_objectives():
     bound=bind_system(planner,system_product('multi-input',value))
     with pytest.raises(PlannerError,match='SYSTEM_OBJECTIVES_REQUIRED'):
         compile_system_program(planner,bound)
+
+
+@pytest.mark.parametrize('code,model,world,domain', [
+    ('S02', 'spacecraft-demo', 'radiometer-world', 'spacecraft'),
+    ('S03', 'earth-rotation-session', 'network-world', 'antennaarray'),
+])
+def test_prepare_retains_training_module_and_parameters(code, model, world, domain):
+    from runpy import run_path
+
+    from planner.integration import Module, notebook_plugins
+    from tests.fixtures.training_external import PARAMETERS, predict, train
+
+    project = run_path(f'tutorials/scenarios/{code}/main.py')['make_project']()
+    source = project.get_item(model)
+    module = Module('test-training', 'L5', train, (domain,), predict=predict, parameters=PARAMETERS)
+    module.use(source, steps=4)
+    before = source.to_dict()
+    with MissionPlanner(project, plugins=notebook_plugins(module)) as planner:
+        prepared = planner.prepare(project.get_item(world))
+    assert prepared.scenario.config['training_module'] == module.name
+    assert prepared.scenario.config['module_parameters'][module.name] == {'steps': 4}
+    assert source.to_dict() == before

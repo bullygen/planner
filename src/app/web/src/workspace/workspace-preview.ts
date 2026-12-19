@@ -7,9 +7,9 @@ import type {Pipeline} from '../workflow/graph.ts';
 import type {World} from '../world/world.ts';
 
 export type PreviewWorld = {world: World; models: Record<string,Entity>; path?: string};
-export type BoardDraft = {graph?: Pipeline; bindings?: Record<string,string>; worlds?: Record<string,PreviewWorld>};
+export type BoardDraft = {graph?: Pipeline; bindings?: Record<string,string>; worlds?: Record<string,PreviewWorld>; inputs?:Record<string,Entity>};
 type Link = {workspace_id: string; graph_name: string; base_revision: string; head_commit: string};
-type BoardProjection = {graph: Pipeline; bindings: Record<string,string>; worlds: Record<string,PreviewWorld>;
+type BoardProjection = {graph: Pipeline; bindings: Record<string,string>; worlds: Record<string,PreviewWorld>; inputs?:Record<string,Entity>;
   files?:Record<string,string>; graph_path?:string};
 type Update = Partial<BoardProjection> & {status: 'ready'|'incomplete'|'clear'; cursor:number; message?:string};
 type Incoming = {view:BoardProjection|null; message:string};
@@ -101,7 +101,7 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
         if(data.status==='clear')setIncoming(empty);
         else if(data.status==='incomplete')setIncoming(before=>({...before,message:data.message||'Ввод в IDE ещё не завершён.'}));
         else if(data.graph && data.bindings && data.worlds)setIncoming({view:{
-          graph:data.graph,bindings:data.bindings,worlds:data.worlds,files:data.files,graph_path:data.graph_path},message:''});
+          graph:data.graph,bindings:data.bindings,worlds:data.worlds,inputs:data.inputs,files:data.files,graph_path:data.graph_path},message:''});
       }catch(reason){
         if(!signal.aborted){
           joined=null;setLink(null);cursor=0;setIncoming(empty);

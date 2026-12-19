@@ -1,4 +1,6 @@
 import {useEffect,useState} from 'react';
+import type {DomainContext} from '../domain-fields.tsx';
+import {ModulePanel} from './module-panel.tsx';
 import ExperimentFields from '../experiment-fields.tsx';
 import {inputContract} from '../input-contracts.ts';
 import {readableName,shownJson} from '../../presentation.ts';
@@ -8,8 +10,8 @@ import {FieldValue} from '../../world/authoring-library.tsx';
 import {modelSections} from './fields.ts';
 import './blocks.css';
 
-type Props={preview?:(value:Entity|undefined)=>void;model:Entity;objectId?:string;editable:boolean;commit:(model:Entity)=>Promise<void>;label:string};
-export function ModelFields({model,objectId,editable,commit,label,preview}:Props){
+type Props={context?:DomainContext;preview?:(value:Entity|undefined)=>void;model:Entity;objectId?:string;editable:boolean;commit:(model:Entity)=>Promise<void>;label:string};
+export function ModelFields({model,objectId,editable,commit,label,preview,context}:Props){
   const [draft,setDraft]=useState<Entity>();
   const [choice,setChoice]=useState('');
   const [json,setJson]=useState<string>();
@@ -48,6 +50,8 @@ export function ModelFields({model,objectId,editable,commit,label,preview}:Props
     {model.type==='ExperimentIntent' && !objectId && <details><summary>Численные параметры модели</summary>
       <ExperimentFields data={data} disabled={!editable||saving||json!==undefined} onChange={next=>setDraft(next as Entity)}/>
     </details>}
+    {model.type==='ExperimentIntent' && context && <ModulePanel data={data} context={context}
+      idPrefix="model" disabled={!editable||saving||json!==undefined} onChange={next=>setDraft(next as Entity)}/>}
     <label>Раздел модели<select value={index} disabled={saving || json!==undefined} onChange={event=>{setChoice(event.target.value);setError('');}}>
       {sections.map((entry,i)=><option key={i} value={i}>{entry.title}</option>)}
     </select></label>
@@ -83,7 +87,7 @@ export function ConnectedFields({actions,input,objectId}:{actions:WorldActions;i
   const first=bindings.findIndex(row=>row.input_ref===input.name);
   if(first<0)return null;
   return <ModelFields key={JSON.stringify([input.name,objectId,selection,context.revision,actions.privatePreview])}
-    model={input} objectId={objectId} preview={actions.previewModel} label={'Физическая модель «'+actions.labelFor(input.name)+'»'}
+    context={context} model={input} objectId={objectId} preview={actions.previewModel} label={'Физическая модель «'+actions.labelFor(input.name)+'»'}
     editable={canCopyModel(actions,input.name)}
     commit={async model=>{
       const next=await actions.applyPhysical({world,models:{[input.name]:model}},context.revision);

@@ -2,6 +2,8 @@ import {useState} from 'react';
 import {FieldValue,fieldTitle} from '../../world/authoring-library.tsx';
 import {stepLabel,shownJson} from '../../presentation.ts';
 import {blockTitle,stepFields,workflowNames,type Contract} from './fields.ts';
+import {engineOptions} from '../module-model.js';
+import {trainingChange} from './methods.ts';
 import {editParameters,type Step} from '../../workflow/graph.ts';
 
 type Parameter=ReturnType<typeof stepFields>[number];
@@ -108,8 +110,8 @@ function ParameterControl(props:Editor){
     onChange={event=>change(event.target.value)}/></label>;
 }
 
-export function StepFields({step,contract,types,options,update,id,hasModule}:{
-  step:Step;contract:Contract;types:string[];options:string[];update:(step:Step)=>void;id:string;hasModule:boolean
+export function StepFields({step,contract,types,options,update,id,hasModule,trainers,model}:{
+  step:Step;contract:Contract;types:string[];options:string[];update:(step:Step)=>void;id:string;hasModule:boolean;trainers:Record<string,any>[];model?:Record<string,any>
 }){
   const rows=stepFields(step,contract,types).filter(({key,rule})=>!(hasModule && key==='parameters')&&!rule['x-hidden']);
   return <section className="block-settings" aria-label="Аргументы операции">
@@ -117,11 +119,18 @@ export function StepFields({step,contract,types,options,update,id,hasModule}:{
     {!rows.length && !hasModule && <p>Параметры берутся из входных данных. Дополнительных аргументов у операции нет.</p>}
     {rows.map(row=>{
       const {key,title,value,fallback,required,rule}=row;
-      const change=(value:unknown)=>update(editParameters(step,{[key]:value}));
+      const change=(value:unknown)=>update(key==='module'&&step.operation==='train'?
+        trainingChange(step,String(value??''),model):editParameters(step,{[key]:value}));
       const fieldId=id.replace(/[^a-zA-Z0-9]/g,'_')+'_'+key;
       return <div key={key} data-argument={key}>
         <fieldset disabled={rule.readOnly||rule.const!==undefined||!!rule['x-fixed']}>
-          <ParameterControl operation={step.operation} {...{row,options,change}} id={fieldId}/>
+          {key==='module' && step.operation==='train'?<label>{title}
+            <select id={fieldId} value={String(value??'')} onChange={event=>change(event.target.value)}>
+              <option value="">Из входа{model?.scenario?.config?.training_module?' · '+model.scenario.config.training_module:''}</option>
+              {typeof value==='string' && value && !trainers.some(e=>e.plugin_id===value)&&<option disabled value={value}>{value}, недоступно</option>}
+              {engineOptions(trainers).map(({value,label})=><option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>:<ParameterControl operation={step.operation} {...{row,options,change}} id={fieldId}/>}
           {rule.description && <small>{rule.description}</small>}
           {required && value===undefined && <small>Обязательный аргумент</small>}
           {!required && value!==undefined && <button type="button" aria-label={'Снять значение «'+title+'»'}

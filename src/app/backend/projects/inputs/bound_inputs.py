@@ -48,6 +48,9 @@ def verify_bound_inputs(service, project, revision, snapshot, description, files
     verify_versions(description, files, snapshot)
     if description.get('physical_worlds'):
         verify_worlds(description, files, bindings, snapshot)
+    else:
+        from aps_app.projects.code.preparation.direct_models import verify
+        verify(description, files, bindings, snapshot)
     if 'generators' not in description:
         # A program which only consumes published inputs need not own their builders.
         if not bindings or not (description.get('parameters') or

@@ -10,7 +10,7 @@ CONFIGURATION_FIELDS = {
     'scan_duration_range_s', 'geometry_step_s', 'constraints',
     'target_observations_per_day', 'observation_unit', 'data_latency', 'gds',
     'planning_metrics', 'objectives', 'science', 'max_gds_grid_cells', 'module_parameters',
-    'suitability_time_scale_s', 'antenna_windows', 'system_instruments', 'sample_axis_rates',
+    'training_module', 'suitability_time_scale_s', 'antenna_windows', 'system_instruments', 'sample_axis_rates',
 }
 
 

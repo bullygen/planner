@@ -783,8 +783,11 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
         sketch.name = ast.literal_eval(name)
         if not isinstance(sketch.name, str):
             raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите название мира')
-    names = {}
+    from planner.plugins.experiment.world.modules import selection
+    names, targets = {}, {}
     for stmt in statements:
+        if selection(tree, stmt, sketch.project, targets, names):
+            continue
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
             call = stmt.value
             if isinstance(call.func, ast.Attribute) and not call.args:
@@ -807,7 +810,7 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
                 continue
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
             target = stmt.targets[0]
-            if isinstance(target,ast.Name) and target.id not in ('world','u','Path','WorldSketch') and target.id not in names:
+            if isinstance(target,ast.Name) and target.id not in ('world','u','Path','WorldSketch') and target.id not in names and target.id not in targets:
                 names[target.id] = _value(stmt.value, sketch, names)
                 continue
             if isinstance(target, ast.Attribute) and target.attr == 'sefd' and isinstance(target.value, ast.Call) and ast.unparse(target.value.func) == 'world.receiver' and not target.value.keywords:

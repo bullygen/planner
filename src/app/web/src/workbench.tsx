@@ -1,4 +1,5 @@
-import {SearchFields,BuiltinFields,searchId} from './forms/l1-fields.tsx';
+import {methodInput,trainingMethod} from './forms/blocks/methods.ts';
+import {SearchFields,BuiltinFields,IntentOptimizer,searchId} from './forms/l1-fields.tsx';
 import {searchOf} from './forms/population.ts';
 import {StepFields} from './forms/blocks/step-fields.tsx';
 import {canCopyModel,ModelFields} from './forms/blocks/model-fields.tsx';
@@ -457,7 +458,7 @@ function InputInspector({alias}:{alias:string}) {
   const editable=canCopyModel(work.worldActions,model.name) && !Object.keys(model.payload_refs??{}).length;
   return <section className="panel-content">
     <h2>{typeof model.format_id==='string'?formatLabel(model.format_id):workflowNames[model.type]??'Вход схемы'}</h2>
-    <ModelFields key={JSON.stringify([alias,model.name,work.branch.revision])} model={model} label={label}
+    <ModelFields key={JSON.stringify([alias,model.name,work.branch.revision])} model={model} label={label} context={work.formContext} preview={work.worldActions.previewModel}
       editable={editable} commit={async next=>{
         let name=model.name+'_copy', index=2;
         while(work.branch.project.items?.[name])name=model.name+'_copy_'+index++;
@@ -493,13 +494,19 @@ function PipelineInspector() {
   const options=[...Object.keys(work.bindings),...Object.keys(work.pipeline.steps)].filter(id=>id!==work.selected);
   const subject=String(step.task??step.attributes?.task??step.operation);
   const custom=Object.hasOwn(workflowNames,subject) && subject!=='optimize_experiment_system';
-  const moduleId = 'engine:training:' + parameters.module;
-  const moduleForm = training && typeof parameters.module === 'string' && work.runtime?.form_schemas[moduleId];
+  const model=methodInput(origin,work.bindings,work.pipeline.steps,work.branch.project.items);
+  const trainers=(work.runtime?.catalogue.engines??[]).filter(engine=>engine.kind==='training' &&
+    (!model || engine.scenarios.includes(model.scenario?.scenario)));
+  const trainer=training?trainingMethod(parameters,model):'';
+  const moduleId='engine:training:'+trainer;
+  const moduleForm=trainer && work.runtime?.form_schemas[moduleId];
+  const optimizer=step.operation==='optimize' && work.runtime?.catalogue.engines.find(engine=>
+    engine.kind==='outer' && engine.plugin_id===model?.scenario?.profile?.outer && engine.scenarios.includes(model?.scenario?.scenario));
   return <section className="panel-content">
     <h2>{stepLabel(work.selected)} · {step.operation}</h2><p>{descriptor?.description}</p>
     {!!step.after?.length && <p>Выполняется после {([step.after].flat()).map(id=>stepLabel(id)).join(', ')}.</p>}
     {(['train','propose','generate_training_instances','simulate_training','benchmark'].includes(step.operation) || descriptor?.execution_kind==='trainer') &&
-      <TrainingInputs saved={work.savedGraph} id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
+      <TrainingInputs resolvedModule={trainer} saved={work.savedGraph} id={work.selected} branch={work.branch} pipeline={work.pipeline} bindings={work.bindings} options={work.runOptions}
         environment={work.environment} engines={work.runtime?.catalogue.engines} select={work.select} editable={work.editable && !work.busy}
         choose={(name,field)=>{
           let alias=Object.keys(work.bindings).find(key=>work.bindings[key]===name);
@@ -514,11 +521,14 @@ function PipelineInspector() {
       {parameters.task==='optimize_experiment_system' && <BuiltinFields values={parameters}
         world={work.branch.project.items?.[work.bindings[step.obj?.slice(1)??'']]}
         engines={work.runtime?.catalogue.engines??[]} save={patch=>update(editParameters(step,patch))}/>}
+      {optimizer && model && work.formContext && <IntentOptimizer key={editorKey} model={model} engine={optimizer}
+        values={parameters} context={work.formContext} disabled={!work.editable||work.busy} save={patch=>update(editParameters(step,patch))}/>}
       {custom && !work.runtime && <p role="status">Загрузка настроек действия…</p>}
       {custom && descriptor && work.runtime && <StepFields key={'fields:'+editorKey} id={formId} contract={descriptor} step={step} update={update}
-        types={types} options={options} hasModule={!!moduleForm}/>}
+        types={types} options={options} hasModule={!!moduleForm} model={model} trainers={trainers}/>}
       {moduleForm && (parameters.parameters == null || typeof parameters.parameters==='object') && <details key={'training:'+editorKey} className="physical-values"><summary>Настройки обучения</summary>
-        <ContractForm key={editorKey} id={moduleId} descriptor={moduleForm} context={work.formContext}
+        {model?.scenario?.config?.module_parameters?.[trainer] && <p>Пустые поля наследуют значения модуля «{trainer}» из входа.</p>}
+        <ContractForm key={editorKey+moduleId} id={moduleId} descriptor={moduleForm} context={work.formContext}
           data={(parameters.parameters ?? {}) as Record<string,unknown>} disabled={!work.editable || work.busy}
           onChange={parameters=>update(editParameters(step,{parameters}))}/>
       </details>}
@@ -549,7 +559,7 @@ function PipelineInspector() {
       </details>}
       {descriptor && <AuthoringLibrary key={'library:'+editorKey} operation={{name:step.operation,task:step.task??step.attributes?.task,
         apply:values=>update(editParameters(step,values))}}/>}
-      {!custom && subject!=='optimize_experiment_system' && form && <ContractForm id={formId} descriptor={form} data={parameters} disabled={!work.editable || work.busy}
+      {!custom && !optimizer && subject!=='optimize_experiment_system' && form && <ContractForm id={formId} descriptor={form} data={parameters} disabled={!work.editable || work.busy}
         context={work.formContext}
         onChange={values => update(editParameters(step, values, Object.keys(form.schema.properties ?? {})))} />}
       <details><summary>Все поля шага (JSON)</summary>
@@ -1138,6 +1148,10 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const editDraft=useMemo<BoardDraft|null>(()=>{
     const draft:BoardDraft={};
     if(dirty){draft.graph=pipeline;draft.bindings=bindings;}
+    if(inlineModel?.type==='ExperimentIntent'){
+      const aliases=Object.entries(bindings).filter(([,name])=>name===inlineModel.name);
+      if(aliases.length)draft.inputs=Object.fromEntries(aliases.map(([alias])=>[alias,inlineModel]));
+    }
     if(world && worldAlias){
       const models:Record<string,Entity>={};
       const model=formDraft?.data as Entity|undefined;
@@ -1169,6 +1183,10 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const shownBranch=useMemo(()=>{
     if(!peer)return branch;
     const items={...branch.project.items};
+    for(const [alias,input] of Object.entries(peer.inputs??{})){
+      const name=peer.bindings[alias];
+      if(name)items[name]=input;
+    }
     for(const entry of Object.values(peer.worlds)){Object.assign(items,entry.models);items[entry.world.name]=entry.world;}
     return {...branch,project:{...branch.project,items}};
   },[branch,peer]);

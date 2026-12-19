@@ -5,6 +5,7 @@ import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request, type Entity} from '../api.ts';
 import {inputContract, type Description} from '../forms/input-contracts.ts';
 import {technicalField,readableName} from '../presentation.ts';
+import {ModulePanel} from '../forms/blocks/module-panel.tsx';
 import ExperimentFields from '../forms/experiment-fields.tsx';
 import type {WorldActions} from './world-tools.tsx';
 
@@ -210,6 +211,8 @@ export default function AuthoringLibrary({world,save,operation}:Props){
         <ul>{files.map(({key,bytes},i)=><li key={i}>{blockTitle(key)} · {bytes.toLocaleString('ru-RU')} байт</li>)}</ul></div>}
       {row.goal_model&&<p>Экспозиция связана с целью «{readableName(row.value.id)}» модели «{readableName(row.goal_model)}». В коллекции — {row.value.duration_s} с.</p>}
       {row.kind==='input' && draft.type==='ExperimentIntent' && <ExperimentFields data={draft} disabled={disabled} onChange={edit}/>}
+      {row.kind==='input' && draft.type==='ExperimentIntent' && world?.context &&
+        <ModulePanel data={draft} context={world.context} disabled={disabled} onChange={edit} idPrefix="library"/>}
       {world && links[row.kind] && <LinkInputs actions={world} row={row} draft={draft} edit={edit}/>}
       <FieldValue initialOpen field={row.kind==='settings'?label(row.name):'Значения записи'}
         value={links[row.kind]?Object.fromEntries(Object.entries(draft).filter(([field])=>!links[row.kind].includes(field))):draft}

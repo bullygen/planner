@@ -47,8 +47,8 @@ function PublishedWeights({branch,graph,step}:{branch:Branch;graph:string;step:s
   </details>;
 }
 
-export default function TrainingInputs({id,branch,pipeline,bindings,options,environment,engines,select,choose,editable,saved}:
-  {id:string;branch:Branch;pipeline:Pipeline;bindings:Record<string,string>;options?:RunOptions;environment:EnvironmentChoice;
+export default function TrainingInputs({resolvedModule,id,branch,pipeline,bindings,options,environment,engines,select,choose,editable,saved}:
+  {resolvedModule?:string;id:string;branch:Branch;pipeline:Pipeline;bindings:Record<string,string>;options?:RunOptions;environment:EnvironmentChoice;
    engines?:Record<string,any>[];select:(id:string)=>void;choose:(name:string,field:string)=>void;editable:boolean;saved:boolean}) {
   const step = pipeline.steps[id];
   const attrs = {...step.attributes,...step};
@@ -60,7 +60,7 @@ export default function TrainingInputs({id,branch,pipeline,bindings,options,envi
   const weights = Object.values(items).filter(item=>item.type==='TrainingRun');
   const sources=[...parents].filter(key=>key!==id && pipeline.steps[key]?.operation==='train');
   const reason=options && environmentError(environment,options);
-  const module=typeof attrs.module==='string' ? attrs.module : null;
+  const module=resolvedModule || (typeof attrs.module==='string' ? attrs.module : null);
   const field=step.operation==='train'?'initial_model': typeof attrs.model_entry==='string'?'model_entry':'training_run';
   const direct=attrs.training_run ?? attrs.model_entry;
   const publishedStep=step.operation==='train' ? id : step.operation==='propose' && typeof direct==='string'

@@ -84,7 +84,7 @@ def literal(node, depth=0):
         if any(not isinstance(item, cst.Element) for item in node.elements):
             fail('Распаковка списка не поддерживается')
         return [literal(item.value, depth + 1) for item in node.elements]
-    if isinstance(node, cst.SimpleString):
+    if isinstance(node, (cst.SimpleString, cst.ConcatenatedString)):
         value = node.evaluated_value
         if not isinstance(value, str):
             fail('Байтовые строки не входят в JSON-контракт')

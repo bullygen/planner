@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 
 from aps_app.projects.code import managed, project_source
 from aps_app.projects.code.embedded import read_manifest
+from aps_app.projects.code.preparation import direct_models
 from aps_app.workspaces.source.sync import synchronized_changes
 from aps_app.projects.code.physical_sources import model_rows, preserve_json_numbers, refresh
 from aps_app.workspaces.source.git import MAX_FILES, MAX_TREE, text_file
@@ -49,9 +50,11 @@ def editor_projection(service, row, edits, snapshot, bindings):
     path = getattr(parsed, 'path', 'workflow.py')
     files = getattr(parsed, 'files', {path:parsed.text})
     worlds = private_worlds(parsed, snapshot)
+    direct = direct_models.read(parsed.manifest, files, parsed.bindings) if hasattr(parsed, 'manifest') else None
     visible = {path, *edits, *(role['path'] for role in worlds.values())}
     return {'graph':parsed.entity, 'bindings':getattr(parsed, 'bindings', bindings), 'graph_path':path,
-            'worlds':worlds, 'files':{name:text for name,text in files.items() if name in visible and name.endswith('.py')}}
+            'worlds':worlds, 'files':{name:text for name,text in files.items() if name in visible and name.endswith('.py')},
+            **({'inputs': {key: direct[name] for key, name in parsed.bindings.items()}} if direct else {})}
 
 
 
@@ -91,7 +94,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
         accepted = snapshot.get_item(row['graph_name']).to_dict()
         graph = merge_fields(accepted, graph, board['graph'])
     if not hasattr(parsed, 'manifest'):
-        if board.get('worlds'):
+        if board.get('worlds') or board.get('inputs'):
             raise PlannerError('WORLD_SOURCE_INVALID', 'У этого графа нет объявленного файла мира')
         result = managed.patch(parsed.text, graph)
         return changed_sources({'workflow.py':parsed.text}, {'workflow.py':result.text})
@@ -136,4 +139,23 @@ def board_projection(service, row, board, snapshot, base_bindings):
         return obj.to_dict()
     if any(prior.get(alias) != bindings.get(alias) for alias in roles):
         desired = refresh(desired, prior, bindings, get, partial=True)
+    if board.get('inputs') or (not roles and bindings != parsed.bindings):
+        direct = direct_models.read(parsed.manifest, parsed.files, parsed.bindings)
+        overrides = board.get('inputs', {})
+        if not isinstance(overrides, dict) or set(overrides) - bindings.keys() or (overrides and not direct):
+            raise PlannerError('SOURCE_BINDINGS_INVALID', 'Выберите модель этой программы')
+        if direct:
+            inputs = {}
+            for alias, name in bindings.items():
+                base = get(name)
+                value = direct.get(name, base)
+                if alias in overrides:
+                    value = merge_fields(base, value, preserve_json_numbers(base, overrides[alias]))
+                if not isinstance(value, dict) or value.get('name') != name or value.get('type') != 'ExperimentIntent':
+                    raise PlannerError('SOURCE_INPUT_INVALID', 'Измените параметры выбранной модели')
+                if name in inputs and inputs[name] != value:
+                    raise PlannerError('WORKSPACE_CONFLICT', 'Проверьте изменения общей модели')
+                inputs[name] = value
+            files = direct_models.write(desired.manifest, desired.files, inputs)
+            return changed_sources(parsed.files, files)
     return changed_sources(parsed.files, desired.files)
