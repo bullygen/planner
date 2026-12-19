@@ -6,7 +6,8 @@ import {mkdir,writeFile,chmod,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
-import {enterOperation,enterSearch} from './manual-arguments.mjs';
+import {screenshots,showCode} from './ide-code.mjs';
+import {enterOperation} from './manual-arguments.mjs';
 import {resolve,sep} from 'node:path';
 const buildOnly=process.env.APS_BUILD_ONLY==='1';
 const continueInEditor=process.env.APS_EDIT_SKETCH==='1';
@@ -17,7 +18,7 @@ assert.ok(['1366','1920'].includes(width));
 assert.match(scenario,/^S0[1-9]$/);
 const recipe=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py',profile],{encoding:'utf8'}));
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:width==='1366'?{width:1366,height:768}:{width:1920,height:1080}});
+const page=await browser.newPage({deviceScaleFactor:screenshots?2:1,viewport:width==='1366'?{width:1366,height:768}:{width:1920,height:1080}});
 page.setDefaultTimeout(7500);
 if(buildOnly){
   assert.ok(!continueInEditor,'Передача изменённого эскиза проверяется отдельно');
@@ -242,11 +243,6 @@ try {
   }
   const worldsDone=performance.now();
   await btn('Вычисления').click();
-  const search=buildOnly && recipe.l1?await (async()=>{
-    action='Внешняя оптимизация L1';
-    await openPalette();
-    return enterSearch(page,recipe,names);
-  })():null;
   if(!buildOnly)for(const row of recipe.steps){
     if(!Object.keys(row.params).length)continue;
     const active=page.locator('.activity-tab[aria-selected=true]');
@@ -317,13 +313,21 @@ try {
       assert.doesNotMatch(text,/PROJECT_CODE|# aps:/);
     }
     assert.equal(source.source_text,source.files['main.py']);
-    const actual=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py','-'],{input:source.source_text,encoding:'utf8'}));
+    const actual=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py','-'],{input:JSON.stringify(source.files),encoding:'utf8'}));
     assert.deepEqual(actual.ports,bindings);
     assert.deepEqual(actual.steps,recipe.steps.map(row=>({...row,id:names[row.id],obj:names[row.obj],
       links:Object.fromEntries(Object.entries(row.links).map(([field,id])=>[field,names[id]]))})));
-    assert.deepEqual(actual.l1,search);
-    assert.equal(actual.algorithm,recipe.algorithm);
-    if(search)assert.deepEqual(current[graph].provenance.l1_search,{...search,algorithm:recipe.algorithm});
+    assert.equal(current[graph].provenance?.l1_search,undefined);
+    if(screenshots){
+      const open=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/workspaces'));
+      await btn('IDE').click();
+      const workspace=await open;
+      assert.ok(workspace.ok(),await workspace.text());
+      const files=workspace.url()+'/'+(await workspace.json()).id+'/file';
+      for(const path of Object.keys(source.files))
+        assert.equal((await readJson(page,files,{path})).text,source.files[path]);
+      await showCode(page,profile,'board',source.files);
+    }
     for(const [name,model] of Object.entries(recipe.models))assert.deepEqual(current[name],model,name);
     for(const [old,name] of Object.entries(createdWorlds))assert.deepEqual(current[name].data,recipe.worlds[old],old);
   }else{
@@ -334,7 +338,7 @@ try {
   assert.deepEqual(blocked,[]);assert.deepEqual(await page.evaluate(()=>window.jsonEdits),[]);
   const clicks=await page.evaluate(()=>window.authoringClicks);
   const seconds=(a,b)=>Math.round((b-a)/100)/10;
-  const receipt={...metrics,buildOnly,revision:accepted.revision,l1:!!search,clicks,continueInEditor,sketch:{...sketch,seconds:Number(elapsedSketch.toFixed(2))},seconds:{inputs:seconds(resumed,inputsDone),worlds:seconds(inputsDone,worldsDone),
+  const receipt={...metrics,buildOnly,revision:accepted.revision,clicks,continueInEditor,sketch:{...sketch,seconds:Number(elapsedSketch.toFixed(2))},seconds:{inputs:seconds(resumed,inputsDone),worlds:seconds(inputsDone,worldsDone),
     graph:seconds(worldsDone,graphDone),submit:seconds(graphDone,performance.now())},changed,project,branch,graph,job,worlds:createdWorlds,stepNames:names};
   if(directory){
     await mkdir(directory,{recursive:true,mode:0o700});

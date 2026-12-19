@@ -24,7 +24,7 @@ SCENARIOS = {
 }
 
 
-# Component collections share the tutorial and its approved files. Only the builder runs make_project.
+# Component collections share the tutorial and its approved files. Only the offline builder runs variants.py.
 VARIANTS = {
     'S05-three': ('Группировка аппаратов, три цикла записи и доставки', {'rounds': 3}),
     'S09-separate': ('РСДБ, раздельные станции наблюдения и приёма', {'ground_mode': 'separate'}),

@@ -216,7 +216,8 @@ def tutorial_index(root=ROOT):
                     relative_folder = path.parent.relative_to(root / 'tutorials').as_posix()
                     lines += ['### ' + ('SoapAdapter' if relative_folder == 'spacecraft/soap' else relative_folder),
                               '', '`' + relative_folder + '`', '']
-                lines += ['| Пример | Аргументы командной строки |', '| --- | --- |']
+                heading = 'Один расчёт из папки проекта' if group == 'scenarios' else 'Аргументы командной строки'
+                lines += [f'| Пример | {heading} |', '| --- | --- |']
                 previous_folder = folder
             seen.add(path)
             tree = ast.parse(path.read_text())
@@ -236,6 +237,7 @@ def tutorial_index(root=ROOT):
                 options += ', другие — в файле'
             links = [f'[{title}]({os.path.relpath(path, docs)})']
             if group == 'scenarios':
+                options = '`python -I main.py`'
                 for module in ('world.py', 'variants.py'):
                     world = path.with_name(module)
                     if world.is_file():

@@ -4,15 +4,18 @@ import {randomBytes} from 'node:crypto';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {join,resolve,sep} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {screenshots,showCode} from './ide-code.mjs';
 import {readJson} from './browser-read.mjs';
 
 const [id='S02',root='http://127.0.0.1:8080',dist]=process.argv.slice(2);
 assert.match(id,/^S0[1-9]$/);
 const directory=join(process.env.APS_PYTHON_PROJECTS || 'tutorials/scenarios',id);
 const paths=(await readdir(directory)).filter(name=>name.endsWith('.py')).sort();
+const program=['main.py','world.py'];
+assert.deepEqual(paths.filter(path=>path!=='variants.py'),program);
 const evidence=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport:{width:1600,height:1000}});
+const page=await browser.newPage({viewport:{width:1366,height:768},deviceScaleFactor:screenshots?2:1});
 page.setDefaultTimeout(15000);
 const errors=[],blocked=[];
 page.on('pageerror',error=>errors.push(String(error)));
@@ -58,10 +61,10 @@ try{
     await button('Загрузить файлы').click();
     await (await select).setFiles(names.map(name=>join(directory,name)));
     const dialog=page.getByRole('dialog',{name:'Добавить файлы'});
-    await expect(dialog.getByLabel('Куда добавить main.py')).toHaveValue('text');
+    for(const name of names)await expect(dialog.getByLabel('Куда добавить '+name)).toHaveValue('text');
     return dialog;
   }
-  const dialog=await upload(paths);
+  const dialog=await upload(program);
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await button('Добавить в проект').click();
   await page.getByRole('treeitem',{name:'main.py',exact:true}).click();
@@ -86,13 +89,19 @@ try{
     await writeFile(join(evidence,id+'-accepted.json'),JSON.stringify(branch));
     await writeFile(join(evidence,id+'-source.json'),JSON.stringify(source));
   }
-  const program=paths.filter(name=>name!=='variants.py');
   assert.deepEqual(Object.keys(source.files).sort(),program);
   for(const name of program)assert.deepEqual(source.files[name],await readFile(join(directory,name),'utf8'));
+  const files={...source.files};
   if(paths.includes('variants.py')){
+    await upload(['variants.py']);
+    await button('Добавить в проект').click();
+    await post('Сохранить файлы','/files');
+    assert.equal((await readJson(page,base)).revision,applied.revision);
     const script=await readJson(page,'/api/v1/projects/'+created.project_id+'/workspaces/'+ws.id+'/file',{path:'variants.py'});
     assert.equal(script.text,await readFile(join(directory,'variants.py'),'utf8'));
+    files['variants.py']=script.text;
   }
+  await showCode(page,id,'import',files);
   const steps=Object.keys(branch.project.items[graph].steps);
   assert.deepEqual(Object.keys(source.source_map).sort(),[...steps].sort());
   assert.deepEqual(blocked,[]);

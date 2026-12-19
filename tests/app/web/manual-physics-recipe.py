@@ -6,9 +6,17 @@ from pathlib import Path
 import sys
 
 
-def operations(text):
+def single_function(text, expected):
     tree = ast.parse(text)
-    fn = next(node for node in tree.body if getattr(node, 'name', None) == 'run_experiment')
+    definitions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))]
+    names = [getattr(n, 'name', 'lambda') for n in definitions]
+    assert names == [expected] and isinstance(definitions[0], ast.FunctionDef), (expected, names)
+    return definitions[0]
+
+
+def operations(files):
+    fn = single_function(files['main.py'], 'run_experiment')
+    single_function(files['world.py'], 'make_world')
     ports, steps = {}, []
     for statement in fn.body:
         if not isinstance(statement, ast.Assign):
@@ -29,17 +37,13 @@ def operations(text):
         steps.append({'id': dest, 'op': obj.func.attr, 'task': params.pop('task', None),
                       'obj': obj.args[0].id, 'params': params, 'links': links})
     assert steps, 'В run_experiment нет вызовов planner'
-    l1 = next((ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
-               and getattr(node.targets[0], 'id', None) == 'L1_SEARCH'), None)
-    algorithm = next((ast.get_source_segment(text, node) for node in tree.body if isinstance(node, ast.FunctionDef)
-                      and node.name == 'next_population'), None)
-    assert bool(l1) == bool(algorithm)
-    return dict(ports=ports, steps=steps, l1=l1, algorithm=algorithm)
+    return dict(ports=ports, steps=steps)
 
 
 def recipe(collection):
     case = collection.split('-', 1)[0]
-    program = operations((Path('tutorials/scenarios') / case / 'main.py').read_text())
+    directory = Path('tutorials/scenarios') / case
+    program = operations({name: (directory / name).read_text() for name in ('main.py', 'world.py')})
     bundle = json.loads(gzip.decompress(Path('tests/app/fixtures/benchmarks', case + '.json.gz').read_bytes()))
     project = bundle['project'] if case == collection else bundle['variants'][collection]
     items = project['items']
@@ -49,5 +53,5 @@ def recipe(collection):
 
 
 if __name__ == '__main__':
-    data = operations(sys.stdin.read()) if sys.argv[1] == '-' else recipe(sys.argv[1])
+    data = operations(json.load(sys.stdin)) if sys.argv[1] == '-' else recipe(sys.argv[1])
     print(json.dumps(data, ensure_ascii=False))

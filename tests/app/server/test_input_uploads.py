@@ -107,11 +107,8 @@ def test_large_file_catalogue_keeps_selected_inputs_within_the_git_limit():
 
     entries = {f'survey/{number}.cat': artifact_reference(hashlib.sha256(str(number).encode()).hexdigest(), 100,
                media_type='text/plain',role='project-input').to_dict() for number in range(2500)}
-    source = """def world_inputs():
-    return {}
-
-def make_world():
-    world = World.draft('survey', inputs=world_inputs())
+    source = """def make_world():
+    world = World.draft('survey')
     world.input_file('survey/2499.cat')
     return world
 """

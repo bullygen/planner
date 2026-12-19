@@ -8,6 +8,7 @@ import shutil
 import pytest
 
 from planner.errors import PlannerError
+from planner.world_source import load_world_project
 
 SCENARIOS = Path(__file__).resolve().parents[3] / 'tutorials/scenarios'
 
@@ -18,12 +19,12 @@ def copied(tmp_path, scenario, before, after):
     source = path.read_text()
     assert before in source
     path.write_text(source.replace(before, after, 1))
-    return runpy.run_path(str(folder / 'main.py'))
+    return runpy.run_path(str(folder / 'variants.py'))
 
 
 def test_s06_separate_families_and_control_network(tmp_path):
     module = copied(tmp_path, 'S06', "'settle_s': 2.0", "'settle_s': 2.5")
-    project = module['make_project'](scans=6)
+    project = module['make_variant'](scans=6)
     network = project.get_item('earth-rotation-session')
     assert network.scenario.config['stations'][0]['settle_s'] == 2.5
     assert len(network.goals.get_items()) == 6 and network.scenario.horizon_s == 960
@@ -33,40 +34,40 @@ def test_s06_separate_families_and_control_network(tmp_path):
     assert [len(row['intent']['goals']['items']) for row in families] == [6, 7, 6, 7, 6, 6, 10, 10]
     assert families[0]['intent']['scenario']['config']['stations'][0]['settle_s'] == 1
     with pytest.raises(PlannerError, match='EXAMPLE_SCAN_COUNT'):
-        module['make_project'](scans=13)
+        module['make_variant'](scans=13)
 
 
 def test_s07_packet_can_supply_a_different_training_corpus(tmp_path):
     module = copied(tmp_path, 'S07', "'settle_s': 2.0", "'settle_s': 2.5")
-    project = module['make_project']()
+    project = load_world_project(module['__file__'])
     refs = project.get_item('earth-rotation-session').scenario.config['science']['delay_model']['file_refs']
     for name in ('training-trajectories', 'transfer-holdouts'):
         project.get_item(name).data['dataset_id'] = 'another-training-run'
     packet = tmp_path / 'inputs.json'
     packet.write_text(json.dumps(project.to_dict()))
-    loaded = module['make_project'](packet=packet, file_refs=refs)
+    loaded = module['make_variant'](packet=packet, file_refs=refs)
     assert loaded.get_item('training-trajectories').data['dataset_id'] == 'another-training-run'
     assert loaded.get_item('earth-rotation-session').scenario.config['stations'][0]['settle_s'] == 2.5
 
 
-def test_s08_cli_overrides_only_requested_fields(tmp_path):
+def test_s08_script_overrides_only_requested_fields(tmp_path):
     module = copied(tmp_path, 'S08', '[-1.025, 4.0, 0.0]', '[-1.025, 3.2, 0.0]')
 
     def y(project):
         model = project.get_item('telescope-trial')
         return model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]
 
-    assert y(module['make_project']()) == 3.2
-    compact = module['make_project'](compact=True)
+    assert y(load_world_project(module['__file__'])) == 3.2
+    compact = module['make_variant'](compact=True)
     assert y(compact) == 3.2
     assert len(compact.get_item('screen-trial').data['observations']) == 1
-    extended = module['make_project'](wheel_dumps=True, right_y_m=3.5)
+    extended = module['make_variant'](wheel_dumps=True, right_y_m=3.5)
     assert y(extended) == 3.5
     assert len(extended.get_item('telescope-trial').scenario.config['system_support_goal_ids']) == 4
     with pytest.raises(PlannerError, match='SUNSHADE_POSITION_INVALID'):
-        module['make_project'](right_y_m=0.)
+        module['make_variant'](right_y_m=0.)
     with pytest.raises(PlannerError, match='SUNSHADE_DUMPS_UNAVAILABLE'):
-        module['make_project'](compact=True, wheel_dumps=True)
+        module['make_variant'](compact=True, wheel_dumps=True)
 
 
 @pytest.mark.parametrize('scenario', ['S06', 'S07'])
@@ -76,13 +77,15 @@ def test_s06_s07_training_project_requires_only_two_files(tmp_path, scenario):
     for name in ('main.py', 'world.py'):
         shutil.copyfile(SCENARIOS / scenario / name, tmp_path / name)
     program = runpy.run_path(str(tmp_path / 'main.py'))
-    project = program['make_project']()
+    project = load_world_project(program['__file__'])
     with MissionPlanner(project) as planner:
         session = planner.prepare(project.get_item('network-world'))
         assert len(session.goals.get_items()) == 4
-    search = program['L1_SEARCH']
+    assert 'L1_SEARCH' not in program and 'next_population' not in program
+    variants = runpy.run_path(str(SCENARIOS / scenario / 'variants.py'))
+    search = variants['search_parameters']
     assert search['execution_kind'] == 'trainer'
-    assert program['next_population']([{'values': search['initial'][0], 'metrics': {'sigma_s': 1e-5}}])
+    assert variants['propose_next']([{'values': search['initial'][0], 'metrics': {'sigma_s': 1e-5}}])
 
 
 def test_s06_control_changes_preserve_world_edits_and_training_families(tmp_path):
@@ -90,7 +93,7 @@ def test_s06_control_changes_preserve_world_edits_and_training_families(tmp_path
 
     program = copied(tmp_path, 'S06', "'max_az_speed_deg_s': 10.0", "'max_az_speed_deg_s': 8.0")
     change = runpy.run_path(str(SCENARIOS / 'S06/variants.py'))['control_session']
-    project = program['make_project']()
+    project = load_world_project(program['__file__'])
     families = project.get_item('session-families').fingerprint()
     change(project, 1., scan_count=5, cadence_s=140., seed=8, source_order=(1, 0))
     assert project.get_item('session-families').fingerprint() == families
@@ -107,7 +110,7 @@ def test_s06_control_changes_preserve_world_edits_and_training_families(tmp_path
 def test_s07_exposure_leaves_training_corpus_and_heldout_data_unchanged():
     from planner import MissionPlanner
 
-    project = runpy.run_path(str(SCENARIOS / 'S07/main.py'))['make_project']()
+    project = load_world_project(SCENARIOS / 'S07/main.py')
     records = [project.get_item(name) for name in ('training-trajectories', 'transfer-holdouts')]
     before = [item.fingerprint() for item in records]
     change = runpy.run_path(str(SCENARIOS / 'S07/variants.py'))['change_exposure']
@@ -120,7 +123,7 @@ def test_s07_exposure_leaves_training_corpus_and_heldout_data_unchanged():
 
 def test_s08_reference_reuses_one_world_without_overwriting_trial():
     variants = runpy.run_path(str(SCENARIOS / 'S08/variants.py'))
-    trial = runpy.run_path(str(SCENARIOS / 'S08/main.py'))['make_project'](right_y_m=3.7)
+    trial = runpy.run_path(str(SCENARIOS / 'S08/variants.py'))['make_variant'](right_y_m=3.7)
     model = trial.get_item('telescope-trial')
     model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['normal'][:] = [0., 0., 1.]
     original = trial.to_dict()
@@ -132,7 +135,7 @@ def test_s08_reference_reuses_one_world_without_overwriting_trial():
 
 
 @pytest.mark.parametrize('scenario', ['S06', 'S07'])
-def test_s06_s07_cli_and_study_use_renamed_world_and_model(tmp_path, scenario):
+def test_s06_s07_script_and_study_use_renamed_world_and_model(tmp_path, scenario):
     from planner import MissionPlanner
 
     folder = shutil.copytree(SCENARIOS / scenario, tmp_path / 'project')
@@ -140,20 +143,20 @@ def test_s06_s07_cli_and_study_use_renamed_world_and_model(tmp_path, scenario):
     source = path.read_text().replace("World.draft('network-world'", "World.draft('session-world'")
     path.write_text(source.replace("name='earth-rotation-session'", "name='my-antenna-model'"))
     path = folder / 'main.py'
-    path.write_text(path.read_text().replace("world=project.get_item('network-world')",
-                                             "world=project.get_item('session-world')"))
+    path.write_text(path.read_text().replace("world = project.get_item('network-world')",
+                                             "world = project.get_item('session-world')"))
     program = runpy.run_path(str(path))
     study = runpy.run_path(str(folder / 'variants.py'))
     if scenario == 'S06':
-        project = program['make_project'](scans=5)
+        project = study['make_variant'](scans=5)
         study['control_session'](project, 3.)
     else:
-        inputs = program['make_project']()
+        inputs = load_world_project(program['__file__'])
         packet = tmp_path / 'trajectories.json'
         packet.write_text(json.dumps(inputs.to_dict()))
         model = inputs.get_item('my-antenna-model')
         files = model.scenario.config['science']['delay_model']['file_refs']
-        project = program['make_project'](packet=packet, file_refs=files)
+        project = study['make_variant'](packet=packet, file_refs=files)
         study['change_exposure'](project, 20.)
     with MissionPlanner(project) as planner:
         session = planner.prepare(project.get_item('session-world'))

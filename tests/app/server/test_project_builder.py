@@ -1,25 +1,28 @@
-"""Standalone CLI options may only override the world when explicitly supplied."""
-
-import ast
+"""Only the actual function body may define the computation, never incidental scripts."""
 
 import pytest
 
-from aps_app.projects.code.physical_sources import _loads_worlds
+from aps_app.projects.code.embedded import read_manifest
+from aps_app.projects.code.project_source import parse
+from planner.errors import PlannerError
 
 
-@pytest.mark.parametrize("signature, guard, valid", [
-    ("**options", "options", True),
-    ("*args, **options", "args or options", True),
-    ("path=None, **options", "path is not None or options", True),
-    ("path='x'", "path is not None", False),
-    ("**options", "not options", False),
-    ("**options", "external_override()", False),
-    ("**options", "True", False),
+@pytest.mark.parametrize('statement', [
+    'if override: steps = planner.prepare(world)',
+    'world = load_variant()',
+    'steps = make_variant(world)',
+    'steps = planner.prepare(make_variant(world))',
+    'def change(): pass',
+    'steps = planner.prepare(world) if override else None',
+    'return planner.prepare(world)',
 ])
-def test_world_override_requires_explicit_options(signature, guard, valid):
-    functions = ast.parse(f"""def make_project({signature}):
-    if {guard}:
-        return make_variant()
-    return load_world_project(__file__, 'world.py')
-""").body
-    assert _loads_worlds(functions, ["world.py"], None) is valid
+def test_calculation_rejects_non_projected_logic(statement):
+    files = {'main.py': f"""from planner import experiment
+
+@experiment('standalone')
+def run_experiment(planner, project):
+    world = project.get_item('example')
+    {statement}
+""", 'world.py': '', 'variants.py': 'raise RuntimeError("unrelated analysis")'}
+    with pytest.raises(PlannerError):
+        parse(read_manifest(files, files.__getitem__), files)

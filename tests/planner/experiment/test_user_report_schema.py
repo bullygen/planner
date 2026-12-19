@@ -10,7 +10,7 @@ from tests.fixtures.saved_evaluations import antenna_evaluation, svlbi_evaluatio
 
 @pytest.mark.parametrize('file,builder,source', [
     ('tutorials/antenna/13_antenna_report.py', 'report_from_evaluation', antenna_evaluation),
-    ('tutorials/scenarios/S01/main.py', 'make_report', svlbi_evaluation),
+    ('tutorials/scenarios/S01/variants.py', 'make_report', svlbi_evaluation),
 ])
 def test_user_defined_report_is_a_validated_product_without_experiment_task(file, builder, source):
     example = runpy.run_path(file)

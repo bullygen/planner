@@ -7,10 +7,11 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
 
-const [target,scenario='S02']=process.argv.slice(2);
+const [target,scenario='S02',mode]=process.argv.slice(2);
+const editOnly=mode==='edit';
 const hosted=target.startsWith('http');
 const dir=hosted?null:await mkdtemp('build/checks/l1-ide-');
-const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(scenario==='S08'?['--no-worker']:[])],{stdio:'inherit',detached:true});
+const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(scenario==='S08'||editOnly?['--no-worker']:[])],{stdio:'inherit',detached:true});
 let browser,page;
 try{
   let origin=hosted?target:null;
@@ -92,32 +93,41 @@ try{
     await editor.focus();await page.keyboard.press('Control+a');await page.keyboard.insertText(text);
   }
   await expect(editor).toBeVisible();
-  await edit('world.py',(await read('world.py')).replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1"));
-  const study=`
-L1_SEARCH = {
-    'variables': {'seed': 'execute/seed'}, 'metrics': {'duration': 'check/actions/0/duration_s'},
-    'initial': [{'seed': 17}], 'generations': 2,
-}
-
-def next_population(rows):
-    assert rows[0]['metrics']['duration'] > 0
-    return [{'seed': rows[0]['values']['seed'] + 1}]
-`;
-  await edit('main.py',await read('main.py')+study);
+  if(!editOnly)await edit('world.py',(await read('world.py')).replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1"));
+  const program=await read('main.py');
+  const personal='# Сравнение наблюдений\ndef score(row):\n    return row[0]\n';
+  await button('Новый файл').click();
+  const file=page.getByLabel('Имя файла',{exact:true});
+  await file.fill('variants.py');
+  await file.press('Enter');
+  await edit('variants.py',personal);
+  const saving=posted('/files');
   await button('Сохранить файлы').click();
-  await expect.poll(()=>read('main.py')).toContain('L1_SEARCH');
-  await button('Проверить код').click();
-  await expect(page.locator('.hosted-ide .ide-status')).toContainText('Проверка пройдена');
-  const applying=posted('/apply');
-  await button('Применить вычисления').click();
-  const applied=await (await applying).json();
-  expect(applied.status).toBe('accepted');
+  expect((await saving).ok()).toBe(true);
+  expect(await read('variants.py')).toBe(personal);
+  let expected=program;
+  if(!editOnly){
+    await button('Проверить код').click();
+    await expect(page.locator('.hosted-ide .ide-status')).toContainText('Проверка пройдена');
+    const applying=posted('/apply');
+    await button('Применить вычисления').click();
+    const applied=await (await applying).json();
+    expect(applied.status).toBe('accepted');
+    expected=(await readJson(page,scope+'/branches/'+project.branch_id+'/workflow',
+      {object_name:ws.graph_name,revision:applied.revision})).source_text;
+  }
   await button('Конструктор').click();
   await button('Вычисления').click();
-  await button('L1 · Популяции').click();
-  await expect(page.getByLabel('Максимум поколений')).toHaveValue('2');
-  await expect(page.getByLabel('Алгоритм Python')).toHaveValue(/duration/);
+  const palette=page.locator('#edge-palette');
+  if(!await palette.isVisible())await page.getByRole('tab',{name:'Объекты',exact:true}).click();
+  await button('+ Поиск L1').click();
+  await page.getByLabel('Максимум поколений').fill('2');
+  await page.getByRole('group',{name:'Переменные решения',exact:true}).getByLabel('Имя в Python').fill('seed');
+  await page.getByLabel('Параметр шага').selectOption('execute/seed');
   await page.getByLabel('Вариант 1 · seed').fill('19');
+  await page.getByLabel('Алгоритм Python').fill(`def next_population(rows):
+    assert rows[0]['metrics']['duration'] > 0
+    return [{'seed': rows[0]['values']['seed'] + 1}]`);
   const configured=posted('/configure');
   await button('Применить поиск L1').click();
   const version=await (await configured).json();
@@ -125,12 +135,31 @@ def next_population(rows):
   const branch=scope+'/branches/'+project.branch_id;
   const source=await readJson(page,branch+'/workflow',{object_name:ws.graph_name,revision:version.revision});
   expect(source.entity.provenance.l1_search.initial[0].seed).toBe(19);
-  expect(source.source_text).toContain("'seed': 19");
+  expect(source.source_text).toBe(expected);
+  expect(source.files['variants.py']).not.toContain('def score(row)');
+  expect(source.files['variants.py']).toContain("'seed': 19");
   await page.setViewportSize({width:1920,height:1080});
   await button('IDE').click();
-  await page.getByRole('treeitem',{name:'main.py',exact:true}).click();
+  await page.getByRole('treeitem',{name:'variants.py',exact:true}).click();
+  await expect(editor).toContainText('L1_SEARCH');
+  await expect(editor).toContainText('def score(row)');
+  const merged=await read('variants.py');
+  expect(merged).toContain(personal.trimEnd());
+  expect(merged).toContain('def next_population(rows)');
+  expect(await read('main.py')).toBe(expected);
+  await button('Проверить код').click();
+  await expect(page.locator('.hosted-ide .ide-status')).toContainText('Проверка пройдена');
+  const publish=posted('/apply');
+  await button('Применить вычисления').click();
+  const published=await (await publish).json();
+  expect(published.status).toBe('accepted');
+  const verified=await readJson(page,branch+'/workflow',{object_name:ws.graph_name,revision:published.revision});
+  expect(verified.files['variants.py']).toBe(merged);
   await button('Запустить поиск L1').click();
   const dialog=page.getByRole('dialog',{name:'Поиск L1'});
+  await expect(dialog.getByRole('button',{name:'Поставить варианты в очередь'})).toBeEnabled();
+  if(editOnly)console.log('S02 L1 variants.py',project.project_id,version.revision);
+  else{
   const job=posted('/jobs');
   await button('Поставить варианты в очередь').click();
   const accepted=await (await job).json();
@@ -141,7 +170,8 @@ def next_population(rows):
   await expect(dialog).toContainText('COMPLETE');
   await expect(dialog).toContainText('duration');
   console.log(await dialog.innerText());
-  expect((await readJson(page,scope+'/branches/'+project.branch_id)).revision).toBe(version.revision);
+  expect((await readJson(page,scope+'/branches/'+project.branch_id)).revision).toBe(published.revision);
+  }
   }
   expect(errors).toEqual([]);
 }catch(error){

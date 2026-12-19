@@ -114,8 +114,20 @@ def draw_schedule_rows(figure, axis, entity, *, actions=None, history=(), interr
                 axis.barh(row, slot.duration, left=slot.start, height=.56, color=color, alpha=.85,
                           hatch='//' if slot.action_id in interrupted else None)
                 if len(actions) < 30:
-                    axis.annotate(label, (slot.start, row - .3), fontsize=7)
+                    axis.annotate(label, (slot.start, row - .3), fontsize=7, in_layout=False)
     figure.set_figheight(max(figure.get_figheight(), min(32, 1.2 + .46 * len(labels))))
     axis.set(yticks=range(len(labels)), yticklabels=labels, xlabel='Время от эпохи, с',
              title='Расписание и занятость ресурсов')
     axis.invert_yaxis()
+
+    # Keep every interval. Fit the captions to their rendered width on each lane.
+    if axis.texts:
+        figure.draw_without_rendering()
+        ends = {}
+        for label in sorted(axis.texts, key=lambda text: text.get_window_extent().x1):
+            box = label.get_window_extent()
+            lane = label.get_position()[1]
+            if box.x0 < ends.get(lane, -float('inf')) or box.x1 > axis.bbox.x1:
+                label.remove()
+            else:
+                ends[lane] = box.x1 + 4

@@ -6,25 +6,22 @@ import pytest
 from msb_arch.errors import HandlerError
 
 from planner import MissionPlanner
-from planner.domain import MissionProject
 
 
 def test_world_controls_scan_and_requires_both_feeds(tmp_path):
-    example = runpy.run_path(str(Path('tutorials/scenarios/S01/main.py')))
+    example = runpy.run_path(str(Path('tutorials/scenarios/S01/variants.py')))
     # Only binding and preparation run here; no external ephemeris is consumed.
     ephemeris, eop = tmp_path/'ephemeris', tmp_path/'eop'
     ephemeris.touch()
     eop.touch()
-    intent = example['make_intent'](ephemeris, eop, scan_count=4, gap_s=35, station_count=3)
-    world = example['make_world'](intent)
+    project = example['make_variant'](ephemeris, eop, scan_count=4, gap_s=35, station_count=3)
+    intent = project.get_item('svlbi-demo')
+    world = project.get_item('space-ground-array')
     request = world.data['observations'][0]
     ground = next(m for m in world.data['mounts'] if m['carrier_id'].startswith('station:'))
     assert ground['instrument_id'] in request['instrument_ids'] and ground['carrier_id'] not in request['instrument_ids']
     request['duration_s'] = 8.
     request['target_id'] = 'synthetic-calibrator'
-    project = MissionProject(name='edited-array')
-    project.add_item(intent)
-    project.add_item(world)
     with MissionPlanner(project) as planner:
         binding = planner.run_task(world, task='bind_experiment_system')
         compiled = planner.run_task(binding, task='compile_experiment_system')
@@ -52,8 +49,8 @@ def test_joint_ground_drive_rejects_unreachable_scan_and_records_signed_rates(tm
     ephemeris.touch()
     eop=tmp_path/'test.eop'
     eop.touch()
-    sample=runpy.run_path(str(Path('tutorials/scenarios/S01/main.py')))
-    intent=sample['make_intent'](ephemeris,eop,scan_count=1)
+    sample=runpy.run_path(str(Path('tutorials/scenarios/S01/variants.py')))
+    intent=sample['make_variant'](ephemeris,eop,scan_count=1).get_item('svlbi-demo')
     goal=next(g for g in intent.goals.get_items() if g.kind=='science_scan')
     # The source leaves scan placement to GDS. This fixed plan tests the drive from its park position.
     assert not goal.windows

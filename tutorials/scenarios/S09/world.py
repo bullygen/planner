@@ -57,7 +57,184 @@ from planner import World
 
 
 def make_world():
-    world = World.draft('space-space-array', inputs=world_inputs())
+    world = World.draft('space-space-array', inputs={
+        'input_files': {
+            'VLBI_atmload4_12.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-3633d160e1a7f103',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/36/3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
+                'role': 'project-input',
+                'sha256': '3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
+                'size_bytes': 39451,
+                'type': 'ArtifactRef',
+            },
+            'VLBI_ocload_40.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-df1b787eef346556',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/df/df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
+                'role': 'project-input',
+                'sha256': 'df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
+                'size_bytes': 137510,
+                'type': 'ArtifactRef',
+            },
+            'antenna-info.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-e4c1fce023cdb689',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/e4/e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
+                'role': 'project-input',
+                'sha256': 'e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
+                'size_bytes': 85979,
+                'type': 'ArtifactRef',
+            },
+            'eop': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-632cbf01c825c74e',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/63/632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
+                'role': 'project-input',
+                'sha256': '632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
+                'size_bytes': 3478920,
+                'type': 'ArtifactRef',
+            },
+            'ephemeris': {
+                'isactive': True,
+                'media_type': 'application/octet-stream',
+                'name': 'project-input-ddd474135f5322c1',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/dd/ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
+                'role': 'project-input',
+                'sha256': 'ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
+                'size_bytes': 112720608,
+                'type': 'ArtifactRef',
+            },
+        },
+        'calibrations': {
+            'transport': {
+                'registry': {
+                    'configuration_id': 'joint-example',
+                    'registry_id': 'transport',
+                    'revision': 1,
+                    'schema_version': 'parameter-registry-1.0',
+                },
+                'defaults': {
+                    'confirmation_ref': None,
+                    'coverage': ['joint-example'],
+                    'label': 'Заданный срок транспорта',
+                    'quantity': 'time',
+                    'retrieval_date': '2026-01-01',
+                    'source_kind': 'synthetic',
+                    'source_url_or_ref': 'declared_in_this_example',
+                    'unit': 's',
+                },
+                'parameters': {'latency': {}},
+            },
+        },
+        'precedence': {
+            'record-signal': {
+                'deliver-recording': {'kind': 'hard', 'name': 'record-signal-before-deliver-recording'},
+                'deliver-second': {'kind': 'hard', 'name': 'record-signal-before-deliver-second'},
+                'record-signal-2': {'kind': 'hard', 'name': 'calibrate-before-record-signal-2'},
+                'record-signal-3': {'kind': 'hard', 'name': 'calibrate-before-record-signal-3'},
+            },
+            'record-signal-2': {
+                'deliver-recording-2': {'kind': 'hard', 'name': 'record-signal-2-before-deliver-recording-2'},
+                'deliver-second-2': {'kind': 'hard', 'name': 'record-signal-2-before-deliver-second-2'},
+            },
+            'record-signal-3': {
+                'deliver-recording-3': {'kind': 'hard', 'name': 'record-signal-3-before-deliver-recording-3'},
+                'deliver-second-3': {'kind': 'hard', 'name': 'record-signal-3-before-deliver-second-3'},
+            },
+        },
+        'model_headers': {
+            'transmitting-spacecraft': {
+                'scenario': {
+                    'name': 'spacecraft-demo',
+                    'goal_reference_fields': {
+                        'batch_anchor_goal_id': 'one',
+                        'calibrates_goal_id': 'one',
+                        'calibrates_goal_ids': 'many',
+                        'calibration_goal_id': 'one',
+                        'dump_goal_id': 'one',
+                        'hold_for': 'one',
+                        'service_goal_id': 'one',
+                        'services_goal_id': 'one',
+                        'stabilization_goal_id': 'one',
+                        'transition_to': 'one',
+                    },
+                },
+                'profile': {'name': 'spacecraft'},
+                'collection': {'name': 'no-observation-program'},
+                'configuration': {
+                    'registry_binding': {
+                        'demonstration': True,
+                        'product_name': 'parameter-passport',
+                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
+                        'rows': [
+                            {
+                                'parameter_id': 'latency',
+                                'reason': 'Нет тождественного числового входа этой модели',
+                                'status': 'not_bound',
+                            },
+                        ],
+                        'source_intent_fingerprint': '3c69b4ed7429adc3',
+                        'validity_scope': 'structural',
+                    },
+                },
+            },
+            'ground-network': {
+                'scenario': {'name': 'ground-conditions', 'goal_reference_fields': {}},
+                'profile': {'name': 'ground'},
+                'collection': {'name': 'empty'},
+            },
+            'second-spacecraft': {
+                'scenario': {
+                    'name': 'spacecraft-demo',
+                    'goal_reference_fields': {
+                        'batch_anchor_goal_id': 'one',
+                        'calibrates_goal_id': 'one',
+                        'calibrates_goal_ids': 'many',
+                        'calibration_goal_id': 'one',
+                        'dump_goal_id': 'one',
+                        'hold_for': 'one',
+                        'service_goal_id': 'one',
+                        'services_goal_id': 'one',
+                        'stabilization_goal_id': 'one',
+                        'transition_to': 'one',
+                    },
+                },
+                'profile': {'name': 'spacecraft'},
+                'collection': {'name': 'no-observation-program'},
+                'configuration': {
+                    'registry_binding': {
+                        'demonstration': True,
+                        'product_name': 'parameter-passport',
+                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
+                        'rows': [
+                            {
+                                'parameter_id': 'latency',
+                                'reason': 'Нет тождественного числового входа этой модели',
+                                'status': 'not_bound',
+                            },
+                        ],
+                        'source_intent_fingerprint': '3c69b4ed7429adc3',
+                        'validity_scope': 'structural',
+                    },
+                },
+            },
+        },
+    })
     world.settings(
         system_id='space-space-interferometer',
         epoch_utc='2014-08-23T08:29:43.000Z',
@@ -864,188 +1041,3 @@ def make_world():
         ],
     )
     return world
-
-
-def world_inputs():
-    return {
-        'input_files': {
-            'VLBI_atmload4_12.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-3633d160e1a7f103',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/36/3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
-                'role': 'project-input',
-                'sha256': '3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
-                'size_bytes': 39451,
-                'type': 'ArtifactRef',
-            },
-            'VLBI_ocload_40.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-df1b787eef346556',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/df/df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
-                'role': 'project-input',
-                'sha256': 'df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
-                'size_bytes': 137510,
-                'type': 'ArtifactRef',
-            },
-            'antenna-info.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-e4c1fce023cdb689',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/e4/e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
-                'role': 'project-input',
-                'sha256': 'e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
-                'size_bytes': 85979,
-                'type': 'ArtifactRef',
-            },
-            'eop': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-632cbf01c825c74e',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/63/632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
-                'role': 'project-input',
-                'sha256': '632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
-                'size_bytes': 3478920,
-                'type': 'ArtifactRef',
-            },
-            'ephemeris': {
-                'isactive': True,
-                'media_type': 'application/octet-stream',
-                'name': 'project-input-ddd474135f5322c1',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/dd/ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
-                'role': 'project-input',
-                'sha256': 'ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
-                'size_bytes': 112720608,
-                'type': 'ArtifactRef',
-            },
-        },
-        'calibrations': {
-            'transport': {
-                'registry': {
-                    'configuration_id': 'joint-example',
-                    'registry_id': 'transport',
-                    'revision': 1,
-                    'schema_version': 'parameter-registry-1.0',
-                },
-                'defaults': {
-                    'confirmation_ref': None,
-                    'coverage': ['joint-example'],
-                    'label': 'Заданный срок транспорта',
-                    'quantity': 'time',
-                    'retrieval_date': '2026-01-01',
-                    'source_kind': 'synthetic',
-                    'source_url_or_ref': 'declared_in_this_example',
-                    'unit': 's',
-                },
-                'parameters': {'latency': {}},
-            },
-        },
-        'precedence': {
-            'record-signal': {
-                'deliver-recording': {'kind': 'hard', 'name': 'record-signal-before-deliver-recording'},
-                'deliver-second': {'kind': 'hard', 'name': 'record-signal-before-deliver-second'},
-                'record-signal-2': {'kind': 'hard', 'name': 'calibrate-before-record-signal-2'},
-                'record-signal-3': {'kind': 'hard', 'name': 'calibrate-before-record-signal-3'},
-            },
-            'record-signal-2': {
-                'deliver-recording-2': {'kind': 'hard', 'name': 'record-signal-2-before-deliver-recording-2'},
-                'deliver-second-2': {'kind': 'hard', 'name': 'record-signal-2-before-deliver-second-2'},
-            },
-            'record-signal-3': {
-                'deliver-recording-3': {'kind': 'hard', 'name': 'record-signal-3-before-deliver-recording-3'},
-                'deliver-second-3': {'kind': 'hard', 'name': 'record-signal-3-before-deliver-second-3'},
-            },
-        },
-        'model_headers': {
-            'transmitting-spacecraft': {
-                'scenario': {
-                    'name': 'spacecraft-demo',
-                    'goal_reference_fields': {
-                        'batch_anchor_goal_id': 'one',
-                        'calibrates_goal_id': 'one',
-                        'calibrates_goal_ids': 'many',
-                        'calibration_goal_id': 'one',
-                        'dump_goal_id': 'one',
-                        'hold_for': 'one',
-                        'service_goal_id': 'one',
-                        'services_goal_id': 'one',
-                        'stabilization_goal_id': 'one',
-                        'transition_to': 'one',
-                    },
-                },
-                'profile': {'name': 'spacecraft'},
-                'collection': {'name': 'no-observation-program'},
-                'configuration': {
-                    'registry_binding': {
-                        'demonstration': True,
-                        'product_name': 'parameter-passport',
-                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
-                        'rows': [
-                            {
-                                'parameter_id': 'latency',
-                                'reason': 'Нет тождественного числового входа этой модели',
-                                'status': 'not_bound',
-                            },
-                        ],
-                        'source_intent_fingerprint': '3c69b4ed7429adc3',
-                        'validity_scope': 'structural',
-                    },
-                },
-            },
-            'ground-network': {
-                'scenario': {'name': 'ground-conditions', 'goal_reference_fields': {}},
-                'profile': {'name': 'ground'},
-                'collection': {'name': 'empty'},
-            },
-            'second-spacecraft': {
-                'scenario': {
-                    'name': 'spacecraft-demo',
-                    'goal_reference_fields': {
-                        'batch_anchor_goal_id': 'one',
-                        'calibrates_goal_id': 'one',
-                        'calibrates_goal_ids': 'many',
-                        'calibration_goal_id': 'one',
-                        'dump_goal_id': 'one',
-                        'hold_for': 'one',
-                        'service_goal_id': 'one',
-                        'services_goal_id': 'one',
-                        'stabilization_goal_id': 'one',
-                        'transition_to': 'one',
-                    },
-                },
-                'profile': {'name': 'spacecraft'},
-                'collection': {'name': 'no-observation-program'},
-                'configuration': {
-                    'registry_binding': {
-                        'demonstration': True,
-                        'product_name': 'parameter-passport',
-                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
-                        'rows': [
-                            {
-                                'parameter_id': 'latency',
-                                'reason': 'Нет тождественного числового входа этой модели',
-                                'status': 'not_bound',
-                            },
-                        ],
-                        'source_intent_fingerprint': '3c69b4ed7429adc3',
-                        'validity_scope': 'structural',
-                    },
-                },
-            },
-        },
-    }
-
-
-if __name__ == "__main__":
-    world = make_world()

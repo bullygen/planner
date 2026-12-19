@@ -63,7 +63,7 @@ def test_s07_reads_a_saved_world_whose_schema_required_scan_windows(monkeypatch)
 
     root = Path(__file__).resolve().parents[4]
     monkeypatch.syspath_prepend(str(root / 'external/learning/decision_transformer'))
-    prepare = runpy.run_path(str(root / 'tutorials/scenarios/S07/main.py'))['prepare_new_session']
+    prepare = runpy.run_path(str(root / 'tutorials/scenarios/S07/variants.py'))['prepare_new_session']
     _, physical, world = observing_system()
     physical, world = physical.clone(), world.clone()
     world.name = 'network-world'

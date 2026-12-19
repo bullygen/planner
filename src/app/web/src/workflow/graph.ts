@@ -313,7 +313,7 @@ export function workflowOverview(pipeline: Pipeline, bindings: Record<string, st
 }
 
 export function newPipeline(name: string): Pipeline {
-  return { type: 'PipelineDefinition', name, profile: { type: 'EngineProfile', name: 'selected' }, steps: {} };
+  return { type: 'PipelineDefinition', name, profile: { type: 'EngineProfile', name: 'project-source' }, steps: {} };
 }
 
 export const graphPageSize = 160;

@@ -3,12 +3,15 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 
 from planner import MissionPlanner
-from planner.client.study import load_experiment, observation_results, summarize, world_input
+from planner.client.project_inputs import create_project, load_experiment, run_local_experiment
+from planner.client.study import analyze, summarize, world_input
 from planner.domain import MissionProject
 from planner.errors import PlannerError
+from planner.world_source import load_world_project
 
 
 def reference_project(trial):
@@ -96,7 +99,7 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
     return report
 
 
-def optical_controls(program):
+def optical_controls(calculate):
     """Независимый контроль нормального падения. Сравниваем нативные векторы без смены их знака."""
     import numpy as np
     from astropy.constants import au, c
@@ -107,7 +110,7 @@ def optical_controls(program):
 
     results={}
     for case, coefficient in [('absorber',1.),('mirror',2.),('symmetric_pair',0.),('back_face',0.)]:
-        project = configure_screen(program.make_project(), compact=True)
+        project = configure_screen(create_project(calculate), compact=True)
         payload = world_input(project, component='spacecraft').scenario.config['soap_payload']
         instant=Time(payload['simulation']['start_time'])
         body=payload['spacecraft']
@@ -182,17 +185,28 @@ def search_geometry(project, directory, populations):
     return min(trials, key=score)
 
 
-def study(program, args):
+def study(calculate, args):
     from planner.presets.radiometer import configure_screen
 
-    trial = configure_screen(program.make_project(), right_y_m=args.right_y_m,
+    trial = configure_screen(create_project(calculate), right_y_m=args.right_y_m,
                              compact=args.short, wheel_dumps=args.wheel_dumps)
     reference = reference_project(trial)
     size, search = None, None
     if args.search_dir:
         size, search = search_geometry(trial, args.search_dir, args.population)
-    base = observation_results(reference, program.run_experiment)
-    report = compare(**observation_results(trial, program.run_experiment),
+
+    def observe(project, label):
+        plan, execution, measurements, estimate = run_local_experiment(project, calculate, data_root=args.study_dir)
+        folder = args.study_dir / project.name
+        counts = analyze(plan, execution, folder, world=world_input(project).data)
+        print(label, counts, folder)
+        results = dict(plan=plan, execution=execution, measurements=measurements, estimate=estimate)
+        saved = {key: obj.to_dict() for key, obj in results.items()}
+        (folder / 'observation.json').write_text(json.dumps(saved, ensure_ascii=False), encoding='utf-8')
+        return saved
+
+    base = observe(reference, 'Опорный экран')
+    report = compare(**observe(trial, 'Рабочий экран'),
                      **{'reference_' + key: value for key, value in base.items()}, search=search)
     if search is not None:
         report['Выбранный размер популяции'] = size
@@ -204,7 +218,7 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--compare-saved', action='store_true', help='Сравнить два выбранных в APS задания')
     source.add_argument('--compare-files', nargs=2, type=Path, metavar=('TRIAL', 'REFERENCE'),
-                        help='Два результата main.py, сначала рабочий, затем опорный')
+                        help='Два файла observation.json, сначала рабочий, затем опорный')
     source.add_argument('--check-optics', action='store_true', help='Сопоставить силы и моменты при нормальном падении')
     parser.add_argument('--right-y-m', type=float, help='Положение правой секции рабочего экрана по Y, м')
     parser.add_argument('--short', action='store_true', help='Одна экспозиция вместо ON/OFF')
@@ -225,8 +239,9 @@ def main():
         trial, reference = (json.loads(path.read_bytes()) for path in args.compare_files)
         report = compare(**trial, **{'reference_' + key: value for key, value in reference.items()})
     else:
-        program = load_experiment(__file__)
-        report = optical_controls(program) if args.check_optics else study(program, args)
+        calculate = load_experiment(__file__)
+        args.study_dir = args.study_dir or Path(os.getenv('PLANNER_DATA_ROOT', 'study'))
+        report = optical_controls(calculate) if args.check_optics else study(calculate, args)
     if args.study_dir and not args.check_optics:
         rows = [{'y_m': screen['Положение секции, м'][1],
                  'wheel_peak': screen['Пиковая доля кинетического момента маховиков']}
@@ -237,6 +252,32 @@ def main():
         args.output.write_text(text, encoding='utf-8')
     else:
         print(text)
+
+
+def make_variant(**options):
+    from planner.presets.radiometer import configure_screen
+    return configure_screen(load_world_project(__file__), **options)
+
+
+# Для внешнего поиска передайте параметры в remote.population и функцию в search.run.
+search_parameters = {
+    'variables': {'seed': 'measure/seed'},
+    'metrics': {'chi_square': 'estimate/metrics/chi_square', 'dof': 'estimate/metrics/dof',
+                'peak': 'execute/metrics/maximum_wheel_momentum_fraction'},
+    'initial': [{'seed': 42}, {'seed': 43}],
+    'generations': 2,
+    'execution_kind': 'worker',
+}
+
+
+def propose_next(rows):
+    # Для двух независимых χ² с ν степенями свободы дисперсия разности равна 4ν.
+    # При большом разбросе добавим ещё две реализации шума к контрольной.
+    residuals = [row['metrics']['chi_square'] for row in rows]
+    dof = rows[0]['metrics']['dof']
+    count = 3 if (max(residuals) - min(residuals)) ** 2 > 4 * dof else 1
+    seed = max(row['values']['seed'] for row in rows)
+    return [{'seed': seed + i + 1} for i in range(count)]
 
 
 if __name__ == '__main__':

@@ -62,8 +62,8 @@ def test_ordered_space_ground_scans_are_confirmed_within_the_declared_soap_budge
     import json
     from planner import MissionPlanner
     from planner.domain import MissionProject
-    sources = run_path('tutorials/scenarios/S01/main.py')
-    project = sources['make_project'](intent=sources['make_intent'](file_refs={}))
+    sources = run_path('tutorials/scenarios/S01/variants.py')
+    project = sources['make_variant'](file_refs={})
     # Project snapshots use canonical key order when they are reopened.
     restored = MissionProject.from_dict(json.loads(json.dumps(project.to_dict(), sort_keys=True)))
     with MissionPlanner(restored) as planner:
@@ -82,8 +82,8 @@ def test_world_registers_observations_with_their_own_preparations_after_json_rou
     from runpy import run_path
     from planner import MissionPlanner
     from planner.domain import MissionProject
-    code = run_path('tutorials/scenarios/S01/main.py')
-    raw = code['make_project'](intent=code['make_intent'](file_refs={}))
+    code = run_path('tutorials/scenarios/S01/variants.py')
+    raw = code['make_variant'](file_refs={})
     project = MissionProject.from_dict(json.loads(json.dumps(raw.to_dict(), sort_keys=True)))
     world = project.get_item('space-ground-array')
     with MissionPlanner(project) as planner:

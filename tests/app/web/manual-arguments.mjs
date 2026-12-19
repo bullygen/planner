@@ -1,4 +1,4 @@
-// Enter actual calculation values through the operation inspector, including a Python L1 controller.
+// Enter actual calculation values through the operation inspector, including training parameters.
 import assert from 'node:assert/strict';
 import {expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
@@ -41,32 +41,6 @@ export async function enterOperation(inspect,row){
       }
     }else await enter(argument.locator('input, select').first(),value);
   }
-}
-
-export async function enterSearch(page,recipe,names){
-  const button=name=>page.getByRole('button',{name,exact:true});
-  await button('+ Поиск L1').click();
-  const ref=path=>path.replace(/^[^/]+/,id=>names[id]);
-  const l1=structuredClone(recipe.l1);
-  await page.locator('#edge-inspector').getByRole('combobox',{name:'Очередь'}).selectOption(l1.execution_kind);
-  await page.getByLabel('Максимум поколений').fill(String(l1.generations));
-  for(const [field,title,action] of [['variables','Переменные решения','Добавить переменную'],['metrics','Метрики для алгоритма','Добавить метрику']]){
-    const group=page.getByRole('group',{name:title,exact:true});
-    for(const [index,[name,path]] of Object.entries(l1[field]).entries()){
-      if(index)await button(action).click();
-      await group.getByLabel('Имя в Python').nth(index).fill(name);
-      l1[field][name]=ref(path);
-      if(field==='metrics')await group.getByLabel('Шаг и путь к числу').nth(index).fill(ref(path));
-      else await group.getByLabel('Параметр шага').nth(index).selectOption(ref(path));
-    }
-  }
-  for(const [index,point] of l1.initial.entries()){
-    if(index)await button('Добавить вариант').click();
-    for(const [name,value] of Object.entries(point))await page.getByLabel('Вариант '+(index+1)+' · '+name).fill(String(value));
-  }
-  await page.getByLabel('Алгоритм Python').fill(recipe.algorithm);
-  await button('Применить поиск L1').click();
-  return l1;
 }
 
 export async function editRightSection(page,model,position){

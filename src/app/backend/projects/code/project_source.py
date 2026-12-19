@@ -312,7 +312,7 @@ def parse(value, files, *, graph_name=None):
         entity = PipelineDefinition(name=name, profile=profile, steps=definitions, **program.get('graph_metadata', {})).to_dict()
     except Exception:
         fail('Проекция не соответствует PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
-    population.project(mod, entity)
+    population.project(modules.get('variants.py', mod), entity)
     opaque = [{'path': path, 'start': [1, 0], 'end': [start, 0]},
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
     opaque.extend({'path': item, 'start': [1, 0], 'end': [len(selected[item].splitlines()) + 1, 0]} for item in paths if item != path)
@@ -412,11 +412,19 @@ def generate_calculation(entity, bindings):
             fail('Выберите публичную операцию')
         result = _step_name(identity, used)
         used.add(result)
-        args = [cst.Arg(_expression(step.get('obj'), names))]
-        args.extend(cst.Arg(_expression(value, names), keyword=cst.Name(identifier(key)))
-                    for key, value in arguments(step).items())
-        call = cst.Call(cst.Attribute(cst.Name('planner'), cst.Name(operation)), args)
-        lines.append(f'    {result} = ' + cst.Module([]).code_for_node(call))
+        render = cst.Module([]).code_for_node
+        args = [render(_expression(step.get('obj'), names))]
+        for key, value in arguments(step).items():
+            text = render(_expression(value, names))
+            if len(text) > 85 and isinstance(value, (dict, list)) and '@' not in text:
+                from pprint import pformat
+                text = pformat(value, sort_dicts=False, width=80).replace('\n', '\n' + ' ' * (9 + len(key)))
+            args.append(f'{identifier(key)}={text}')
+        prefix = f'    {result} = planner.{operation}('
+        line = prefix + ', '.join(args) + ')'
+        if len(line) > 110:
+            line = prefix + '\n        ' + ',\n        '.join(args) + ',\n    )'
+        lines.append(line)
         names[identity] = result
     # Return the checked plan, its execution and downstream products together.
     # Other workflows keep the final operation as their single return value.
@@ -427,7 +435,7 @@ def generate_calculation(entity, bindings):
             result = ', '.join(names[key] for key in ordered[index:])
             break
     lines.append('    return ' + result)
-    return desired, desc, '\n'.join(lines) + population.emit(desired)
+    return desired, desc, '\n'.join(lines)
 
 
 def rebind(parsed, bindings):
@@ -576,8 +584,14 @@ def patch_parsed(parsed, entity, *, bindings=None):
         def leave_FunctionDef(self, old, updated):
             return updated.with_changes(body=updated.body.with_changes(body=(*original[:start], *replacement, *original[stop + 1:]))) if old is parsed.function else updated
     changed_files = {**parsed.files, parsed.path: parsed.modules[parsed.path].visit(Replace()).code}
-    changed_files[parsed.path] = population.revise(changed_files[parsed.path], parsed.entity, desired)
     changed_manifest = deepcopy(parsed.manifest)
+    if changed_manifest.get('physical_worlds') and population.KEY in desired.get('provenance', {}):
+        if 'variants.py' not in changed_files:
+            changed_manifest.setdefault('dependencies', []).append('variants.py')
+        changed_files['variants.py'] = population.revise(changed_files.get('variants.py', ''), parsed.entity, desired)
+    else:
+        path = 'variants.py' if 'variants.py' in changed_files else parsed.path
+        changed_files[path] = population.revise(changed_files[path], parsed.entity, desired)
     program = changed_manifest['sections']['program']
     program['graph_name'] = desired['name']
     if desired['profile'] != parsed.entity['profile']:

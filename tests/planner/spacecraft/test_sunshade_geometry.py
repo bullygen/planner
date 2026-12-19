@@ -7,6 +7,8 @@ import runpy
 import shutil
 
 import pytest
+from planner.world_source import load_world_project
+from planner.presets.radiometer import configure_screen
 
 
 TUTORIAL = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S08/main.py'
@@ -21,23 +23,23 @@ def test_only_main_and_world_are_required(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path.parent)
     program = runpy.run_path(str(tmp_path / 'main.py'))
     assert program_bindings(program['run_experiment']) == {'world': 'screen-trial'}
-    original = program['make_project']()
+    original = load_world_project(tmp_path / 'main.py')
     model = original.get_item('telescope-trial').to_dict()
     world = original.get_item('screen-trial').to_dict()
     assert set(original.get_all()) == {'telescope-trial', 'screen-trial'}
     code = (tmp_path / 'world.py').read_text()
     assert read_world_source(code, world, {model['name']: model}) == {'world': world, 'models': {}}
     with pytest.raises(ValueError, match='выходит за раму'):
-        program['make_project'](right_y_m=5.)
+        configure_screen(load_world_project(TUTORIAL), right_y_m=5.)
     with pytest.raises(ValueError, match='конечной'):
-        program['make_project'](right_y_m=float('nan'))
+        configure_screen(load_world_project(TUTORIAL), right_y_m=float('nan'))
 
 
 def test_right_section_can_rotate_independently():
     program = runpy.run_path(str(TUTORIAL))
-    original = program['make_project']().get_item('telescope-trial')
+    original = load_world_project(TUTORIAL).get_item('telescope-trial')
     before = original.to_dict()
-    trial = program['make_project'](right_y_m=3.5).get_item('telescope-trial')
+    trial = configure_screen(load_world_project(TUTORIAL), right_y_m=3.5).get_item('telescope-trial')
     left, right, *other = trial.scenario.config['soap_payload']['geometry']['polygons']['parameters']
     right['normal'][:] = [0., 0., 1.]
     other[0]['position'][0] += 1.
@@ -48,14 +50,16 @@ def test_right_section_can_rotate_independently():
 
 def test_s08_noise_trials_keep_the_geometry_fixed():
     program = runpy.run_path(str(TUTORIAL))
-    settings = program['L1_SEARCH']
+    assert 'L1_SEARCH' not in program
+    program = runpy.run_path(str(TUTORIAL.with_name('variants.py')))
+    settings = program['search_parameters']
     assert settings['variables'] == {'seed': 'measure/seed'}
     initial = settings['initial']
     entries = [dict(values=point, metrics=dict(chi_square=10., dof=10, peak=.05)) for point in initial]
-    more = program['next_population'](entries)
+    more = program['propose_next'](entries)
     assert more and not {p['seed'] for p in more}.intersection(p['seed'] for p in initial)
     entries[0]['metrics']['chi_square'] = 35.
-    assert len(program['next_population'](entries)) > len(more)
+    assert len(program['propose_next'](entries)) > len(more)
 
 
 def test_compare_uses_both_executions_and_the_selected_geometry(monkeypatch):
@@ -111,14 +115,14 @@ def test_compare_uses_both_executions_and_the_selected_geometry(monkeypatch):
         compare(**before)
 
 
-def test_s08_cli_and_comparison_follow_renamed_world_and_model(tmp_path):
+def test_s08_script_and_comparison_follow_renamed_world_and_model(tmp_path):
     text = TUTORIAL.with_name('world.py').read_text()
     (tmp_path / 'world.py').write_text(text.replace('screen-trial', 'new-screen').replace('telescope-trial', 'new-instrument'))
     # The IDE renames declarations and bindings, leaving the user's own helpers intact.
     main = tmp_path / 'main.py'
     main.write_text(TUTORIAL.read_text().replace('project.get_item("screen-trial")', 'project.get_item("new-screen")'))
     variant = runpy.run_path(str(TUTORIAL.with_name('variants.py')))
-    trial = runpy.run_path(str(main))['make_project'](right_y_m=3.2, compact=True)
+    trial = configure_screen(load_world_project(main), right_y_m=3.2, compact=True)
     reference = variant['reference_project'](trial)
     for project, y in ((trial, 3.2), (reference, 2.0)):
         model = project.get_item('new-instrument')
@@ -137,7 +141,7 @@ def test_s08_short_uses_calibration_from_world(tmp_path):
     (tmp_path / 'world.py').write_text(edited)
     shutil.copyfile(TUTORIAL, tmp_path / 'main.py')
     module = runpy.run_path(str(tmp_path / 'main.py'))
-    model = module['make_project'](compact=True).get_item('telescope-trial')
+    model = configure_screen(load_world_project(tmp_path / 'main.py'), compact=True).get_item('telescope-trial')
     registry = model.scenario.config['science']['radiometer']['parameter_registry']
     sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
     assert (sefd['value'] * u.Unit(sefd['unit'])).to_value(u.Jy) == pytest.approx(1800.)
@@ -145,7 +149,7 @@ def test_s08_short_uses_calibration_from_world(tmp_path):
     assert (band['value'] * u.Unit(band['unit'])).to_value(u.MHz) == pytest.approx(2.)
 
 
-def test_study_runs_with_only_the_two_public_functions_of_a_board_program():
+def test_study_runs_with_only_the_two_public_functions_of_a_board_program(tmp_path, monkeypatch):
     from types import SimpleNamespace
     main = runpy.run_path(str(TUTORIAL))
     script = runpy.run_path(str(TUTORIAL.with_name('variants.py')))
@@ -155,9 +159,14 @@ def test_study_runs_with_only_the_two_public_functions_of_a_board_program():
         observed.append(project.get_item('screen-trial').data['horizon_s'])
         return [SimpleNamespace(to_dict=lambda: {})] * 4
 
-    board = SimpleNamespace(make_project=lambda: main['make_project'](), run_experiment=calculate)
-    args = SimpleNamespace(short=True, wheel_dumps=False, right_y_m=3., search_dir=None)
-    script['study'].__globals__['compare'] = lambda **results: results
-    result = script['study'](board, args)
+    args = SimpleNamespace(short=True, wheel_dumps=False, right_y_m=3., search_dir=None, study_dir=tmp_path)
+    scope = script['study'].__globals__
+    def launch(project, fn, **settings):
+        assert fn is main['run_experiment']
+        return calculate(None, project)
+    monkeypatch.setitem(scope, 'run_local_experiment', launch)
+    monkeypatch.setitem(scope, 'analyze', lambda p, e, path, **kwargs: path.mkdir(exist_ok=True))
+    monkeypatch.setitem(scope, 'compare', lambda **results: results)
+    result = script['study'](main['run_experiment'], args)
     assert observed == [8., 8.]
     assert result['plan'] == result['reference_estimate'] == {}

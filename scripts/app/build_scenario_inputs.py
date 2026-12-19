@@ -27,7 +27,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     for name, (_, options) in VARIANTS.items():
         folder = ROOT / 'tutorials/scenarios' / name.partition('-')[0]
-        build = runpy.run_path(str(folder / 'main.py'))['make_project']
+        build = runpy.run_path(str(folder / 'variants.py'))['make_variant']
         inputs = world_inputs_from_source((folder / 'world.py').read_text(encoding='utf-8'))
         refs = inputs.get('input_files', {})
         data = build(**options, **({'file_refs': refs} if refs else {})).to_dict()

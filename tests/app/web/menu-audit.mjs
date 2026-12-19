@@ -231,7 +231,7 @@ try {
       await expect(source.locator('pre').first()).toContainText('def run_experiment(');
       await expect(source.locator('pre').first()).not.toContainText(/PROJECT_CODE|# aps:/);
       await files.selectOption('world.py');
-      await expect(source.locator('pre').first()).toContainText('def world_inputs()');
+      await expect(source.locator('pre').first()).toContainText('def make_world()');
       await expect(source.locator('summary').filter({hasText:'aps-project.json'})).toHaveCount(0);
       inspected.push('Физические входы в истории');
     }

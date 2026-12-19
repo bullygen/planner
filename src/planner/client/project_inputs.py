@@ -123,35 +123,6 @@ def write_prepared_inputs(project, context, bindings, *, collections=None, page_
     Path(context['outputs']['project']).write_text(json.dumps(output, ensure_ascii=False, allow_nan=False), encoding='utf-8')
 
 
-def run_program(main, make_project, manifest, *, file_arguments=None, exclude_refs=(), prepared=None):
-    """Run the program in the shell or prepare exactly the same project for the board.
-
-    file_arguments maps function arguments to the names of files declared for preparation.
-    exclude_refs names inputs, such as a study packet, which are passed as files only.
-    prepared can return binding and collection overrides for programs with editable generators.
-    """
-    context = preparation_context()
-    if context is None:
-        return main()
-    options = json.loads(context['argv'][1]) if len(context['argv']) == 2 else {}
-    if not isinstance(options, dict):
-        raise PlannerError('SOURCE_INPUT_CONTEXT', 'Параметры подготовки должны быть JSON-объектом')
-    references = {key: value for key, value in context.get('input_refs', {}).items() if key not in exclude_refs}
-    if references:
-        options['file_refs'] = references
-    for argument, key in (file_arguments or {}).items():
-        if key in context.get('inputs', {}):
-            options[argument] = context['inputs'][key]
-    project = make_project(**options)
-    from planner.program_source import program_bindings
-    bindings = program_bindings(manifest)
-    collections = None
-    if prepared is not None:
-        extra, collections = prepared(project)
-        bindings.update(extra)
-    write_prepared_inputs(project, context, bindings, collections=collections)
-
-
 def add_project_inputs(project, inputs):
     """Add missing objects or check that existing inputs have the same content."""
     pending = []
@@ -202,64 +173,76 @@ def generator_origin(generator, *, base=None):
     return origin
 
 
-def run_local_experiment(inputs, calculate, argv=None):
-    """Run an exported calculation with the local planner and the user's own scientific files."""
-    import argparse
-    from tempfile import TemporaryDirectory
+def load_experiment(entry):
+    """Import the trusted main.py next to a study without executing the experiment."""
+    from runpy import run_path
+    return run_path(str(Path(entry).resolve().with_name('main.py')))['run_experiment']
+
+
+def create_project(calculate):
+    """Build fresh MSB inputs from the world next to the program."""
+    from planner.world_source import load_world_project
+    modules = getattr(calculate, '__experiment__', {}).get('worlds') or {'world': 'world'}
+    return load_world_project(calculate.__code__.co_filename, *(stem + '.py' for stem in modules.values()))
+
+
+def run_local_experiment(project, calculate, *, data_root=None, project_id=None,
+                         ephemeris=None, eop=None, soap_files=None, inputs=()):
+    """Run on this project's own objects and keep the outputs available for inspection."""
     from uuid import uuid4
 
     from planner import MissionPlanner
     from planner.domain.jobs import artifact_references
-    from planner.storage.local_project_store import ProjectStore
-
-    parser = argparse.ArgumentParser(description='Выполнить расчёт на локальной установке planner')
-    parser.add_argument('--data-root', type=Path, help='Сохранить входы и результаты в новом проекте')
-    parser.add_argument('--soap-files', type=Path, help='Каталог Files с таблицами SOAP')
-    parser.add_argument('--ephemeris', type=Path, help='Файл эфемериды JPL из постановки')
-    parser.add_argument('--eop', type=Path, help='Таблица C04 и каталог остальных таблиц ARIADNA')
-    parser.add_argument('--input', type=Path, action='append', default=[], help='Другой файл, указанный в мире')
-    options = parser.parse_args(argv)
-    sources = options.input
-    if options.ephemeris or options.eop:
-        from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
-        if not options.eop:
-            import ariadna_data
-            options.eop = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
-        sources.extend([options.eop, *(options.eop.parent / name for name in CATALOGUES)])
-        if options.ephemeris:
-            sources.append(options.ephemeris)
+    from planner.storage.local_project_store import ProjectStore, file_digest
     from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, pin_inputs, requires_soap
-    snapshot = inputs.to_dict()
-    tables = options.soap_files
-    if requires_soap(snapshot) and tables is None:
-        tables = catalogue_root(options.data_root) / 'Files'
-        if not tables.is_dir():
-            tables = catalogue_root() / 'Files'
-    if tables is not None and not tables.is_dir():
-        parser.error('Укажите --soap-files с каталогом Files установленного SOAP')
+
+    root = data_root or os.getenv('PLANNER_DATA_ROOT') or 'results'
+    ephemeris = ephemeris or os.getenv('PLANNER_EPHEMERIS')
+    eop = eop or os.getenv('PLANNER_EOP')
+    tables = soap_files or os.getenv('PLANNER_SOAP_FILES')
+    snapshot = project.to_dict()
     required = {ref.sha256: ref for ref in artifact_references(snapshot)}
-    from planner.storage.local_project_store import file_digest
+    sources = [Path(path) for path in inputs]
+    if required and (ephemeris or eop):
+        from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
+        if not eop:
+            import ariadna_data
+            eop = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        sources.extend([Path(eop), *(Path(eop).parent / name for name in CATALOGUES)])
+        if ephemeris:
+            sources.append(Path(ephemeris))
     supplied = {file_digest(path): path for path in sources}
     if missing := required.keys() - supplied.keys():
-        parser.error('Укажите --ephemeris, --eop или --input для файлов ' +
-                     ', '.join(required[key].name for key in sorted(missing)))
-    with TemporaryDirectory() as temporary:
-        store = ProjectStore(options.data_root or temporary)
-        project = store.create('experiment-' + uuid4().hex)
-        if tables is not None:
-            pin_inputs(store, project.name, directory=tables)
-        for key, ref in required.items():
-            store.put_artifact_file(project.name, supplied[key], role=ref.role,
-                                    media_type=ref.media_type, expected_reference=ref)
-        add_project_inputs(project, inputs)
-        directory = store.project_path(project.name) / 'runs' / 'calculation'
-        directory.mkdir()
-        with MissionPlanner(project, artifact_store=store, run_directory=directory) as planner:
-            result = calculate(planner, project)
-            def materialize(item):
-                return planner.materialize(item) if getattr(item, 'payload_refs', None) else item
-            result = tuple(map(materialize, result)) if isinstance(result, tuple) else materialize(result)
-        if options.data_root:
-            store.save(project.name, project)
-            print(store.project_path(project.name))
-        return result
+        raise PlannerError('SOURCE_INPUT_MISSING', 'Проверьте PLANNER_EPHEMERIS, PLANNER_EOP и входные файлы: ' +
+                           ', '.join(required[key].name for key in sorted(missing)))
+    if requires_soap(snapshot):
+        if not tables:
+            local = catalogue_root(root) / 'Files'
+            tables = local if local.is_dir() else catalogue_root() / 'Files'
+        if not Path(tables).is_dir():
+            raise PlannerError('SOURCE_INPUT_MISSING', 'Задайте PLANNER_SOAP_FILES с каталогом Files модели SOAP')
+    else:
+        tables = None
+    store = ProjectStore(root)
+    if project_id and store.project_path(project_id).exists():
+        existing = store.open(project_id)
+        add_project_inputs(existing, project)
+        project = existing
+    else:
+        store.create(project_id or 'experiment-' + uuid4().hex, project=project)
+    if tables:
+        pin_inputs(store, project.name, directory=Path(tables))
+    for key, ref in required.items():
+        store.put_artifact_file(project.name, supplied[key], role=ref.role,
+                                media_type=ref.media_type, expected_reference=ref)
+    folder = store.project_path(project.name)
+    directory = folder / 'runs' / 'calculation'
+    directory.mkdir(exist_ok=True)
+    with MissionPlanner(project, artifact_store=store, run_directory=directory) as planner:
+        result = calculate(planner, project)
+        def materialize(item):
+            return planner.materialize(item) if getattr(item, 'payload_refs', None) else item
+        result = tuple(map(materialize, result)) if isinstance(result, tuple) else materialize(result)
+    store.save(project.name, project)
+    print(folder)
+    return result

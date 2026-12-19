@@ -1,7 +1,6 @@
 """Choose one registered scientific table before ever opening the project's Python."""
 from copy import deepcopy
 from pathlib import Path
-from runpy import run_path
 
 import pytest
 
@@ -87,7 +86,7 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
         target = workspace / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    restored = run_path(str(workspace / 'main.py'))['make_project']().to_dict()['items']
+    restored = world_source.load_world_project(workspace / 'main.py').to_dict()['items']
     assert refs(restored[selected['name']], restored) == {**original, 'eop': alternate}
     # Publishing a namesake never edits accepted inputs. Re-select it to change the model.
     if scenario == 'S09':

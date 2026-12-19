@@ -39,7 +39,6 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, manifest):
 
 
 def submit(args, root, receipt):
-    tutorial = runpy.run_path(str(args.source))
     from planner.program_source import experiment_program
     manifest = experiment_program(args.source.read_text())
     code = manifest['sections']['program']
@@ -64,16 +63,17 @@ def submit(args, root, receipt):
                 import ariadna_data
                 eop = args.eop or ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat'
                 paths = {'ephemeris':args.ephemeris, 'eop':eop, **{key:eop.parent/key for key in CATALOGUES}}
-                options['file_refs'] = {key:remote.upload_file(file, media_type=(
+                refs = {key:remote.upload_file(file, media_type=(
                     'application/octet-stream' if key=='ephemeris' else 'text/plain')).to_dict() for key,file in paths.items()}
+                if options:
+                    options['file_refs'] = refs
             world_name=code['inputs']['world']['entity']
-            if args.prepared_file:
-                options['packet'] = args.prepared_file
-            project = tutorial['make_project'](**options)
-            assert project.get_item(world_name)
-            for obj in project.get_items():
-                if obj.name != 'metadata':
-                    revision = remote.configure(branch,revision,obj.to_dict(),request_key='configuration-'+obj.name)['revision']
+            if options:
+                variant = runpy.run_path(str(args.source.with_name('variants.py')))['make_variant'](**options)
+                assert variant.get_item(world_name)
+                for obj in variant.get_items():
+                    if obj.name != 'metadata':
+                        revision = remote.configure(branch,revision,obj.to_dict(),request_key='configuration-'+obj.name)['revision']
             ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest)
             assert ws.validate(version,revision)['scope']=='selected_function_region'
             applied = ws.apply_workflow(version,revision,graph,request_key='apply')
@@ -331,7 +331,6 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('phase', choices=['submit','worker','board-worker','compare','world','schedule','edit','repair-contact','delivery-refusal','network','edited-world','edit-seed','inspect-ide','edit-collection','generator-error'])
     parser.add_argument('fixture',type=Path)
-    parser.add_argument('--prepared-file',type=Path,help='Immutable S06 input packet for S07')
     parser.add_argument('--source',type=Path)
     parser.add_argument('--title')
     parser.add_argument('--from-knowledge', action='store_true', help='Copy the packaged program through the browser before applying its graph')

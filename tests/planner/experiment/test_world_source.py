@@ -6,12 +6,12 @@ from unittest.mock import patch
 import pytest
 from astropy import units as u
 from planner import World
-from planner.world_source import render_world, read_world_source, with_world_inputs
+from planner.world_source import load_world_project, render_world, read_world_source, with_world_inputs
 
 
 @pytest.fixture
 def dish():
-    return run_path('tutorials/scenarios/S02/main.py')['make_project']()
+    return load_world_project('tutorials/scenarios/S02/main.py', 'world.py')
 
 
 def execute_world(folder, code):
@@ -27,7 +27,7 @@ def test_world_program_can_be_run_and_edited(tmp_path, dish):
     code = result['source_text']
     assert '1000.0 * u.Jy' in code and '4.0 * u.s' in code
     assert 'world.mount(' in code and 'world.observe(' in code
-    declaration = code.split('def world_inputs():')[0]
+    declaration = code[code.index('    world.settings('):]
     assert 'schema_version' not in declaration and 'fingerprint' not in declaration
     code = code.replace('1000.0 * u.Jy', '1.8 * u.kJy').replace('4.0 * u.s', '4100 * u.ms', 1)
     code += '\n# Комментарий физика\ndef my_analysis():\n    return 17\n'
@@ -241,7 +241,7 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
 def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     import ast
 
-    project = run_path('tutorials/scenarios/S05/main.py')['make_project']()
+    project = load_world_project('tutorials/scenarios/S05/main.py', 'world.py')
     world = project.get_item('two-spacecraft').to_dict()
     bindings = world['data']['model_bindings']
     models = {row['input_ref']: project.get_item(row['input_ref']).to_dict() for row in bindings}

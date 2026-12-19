@@ -176,13 +176,12 @@ def test_tutorial_source_board_source_roundtrip(scenario):
 
 
 def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path):
-    import runpy
     from aps_app.projects.code.physical_sources import refresh, verify_worlds
     from planner import MissionPlanner
 
     path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S05/main.py'
-    example = runpy.run_path(str(path))
-    project = example['make_project']()
+    from planner.world_source import load_world_project
+    project = load_world_project(path)
     world = project.get_item('two-spacecraft').clone()
     craft = project.get_item('transmitting-spacecraft').clone()
     craft.name = 'changed-craft'
@@ -197,7 +196,7 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path
     changed = refresh(before, before.bindings, {'world':world.name}, lambda name:project.get_item(name).to_dict())
     for name,text in changed.files.items():
         (tmp_path / name).write_text(text)
-    reopened = runpy.run_path(str(tmp_path / 'main.py'))['make_project']()
+    reopened = load_world_project(tmp_path / 'main.py')
     verify_worlds(changed.manifest, changed.files, changed.bindings, reopened)
     with MissionPlanner(reopened) as planner:
         bound = planner.run_task(reopened.get_item(changed.bindings['world']), task='bind_experiment_system')
@@ -336,7 +335,8 @@ def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path)
         for path, content in files.items():
             (tmp_path / path).write_text(content)
         module = runpy.run_path(str(tmp_path / 'main.py'))
-        project = module['make_project']()
+        from planner.client.project_inputs import create_project
+        project = create_project(module['run_experiment'])
         assert project.to_dict()['items'] == snapshot['project']['items']
         trace = {}
         order = iter(parsed.source_map)

@@ -4,14 +4,14 @@
 
 Для одного расчёта скопируйте [world.py](../../../../tutorials/scenarios/S05/world.py) с параметрами мира и [main.py](../../../../tutorials/scenarios/S05/main.py) с порядком вычислений.
 
-Для поиска L1 добавьте [variants.py](../../../../tutorials/scenarios/S05/variants.py). Скрипт меняет длительность первого контакта в секундах и находит самое раннее окончание расписания. Из папки проекта выполните `python -I variants.py --directory study`. В `study` откройте таблицу `results.csv` и график `results.png`.
+Для поиска L1 добавьте [variants.py](../../../../tutorials/scenarios/S05/variants.py). Скрипт меняет длительность первого контакта в секундах и находит самое раннее окончание расписания. Из папки проекта выполните `python -I variants.py`. В `study` откройте таблицу `results.csv` и график `results.png`.
 
 В S05 GDS и L3 отводят аппарату и станции один интервал. Например, для передачи с 35 до 37 с модель добавляет к 37 с задержку доставки 1 с. Квитанция относится к 38 с. По дальности сигнал пришёл бы примерно с 35,982 до 37,982 с. Модель не сдвигает окно станции на это время.
 
 [Самостоятельный пример](../../../../tutorials/scenarios/S05/main.py):
 
 ```sh
-python tutorials/scenarios/S05/main.py --run --two-spacecraft
+python -I main.py
 ```
 
 Входы задаются в файле, второй аппарат имеет другое состояние. Пользователь
@@ -27,7 +27,7 @@ python tutorials/scenarios/S05/main.py --run --two-spacecraft
 
 ### Запись, контакт и подтверждение доставки
 
-`make_project(rounds=3)` задаёт 122-секундный сеанс для трёх циклов наблюдения и доставки. Оба бортовых
+`make_variant(rounds=3)` в `variants.py` задаёт 122-секундный сеанс для трёх циклов наблюдения и доставки. Оба бортовых
 приёмника записывают GP2 по общему точечному источнику GP2; его α и δ в ICRF подписаны у обоих приёмников. У каждого аппарата свои начальное
 состояние, накопитель и передатчик. Каждый контакт длится 2 с. Приём начинается после экспозиции, времена передач выбираются на сетке 1 с.
 Общая станция ground-a может принимать один поток. Порядок и времена выбирает GDS.
@@ -51,5 +51,12 @@ GDS строит расписание, проверенный план пост�
 сетевой научный L4 и длительная миссия требуют отдельных моделей и входов.
 
 ```sh
-python tutorials/scenarios/S05/main.py --two-spacecraft --run --rounds 3
+python - <<'PYTHON'
+from main import run_experiment
+from variants import make_variant
+from planner.client.project_inputs import run_local_experiment
+
+plan, execution, delivery = run_local_experiment(make_variant(rounds=3), run_experiment)
+print(delivery['transfers'])
+PYTHON
 ```

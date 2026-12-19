@@ -228,7 +228,7 @@ def test_copy_project_tutorial_includes_the_approved_world_and_manifest(endpoint
     assert 'PROJECT_CODE' not in main['content'] and '# aps:' not in main['content']
     assert saved['execution_status'] == 'NOT_EXECUTED'
     world = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='world.py', limit=32768)
-    assert 'def make_world()' in world['content'] and 'def world_inputs()' in world['content']
+    assert 'def make_world()' in world['content'] and 'def world_inputs()' not in world['content']
 
 
 def test_operator_guide_inputs_and_immutable_scope(endpoint):

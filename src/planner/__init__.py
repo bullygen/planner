@@ -1,8 +1,9 @@
 """APS для научных экспериментов; Python API поверх MSB и численных движков."""
 
 from planner.runtime import __version__
+from planner.program_source import experiment
 
-__all__ = ["World", "MissionPlanner", "__version__"]
+__all__ = ["World", "MissionPlanner", "experiment", "__version__"]
 
 
 def __getattr__(name):

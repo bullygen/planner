@@ -44,3 +44,14 @@ test('controller submits before waiting, checks job identity, uses feedback and 
   assert.equal(requests.filter(r=>r.url.endsWith('/branches')).length,1);
   assert.ok(requests.filter(r=>r.body).every(r=>r.key));
 });
+
+test('L1 runs against the saved variants file, independent of the measurement program',()=>{
+  const {acceptedSearch}=require('../../../src/app/web/src/forms/population.ts');
+  const code='L1_SEARCH = {}\n'+search.algorithm;
+  const workflow={entity:graph,revision:'r0',source_text:'def run_experiment(planner, project): pass',
+    files:{'variants.py':code}};
+  assert.equal(acceptedSearch(workflow,code),search);
+  assert.equal(acceptedSearch(workflow,workflow.source_text),undefined);
+  assert.equal(acceptedSearch(workflow,code+'# draft'),undefined);
+  assert.equal(acceptedSearch({...workflow,files:{}},code),undefined);
+});

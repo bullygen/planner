@@ -24,7 +24,6 @@ from scripts.checks.tutorials import entries, project_entry, project_files, proj
 IMAGE = 'tutorials/scenarios/S01/main.py'
 GEOMETRY = 'tutorials/workflows/08_svlbi_geometry.py'
 GRAPH = 'tutorials/scenarios/S06/main.py'
-DECISION = 'tutorials/scenarios/S07/main.py'
 ALMA = 'tutorials/astrometry/01_alma_flux_snapshot.py'
 INPUT_FLAGS = {'--ephemeris', '--eop', '--catalogue-file', '--orbit', '--benchmark-config',
                '--project-bundle', '--icrf3', '--intent', '--dataset'}
@@ -61,31 +60,25 @@ def execute(python, row, work, cwd, environment):
         return subprocess.run([python, '-I', str(source), *row['args']], cwd=cwd, env=environment, check=False)
     with tempfile.TemporaryDirectory(prefix='tutorial-', dir=work) as directory:
         copy = Path(directory) / source.parent.name
-        shutil.copytree(source.parent, copy, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo'))
-        if project_hashes(copy) != row['project_files']:
-            raise ValueError(f'Tutorial copy differs from plan: {copy.name}')
-        return subprocess.run([python, '-I', str(copy / source.name), *row['args']],
-                              cwd=work, env=environment, check=False)
+        copy.mkdir()
+        for name in ('main.py', 'world.py'):
+            target = copy / name
+            shutil.copyfile(source.parent / name, target)
+            if checksum(target) != row['project_files'][name]:
+                raise ValueError(f'Tutorial copy differs from plan: {copy.name}')
+        variables = {'PLANNER_' + key.upper(): row[key] for key in ('ephemeris', 'eop') if key in row}
+        variables['PLANNER_DATA_ROOT'] = str(work / copy.name)
+        variables['PLANNER_PROJECT'] = 'graph-schedule' if row['file'] == GRAPH else ''
+        return subprocess.run([python, '-I', str(copy / source.name)], cwd=work,
+                              env=environment | variables, check=False)
 
 
 def input_files(row, work):
     flags = INPUT_FLAGS | {'--execution'} if row['file'] == GEOMETRY else INPUT_FLAGS
     options = row['args']
     directory = work if 'project_files' in row else ROOT
-    return {str((directory / value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
-
-
-def learning_project(row, cwd):
-    """Project produced by S06 or explicitly requested as input by S07."""
-    opts = row['args']
-    if row['file'] == GRAPH:
-        root, name, default = '--data-root', '--project', 'graph-schedule'
-    elif row['file'] == DECISION and '--source-root' in opts:
-        root, name, default = '--source-root', '--source-project', 's06-graph-transformer'
-    else:
-        return None
-    project = opts[opts.index(name) + 1] if name in opts else default
-    return (cwd / opts[opts.index(root) + 1] / 'projects' / project).resolve()
+    return ({str((directory / value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
+            | {row[key] for key in ('ephemeris', 'eop') if key in row})
 
 
 def matches_plan(work, row, observed):
@@ -107,29 +100,18 @@ def success(work, index, row):
     return result['exit_code'] == 0 and not row['nominal_only'] and matches_plan(work, row, result)
 
 
-def ready(work, rows, row, cwd):
-    if row['file'] == GEOMETRY:
-        return any(success(work, i, producer) for i, producer in enumerate(rows) if producer['file'] == IMAGE)
-    if row['file'] != DECISION:
-        return True
-    source = learning_project(row, cwd)
-    return all(success(work, i, producer) for i, producer in enumerate(rows)
-               if producer['file'] == GRAPH and learning_project(producer, cwd) == source)
-
-
-def dependency_error(row):
-    required = 'S06' if row['file'] == DECISION else IMAGE
-    return f"{row['file']}: требуется успешный результат {required}"
+def ready(work, rows, row):
+    return row['file'] != GEOMETRY or any(
+        success(work, i, producer) for i, producer in enumerate(rows) if producer['file'] == IMAGE)
 
 
 def checkpoints(project):
     # S06 writes immutable files for individual evaluations and weight snapshots.
-    return {p for p in (project / 'runs').glob('*/*/*') if p.suffix in {'.json', '.pt'} and p.is_file()}
+    return {p for p in project.glob('**/runs/*/*/*') if p.suffix in {'.json', '.pt'} and p.is_file()}
 
 
 def batch(specification, work, indices):
     rows = specification['tutorials']
-    cwd = work if specification.get('private_runtime') or any('project_files' in row for row in rows) else ROOT
     failed = False
     for index in sorted(set(indices or range(len(rows)))):
         row = rows[index]
@@ -137,8 +119,8 @@ def batch(specification, work, indices):
         if receipt.exists():
             failed |= not success(work, index, row)
             continue
-        if not ready(work, rows, row, cwd):
-            print(dependency_error(row), file=sys.stderr)
+        if not ready(work, rows, row):
+            print(f"{GEOMETRY}: требуется успешный результат {IMAGE}", file=sys.stderr)
             failed = True
             continue
         command = [sys.executable, ROOT / 'scripts/local_check.py', '--tutorial', '--',
@@ -146,7 +128,7 @@ def batch(specification, work, indices):
                    '--directory', work, '--index', str(index)]
         for attempt in range(3):
             if row['file'] == GRAPH:
-                project = learning_project(row, cwd)
+                project = work / 'S06/projects/graph-schedule'
                 before = checkpoints(project)
             result = subprocess.run(command, cwd=ROOT, stderr=subprocess.PIPE, text=True)
             print(result.stderr, file=sys.stderr, end='')
@@ -216,7 +198,10 @@ def main():
                 options = [value.replace(token, path) for value in options]
             if item['file'] == GEOMETRY:
                 options[options.index('--execution') + 1] = str(work / 'inputs/svlbi-execution.json')
-            rows.append({'file': item['file'], 'args': options, **source_record(source),
+            data = {key: item[key] for key in ('ephemeris', 'eop') if key in item}
+            for token, path in paths.items():
+                data = {key: value.replace(token, path) for key, value in data.items()}
+            rows.append({'file': item['file'], 'args': options, **data, **source_record(source),
                          'nominal_only': '--nominal' in options})
         # Geometry consumes a newly generated execution; no old numerical result
         # from an earlier verification run is accepted as this run's input.
@@ -299,8 +284,8 @@ def main():
         cwd = work
         environment['MISSION_PLANNER_DATA'] = str(work / specification.get('runtime_directory', 'runtime-data'))
         environment.setdefault('MISSION_PLANNER_SOAP_ROOT', str(ROOT / 'external/spacecraft/soap_runtime'))
-    if not ready(work, rows, row, cwd):
-        raise SystemExit(dependency_error(row))
+    if not ready(work, rows, row):
+        raise SystemExit(f"{GEOMETRY}: требуется успешный результат {IMAGE}")
     python = specification['python']
     location = subprocess.check_output([python, '-I', '-c',
         ('import planner, sys; from pathlib import Path; '
@@ -323,12 +308,16 @@ def main():
                  'exit_code': result.returncode, 'seconds': time.monotonic() - started,
                  'scientific_acceptance': False}
     if result.returncode == 0 and row['file'] == IMAGE:
-        output = (cwd / row['args'][row['args'].index('--output') + 1]).with_suffix('.result.json')
-        value = json.loads(output.read_text())
-        assert value['twin']['success']
-        destination = work / 'inputs/svlbi-execution.json'
-        destination.parent.mkdir(exist_ok=True)
-        destination.write_text(json.dumps(value['twin'], ensure_ascii=False, indent=2) + '\n')
+        from planner.client.study import open_run
+        from planner.domain import TwinRunResult
+        output, = (work / 'S01/projects').glob('experiment-*/project.json')
+        with open_run(output.parent.name, work / 'S01') as planner:
+            item, = (obj for obj in planner.project.get_items() if isinstance(obj, TwinRunResult))
+            twin = planner.materialize(item)
+            assert twin.success
+            destination = work / 'inputs/svlbi-execution.json'
+            destination.parent.mkdir(exist_ok=True)
+            destination.write_text(json.dumps(twin.to_dict(), ensure_ascii=False, indent=2) + '\n')
         completed['geometry_input'] = {'file': str(destination), 'sha256': checksum(destination),
                                        'source_result_sha256': checksum(output)}
     receipt.write_text(json.dumps(completed, ensure_ascii=False, indent=2) + '\n')

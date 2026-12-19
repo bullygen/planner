@@ -90,11 +90,10 @@ def test_training_profile_expands_to_the_previous_cpu_configuration():
 
 
 def test_mounted_radiometer_edits_sefd_and_assigns_separate_reference_exposures():
-    from pathlib import Path
     from runpy import run_path
     from planner import World
 
-    source = run_path(str(Path('tutorials/scenarios/S02/main.py')))['make_intent'](wheel_dumps=False)
+    source = run_path('tutorials/scenarios/S02/variants.py')['make_variant'](wheel_dumps=False).get_item('spacecraft-demo')
     world = World('comparison', title='Сравнение опор', model=source)
     receiver = world.mount('radiometer', on=world.spacecraft())
     receiver.sefd = 2 * u.kJy

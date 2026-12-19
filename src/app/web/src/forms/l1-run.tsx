@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {branchUrl,projectUrl,request} from '../api.ts';
 import {requestId} from '../request-id.ts';
 import {asset} from '../workspace/editor/local.ts';
-import {runSearch,searchOf,type Row,type Point,type Workflow} from './population.ts';
+import {runSearch,acceptedSearch,type Row,type Point,type Workflow} from './population.ts';
 
 // Use exactly the isolated local Python runtime used by Ctrl+Enter. No tokens or HTTP in user code.
 async function advance(code:string,rows:Row[],signal:AbortSignal):Promise<Point[]>{
@@ -42,16 +42,16 @@ export function PopulationRun({project,branch,revision,name,disabled,text,settin
     read(undefined);show('Проверяю принятую программу…');
     try{
       const source=await request<Workflow>(branchUrl(project,branch)+'/workflow?'+new URLSearchParams({object_name:name,revision}));
-      if(source.revision!==revision||source.entity.name!==name||source.source_text!==text||!searchOf(source.entity))
-        throw Error('Примените вычисления и откройте принятый файл программы.');
-      const search=searchOf(source.entity)!;
+      const search=acceptedSearch(source,text);
+      if(source.revision!==revision||source.entity.name!==name||!search)
+        throw Error('Примените вычисления и откройте принятый variants.py.');
       change(Math.max(10,search.initial.length*(search.generations??1)));
       show('Вариантов в первом поколении — '+search.initial.length+'. Поколений — до '+(search.generations??1)+'.');
       read(source);
     }catch(error){show(String(error));}
   }
   async function start(){
-    if(task.current||!verified||verified.source_text!==text||verified.revision!==revision)return;
+    if(task.current||!verified||!acceptedSearch(verified,text)||verified.revision!==revision)return;
     const controller=new AbortController();
     task.current=controller;
     set([]);add([]);mark(true);show('Проверяю принятую программу…');select('');

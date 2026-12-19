@@ -25,6 +25,11 @@ def merge_file(repository, path, base, local, incoming):
         return {'text': local, 'conflict': False}
     if local == base:
         return {'text': incoming, 'conflict': False}
+    if base is None and path == 'variants.py' and local and incoming:
+        from aps_app.projects.code.population import join_study
+        combined = join_study(local, incoming)
+        if combined is not None:
+            return {'text': combined, 'conflict': False}
     if base is None or local is None or incoming is None:
         return {'text': local, 'conflict': True}  # add/add or modify/delete
     with tempfile.TemporaryDirectory(prefix='source-merge-', dir=repository.directory.parent) as temporary:

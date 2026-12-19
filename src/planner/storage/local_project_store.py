@@ -195,13 +195,17 @@ class ProjectStore:
                     self._held.projects = held
                     fcntl.flock(stream, fcntl.LOCK_UN)
 
-    def create(self, project_id: str, title="Научный эксперимент") -> MissionProject:
+    def create(self, project_id: str, title="Научный эксперимент", *, project=None) -> MissionProject:
         """Создать проект; существующий каталог никогда не перезаписывается."""
         root = self.project_path(project_id)
         root.mkdir()
-        project = MissionProject(name=project_id)
-        project.create_item()
-        project.get_item("metadata").title = title
+        if project is None:
+            project = MissionProject(name=project_id)
+        else:
+            project.name = project_id
+        if project.get_item("metadata") is None:
+            project.create_item()
+            project.get_item("metadata").title = title
         for directory in PROJECT_DIRECTORIES:
             (root / directory).mkdir(parents=True, exist_ok=True)
         self.save(project_id, project)

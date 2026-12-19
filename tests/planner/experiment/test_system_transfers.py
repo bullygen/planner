@@ -21,8 +21,8 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_reso
 
 
 def example():
-    path = Path(__file__).resolve().parents[3] / "tutorials/scenarios/S05/main.py"
-    return run_path(str(path))["make_experiment"]()
+    from planner.presets.tracking import make_experiment
+    return make_experiment()
 
 
 def test_station_routes_select_explicit_logical_receiver_of_each_transfer():
@@ -173,7 +173,8 @@ def test_delivery_means_whole_requested_product_at_the_right_receiver_by_deadlin
 def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
     from planner.plugins.experiment.design.programs import model_programs
     source = Path(__file__).resolve().parents[3]/'tutorials/scenarios/S05/main.py'
-    project = run_path(str(source))['make_project']()
+    from planner.world_source import load_world_project
+    project = load_world_project(source)
     from planner import MissionPlanner
     with MissionPlanner(project) as planner:
         world = project.get_item('two-spacecraft')

@@ -1,5 +1,6 @@
 """Saved scenarios are editable private revisions with the actual tutorial graph and inputs."""
 from pathlib import Path
+from planner.world_source import load_world_project
 
 import pytest
 
@@ -27,10 +28,10 @@ def test_template_catalogue_and_private_editable_project(clients):
     graph = items[created['graph']]
     assert graph['type'] == 'PipelineDefinition' and len(graph['steps']) > 4
     source = owner.get(work + '/workflow', params={'object_name':created['graph']}).json()
-    assert source['source_path'] == 'main.py' and 'def make_project(' in source['source_text']
+    assert source['source_path'] == 'main.py' and 'def run_experiment(' in source['source_text'] and source['source_text'].count('def ') == 1
     assert source['bindings']['world'] == created['world']
     preview = owner.post(work + '/world-preview', json={'revision':created['revision'], 'entity':items[created['world']]}).raise_for_status().json()
-    assert 'needs_inputs' not in preview and 'world_inputs()' in preview['source_text']
+    assert 'needs_inputs' not in preview and 'def make_world()' in preview['source_text'] and 'world_inputs()' not in preview['source_text']
     assert all(value in items for value in source['bindings'].values())
     assert sessions['stranger'].get(work).status_code == 404
     assert owner.post('/api/v1/projects', json={'scenario':'S10'}).status_code == 400
@@ -339,20 +340,17 @@ def test_new_independent_python_files_rebuild_in_blank_workspace_without_a_catal
     from aps_app.workspaces.service import Workspaces
     from planner.domain import MissionProject
     from planner.program_source import experiment_program
-    from runpy import run_path
 
     root = Path('tutorials/scenarios/S02')
-    main = """from planner.world_source import load_world_project
-def make_project():
-    return load_world_project(__file__, 'world.py')
+    main = """from planner import experiment
 
+@experiment('my-receiver')
 def run_experiment(planner, project):
     world = project.get_item('radiometer-world')
     intent = planner.prepare(world)
     return intent
 
-def main():
-    raise RuntimeError('Never execute workspace code')
+raise RuntimeError('Never execute workspace code')
 """
     files = {'main.py': main, 'world.py': (root/'world.py').read_text()}
     parsed = parse(experiment_program(main), files)
@@ -360,16 +358,15 @@ def main():
     fresh = MissionProject(name='new')
     result, objects, refs = Workspaces._physical_updates(parsed, fresh, parsed.manifest)
     assert result.files == files and not refs
-    assert objects == run_path(str(root/'main.py'))['make_project']().to_dict()['items']
+    assert objects == load_world_project(root/'main.py').to_dict()['items']
 
 
 def test_nine_physical_projects_are_built_from_only_the_installed_python(monkeypatch):
     from aps_app.projects.inputs import scenarios
-    import runpy
     scenarios.load.cache_clear()
     monkeypatch.setattr(scenarios, 'files', lambda name: pytest.fail('Unexpected packaged input file'), raising=False)
     for code in SCENARIOS:
         _, data, source = scenarios.load(code)
         path = Path('tutorials/scenarios') / code / 'main.py'
-        assert data['project'] == runpy.run_path(str(path))['make_project']().to_dict()
+        assert data['project'] == load_world_project(path).to_dict()
         assert set(source['files']) == {'main.py', 'world.py'}

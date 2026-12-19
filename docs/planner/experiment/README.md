@@ -104,10 +104,10 @@ result = planner.evaluate(program, repair_limit=0)
 и подготовьте его заново: иначе вход и его физические связи расходятся.
 Альтернативный путь — самостоятельно создать `ExperimentIntent` и его цели.
 
-Скопируйте всю папку `tutorials/scenarios/S05`. Выполните в ней команду
+Скопируйте `main.py` и `world.py` из `tutorials/scenarios/S05` в одну папку и выполните в ней команду
 
 ```sh
-python -I main.py --run --two-spacecraft
+python -I main.py
 ```
 
 Это проверяет два аппарата с разными состояниями и общим получателем.

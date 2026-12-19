@@ -89,7 +89,7 @@ export function SearchFields({graph,disabled,save}:{graph:Pipeline;disabled:bool
         l1_search:{...draft,algorithm:draft.algorithm.trim()}}})}>Применить поиск L1</button>
       {!fields.size&&<p>Сначала задайте численный параметр в одном из шагов графа.</p>}
     </fieldset>
-    <p>После сохранения откройте main.py в IDE и нажмите «Запустить поиск L1».</p>
+    <p>После сохранения откройте variants.py в IDE и нажмите «Запустить поиск L1».</p>
   </section>;
 }
 

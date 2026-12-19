@@ -1,7 +1,6 @@
 """Start with an empty branch and only the Python that runs independently of the editor."""
 
 from pathlib import Path
-import runpy
 
 import pytest
 
@@ -35,7 +34,8 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, scenar
     files['main.py'] = text.replace('planner.simulate(check, seed=42)', 'planner.simulate(check, seed=791)')
     for filename, code in files.items():
         (tmp_path / filename).write_text(code)
-    local = runpy.run_path(str(path))['make_project']().to_dict()
+    from planner.world_source import load_world_project
+    local = load_world_project(path).to_dict()
     saved = owner.post(url + '/files', json={'version': box['version'], 'changes': files},
                        headers={'Idempotency-Key': 'write'}).raise_for_status().json()
     values = {'base_revision': start['revision'], 'version': saved['version'], 'bindings': {}}

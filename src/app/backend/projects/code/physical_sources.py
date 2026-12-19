@@ -7,7 +7,7 @@ import json
 
 from aps_app.projects.code.managed import generate
 from aps_app.projects.code.preparation import direct_models
-from aps_app.projects.code.project_source import bind_inputs, fail, finish, generate_calculation, parse, symbol
+from aps_app.projects.code.project_source import bind_inputs, fail, finish, generate_calculation, parse
 from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
 from planner.world_source import (edited_models, read_world_source, refresh_world_source, render_world,
@@ -51,57 +51,6 @@ def _restore_numbers(original, edited, model_quantities):
         if len(original) == len(edited):
             return [_restore_numbers(a, b, model_quantities) for a, b in zip(original, edited)]
     return edited
-
-
-def _world_paths(names):
-    return [stem + ".py" for stem in sorted(names)]
-
-
-def _loads_worlds(functions, paths, versions):
-    """Check the project builder without executing it."""
-    def matches(call, version=None):
-        if not call.args or not isinstance(call.args[0], ast.Name) or call.args[0].id != "__file__":
-            return False
-        if [arg.value if isinstance(arg, ast.Constant) else None for arg in call.args[1:]] != paths:
-            return False
-        if version is None:
-            return not call.keywords
-        match call.keywords:
-            case [ast.keyword(arg="versions", value=ast.Name(id=name))]:
-                return name == version
-        return False
-
-    match functions:
-        case [ast.FunctionDef(body=[*prefix, ast.Return(value=ast.Call() as call)], decorator_list=[]) as fn]:
-            if prefix:
-                match prefix:
-                    case [ast.If(test=test, body=[ast.Return()], orelse=[])]:
-                        if not _explicit_options(test, fn.args):
-                            return False
-                    case _:
-                        return False
-            return isinstance(call.func, ast.Name) and call.func.id == "load_world_project" and matches(call, versions)
-    return False
-
-
-def _explicit_options(test, args):
-    """Prove that make_project() skips the optional CLI variant, without running Python."""
-    positional = [*args.posonlyargs, *args.args]
-    if len(positional) != len(args.defaults):
-        return False
-    empty = {arg.arg for arg in (args.vararg, args.kwarg) if arg}
-    none = {arg.arg for arg, default in zip(positional + args.kwonlyargs, args.defaults + args.kw_defaults)
-            if isinstance(default, ast.Constant) and default.value is None}
-    conditions = test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) else [test]
-    for node in conditions:
-        match node:
-            case ast.Name(id=name) if name in empty:
-                continue
-            case ast.Compare(left=ast.Name(id=name), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]) if name in none:
-                continue
-            case _:
-                return False
-    return True
 
 
 def draft_inputs(snapshot):
@@ -156,13 +105,15 @@ def bind_additional(files, worlds, other, rendered=None):
         _write_inputs(files, stem, inputs)
 
 
-def world_inputs(files, stem, additional):
-    inputs = _read_inputs(files, stem)
+def _decode_world(files, stem, current, models, additional):
+    """Reuse the draft and auxiliary data decoded along with the physical models."""
+    result = read_world_source(files[stem + '.py'], current, models, templates=files, include_inputs=True)
+    inputs = result['physical_inputs']
     shared = inputs.get("project_inputs", {})
     if not isinstance(shared, dict) or additional.keys() & shared.keys():
         raise ValueError("Invalid or duplicate project input")
     additional.update(shared)
-    return inputs
+    return result, inputs
 
 
 def _add_worlds(desc, files, bindings, get, occupied=(), *, partial=False, input_files=None):
@@ -200,15 +151,6 @@ def _copy_name(name, project, pending):
     return target
 
 
-def _check_builder(desc, files):
-    role = desc["sections"]["project"]
-    path, builder = symbol(role["symbol"])
-    worlds = desc["physical_worlds"]
-    functions = [fn for fn in ast.parse(files[path]).body if isinstance(fn, ast.FunctionDef) and fn.name == builder]
-    if not _loads_worlds(functions, _world_paths(worlds.values()), role.get("versions")):
-        raise PlannerError("WORLD_SOURCE_INVALID", "Подключите объявленные файлы мира к функции проекта")
-
-
 def source_inputs(parsed):
     """Build the same objects as load_world_project without executing workspace Python."""
     from planner.domain import MissionProject
@@ -217,15 +159,15 @@ def source_inputs(parsed):
     files, worlds = parsed.files, parsed.manifest["physical_worlds"]
     entities, extra, choices = {}, {}, {}
     try:
-        _check_builder(parsed.manifest, files)
         for alias, stem in worlds.items():
             name = parsed.bindings[alias]
-            physical = world_inputs(files, stem, extra)
+            result, physical = _decode_world(files, stem, {"name": name}, {}, extra)
             choices.update(physical.get("input_files", {}))
-            result = read_world_source(files[stem + ".py"], {"name": name}, {}, templates=files)
             world = result["world"]
             if world["name"] != name or name in entities or name in result["models"]:
                 raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Сверьте имена миров и вызовы project.get_item")
+            if any(world.get(key) != value for key, value in physical.get("world_metadata", {}).items()):
+                raise ValueError("metadata")
             for key, model in result["models"].items():
                 if key in entities and entities[key] != model:
                     raise PlannerError("WORLD_SOURCE_INVALID", "Два мира определяют разные модели с одним именем")
@@ -238,8 +180,12 @@ def source_inputs(parsed):
             raise ValueError("inconsistent name")
         if project_inputs(parsed.bindings, worlds, entities.get) != extra:
             raise ValueError("unbound project input")
+        # These worlds were built above. Compare MSB's native reconstruction directly.
+        for alias in worlds:
+            model_rows(entities[parsed.bindings[alias]], entities.__getitem__)
         project = MissionProject.from_dict({"type": "MissionProject", "name": "experiment", "items": entities})
-        verify_worlds(parsed.manifest, files, parsed.bindings, project)
+        if project.to_dict()["items"] != entities:
+            raise ValueError("inconsistent project inputs")
         required = {ref.sha256 for ref in artifact_references(entities)}
         selected = {name: ref for name, ref in choices.items() if ref["sha256"] in required}
         return entities, selected
@@ -272,7 +218,6 @@ def updates(parsed, project):
         return finish(desc, files), changes
     entities, bindings, files = {}, dict(parsed.bindings), dict(parsed.files)
     desc = deepcopy(parsed.manifest)
-    _check_builder(desc, files)
     worlds = desc["physical_worlds"]
     additional = {}
 
@@ -290,8 +235,7 @@ def updates(parsed, project):
         models = model_rows(current, get)
         path = stem + ".py"
         try:
-            physical = world_inputs(files, stem, additional)
-            result = read_world_source(files[path], current, models, templates=files)
+            result, physical = _decode_world(files, stem, current, models, additional)
             changed, world = result["models"], result["world"]
             if not changed and world == current:
                 continue
@@ -476,12 +420,10 @@ def verify_worlds(description, files, bindings, snapshot):
     try:
         for alias, stem in worlds.items():
             current = get(bindings[alias])
-            inputs = world_inputs(files, stem, additional)
+            decoded, inputs = _decode_world(files, stem, current, model_rows(current, get), additional)
             metadata = inputs.get("world_metadata")
             if metadata is not None and any(current.get(key)!=value for key,value in metadata.items()):
                 raise ValueError("metadata")
-            native = model_rows(current, get)
-            decoded = read_world_source(files[stem + ".py"], current, native, templates=files)
             if decoded["models"]:
                 raise PlannerError("SOURCE_PREPARATION_STALE", "Физический файл отличается от модели проекта",
                                    object_name=next(iter(decoded["models"])))
@@ -623,8 +565,11 @@ def _name_experiment(desc, files):
             options.append(f"{key}={program[key]!r}")
     if desc.get('dependencies'):
         options.append(f"dependencies={desc['dependencies']!r}")
+    worlds = desc.get('physical_worlds', {})
+    if worlds != {'world': 'world'}:
+        options.append(f'worlds={worlds!r}')
     decorator = "@experiment(" + ", ".join(options) + ")\n"
-    files['main.py'] = ("from planner.program_source import experiment\n"
+    files['main.py'] = ("from planner import experiment\n\n\n"
                         + files['main.py'].replace("def run_experiment(", decorator + "def run_experiment(", 1))
 
 
@@ -640,7 +585,12 @@ def board_program(entity, bindings, *, read_input=None, input_files=None, partia
     text_file(json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(',', ':')))
     files = {}
     if _add_worlds(desc, files, bindings, read_input, occupied, partial=partial, input_files=input_files):
-        _world_main(desc, files, body, partial=partial)
+        del desc['sections']['project']
+        desc['entrypoint'] = desc['sections']['program']['symbol']
+        files['main.py'] = body + '\n'
+        if not partial and (common := shared_telescope(files, desc['physical_worlds'])):
+            files.update(common)
+            desc.setdefault('dependencies', []).append('telescope.py')
     elif inputs and all(item and item.get('type') == 'ExperimentIntent' for item in inputs.values()):
         from pprint import pformat
         desc['sections']['project'].pop('versions', None)
@@ -663,30 +613,14 @@ def board_program(entity, bindings, *, read_input=None, input_files=None, partia
             '', body, '', 'def main():', '    project = make_project()', '    with MissionPlanner(project) as planner:',
             '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
     _name_experiment(desc, files)
+    from aps_app.projects.code.population import emit
+    if search := emit(desired):
+        if desc.get('physical_worlds'):
+            desc.setdefault('dependencies', []).append('variants.py')
+            files['variants.py'] = search.strip() + '\n'
+        else:
+            files['main.py'] += search
     parsed = parse(desc, files)
     if parsed.entity != desired:
         fail('Не удалось воспроизвести операции и порядок графа', '1298_SOURCE_ROUNDTRIP')
     return parsed
-
-
-def _world_main(desc, files, body, *, partial=False):
-    desc["sections"]["project"].pop("versions", None)
-    path, _ = symbol(desc["sections"]["program"]["symbol"])
-    world_files = ", ".join(map(repr, _world_paths(desc["physical_worlds"].values())))
-    files[path] = (
-        "from planner.client.project_inputs import run_local_experiment\n"
-        "from planner.world_source import load_world_project\n\n"
-        "def make_project():\n"
-        f"    return load_world_project(__file__, {world_files})\n\n\n"
-        + body
-        + "\n\n\n"
-        "def main():\n"
-        "    return run_local_experiment(make_project(), run_experiment)\n\n\n"
-        'if __name__ == "__main__":\n'
-        "    main()\n"
-    )
-    if not partial:
-        common = shared_telescope(files,desc.get('physical_worlds',{}))
-        if common:
-            files.update(common)
-            desc.setdefault('dependencies',[]).append('telescope.py')

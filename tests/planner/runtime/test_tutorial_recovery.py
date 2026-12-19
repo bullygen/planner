@@ -16,29 +16,20 @@ def lesson(file, *args):
 
 @pytest.fixture
 def chain(tmp_path):
-    rows = [
-        lesson('tutorials/scenarios/S06/main.py', '--data-root', str(tmp_path), '--project', 'train'),
-        lesson('tutorials/scenarios/S07/main.py', '--data-root', str(tmp_path),
-               '--source-root', str(tmp_path), '--source-project', 'train'),
-    ]
+    rows = [lesson(runner.GRAPH), lesson('tutorials/scenarios/S07/main.py')]
     (tmp_path / 'plan.json').write_text(json.dumps({'python': sys.executable, 'tutorials': rows}))
     return rows
 
 
-def test_unfinished_graph_blocks_only_its_consumer(tmp_path, chain, monkeypatch):
-    monkeypatch.setattr(sys, 'argv', ['check_tutorials.py', 'run', '--directory', str(tmp_path), '--index', '1'])
-    monkeypatch.setattr(subprocess, 'check_output', lambda *a, **kw: 'planner')
-    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: pytest.fail('S07 started before S06 published'))
-    with pytest.raises(SystemExit, match='S06'):
-        runner.main()
-    assert not (tmp_path / 'result-001.json').exists()
+def test_s07_has_its_own_inputs_without_an_s06_run(tmp_path, chain):
+    assert runner.ready(tmp_path, chain, chain[1])
 
 
 @pytest.mark.parametrize('cause,progress,expected', [
     ('timeout', 'once', [0, 0, 1]),
-    ('timeout', 'none', [0]),
-    ('timeout', 'always', [0, 0, 0]),
-    ('exit-code', 'once', [0]),
+    ('timeout', 'none', [0, 1]),
+    ('timeout', 'always', [0, 0, 0, 1]),
+    ('exit-code', 'once', [0, 1]),
 ])
 def test_guarded_recovery(tmp_path, chain, monkeypatch, cause, progress, expected):
     calls = []
@@ -47,9 +38,9 @@ def test_guarded_recovery(tmp_path, chain, monkeypatch, cause, progress, expecte
         assert Path(cmd[1]).name == 'local_check.py' and cmd[2:4] == ['--tutorial', '--']
         index = int(cmd[-1])
         calls.append(index)
-        if len(calls) == 1 or progress == 'always':
+        if index == 0 and (len(calls) == 1 or progress == 'always'):
             if progress != 'none':
-                points = tmp_path / 'projects/train/runs/experiment/teacher-checkpoints'
+                points = tmp_path / 'S06/projects/graph-schedule/runs/calculation/teacher-checkpoints'
                 points.mkdir(parents=True, exist_ok=True)
                 (points / f'point-{len(calls)}.json').write_text('{}')
             return subprocess.CompletedProcess(cmd, 1, '', f'Finished with result: {cause}\n')
@@ -62,12 +53,7 @@ def test_guarded_recovery(tmp_path, chain, monkeypatch, cause, progress, expecte
     with pytest.raises(SystemExit) as result:
         runner.main()
     assert calls == expected
-    assert result.value.code == (1 not in expected)
-
-
-def test_standalone_decision_can_use_another_project(tmp_path, chain):
-    chain[1]['args'][-1] = 'published'
-    assert runner.ready(tmp_path, chain, chain[1], tmp_path)
+    assert result.value.code == (expected != [0, 0, 1])
 
 
 @pytest.mark.parametrize('code,attempts', [('0044_ALMA_UNAVAILABLE', 2), ('ALMA_QUERY_INVALID', 1)])
@@ -99,7 +85,7 @@ def standalone_project(tmp_path, monkeypatch):
     root = tmp_path / 'checkout'
     project = root / 'tutorials/scenarios/S08'
     project.mkdir(parents=True)
-    (project / 'main.py').write_text("def make_project(): return load_world_project(__file__, 'world.py')")
+    (project / 'main.py').write_text("def run_experiment(planner, project): pass")
     for name in ('world.py', 'reference_world.py', 'variants.py'):
         (project / name).write_text('pass')
     monkeypatch.setattr(runner, 'ROOT', root)
@@ -109,7 +95,7 @@ def standalone_project(tmp_path, monkeypatch):
     return project, row
 
 
-def test_project_runs_outside_checkout_with_all_local_files(tmp_path, monkeypatch, standalone_project):
+def test_project_runs_outside_checkout_without_the_analysis_script(tmp_path, monkeypatch, standalone_project):
     project, row = standalone_project
 
     def launch(cmd, cwd, env, **kwargs):
@@ -117,7 +103,8 @@ def test_project_runs_outside_checkout_with_all_local_files(tmp_path, monkeypatc
         path = Path(cmd[2])
         assert path.name == 'main.py' and not path.is_relative_to(runner.ROOT)
         assert not Path(cwd).is_relative_to(runner.ROOT)
-        assert {p.name: runner.checksum(p) for p in path.parent.iterdir()} == row['project_files']
+        assert {p.name: runner.checksum(p) for p in path.parent.iterdir()} == {
+            name: row['project_files'][name] for name in ('main.py', 'world.py')}
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(sys, 'argv', ['check_tutorials.py', 'run', '--directory', str(tmp_path), '--index', '0'])
@@ -147,7 +134,7 @@ def test_reject_stale_external_input_before_running_consumer(tmp_path, standalon
     _, row = standalone_project
     ephemeris = tmp_path / 'ephemeris'
     ephemeris.write_bytes(b'original')
-    row['args'] = ['--ephemeris', str(ephemeris)]
+    row['ephemeris'] = str(ephemeris)
     inputs = {str(ephemeris): {'sha256': runner.checksum(ephemeris), 'size_bytes': ephemeris.stat().st_size}}
     (tmp_path / 'result-000.json').write_text(json.dumps(dict(row, exit_code=0, inputs=inputs)))
     assert runner.success(tmp_path, 0, row)
@@ -159,6 +146,6 @@ def test_geometry_waits_for_current_image_project(tmp_path):
     image = lesson(runner.IMAGE)
     consumer = lesson(runner.GEOMETRY)
     rows = [image, consumer]
-    assert not runner.ready(tmp_path, rows, consumer, tmp_path)
+    assert not runner.ready(tmp_path, rows, consumer)
     (tmp_path / 'result-000.json').write_text(json.dumps(dict(image, exit_code=0)))
-    assert runner.ready(tmp_path, rows, consumer, tmp_path)
+    assert runner.ready(tmp_path, rows, consumer)

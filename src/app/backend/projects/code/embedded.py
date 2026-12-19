@@ -126,6 +126,10 @@ def read_manifest(paths, content):
         if found[2] is not None:
             return description
         extra = []
+        if 'variants.py' in paths and 'L1_SEARCH' in content('variants.py') and 'variants.py' not in description.get('dependencies', ()):
+            from aps_app.projects.code.population import has_search
+            if has_search(content('variants.py')):
+                extra.append('variants.py')
         for stem in description.get('physical_worlds', {}).values():
             path = stem + '.py'
             if path not in paths:
@@ -167,7 +171,7 @@ def _rename_experiment(mod, fn, description):
         return mod.deep_replace(call, call.with_changes(args=args)).code
     args = [cst.Arg(expression(name)), *(cst.Arg(expression(v), keyword=cst.Name(k)) for k, v in options.items())]
     decorator = cst.Decorator(cst.Call(cst.Name('experiment'), args))
-    imported = cst.parse_statement('from planner.program_source import experiment\n')
+    imported = cst.parse_statement('from planner import experiment\n')
     body = []
     for node in mod.body:
         if node is fn:

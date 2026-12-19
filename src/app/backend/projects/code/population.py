@@ -23,6 +23,10 @@ def _declaration(module):
     return declarations[0]
 
 
+def has_search(text):
+    return _declaration(parse_module(text)) is not None
+
+
 def _function(module):
     matches = [node for node in module.body if isinstance(node, cst.FunctionDef) and node.name.value == 'next_population']
     if (len(matches) != 1 or matches[0].decorators or matches[0].asynchronous
@@ -89,7 +93,7 @@ def revise(text, previous, desired):
     if assignment is None:
         if any(isinstance(node, cst.FunctionDef) and node.name.value == 'next_population' for node in module.body):
             fail('Сначала свяжите существующую функцию next_population с L1_SEARCH в IDE')
-        return emit(desired).strip() + '\n\n\n' + text if not text.strip() else text.rstrip() + emit(desired) + '\n'
+        return emit(desired).strip() + '\n' if not text.strip() else text.rstrip() + emit(desired) + '\n'
     replacement = patch_literal(assignment.value, _settings(after), keep_key_order=True)
     module = module.deep_replace(assignment.value, replacement)
     if after['algorithm'] != before['algorithm']:
@@ -97,3 +101,26 @@ def revise(text, previous, desired):
         new = _algorithm(after['algorithm']).with_changes(leading_lines=old.leading_lines)
         module = module.deep_replace(old, new)
     return module.code
+
+
+def join_study(local, incoming):
+    """Add only a generated L1 block to an independent private analysis."""
+    import symtable
+    from planner.errors import PlannerError
+
+    if not incoming.startswith('L1_SEARCH = '):
+        return None
+    try:
+        module = parse_module(incoming)
+        settings = literal(_declaration(module).value)
+        if not isinstance(settings, dict):
+            return None
+        algorithm = module.code_for_node(_function(module).with_changes(leading_lines=[])).strip()
+        generated = emit({'provenance': {KEY: dict(settings, algorithm=algorithm)}})
+        if incoming.strip() != generated.strip():
+            return None
+        names = symtable.symtable(local, 'variants.py', 'exec').get_identifiers()
+        if 'L1_SEARCH' not in names and 'next_population' not in names:
+            return local + '\n\n' + incoming
+    except (PlannerError, ValueError, SyntaxError, RecursionError):
+        return None

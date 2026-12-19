@@ -23,8 +23,8 @@ def check_fixture(name, code):
         namespace['planner'].close()
         return
     if name == 'observation':
-        example = run_path('tutorials/scenarios/S02/main.py')
-        namespace = {'intent': example['make_intent']()}
+        from planner.world_source import load_world_project
+        namespace = {'intent': load_world_project('tutorials/scenarios/S02/main.py').get_item('spacecraft-demo')}
         exec(code, namespace)
         assert namespace['program'].name == 'observing-program'
         return

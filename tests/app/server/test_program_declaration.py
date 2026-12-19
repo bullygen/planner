@@ -79,6 +79,7 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
             rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
         assert validations.call_count == 1, scenario
+        assert max(map(len, rendered.text.splitlines())) <= 120, scenario
         if scenario in ('S04', 'S05', 'S09'):
             code = rendered.files['world.py']
             assert "spacecraft='body'" in code and "roles=['carrier', 'receiver']" in code
@@ -89,7 +90,12 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         for name, content in rendered.files.items():
             (directory / name).write_text(content)
         module = runpy.run_path(str(directory / 'main.py'))
-        reopened = module['make_project']()
+        import ast
+        for path, symbol in [('main.py', 'run_experiment'), ('world.py', 'make_world')]:
+            tree = ast.parse(rendered.files[path])
+            assert [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)] == [symbol]
+        from planner.client.project_inputs import create_project
+        reopened = create_project(module['run_experiment'])
         # A local study can read the checked plan, execution and downstream results in both workflows.
         from unittest.mock import MagicMock
         planner = MagicMock()
@@ -124,20 +130,12 @@ def test_unmarked_python_calls_are_the_board_and_the_executable_program():
     from aps_app.projects.code.embedded import read_manifest, check
     from aps_app.projects.code.project_source import patch
     from types import SimpleNamespace
-    text = '''def make_project():
-    return load_world_project(__file__, 'world.py')
-
-
-def run_experiment(planner, project):
+    text = '''def run_experiment(planner, project):
     world = project.get_item("dish")
     # Keep my notes here.
     proposal = planner.prepare(world)
     checked = planner.check(proposal, seed=3)
     return checked
-
-
-def main():
-    return run_experiment(planner, make_project())
 '''
     files = {'main.py': text, 'world.py': ''}
     description = read_manifest(files, files.__getitem__)
@@ -166,7 +164,6 @@ def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monk
     from aps_app.projects.code.physical_sources import board_program
     from pathlib import Path
     from planner.domain.jobs import artifact_references
-    import sys
 
     _, snapshot, source = load('S03')
     program = board_program(source['entity'], source['bindings'], read_input=snapshot['project']['items'].__getitem__)
@@ -180,15 +177,14 @@ def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monk
             assert planner.artifact_store.artifact_path(project.name, ref).is_file()
             seen.append(ref.sha256)
         assert planner.run_directory.is_dir()
-    monkeypatch.setitem(code['main'].__globals__, 'run_experiment', check_files)
+    from planner.client.project_inputs import run_local_experiment, create_project
     path = Path('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t').resolve()
-    monkeypatch.setattr(sys, 'argv', ['main.py', '--ephemeris', str(path), '--data-root', str(tmp_path/'data')])
-    code['main']()
+    run_local_experiment(create_project(code['run_experiment']), check_files, ephemeris=path, data_root=tmp_path/'data')
     assert set(seen) == {ref['sha256'] for ref in snapshot['files'].values()}
     assert 'graph_metadata=' not in program.text and 'profile=' not in program.text
 
 
-def test_shared_instrument_is_inferred_from_world_use_without_decorator():
+def test_shared_instrument_is_inferred_from_world_use_without_generator():
     from aps_app.projects.code.embedded import read_manifest, check
     from aps_app.projects.code.physical_sources import board_program, source_inputs
     from tests.fixtures.sunshade import two_screens
@@ -200,16 +196,39 @@ def test_shared_instrument_is_inferred_from_world_use_without_decorator():
         'baseline': dict(operation='prepare', obj='@reference', attributes={}, after=['program'])})
     files = board_program(graph.to_dict(), {'world':'screen-trial', 'reference':'screen-reference'},
                           read_input=items.__getitem__).files
-    files['main.py'] += "\nif __name__ == '__main__':\n    run_world_program(main, make_project, run_experiment, generator='screen')\n"
-    files['main.py'] = ''.join(line for line in files['main.py'].splitlines(True)
-                               if not line.startswith('@experiment('))
     files['unrelated.py'] = 'raise RuntimeError()'
     description = read_manifest(files, files.__getitem__)
     assert description['dependencies'].count('telescope.py') == 1
-    assert description['generators']['screen']['files'].count('telescope.py') == 1
+    assert 'generators' not in description
     projected = parse(description, files)
     assert 'unrelated.py' not in projected.files
     check(description, projected.files)
     assert replace(projected.text, description) == projected.text
     models, _ = source_inputs(projected)
     assert set(models) == {'screen-trial', 'screen-reference', 'telescope-trial', 'telescope-reference'}
+
+
+def test_import_decodes_each_executable_world_only_once(monkeypatch):
+    from pathlib import Path
+    from time import perf_counter
+    from aps_app.projects.code import physical_sources as board
+    from planner.client.project_inputs import create_project, load_experiment
+
+    original = board.read_world_source
+    calls = []
+
+    def measured(*args, **kwargs):
+        calls.append(args[0])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(board, 'read_world_source', measured)
+    elapsed = 0
+    for folder in sorted(Path('tutorials/scenarios').glob('S0?')):
+        files = {path: (folder / path).read_text() for path in ('main.py', 'world.py')}
+        parsed = parse(declaration(files['main.py'])[3], files)
+        started = perf_counter()
+        models, _ = board.source_inputs(parsed)
+        elapsed += perf_counter() - started
+        assert models == create_project(load_experiment(folder / 'main.py')).to_dict()['items']
+    print('Decoded nine worlds in', round(elapsed, 3), 'seconds')
+    assert len(calls) == 9

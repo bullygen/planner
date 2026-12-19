@@ -46,10 +46,10 @@ def test_integer_gaps_are_native_constraints_without_a_python_lookup_for_each_pa
 
 
 def test_solar_exposures_respect_initial_pointing_and_contacts_start_before_deadlines(monkeypatch):
-    from runpy import run_path
     from planner import MissionPlanner
 
-    project = run_path('tutorials/scenarios/S04/main.py')['make_project']()
+    from planner.world_source import load_world_project
+    project = load_world_project('tutorials/scenarios/S04/main.py')
     domains = {}
 
     class ReachedSolver(BaseException):
@@ -209,7 +209,7 @@ def test_space_ground_scan_waits_for_the_ground_station_to_acquire_a_source():
     from runpy import run_path
     from planner.physics.antenna.antenna import initial_drive_state, transition
     from planner.physics.astrometry.geometry import eop_values
-    proposal = run_path('tutorials/scenarios/S01/main.py')['make_intent'](file_refs={})
+    proposal = run_path('tutorials/scenarios/S01/variants.py')['make_variant'](file_refs={}).get_item('svlbi-demo')
     config = proposal.scenario.config
     station = config['stations'][0]
     required = min(transition(station, initial_drive_state(station), s, proposal.scenario.epoch_utc, 0.,
@@ -251,7 +251,7 @@ def test_goal_declaration_survives_storage_and_permits_both_chronological_orders
 
 def test_space_ground_science_leaves_orbit_samples_for_its_configured_delay_model():
     from runpy import run_path
-    proposal = run_path('tutorials/scenarios/S01/main.py')['make_intent'](file_refs={})
+    proposal = run_path('tutorials/scenarios/S01/variants.py')['make_variant'](file_refs={}).get_item('svlbi-demo')
     problem, goals = GdsScheduler().compile(proposal)
     compiled = problem.compile()
     i = next(i for i, g in enumerate(goals) if g.name == 'svlbi-batch:science-3')
@@ -281,11 +281,11 @@ def test_predicted_order_with_observation_windows_does_not_send_decoder_times(mo
 
 
 def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_contract():
-    from runpy import run_path
     from planner import MissionPlanner
     from planner.domain.mission.program_origin import validate_program_origin
     from planner.plugins.outer.optimization.nsga import DecisionCodec
-    project = run_path('tutorials/scenarios/S02/main.py')['make_project']()
+    from planner.world_source import load_world_project
+    project = load_world_project('tutorials/scenarios/S02/main.py')
     with MissionPlanner(project) as planner:
         intent = planner.prepare(project.get_item('radiometer-world'))
     validate_program_origin(intent)

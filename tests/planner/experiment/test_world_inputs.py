@@ -1,5 +1,6 @@
 """Portable world sources agree with static projection, without external data sidecars."""
 
+import ast
 from pathlib import Path
 from runpy import run_path
 
@@ -10,7 +11,7 @@ from planner.errors import PlannerError
 
 
 def dish():
-    project = run_path('tutorials/scenarios/S02/main.py')['make_project']()
+    project = source.load_world_project('tutorials/scenarios/S02/main.py', 'world.py')
     world = project.get_item('radiometer-world').to_dict()
     models = {'spacecraft-demo': project.get_item('spacecraft-demo').to_dict()}
     rendered = source.render_world(world, models, explicit_models=True)
@@ -22,7 +23,7 @@ def test_python_world_inputs_and_model_edits(tmp_path):
     inputs['project_inputs'] = {'extra': {'title': 'Корпус', 'data': [1, 2.0, False, None, 2**70]}}
     assert source.world_inputs_from_source(original) == {k:v for k,v in inputs.items() if k != "project_inputs"}
     code = source.with_world_inputs(original, inputs)
-    assert 'inputs=world_inputs()' in code and 'source=__file__' not in code
+    assert 'inputs={' in code and 'source=__file__' not in code
     assert 'physical_inputs.json' not in code and 'from pathlib import Path' not in code
     assert "'world_fields'" not in code and "'world_metadata'" not in code
     assert source.world_inputs_from_source(code) == inputs
@@ -50,10 +51,20 @@ def test_updating_values_keeps_independent_functions_and_comments():
     assert source.world_inputs_from_source(after)['project_inputs'] == {'параметр': [1, 2.]}
 
 
+def test_removing_additional_inputs_keeps_the_authors_notes():
+    _, _, original, inputs = dish()
+    code = source.with_world_inputs(original, dict(inputs, project_inputs={'samples': [1, 2]}))
+    code = code.replace("'samples': [1, 2]}", "'samples': [1, 2]}  # проверить на реальном архиве")
+    result = source.with_world_inputs(code, inputs)
+    assert 'world.additional' not in result
+    assert '# проверить на реальном архиве' in result
+    assert source.world_inputs_from_source(result) == inputs
+
+
 def test_no_execution_when_reading_input_literals(tmp_path):
     _, _, original, inputs = dish()
     code = source.with_world_inputs(original, inputs)
-    malicious = code.replace('    return {', f"    return open({str(tmp_path / 'unexpected')!r}, 'w') or {{")
+    malicious = code.replace('inputs={', f"inputs=open({str(tmp_path / 'unexpected')!r}, 'w') or {{")
     with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
         source.world_inputs_from_source(malicious)
     assert not (tmp_path / 'unexpected').exists()
@@ -94,7 +105,7 @@ def test_repeated_training_inputs_use_independent_named_copies(tmp_path):
     assert source.with_world_inputs(code, inputs) == code
     path = tmp_path / 'world.py'
     path.write_text(code)
-    records = run_path(str(path))['world_inputs']()['project_inputs']['families']
+    records = run_path(str(path))['make_world']().additional['families']
     records[1]['scans'][3]['duration_s'] = 7.
     assert records[0]['scans'][3]['duration_s'] == 3.1
     inputs['project_inputs']['families'] = records
@@ -110,7 +121,7 @@ def test_registered_files_keep_compact_training_inputs_and_comments():
     _, _, original, inputs = dish()
     samples = [{'name': f'scan-{i}', 'duration_s': i + 0.1} for i in range(10)]
     inputs['project_inputs'] = {'families': [{'scans': samples}, {'scans': samples}]}
-    code = source.with_world_inputs(original, inputs).replace('    return {\n', '    return {\n        # Входы\n')
+    code = source.with_world_inputs(original, inputs).replace('    return world', '    # Входы\n    return world')
     inputs['registered_files'] = {'catalogue': {'sha256': 'c' * 64}}
     changed = source.with_world_inputs(code, inputs)
     assert changed.count('deepcopy(scans)') == 2 and '# Входы' in changed
@@ -127,9 +138,9 @@ def test_render_and_read_only_python_drafts(tmp_path):
         rendered = source.render_world(world, models, explicit_models=explicit)
         assert set(rendered) == {'source_text', 'physical_inputs'}
         code = rendered['source_text']
-        assert 'inputs=world_inputs()' in code and '.json' not in code
+        assert 'inputs={' in code and '.json' not in code
         assert source.read_world_source(code, world, models) == {'world': world, 'models': {}}
-        external = code.replace('inputs=world_inputs()', 'inputs=Path(__file__).with_name("data.json")')
+        external = code.replace('inputs={', 'inputs=Path(__file__).with_name("data.json") or {')
         with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
             source.world_inputs_from_source(external)
         with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
@@ -162,3 +173,43 @@ def make_world():
     assert source.world_inputs_from_source(enriched) == data
     exec(enriched, scope)
     assert scope['make_world']()._world_metadata == data['world_metadata']
+
+
+@pytest.mark.parametrize('case', range(1, 10))
+def test_tutorial_world_is_one_function_and_reproduces_its_physical_inputs(case):
+    path = Path(f'tutorials/scenarios/S{case:02}/world.py')
+    code = path.read_text()
+    tree = ast.parse(code)
+    assert [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)] == ['make_world']
+    assert all(isinstance(n, (ast.ImportFrom, ast.Import, ast.FunctionDef)) for n in tree.body)
+    expected = run_path(str(path))['make_world']()
+    inputs = source.world_inputs_from_source(code)
+    assert expected.additional == inputs.get('project_inputs', {})
+    assert source.with_world_inputs(code, inputs) == code
+    models = {n: item.to_dict() for n, item in expected.project.get_all().items()}
+    entity = expected.build().to_dict()
+    assert source.read_world_source(code, entity, models) == {'world': entity, 'models': {}}
+    project = source.load_world_project(path.with_name('main.py'))
+    assert project.get_item(entity['name']).to_dict() == entity
+    for name, value in {**models, **expected.additional}.items():
+        assert project.get_item(name).to_dict() == value
+
+
+def test_repeated_training_inputs_are_declared_once_and_copied():
+    scan = {'name': 'scan-1', 'values': list(range(100))}
+    data = {'project_inputs': {'examples': [[scan], [scan, scan]]}}
+    text = "def make_world():\n    world = World.draft('test')\n    return world\n"
+    body = source.with_world_inputs(text, data)
+    assert body.count("'values'") == 1
+    restored = source.world_inputs_from_source(body)['project_inputs']
+    assert restored == data['project_inputs']
+    restored['examples'][0][0]['values'].clear()
+    assert restored['examples'][1][0] == scan
+
+
+def test_native_project_reuses_the_model_and_only_reads_one_module(monkeypatch):
+    sketch = run_path('tutorials/scenarios/S02/world.py')['make_world']()
+    model = sketch.project.get_item('spacecraft-demo')
+    monkeypatch.setattr('runpy.run_path', lambda path: {'make_world': lambda: sketch})
+    project = source.load_world_project('main.py', 'world.py')
+    assert project.get_item(model.name) is model

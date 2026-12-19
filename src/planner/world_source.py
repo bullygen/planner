@@ -18,7 +18,7 @@ from planner.plugins.experiment.world.program import edited_models, goal_model, 
 
 __all__ = [
     "apply_screen_dimensions", "edited_models", "file_roles", "goal_model", "load_world_project", "observations",
-    "read_world_source", "refresh_world_source", "rename_references", "render_world", "run_world_program",
+    "read_world_source", "refresh_world_source", "rename_references", "render_world",
     "select_file", "selected_files", "shared_telescope", "with_world_inputs", "world_inputs_from_source",
 ]
 
@@ -29,32 +29,25 @@ _TECHNICAL = re.compile(r'(?:^parameter_registry_binding$|^confirmation_ref$|^re
 _OPAQUE = re.compile(r'(?:\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b|(?<![a-z0-9.])[\da-f]{16,64}(?![a-z0-9.])|[_-][\da-f]{8,}(?:\b|_))', re.I)
 
 
-def load_world_project(entry, *modules, versions=None):
-    """Build the observing project from its editable physical world modules."""
+def load_world_project(entry, *modules):
+    """Run trusted neighboring worlds and keep the native models they already built."""
     from runpy import run_path
-    from planner.client.project_inputs import apply_input_versions
-    items = MissionProject(name='experiment').to_dict()
-    for filename in modules:
+
+    project = None
+    for filename in modules or ('world.py',):
         sketch = run_path(str(Path(entry).with_name(filename)))['make_world']()
-        items['items'].update(sketch.additional)
-        for model in sketch.project.get_all().values():
-            items['items'][model.name] = model.to_dict()
-        world = sketch.build().to_dict()
-        items['items'][world['name']] = world
-    return apply_input_versions(MissionProject.from_dict(items), versions or {})
-
-
-def run_world_program(main, make_project, manifest, *, generator=None):
-    """Run the program or prepare the same editable input files for adoption by a workspace."""
-    from planner.client.project_inputs import preparation_context, write_prepared_inputs
-    context = preparation_context()
-    if context is None:
-        return main()
-    if len(context['argv']) > 1:
-        raise PlannerError('SOURCE_INPUT_CONTEXT', 'Измените настройки в физических файлах проекта')
-    from planner.program_source import program_bindings
-    bindings = program_bindings(manifest)
-    return write_prepared_inputs(make_project(), context, bindings)
+        world = sketch.build()
+        if project is None:
+            project = sketch.project
+        else:
+            for model in sketch.project.get_items():
+                project.set_item(model.name, model)
+        if sketch.additional:
+            extra = MissionProject.from_dict({'name': 'experiment', 'items': sketch.additional})
+            for item in extra.get_items():
+                project.set_item(item.name, item)
+        project.set_item(world.name, world)
+    return project
 
 
 def _spectral_expression(key, value):
@@ -428,11 +421,12 @@ def render_world(entity, models, *, explicit_models=False, partial=False, input_
         standard = {} if partial else system_product(entity['name'], data).to_dict()
         physical_inputs['world_metadata'] = {key:value for key,value in entity.items() if key not in ('data','name') and standard.get(key)!=value}
     name = entity['name'] if args else None
-    args.append('inputs=world_inputs()')
+    compact = _compact_inputs(physical_inputs, name)
+    if compact:
+        args.append('inputs=' + _python_value(compact, 4))
     lines = ['from astropy import units as u', 'from planner import World', '', '', 'def make_world():',
              '    world = World.draft(' + ', '.join(args) + ')', *first, *(shared.lines if shared else []), *body,
-             '    return world', '', '', _input_function(_compact_inputs(physical_inputs, name)), '',
-             'if __name__ == "__main__":', '    world = make_world()', '']
+             '    return world', '']
     if any('deepcopy(' in line for line in lines):
         lines.insert(0, 'from copy import deepcopy')
     return {'source_text':'\n'.join(lines), 'physical_inputs':physical_inputs}
@@ -521,27 +515,34 @@ def _compact_inputs(inputs, name):
     return {k: v for k, v in inputs.items() if k not in defaults or v != defaults[k]}
 
 
-def _input_declaration(tree, call):
-    definitions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'world_inputs']
-    arg = next((kw.value for kw in call.keywords if kw.arg == 'inputs'), None)
-    if not definitions and arg is None:
-        return None, {}
-    if isinstance(arg, ast.Dict) and not definitions:
-        return arg, {}
-    if len(definitions) == 1 and isinstance(arg, ast.Call) and ast.unparse(arg) == 'world_inputs()':
-        fn = definitions[0]
-        *assignments, last = fn.body
-        if not fn.decorator_list and not ast.unparse(fn.args) and isinstance(last, ast.Return) and isinstance(last.value, ast.Dict):
-            names = {}
-            for stmt in assignments:
-                if (not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1
-                        or not isinstance(stmt.targets[0], ast.Name)
-                        or stmt.targets[0].id in names or stmt.targets[0].id == 'deepcopy'):
-                    raise PlannerError('WORLD_SOURCE_INVALID', 'Задайте общие данные отдельными переменными')
-                # A declaration can only hold literal data. No chains or calculated expressions.
-                names[stmt.targets[0].id] = _literal(stmt.value)
-            return last.value, names
-    raise PlannerError('WORLD_SOURCE_INVALID', 'Верните словарь входных данных в функции world_inputs()')
+def _input_declaration(call):
+    value = next((kw.value for kw in call.keywords if kw.arg == 'inputs'), None)
+    if value is not None and not isinstance(value, ast.Dict):
+        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите словарь входных данных в World.draft')
+    return value
+
+
+def _additional(function):
+    """The training data ends the world declaration and can reuse named literal copies."""
+    body = function.body
+    assignment = body[-2] if len(body) > 2 else None
+    if not (isinstance(assignment, ast.Assign) and len(assignment.targets) == 1
+            and ast.unparse(assignment.targets[0]) == 'world.additional'):
+        return len(body) - 1, None, {}
+    if not isinstance(assignment.value, ast.Dict):
+        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите дополнительные объекты мира словарём')
+    start = len(body) - 2
+    names = {}
+    while start > 1:
+        stmt = body[start - 1]
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
+            break
+        name = stmt.targets[0].id
+        if name in names or name in ('world', 'deepcopy'):
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Задайте общие данные отдельными переменными')
+        names[name] = _literal(stmt.value)
+        start -= 1
+    return start, assignment.value, names
 
 
 def _literal(node, names=None):
@@ -565,18 +566,21 @@ def _literal(node, names=None):
     raise PlannerError('WORLD_SOURCE_INVALID', 'Во входах мира укажите значения Python или копии общих данных')
 
 
-def _world_inputs(tree):
-    call = _draft(_world_function(tree))
-    declaration, names = _input_declaration(tree, call)
+def _world_inputs(function):
+    call = _draft(function)
+    declaration = _input_declaration(call)
     inputs = _defaults(_world_name(call))
     if declaration is not None:
-        inputs.update(_literal(declaration, names))
-    return inputs
+        inputs.update(_literal(declaration))
+    start, additional, names = _additional(function)
+    if additional is not None:
+        inputs['project_inputs'] = _literal(additional, names)
+    return inputs, start
 
 
 def world_inputs_from_source(text):
-    """Read the explicit input dictionary statically without importing the module."""
-    return _world_inputs(ast.parse(text))
+    """Read the explicit input dictionaries without importing the module."""
+    return _world_inputs(_world_function(ast.parse(text)))[0]
 
 
 def _python_value(value, indent, shared=None):
@@ -607,7 +611,7 @@ def _python_value(value, indent, shared=None):
     return left + '\n' + ''.join(' ' * (indent + 4) + part + ',\n' for part in parts) + ' ' * indent + right
 
 
-def _input_function(data):
+def _additional_source(data):
     """Give repeated training data a local name and a fresh copy in each independent instance."""
     import keyword
 
@@ -623,7 +627,7 @@ def _input_function(data):
                         yield name, child
                 yield from groups(child)
 
-    rows = list(groups(data.get('project_inputs') or {}))
+    rows = list(groups(data))
     counts = Counter(repr(value) for _, value in rows)
     shared, declarations = {}, {}
     for key, value in rows:
@@ -632,25 +636,28 @@ def _input_function(data):
             continue
         name = key
         index = 1
-        while name == 'deepcopy' or name in declarations:
+        while name in ('deepcopy', 'world', 'World', 'u', 'float', '__file__') or name in declarations:
             index += 1
             name = f'{key}_{index}'
         shared[signature] = name
         declarations[name] = value
     body = _python_value(data, 4, shared)
-    lines = ['def world_inputs():']
+    lines = []
     for name, value in declarations.items():
         if f'deepcopy({name})' in body:
             lines.append(f'    {name} = {_python_value(value, 4)}')
-    lines.append('    return ' + body)
+    lines.append('    world.additional = ' + body)
     return '\n'.join(lines) + '\n'
+
+
+def _notes(text):
+    from io import StringIO
+    from tokenize import COMMENT, generate_tokens
+    return [t.string for t in generate_tokens(StringIO(text).readline) if t.type == COMMENT]
 
 
 def _update_literals(text, node, value, names):
     """Change only the touched leaves, preserving comments and Python numeric types."""
-    from io import StringIO
-    from tokenize import COMMENT, generate_tokens
-
     raw = text.encode()
     offsets = [0]
     for line in raw.splitlines(keepends=True):
@@ -697,7 +704,7 @@ def _update_literals(text, node, value, names):
         start = offsets[part.lineno - 1] + part.col_offset
         end = offsets[part.end_lineno - 1] + part.end_col_offset
         if isinstance(part, (ast.List, ast.Dict)):
-            notes = [t.string for t in generate_tokens(StringIO(raw[start:end].decode()).readline) if t.type == COMMENT]
+            notes = _notes(raw[start:end].decode())
         else:
             if repr(_literal(part, names)) == repr(desired):
                 return
@@ -713,13 +720,20 @@ def _update_literals(text, node, value, names):
     return raw.decode()
 
 
+def _append_keyword(text, call, keyword):
+    last = (call.keywords or call.args or [call.func])[-1]
+    end = len(''.join(text.splitlines(keepends=True)[:last.end_lineno - 1]).encode()) + last.end_col_offset
+    if last is call.func:
+        end = text.encode().index(b'(', end) + 1
+    arg = ('' if last is call.func else ', ') + keyword
+    return (text.encode()[:end] + arg.encode() + text.encode()[end:]).decode()
+
+
 def _bind_template(text, function, call):
     uses_template = any(isinstance(n, ast.Call) and ast.unparse(n.func) == 'world.use' for n in ast.walk(function))
     if not uses_template or any(kw.arg == 'source' for kw in call.keywords):
         return text
-    arg = next(kw.value for kw in call.keywords if kw.arg == 'inputs')
-    end = len(''.join(text.splitlines(keepends=True)[:arg.end_lineno - 1]).encode()) + arg.end_col_offset
-    return (text.encode()[:end] + b', source=__file__' + text.encode()[end:]).decode()
+    return _append_keyword(text, call, 'source=__file__')
 
 
 def shared_telescope(files, worlds, *, previous=None):
@@ -734,39 +748,36 @@ def shared_telescope(files, worlds, *, previous=None):
 
 
 def with_world_inputs(text, inputs):
-    """Update the project's physical inputs in its portable Python world module."""
-    tree = ast.parse(text)
-    function = _world_function(tree)
+    """Update the literal data in make_world without reformatting the physical program."""
+    function = _world_function(ast.parse(text))
     call = _draft(function)
-    declaration, names = _input_declaration(tree, call)
+    declaration = _input_declaration(call)
     data = _compact_inputs(inputs, _world_name(call))
-    if declaration is None:
-        if not data:
-            return text
-        # A first edit may introduce data to a handwritten World.draft(name).
-        last = (call.keywords or call.args or [call.func])[-1]
-        end = len(''.join(text.splitlines(keepends=True)[:last.end_lineno - 1]).encode()) + last.end_col_offset
-        if last is call.func:
-            end = text.encode().index(b'(', end) + 1
-        arg = (b'' if last is call.func else b', ') + b'inputs=' + _python_value(data, 4).encode()
-        return (text.encode()[:end] + arg + text.encode()[end:]).decode()
-    existing = _literal(declaration, names)
-    if 'project_inputs' in data and 'project_inputs' not in existing and not names:
-        # Introduce shared training parameters once when the graph first binds a corpus.
-        before = _input_function(existing)
-        if before in text:
-            updated = _input_function(data)
-            text = text.replace(before, updated, 1)
-            if 'deepcopy(' in updated and 'from copy import deepcopy' not in text:
-                text = text.replace('def make_world(', 'from copy import deepcopy\n\ndef make_world(', 1)
-            return text
-    return _update_literals(text, declaration, data, names)
+    records = data.pop('project_inputs', None)
+    start, additional, names = _additional(function)
+    if additional is not None and records is not None:
+        text = _update_literals(text, additional, records, names)
+    elif additional is not None or records is not None:
+        lines = text.splitlines(keepends=True)
+        section = slice(function.body[start].lineno - 1, function.body[-1].lineno - 1)
+        lines[section] = [_additional_source(records)] if records is not None else [
+            '    ' + note + '\n' for note in _notes(''.join(lines[section]))]
+        text = ''.join(lines)
+    if declaration is not None:
+        text = _update_literals(text, declaration, data, {})
+    elif data:
+        text = _append_keyword(text, call, 'inputs=' + _python_value(data, 4))
+    if 'deepcopy(' in text and 'from copy import deepcopy' not in text:
+        text = text.replace('def make_world(', 'from copy import deepcopy\n\ndef make_world(', 1)
+    return text
 
 
-def read_world_source(text, entity, models, *, partial=False, templates=None, registered_files=None):
+def read_world_source(text, entity, models, *, partial=False, templates=None, registered_files=None, include_inputs=False):
     """Read declarations inside make_world without importing or calling a user's functions."""
     tree = ast.parse(text)
-    inputs = _world_inputs(tree)
+    function = _world_function(tree)
+    inputs, start = _world_inputs(function)
+    del function.body[start:-1]
     if registered_files:
         inputs['registered_files'] = registered_files
     tree = world_templates.expanded(tree, templates or {})
@@ -836,26 +847,20 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
             raise PlannerError('WORLD_SOURCE_INVALID','Свяжите каждую объявленную модель с объектом мира')
     changed = {name:value for name,value in native.items() if models.get(name)!=value}
     world = sketch.build().to_dict() if not partial and (explicit or inputs['world_metadata']) else {**entity,'name':sketch.name,'data':sketch.definition}
-    return {'world':world, 'models':changed}
+    result = {'world': world, 'models': changed}
+    if include_inputs:
+        result['physical_inputs'] = inputs
+    return result
 
 
 def refresh_world_source(previous, generated):
     """Replace the board's declaration and keep the author's comments and other functions."""
-    from io import StringIO
-    from tokenize import COMMENT, generate_tokens
-
-    new_inputs = world_inputs_from_source(generated)
     old = _world_function(ast.parse(previous))
     new = _world_function(ast.parse(generated))
     before = previous.splitlines(keepends=True)
     after = generated.splitlines(keepends=True)
-    notes = [token.string for token in generate_tokens(StringIO(previous).readline)
-             if token.type == COMMENT and old.lineno <= token.start[0] <= old.end_lineno]
+    notes = _notes(''.join(before[old.lineno - 1:old.end_lineno]))
     replacement = after[new.lineno - 1:new.end_lineno - 1]
-    has_function = any(isinstance(n, ast.FunctionDef) and n.name == 'world_inputs'
-                       for n in ast.parse(previous).body)
-    if not has_function:
-        replacement[1] = replacement[1].replace(', inputs=world_inputs()', '').replace('inputs=world_inputs()', '')
     replacement.extend('    ' + note + '\n' for note in notes)
     replacement.append(after[new.end_lineno - 1])
     before[old.lineno - 1:old.end_lineno] = replacement
@@ -867,4 +872,4 @@ def refresh_world_source(previous, generated):
         result = result.replace(marker, 'from copy import deepcopy\n' + marker, 1)
     if 'from astropy import units as u' in generated and 'from astropy import units as u' not in result:
         result = result.replace(marker, 'from astropy import units as u\n' + marker, 1)
-    return with_world_inputs(result, new_inputs)
+    return result

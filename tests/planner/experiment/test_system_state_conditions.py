@@ -233,7 +233,8 @@ def test_s02_source_uses_current_coordinates_and_native_orientation_margin():
     from planner.plugins.twin.spacecraft.telemetry.state_conditions import spacecraft_state_sources
 
     program = runpy.run_path(str(Path(__file__).parents[3] / 'tutorials/scenarios/S02/main.py'))
-    project = program['make_project']()
+    from planner.client.project_inputs import create_project
+    project = create_project(program['run_experiment'])
     model = project.get_item('spacecraft-demo')
     fields = spacecraft_state_sources(model.scenario)['soap_ephemeris']['fields']
     for body in ('earth', 'sun', 'moon'):

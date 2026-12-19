@@ -472,7 +472,7 @@ $$
 
 ## Самостоятельный расчёт изображения с помощью SOAP и ARIADNA
 
-[Фабрика примера](../../../../tutorials/scenarios/S01/main.py)
+Функция `make_variant` из [скрипта серии S01](../../../../tutorials/scenarios/S01/variants.py)
 создаёт один десятисекундный скан и выбирает одну из явно заданных станций,
 видящую учебный источник на всём интервале. Орбита исполняется настоящим
 SOAP. Скан окружён запасом телеметрии для узлов ARIADNA; траектория не
@@ -490,12 +490,11 @@ SOAP. Скан окружён запасом телеметрии для узл�
 ```python
 from runpy import run_path
 from planner import MissionPlanner
-from planner.domain import MissionProject
+from planner.client.study import world_input
 
-make_intent = run_path('tutorials/scenarios/S01/main.py')['make_intent']
-intent = make_intent('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t', scan_count=1)
-project = MissionProject(name='space-ground-image')
-project.add_item(intent)
+make_variant = run_path('tutorials/scenarios/S01/variants.py')['make_variant']
+project = make_variant('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t', scan_count=1)
+intent = world_input(project, 'spacecraft')
 planner = MissionPlanner(project)
 plan = planner.check(planner.schedule(intent))
 assert plan.status == 'FEASIBLE'

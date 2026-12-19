@@ -150,7 +150,7 @@ export function useRuns({base,workspace,project,branch,path,source,blocked,chose
   const current=history.data?.jobs.find(row=>row.id===id);
   const toggle=(choice:'result'|'jobs'|'local')=>show(pane===choice?null:choice);
   const actions=<>
-    {path.endsWith('.py') && source?.includes('L1_SEARCH') && workspace.graph_name &&
+    {path==='variants.py' && source && /^L1_SEARCH\s*=/m.test(source) && workspace.graph_name &&
       <PopulationRun project={project} branch={branch} revision={workspace.base_revision} name={workspace.graph_name}
         disabled={blocked||!!pending.current} text={source} settings={async()=>(await configuration(base,workspace,'run.json')).graph??{}}/>}
     <Tool icon={PanelsTopLeft} label="Запустить расчёт" disabled={blocked||!!pending.current||!workspace.graph_name} onClick={()=>void run(false)}/>

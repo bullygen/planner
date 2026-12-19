@@ -2,6 +2,7 @@
 import pytest
 from aps_app.adapters.web.api import create_app
 from fastapi.testclient import TestClient
+from planner.client.project_inputs import create_project, load_experiment
 
 
 def test_world_preview_and_python_edit(tmp_path):
@@ -46,8 +47,10 @@ def replay_revision(projects, project, revision):
     assert original.to_dict() == target.to_dict()
 
 
-def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path, monkeypatch):
+def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path):
+    import ast
     import io
+    import json
     import zipfile
     from aps_app.workspaces.service import Workspaces
     from aps_app.adapters.web.api import check_server_input_paths
@@ -64,7 +67,10 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
         physics=archive.read('world.py').decode()
         assert 'world.goal_series(' in physics and '1000.0 * u.Jy' in physics
         main=archive.read('main.py').decode()
-        assert 'world.py' in main and 'def run_experiment(' in main
+        for text, expected in ((main, 'run_experiment'), (physics, 'make_world')):
+            tree = ast.parse(text)
+            assert [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)] == [expected]
+            assert all(isinstance(node, (ast.ImportFrom, ast.Import, ast.FunctionDef)) for node in tree.body)
         assert 'PROJECT_CODE' not in main and '# aps:' not in main
         assert 'prepare_inputs.py' not in archive.namelist()
     change=physics.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)+'\n# Laboratory measurement\n'
@@ -76,21 +82,13 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     applied=ws.apply(project,'owner',box['id'],**args)
     assert applied['status']=='accepted',applied
     replay_revision(projects, project, applied['revision'])
-    from runpy import run_path
-    from zipfile import ZipFile
     export=tmp_path/'accepted-project'
-    with ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
+    with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
         archive.extractall(export)
-    standalone=run_path(str(export/'main.py'))['make_project']()
-    import json, sys
-    prepared=tmp_path/'prepared.json'; context=tmp_path/'script-context.json'
-    context.write_text(json.dumps({'argv':['--prepare-inputs'],'outputs':{'project':str(prepared)}}))
-    with monkeypatch.context() as environment:
-        environment.setattr(sys,'argv',[str(export/'main.py'),'--prepare-inputs'])
-        environment.setenv('APS_SCRIPT_CONTEXT',str(context))
-        run_path(str(export/'main.py'),run_name='__main__')
-    generated=json.loads(prepared.read_text())
-    assert {item['name']:item for item in generated['entities']}=={item.name:item.to_dict() for item in standalone.get_items() if item.name!='metadata'}
+    from planner.program_source import program_bindings
+    calculate = load_experiment(export / 'main.py')
+    standalone = create_project(calculate)
+    assert program_bindings(calculate) == checked['bindings']
     assert ws.apply(project,'owner',box['id'],**args)==applied
     branch=projects.read(project,'work','owner')
     current=branch['project']['items']
@@ -234,7 +232,6 @@ def test_paired_world_files_are_independent_and_submit_the_edited_inputs(tmp_pat
 
 def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     from planner.world_source import world_inputs_from_source, with_world_inputs
-    from runpy import run_path
     from aps_app.projects.code.physical_sources import updates, verify_worlds
     from aps_app.projects.code.project_source import parse
     from planner.errors import PlannerError
@@ -264,11 +261,12 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     source = projects.read_source(project, 'work', 'owner', object_name=graph['name'])
     assert 'world.py' in source['files']
     assert '1000.0 * u.Jy' in source['files']['world.py']
-    assert 'load_world_project' in source['files']['main.py']
+    assert 'def run_experiment(' in source['files']['main.py']
+    assert 'def make_project(' not in source['files']['main.py']
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
     for path, text in source['files'].items():
         (tmp_path / path).write_text(text)
-    restored = run_path(str(tmp_path / 'main.py'))['make_project']()
+    restored = create_project(load_experiment(tmp_path / 'main.py'))
     reference = restored.get_item(world['name']).data['workflow_ref']
     assert restored.get_item(reference).steps == settings['steps']
     assert source['bindings'] == {'world': world['name']}
@@ -299,7 +297,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     assert restored.get_item(world['name']).data['workflow_ref'] == reference
     original = projects.read_source(scenario['project_id'], 'work', 'owner', object_name=scenario['graph'], revision=scenario['revision'])
     assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
-    assert 'две разгрузки' in original['files']['main.py']
+    assert 'Связать отсчёт потока' in original['files']['main.py']
 
 
 
@@ -529,7 +527,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         if scenario in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code
-            builder, embedded = code.split('def world_inputs():')
+            embedded, builder = code.split('    world.settings(', 1)
             for field in ('calibration_defaults', 'confirmation_ref', 'retrieval_date'):
                 assert field not in builder
             assert 'confirmation_ref' in embedded and 'retrieval_date' in embedded
@@ -642,7 +640,6 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
 
 def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp_path):
     from copy import deepcopy
-    from runpy import run_path
     from planner.domain.content import digest
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     from pathlib import Path
@@ -676,7 +673,7 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
         for path, text in source['files'].items():
             assert archive.read(path).decode() == text
         archive.extractall(exported)
-    restored = run_path(str(exported / 'main.py'))['make_project']()
+    restored = create_project(load_experiment(exported / 'main.py'))
     actual=projects.read(project,branch,'owner')['project']['items'][training['name']]
     assert digest(restored.get_item(training['name']).to_dict())==digest(actual)
 
@@ -692,7 +689,6 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     import zipfile
     from copy import deepcopy
     from pathlib import Path
-    from runpy import run_path
     from astropy.time import Time
     from aps_app.adapters.web.api import check_server_input_paths
     from aps_app.projects.inputs.uploads import InputUpload, download
@@ -753,7 +749,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     exported = tmp_path / 'git-project'
     with zipfile.ZipFile(io.BytesIO(ws.export(project, 'owner', box['id']))) as archive:
         archive.extractall(exported)
-    standalone = run_path(str(exported/'main.py'))['make_project']()
+    standalone = create_project(load_experiment(exported / 'main.py'))
     items = projects.read(project, 'work', 'owner')['project']['items']
     world = standalone.get_item(valid['bindings']['world'])
     model_name = world.data['model_bindings'][0]['input_ref']

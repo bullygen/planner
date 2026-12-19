@@ -104,19 +104,46 @@ def test_l1_two_generations_use_existing_queue_and_keep_base_revision(api):
 def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenario):
     from aps_app.projects.inputs.scenarios import load
     _, snapshot, code = load(scenario)
-    spec = code['entity']['provenance']['l1_search']
+    from runpy import run_path
+    from inspect import getsource
+    from aps_app.projects.code.embedded import read_manifest, check
+    from aps_app.workspaces.source.comparison import merge_file
+    script = run_path(f'tutorials/scenarios/{scenario}/variants.py')
+    spec = script['search_parameters']
     assert len(spec['initial']) == 2 and spec['generations'] == 2
     assert spec['execution_kind'] == ('worker' if scenario == 'S08' else 'trainer')
-    assert declaration(code['files']['main.py'])[3] == code['manifest']
     assert set(code['files']) == {'main.py', 'world.py'}
+    assert 'l1_search' not in code['entity']['provenance']
     graph = deepcopy(code['entity'])
+    algorithm = getsource(script['propose_next']).strip().replace('def propose_next', 'def next_population')
+    graph['provenance']['l1_search'] = dict(spec, algorithm=algorithm)
+    original = parse(code['manifest'], code['files'])
+    changed = patch_parsed(original, graph)
+    assert changed.entity == graph and changed.text == original.text
+    assert set(changed.files) == {'main.py', 'world.py', 'variants.py'}
+    check(changed.manifest, changed.files)
+    script = changed.files['variants.py']
+    assert 'def next_population(' in script
+    local = "from __future__ import annotations\n# Personal analysis\nprint('ours')\n"
+    merged = merge_file(None, 'variants.py', None, local, script)
+    assert not merged['conflict'] and merged['text'].startswith(local)
+    assert merge_file(None, 'variants.py', None, "def next_population(rows): pass", script)['conflict']
+    assert merge_file(None, 'variants.py', None, local, "print('not a controller')")['conflict']
+    files = {**code['files'], 'variants.py':merged['text']}
+    parsed = parse(read_manifest(files, files.__getitem__), files)
+    assert parsed.entity == graph
     graph['provenance']['l1_search']['generations'] = 3
-    parsed = parse(code['manifest'], code['files'])
-    changed = patch_parsed(parsed, graph)
-    assert changed.entity == graph
-    assert "'generations': 3" in changed.text
-    for name, original in code['files'].items():
-        if name != 'main.py':
-            assert changed.files[name] == original
-    assert "def make_variant(" in changed.text
-    assert board_program(graph, parsed.bindings, read_input=snapshot['project']['items'].__getitem__).entity == graph
+    edited = patch_parsed(parsed, graph)
+    assert edited.entity == graph and edited.text == original.text
+    assert "'generations': 3" in edited.files['variants.py'] and local in edited.files['variants.py']
+    generated = board_program(graph, original.bindings, read_input=snapshot['project']['items'].__getitem__)
+    assert generated.entity == graph and generated.text.count('def ') == 1
+    check(generated.manifest, generated.files)
+
+
+def test_private_study_merge_requires_a_plain_generated_controller():
+    from aps_app.projects.code.population import join_study
+    script = "L1_SEARCH = {}\n\ndef next_population(rows): return []\n"
+    for other in (script.replace('{}', 'touch()'), script.replace('next_population', 'different'),
+                  script.replace('def ', '@other\ndef '), script + "import something\n", script + '# edits\n'):
+        assert join_study('print(1)', other) is None

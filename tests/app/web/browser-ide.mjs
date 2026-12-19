@@ -85,7 +85,7 @@ try {
     expect(ws.project_files.slice().sort()).toEqual(Object.keys(ws.files).sort());
     expect(ws.project_files.every(name=>name.endsWith('.py'))).toBe(true);
     const initial = await read('world.py');
-    expect(initial).toContain('def world_inputs()');
+    expect(initial).toContain('def make_world()');
     expect(initial).toContain('1000.0 * u.Jy');
     const settings = compute ? initial.replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1") : initial;
     const changed = settings.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';

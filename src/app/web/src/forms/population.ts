@@ -3,7 +3,7 @@ import type {Pipeline} from '../workflow/graph.ts';
 export type Point=Record<string,number>;
 export type Search={variables:Record<string,string>;metrics:Record<string,string>;initial:Point[];
   generations?:number;execution_kind?:'worker'|'trainer';algorithm:string};
-export type Workflow={entity:Pipeline;bindings:Record<string,string>;revision:string;source_text?:string};
+export type Workflow={entity:Pipeline;bindings:Record<string,string>;revision:string;files?:Record<string,string>};
 export type Row={values:Point;metrics:Point;status:string;job_id:string;revision:string;generation:number;index:number};
 type Run={maxJobs?:number;base:string; branch:string; signal:AbortSignal; request:<T>(path:string,body?:unknown,key?:string)=>Promise<T>;
   advance:(code:string,rows:Row[])=>Promise<Point[]>;onRow:(row:Row)=>void;onJob?:(id:string)=>void;
@@ -11,6 +11,10 @@ type Run={maxJobs?:number;base:string; branch:string; signal:AbortSignal; reques
 const stopped=new Set(['FAILED','DELETED','PAUSED','CANCELLED','UNKNOWN_EXTERNAL_OUTCOME','COMPLETE']);
 export function searchOf(graph:Pipeline):Search|undefined{
   return (graph.provenance as {l1_search?:Search}|undefined)?.l1_search;
+}
+
+export function acceptedSearch(source:Workflow,text:string){
+  if(text && source.files?.['variants.py']===text)return searchOf(source.entity);
 }
 
 export function candidate(graph:Pipeline,search:Search,point:Point){

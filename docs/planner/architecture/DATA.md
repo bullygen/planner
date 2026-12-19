@@ -63,7 +63,7 @@ assert restored.to_dict() == product.to_dict()
 
 ## Собственная схема передачи результатов
 
-Задайте схему отчёта в `DataProduct.data_schema`, заполните `data` и сохраните через `planner.configure`. Вы сами выбираете критерии и радиоканалы. Тип `svlbi-plan-result` необязателен. [Пример своей схемы](../../../tutorials/antenna/13_antenna_report.py), [отчёт по выполненной КРСДБ](../../../tutorials/scenarios/S01/main.py).
+Задайте схему отчёта в `DataProduct.data_schema`, заполните `data` и сохраните через `planner.configure`. Вы сами выбираете критерии и радиоканалы. Тип `svlbi-plan-result` необязателен. [Пример своей схемы](../../../tutorials/antenna/13_antenna_report.py), [отчёт по выполненной КРСДБ](../../../tutorials/scenarios/S01/variants.py).
 
 Схема физического канала — другое: например, генератор видностей должен
 сообщать частоту, момент измерения, базу и единицы. Этот контракт объявляет

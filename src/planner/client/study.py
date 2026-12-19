@@ -1,21 +1,12 @@
 """Small, local L1 studies over an executable experiment. No APS installation required."""
-import argparse
 import csv
 import json
+import os
 from math import isfinite
 from pathlib import Path
-from runpy import run_path
 from statistics import fmean, median, pstdev
-from types import SimpleNamespace
 
-from planner.client.project_inputs import run_local_experiment
-from planner.domain import TwinRunResult
 from planner.errors import PlannerError
-
-
-def load_experiment(entry):
-    """Load the adjacent trusted Python program without running its CLI."""
-    return SimpleNamespace(**run_path(str(Path(entry).with_name('main.py'))))
 
 
 def world_input(project, component=None):
@@ -27,14 +18,50 @@ def world_input(project, component=None):
     return project.get_item(name)
 
 
-def observation_results(project, run_experiment):
-    """Execute a measurement program and name its four outputs for saving or comparing."""
-    from planner import MissionPlanner
+def analyze(plan, execution, directory, *, world=None, models=()):
+    """Export the checked commands, their L3 receipts and GDS evidence when recorded."""
+    from planner.runtime.telemetry.observations import catalogue
+    from planner.runtime.telemetry.schedule_activities import action_key
 
-    with MissionPlanner(project) as planner:
-        results = run_experiment(planner, project)
-        keys = ('plan', 'execution', 'measurements', 'estimate')
-        return {key: value.to_dict() for key, value in zip(keys, results, strict=True)}
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    completed = {action_key(action) for action in execution.executed_actions}
+    with (folder / 'schedule.csv').open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['name', 'goal_id', 'kind', 'target_id', 'start_s', 'duration_s', 'executed'])
+        for action in plan.actions:
+            key = action_key(action)
+            writer.writerow([*key, key in completed])
+    if plan.status == 'FEASIBLE' and plan.actions:
+        from planner.runtime.plots import render_plot
+        (folder / 'schedule.png').write_bytes(render_plot(execution, 'schedule'))
+    from planner.runtime.telemetry import telemetry_fields, telemetry_series
+    samples = 0
+    with (folder / 'telemetry.csv').open('w', encoding='utf-8', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['model', 'field', 'series', 'unit', 'time_s', 'value'])
+        for twin in (execution, *models):
+            if not twin.telemetry:
+                continue
+            samples += len(twin.telemetry)
+            for channel in telemetry_fields(twin):
+                field = channel['field']
+                _, groups = telemetry_series(twin, field)
+                for group in groups:
+                    writer.writerows((twin.name, field, group['label'], channel['unit'], t, value)
+                                     for t, value in group['points'])
+    progress = catalogue(plan, world, execution.executed_actions)
+    with (folder / 'goals.csv').open('w', encoding='utf-8', newline='') as stream:
+        fields = ['id', 'source_id', 'status', 'required_s', 'scheduled_s', 'executed_s']
+        writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
+        writer.writeheader()
+        writer.writerows(progress['requests'])
+    network = plan.diagnostics.get('gds_search_view')
+    if network:
+        # Keep the original partial flag and goal → mode → resource links.
+        (folder / 'gds.json').write_text(json.dumps(network, ensure_ascii=False), encoding='utf-8')
+    partial = sum(row['status'] == 'partial' for row in progress['requests'])
+    return dict(progress['summary'], partial_requests=partial, telemetry_samples=samples)
 
 
 def summarize(rows, *, x, y, directory):
@@ -65,27 +92,43 @@ def summarize(rows, *, x, y, directory):
     return stats
 
 
-def sweep(entry, change, score, *, x, y, values, maximize=False):
-    """Enumerate a finite design space. Each point starts from a fresh world and keeps its run."""
-    parser = argparse.ArgumentParser(description=f'Поиск L1 по {x}, критерий {y}',
-                                     epilog='Передайте научные файлы через --soap-files, --ephemeris, --eop и --input.')
-    parser.add_argument('--directory', type=Path, default=Path('study'))
-    parser.add_argument('--values', type=float, nargs='+', default=values, help='Значения ' + x)
-    args, inputs = parser.parse_known_args()
-    program = load_experiment(entry)
+def open_run(name, directory=None):
+    """Read any intermediate result of a saved trial using the native project and artifact store."""
+    from planner import MissionPlanner
+    from planner.storage.local_project_store import ProjectStore
+
+    store = ProjectStore(directory or os.getenv('PLANNER_DATA_ROOT', 'study'))
+    return MissionPlanner(store.open(name), artifact_store=store)
+
+
+def sweep(entry, change, score, *, x, y, values, maximize=False, directory=None):
+    """Run a finite L1 search. Each observation refers to a separate native project."""
+    from planner.client.project_inputs import create_project, load_experiment, run_local_experiment
+
+    folder = Path(directory or os.getenv('PLANNER_DATA_ROOT', 'study'))
+    calculate = load_experiment(entry)
     rows = []
-    for value in args.values:
+    for value in values:
         if not isfinite(value):
-            parser.error('Укажите конечные значения ' + x)
-        project = program.make_project()
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите конечные значения ' + x)
+        project = create_project(calculate)
         change(project, value)
-        result = run_local_experiment(project, program.run_experiment, [*inputs, '--data-root', str(args.directory)])
-        if isinstance(result, tuple) and len(result) > 1 and isinstance(result[1], TwinRunResult):
-            if result[0].status != 'FEASIBLE' or not result[1].success:
-                raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'Проверьте план и исполнение', parameter=x, value=value)
-        metrics = score(result)
-        rows.append({x: value, **(metrics if isinstance(metrics, dict) else {y: metrics})})
-    stats = summarize(rows, x=x, y=y, directory=args.directory)
+        results = run_local_experiment(project, calculate, data_root=folder)
+        plan, execution = results[:2]
+        models = []
+        if children := execution.provenance.get('model_results'):
+            from planner.storage.local_project_store import ProjectStore
+            from planner.storage.payloads import hydrate
+            store = ProjectStore(folder)
+            models = [hydrate(project.get_item(ref['name']), store, project.name) for ref in children.values()]
+        details = analyze(plan, execution, folder / project.name, world=world_input(project).data, models=models)
+        if plan.status != 'FEASIBLE' or not execution.success:
+            raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'Проверьте план и исполнение', parameter=x, value=value)
+        metrics = score(results)
+        if not isinstance(metrics, dict):
+            metrics = {y: metrics}
+        rows.append({x: value, **metrics, **details, 'project': project.name, 'execution': execution.name})
+    stats = summarize(rows, x=x, y=y, directory=folder)
     best = (max if maximize else min)(rows, key=lambda row: row[y])
     print(json.dumps({'best': best, y: stats}, ensure_ascii=False))
     return best

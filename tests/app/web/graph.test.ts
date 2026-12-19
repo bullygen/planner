@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendOperation, comparisonSteps, editParameters, graphWindow, projection, references, workflowOverview } from '../../../src/app/web/src/workflow/graph.ts';
+import { appendOperation, comparisonSteps, editParameters, graphWindow, newPipeline, projection, references, workflowOverview } from '../../../src/app/web/src/workflow/graph.ts';
 import type { Pipeline } from '../../../src/app/web/src/workflow/graph.ts';
+
+test('the first board graph uses the implicit Python experiment profile', () => {
+  assert.deepEqual(newPipeline('workflow').profile, { type: 'EngineProfile', name: 'project-source' });
+});
 
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
   const graph: Pipeline = { type: 'PipelineDefinition', name: 'graph', steps: {
