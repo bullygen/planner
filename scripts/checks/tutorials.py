@@ -1,9 +1,9 @@
 """Общий список входов для книги, инвентаризации и проверки установленного planner."""
 
-import json
+import ast
 
 SCENARIOS = {f'S{i:02}' for i in range(1, 10)}
-REQUIRED = {'main.py', 'world.py', 'world_inputs.json', 'aps-project.json'}
+REQUIRED = {'main.py', 'world.py'}
 
 
 def project_entry(relative):
@@ -19,28 +19,35 @@ def entries(root):
 
 
 def project_files(folder):
-    """Включить также второй мир, дополнительные модули и локальные данные."""
+    """Проверить файлы и зависимости проекта без выполнения его Python-кода."""
     files = []
-    for path in sorted(folder.rglob('*')):
-        relative = path.relative_to(folder)
-        if '__pycache__' in relative.parts or path.suffix in {'.pyc', '.pyo'}:
+    for path in sorted(folder.iterdir()):
+        if path.name == '__pycache__' and path.is_dir() and not path.is_symlink():
             continue
-        if path.is_symlink():
-            raise ValueError(f'В проекте {folder.name} нужна копия файла вместо ссылки: {relative}')
-        if path.is_file():
-            files.append(relative)
+        if path.is_symlink() or not path.is_file() or path.suffix != '.py':
+            raise ValueError(f'В проекте {folder.name} нужны только файлы Python: {path.name}')
+        files.append(path.relative_to(folder))
     required = REQUIRED.copy()
-    if (folder / 'aps-project.json').is_file():
-        descriptor = json.loads((folder / 'aps-project.json').read_text())
-        required.update(descriptor.get('dependencies', []))
-        for section in descriptor.get('sections', {}).values():
-            if 'symbol' in section:
-                required.add(section['symbol'].split(':', 1)[0])
-        for generator in descriptor.get('generators', {}).values():
-            required.update(generator.get('files', []))
-            required.update(generator.get('data_files', []))
-        for world in descriptor.get('physical_worlds', {}).values():
-            required.update({f'{world}.py', f'{world}_inputs.json'})
+    main = folder / 'main.py'
+    if main.is_file():
+        try:
+            tree = ast.parse(main.read_text())
+            for call in ast.walk(tree):
+                if not isinstance(call, ast.Call):
+                    continue
+                name = ast.unparse(call.func)
+                if name == 'load_world_project':
+                    required.update(ast.literal_eval(arg) for arg in call.args[1:])
+                elif isinstance(call.func, ast.Attribute) and call.func.attr == 'with_name' and call.args:
+                    path = call.args[0]
+                    if isinstance(path, ast.Constant) and str(path.value).endswith('.py'):
+                        required.add(path.value)
+                elif name == 'experiment':
+                    for option in call.keywords:
+                        if option.arg == 'dependencies':
+                            required.update(ast.literal_eval(option.value))
+        except (ValueError, SyntaxError, AttributeError, TypeError) as error:
+            raise ValueError(f'Проверьте подключение модулей в {folder.name}/main.py') from error
     missing = required - {str(path) for path in files}
     if missing:
         raise ValueError(f'В проекте {folder.name} отсутствуют файлы: {", ".join(sorted(missing))}')

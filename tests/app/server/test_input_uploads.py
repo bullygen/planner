@@ -100,18 +100,27 @@ def test_pending_uploads_reserve_quota_and_recheck_permission_at_finish(service)
 
 
 def test_large_file_catalogue_keeps_selected_inputs_within_the_git_limit():
-    import json
+    from planner.world_source import with_world_inputs, world_inputs_from_source
     from aps_app.projects.code.physical_sources import update_file_choices
     from aps_app.workspaces.source.git import MAX_FILE
     from planner.storage.local_project_store import artifact_reference
 
     entries = {f'survey/{number}.cat': artifact_reference(hashlib.sha256(str(number).encode()).hexdigest(), 100,
                media_type='text/plain',role='project-input').to_dict() for number in range(2500)}
-    selected = {'world_inputs.json': (json.dumps({'input_files':{'eop':entries['survey/0.cat']}}),
-                                      "world.input_file('survey/2499.cat')")}
+    source = """def world_inputs():
+    return {}
+
+def make_world():
+    world = World.draft('survey', inputs=world_inputs())
+    world.input_file('survey/2499.cat')
+    return world
+"""
+    data = world_inputs_from_source(source)
+    data['input_files'] = {'eop': entries['survey/0.cat']}
+    selected = {'world.py': with_world_inputs(source, data)}
     changed = update_file_choices(selected, entries.items())
-    data = json.loads(changed['world_inputs.json'])
-    assert len(changed['world_inputs.json'].encode()) <= MAX_FILE
+    data = world_inputs_from_source(changed['world.py'])
+    assert len(changed['world.py'].encode()) <= MAX_FILE
     assert data['input_files'] == {'eop':entries['survey/0.cat'], 'survey/2499.cat':entries['survey/2499.cat']}
 
 

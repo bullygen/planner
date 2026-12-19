@@ -47,7 +47,8 @@ def experiment_files(source):
     manifest = deepcopy(source['manifest'])
     manifest['sections']['program']['inputs'] = {'system': {'entity': 'sdk-world'}}
     manifest['sections']['goals']['target']['entity'] = 'sdk-world'
-    return {**source['files'], 'main.py': code, 'aps-project.json': json.dumps(manifest, ensure_ascii=False, indent=2)}
+    from aps_app.projects.code.embedded import replace
+    return {**source['files'], 'main.py': replace(code, manifest)}
 
 
 def submit_preparation(remote, ws, output, original):
@@ -106,7 +107,6 @@ def submit_workflow(remote, ws, output):
     path = output / 'sdk-source'
     path.mkdir(exist_ok=True)
     (path / 'main.py').write_text(source['source_text'])
-    save(path / 'aps-project.json', source['manifest'])
     budget = {'cpu_count': 1, 'rss_bytes': 536870912, 'wall_time_s': 25, 'cpu_time_s': 25}
     job = ws.submit_pipeline(accepted['workspace_version'], bindings=bindings, compute_budget=budget,
                              request_key='sdk-pipeline-512m')

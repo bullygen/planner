@@ -23,6 +23,10 @@ from planner.storage.local_project_store import ProjectStore
 from .test_scripts import ScriptRuntime
 
 
+def project_source(description, body):
+    return f'PROJECT_CODE = {description!r}\n' + body
+
+
 def output_program(body, binding_expression='{}', collections_expression='{}'):
     return body + f"\nPath(ctx['outputs']['project']).write_text(json.dumps({{'format_id': {FORMAT!r}, 'entities': entities, 'bindings': {binding_expression}, 'collections': {collections_expression}}}))\n"
 

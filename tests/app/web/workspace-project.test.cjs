@@ -7,62 +7,24 @@ const { createHash } = require('node:crypto');
 const vm = require('node:vm');
 const extensionPath = require.resolve('../../../src/app/ide_extension/extension.cjs');
 const extensionRequire = require('node:module').createRequire(extensionPath);
-const { projectFiles } = require('../../../src/app/ide_extension/project.cjs');
+const { workspaceFiles } = require('../../../src/app/ide_extension/project.cjs');
 
-function manifest() {
-  return { format_id: 'aps-project-code-2.0', entrypoint: 'src/main.py:main', sections: {
-    program: { symbol: 'src/main.py:run_experiment', projection: 'regions' },
-    world: { symbol: 'world.py:build_world', projection: 'snapshot' },
-  } };
-}
-
-test('project selection is explicit, handles shared files and rejects escaping paths', () => {
-  assert.deepEqual(projectFiles(JSON.stringify(manifest())), { primary: 'src/main.py', files: ['aps-project.json', 'src/main.py', 'world.py'] });
-  for (const file of ['../outside.py', '/outside.py', 'src//other.py', 'src/.git/config.py', 'src\\other.py']) {
-    const value = manifest(); value.sections.world.symbol = file + ':build_world';
-    assert.throws(() => projectFiles(JSON.stringify(value)));
+test('workspace selection includes graph, world, helpers and generators, with no escaping paths', () => {
+  const state = { project_manifest:'main.py', project_primary:'src/main.py',
+    project_files:['main.py','src/main.py','world.py','geometry.py','left.py','shared.py','right.py'] };
+  assert.deepEqual(workspaceFiles(state), { primary:'src/main.py', files:state.project_files });
+  for (const file of ['../outside.py', '/outside.py', 'src//other.py', 'src/.git/config.py', 'src\\other.py',
+      'C:/outside.py', 'world.py', null]) {
+    assert.throws(() => workspaceFiles({ ...state, project_files:[...state.project_files,file] }));
   }
+  assert.throws(() => workspaceFiles({ ...state, project_files:['main.py'] }));
+  assert.throws(() => workspaceFiles({ ...state, project_files:['src/main.py'] }));
 });
 
-test('declared parameter files travel with the project even outside the section files', () => {
-  const value = manifest();
-  value.parameters = {
-    width: { symbol: 'geometry.py:screen_parameters' },
-    horizon: { symbol: 'world.py:build_world' },
-  };
-  assert.deepEqual(projectFiles(JSON.stringify(value)), {
-    primary: 'src/main.py', files: ['aps-project.json', 'src/main.py', 'world.py', 'geometry.py'],
-  });
-  value.parameters.width.symbol = '../geometry.py:screen_parameters';
-  assert.throws(() => projectFiles(JSON.stringify(value)));
-});
-
-test('declared helper dependencies travel with the project and cannot escape it', () => {
-  const value = manifest();
-  value.dependencies = ['geometry.py', 'world.py'];
-  assert.deepEqual(projectFiles(JSON.stringify(value)).files, ['aps-project.json', 'src/main.py', 'world.py', 'geometry.py']);
-  for (const dependencies of ['geometry.py', ['../geometry.py'], ['data.json'], [null], ['x.py', 'x.py']]) {
-    assert.throws(() => projectFiles(JSON.stringify({ ...value, dependencies })));
-  }
-});
-
-test('all declared generator sources are published with the project', () => {
-  const value = manifest();
-  value.generators = { left: { files: ['left.py', 'shared.py'] }, right: { files: ['right.py', 'shared.py'] } };
-  assert.deepEqual(projectFiles(JSON.stringify(value)).files,
-    ['aps-project.json', 'src/main.py', 'world.py', 'left.py', 'shared.py', 'right.py']);
-  value.generators.left.files = ['../outside.py'];
-  assert.throws(() => projectFiles(JSON.stringify(value)));
-});
-
-test('declared small data files travel with code without pretending to be Python', () => {
-  const value = manifest(); value.generators = { world: { files: ['world.py'], data_files: ['catalogue.csv', 'settings.json'] } };
-  assert.deepEqual(projectFiles(JSON.stringify(value)).files,
-    ['aps-project.json', 'src/main.py', 'world.py', 'catalogue.csv', 'settings.json']);
-  for (const data_files of [['../secret'], ['world.py'], ['aps-project.json'], ['x.csv', 'x.csv'], [null]]) {
-    value.generators.world.data_files = data_files;
-    assert.throws(() => projectFiles(JSON.stringify(value)));
-  }
+test('a standalone workflow is separate from project modules', () => {
+  assert.deepEqual(workspaceFiles({project_manifest:null,files:{'workflow.py':{}}}), {primary:'workflow.py',files:['workflow.py']});
+  assert.deepEqual(workspaceFiles({project_manifest:null,files:{'main.py':{},'private.py':{}}}),
+    {primary:'main.py',files:['main.py']});
 });
 
 for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed graph', 'with a concurrent draft']) test('IDE publishes a whole project ' + mode, async () => {
@@ -71,7 +33,7 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
   const root = mkdtempSync(path.join(tmpdir(), 'aps-ide-project-'));
   try {
     mkdirSync(path.join(root, 'src'));
-    const files = { 'aps-project.json': JSON.stringify(manifest()), 'src/main.py': '# source\nresult = planner.inspect(item)\n',
+    const files = { 'main.py': 'from src.main import run_experiment\n', 'src/main.py': '# source\nresult = planner.inspect(item)\n',
       'world.py': 'def build_world():\n    raise RuntimeError("never execute")\n', 'private.py': '# excluded' };
     const documents = new Map();
     const uri = fsPath => ({ scheme: 'file', fsPath, toString: () => 'file://' + fsPath });
@@ -84,9 +46,10 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
     }
     const commands = new Map(), storage = new Map(), calls = [], errors = [], shown = [];
     let hasManifest = true;
-    const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {}, project_manifest: 'aps-project.json' };
-    const canonical = '# accepted PROJECT_CODE\n' + files['src/main.py'];
-    const accepted = { 'src/main.py': canonical, 'aps-project.json': files['aps-project.json'] + '\n' };
+    const state = { version: 1, branch_id: 'work', base_revision: 'original', head_commit: 'initial', files: {}, project_manifest: 'main.py',
+      project_primary:'src/main.py', project_files:['main.py','src/main.py','world.py'] };
+    const canonical = '# accepted source\n' + files['src/main.py'];
+    const accepted = { 'src/main.py': canonical, 'main.py': files['main.py'] + '\n' };
     const blob = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0').update(text).digest('hex');
     class Client {
       constructor() { this.base = 'https://aps.example/workspace/one'; }
@@ -105,7 +68,7 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       async validate() {
         return { entity: { name: 'program' }, bindings: { item: 'input' }, projection_hash: 'bundle',
           source_hash: createHash('sha256').update(state.head_commit === 'canonical' ? canonical : files['src/main.py']).digest('hex'), source_path: 'src/main.py',
-          source_files: ['aps-project.json', 'src/main.py', 'world.py'], code_commit: state.head_commit,
+          source_files: ['main.py', 'src/main.py', 'world.py'], code_commit: state.head_commit,
           source_map: { inspect: { path: 'src/main.py', start: [2, 0], end: [2, 30] } }, opaque_ranges: [] };
       }
       async apply(s, name, bindings) {
@@ -115,8 +78,8 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
         if (rewritten) {
           state.head_commit = 'canonical';
           for (const [name,text] of Object.entries(accepted)) state.files[name] = { git_blob: blob(text) };
-          Object.assign(documents.get('aps-project.json'), { isDirty: true, version: 2,
-            text: mode === 'with a concurrent draft' ? '{"private":true}' : accepted['aps-project.json'] });
+          Object.assign(documents.get('main.py'), { isDirty: true, version: 2,
+            text: mode === 'with a concurrent draft' ? '# private edit' : accepted['main.py'] });
           if (mode === 'with a concurrent draft')
             Object.assign(documents.get('src/main.py'), { text: '# later edit', isDirty: true, version: 2 });
         }
@@ -150,10 +113,10 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
         },
         fs: { stat: async value => {
           const name = path.relative(root, value.fsPath);
-          if (documents.has(name) && (name !== 'aps-project.json' || hasManifest)) return {};
+          if (documents.has(name) && (name !== 'main.py' || hasManifest)) return {};
           throw Object.assign(new Error('Missing file'), { code: 'FileNotFound' });
         },
-          readFile: async () => Buffer.from('stale bindings.json must not override manifest') } },
+          readFile: async () => Buffer.from('stale bindings.json must not override the program') } },
       window: { activeTextEditor: { document: documents.get('private.py') },
         createOutputChannel: () => ({ appendLine() {}, show() {} }), createStatusBarItem: () => ({ show() {} }),
         showErrorMessage: async text => { errors.push(text); }, showQuickPick: async choices => choices.find(choice=>choice.id==='inspect'),
@@ -171,14 +134,14 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
     await commands.get('aps.apply')();
     if (lostResponse) {
       assert.equal(errors.pop(), 'connection lost after saved bundle');
-      documents.get('aps-project.json').text = '{ unfinished local manifest';
-      documents.get('aps-project.json').isDirty = true;
+      documents.get('main.py').text = 'def main(';
+      documents.get('main.py').isDirty = true;
       await commands.get('aps.apply')();
       assert.match(errors.pop(), /Восстановлена предыдущая правка проекта/);
-      assert.equal(documents.get('aps-project.json').text, '{ unfinished local manifest');
+      assert.equal(documents.get('main.py').text, 'def main(');
       assert.deepEqual(calls[1], calls[0]);
       assert.equal(calls.filter(call => call[0] === 'apply').length, 0);
-      documents.get('aps-project.json').text = files['aps-project.json'];
+      documents.get('main.py').text = files['main.py'];
       await commands.get('aps.apply')();
     }
     if (mode === 'with a concurrent draft') {
@@ -186,8 +149,8 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       await commands.get('aps.runGraph')();
       assert.match(errors.pop(), /отличается от принятой/);
       assert.equal(documents.get('src/main.py').getText(), '# later edit');
-      assert.equal(documents.get('aps-project.json').getText(), '{"private":true}');
-      assert.equal(readFileSync(path.join(root, 'aps-project.json'), 'utf8'), files['aps-project.json']);
+      assert.equal(documents.get('main.py').getText(), '# private edit');
+      assert.equal(readFileSync(path.join(root, 'main.py'), 'utf8'), files['main.py']);
       assert.equal(calls.filter(call => call[0] === 'run').length, 0);
       return;
     }
@@ -197,7 +160,7 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
       assert.equal(documents.get(name).isDirty, false);
       assert.equal(readFileSync(path.join(root, name), 'utf8'), text);
     }
-    assert.deepEqual(Object.keys(calls[0][1]).sort(), ['aps-project.json', 'src/main.py', 'world.py']);
+    assert.deepEqual(Object.keys(calls[0][1]).sort(), ['main.py', 'src/main.py', 'world.py']);
     await commands.get('aps.selectNode')();
     assert.equal(shown[0][0], path.join(root, 'src/main.py'));
     const graphSettings = { budget: { cpu_count: 1, wall_time_s: 300 }, environment: { id: 'trainer', revision: 2 } };
@@ -233,9 +196,18 @@ for (const mode of ['as saved', 'after a lost bundle response', 'with a renamed 
     assert.equal(calls.filter(call => call[0] === 'run').length, submissions.length);
     assert.match(errors[0], /world.py/);
     hasManifest = false;
+    rmSync(path.join(root, 'main.py'));
     const saves = calls.filter(call => call[0] === 'save').length;
     await commands.get('aps.apply')();
-    assert.match(errors[1], /Восстановите aps-project.json/);
+    assert.match(errors[1], /main\.py/);
     assert.equal(calls.filter(call => call[0] === 'save').length, saves);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Python projects select only modules declared to the workspace', () => {
+  const state = { project_manifest:'main.py', project_files:['main.py','world.py','telescope.py'] };
+  assert.deepEqual(workspaceFiles(state), { primary:'main.py', files:state.project_files });
+  assert.throws(() => workspaceFiles({ ...state, project_files:['main.py','../secret.py'] }));
+  assert.deepEqual(workspaceFiles({ ...state, project_files:['main.py','data.json'] }).files, ['main.py','data.json']);
+  assert.throws(() => workspaceFiles({ ...state, project_primary:'data.json', project_files:['main.py','data.json'] }));
 });

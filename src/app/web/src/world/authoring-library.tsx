@@ -1,5 +1,6 @@
-import {blockTitle} from '../forms/blocks/fields.ts';
-import {useState} from 'react';
+import {blockTitle,recordFiles,recordNodes,valueFields,workflowNames} from '../forms/blocks/fields.ts';
+import {useEffect,useMemo,useState} from 'react';
+import './authoring.css';
 import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request, type Entity} from '../api.ts';
 import {inputContract, type Description} from '../forms/input-contracts.ts';
@@ -24,22 +25,49 @@ const names:Record<string,string>={name:'Название',id:'Имя объек
   bandwidth:'Полоса пропускания',learning_rate:'Скорость обучения',epochs:'Эпохи обучения',
   max_training_steps:'Предел шагов обучения',max_validation_steps:'Предел шагов проверки',profile:'Профиль',
   updates:'Число обновлений',family:'Семейство сеансов',desired_return:'Целевая награда',contrast_return:'Награда для сравнения'};
-export const fieldTitle=(key:string)=>names[key]??key;
-const hidden=new Set(['type','provenance','payload_refs','artifacts','data_schema','format_id','schema','isactive','parameter_registry_binding']);
-const label=(key:string)=>Object.hasOwn(names,key)?names[key]:blockTitle(key);
+export const fieldTitle=(key:string)=>Object.hasOwn(names,key)?names[key]:blockTitle(key);
+const label=fieldTitle;
+
+const prompts:Record<string,string>={
+  input:'Сверьте параметры модели и дайте входу имя. Оно понадобится при привязке объекта.',
+  settings:'Проверьте значение. Оно станет общим для этого мира.',
+  components:'Задайте имя и роль объекта. После добавления привяжите его к модели.',
+  model_bindings:'Выберите объект на доске, сохранённый вход и соответствующий ему объект модели.',
+  mounts:'Выберите прибор и носитель. Для эскиза достаточно связи. Перед расчётом проверьте координаты и ориентацию.',
+  connections:'Выберите передатчик и приёмник линии. Имя линии понадобится для передачи данных.',
+  observations:'Выберите цель и приборы. Длительность задаётся в секундах.',
+  transfers:'Выберите радиолинию и записи наблюдений для доставки.',
+  state_conditions:'Укажите объект и условие, которое должно выполняться для его состояния.',
+  constraints:'Сверьте имена действий и порядок их выполнения.',
+  operation:'Проверьте значения до применения к шагу. Связи с результатами задаются на доске.',
+};
+
+function rowName(path:string,index:string,item:any){
+  const key=path.split('/').at(-1)??'';
+  const axes:Record<string,string[]>={
+    position_m:['X','Y','Z'],position:['X','Y','Z'],normal:['X','Y','Z'],ecef_m:['X','Y','Z'],
+    velocity_m_per_year:['X','Y','Z'],angular_velocity:['X','Y','Z'],state_vector:['X','Y','Z','Vx','Vy','Vz'],
+    quaternion_wxyz:['W','X','Y','Z'],quaternion:['W','X','Y','Z'],target_quaternion_wxyz:['W','X','Y','Z'],
+    window_s:['Начало','Конец'],bounds:['Нижняя граница','Верхняя граница'],
+  };
+  if(axes[key]?.[Number(index)])return axes[key][Number(index)];
+  const title=readableName(item?.title??item?.name??item?.station_id??item?.source_id??item?.family_id??item?.id??item?.label,'');
+  return (Number(index)+1)+(title?' · '+title:'');
+}
 
 export function FieldValue({field,value,onChange,disabled=false,path='',readOnlyFields,initialOpen=false}:
   {field:string;value:any;onChange:(v:any)=>void;disabled?:boolean;path?:string;readOnlyFields?:string[];initialOpen?:boolean}) {
   const [expanded,setExpanded]=useState(initialOpen);
-  if(value?.type==='ArtifactRef')return <p>{field}, файл из библиотеки</p>;
+  if(value?.type==='ArtifactRef')return <p>{field}, файл из библиотеки · {value.size_bytes?.toLocaleString('ru-RU')} байт</p>;
   if(value!==null && typeof value==='object'){
-    const rows=Object.entries(value).filter(([key])=>!technicalField(key) && !hidden.has(key));
-    if(!rows.length)return null;
+    const rows=valueFields(value);
+    if(!rows.length)return <small>{field} — {Object.keys(value).length?'служебные данные':'нет записей'}</small>;
     return <details className="physical-values" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}><summary>{field}</summary>{expanded && rows.map(([key,item])=>
-      <FieldValue key={key} field={Array.isArray(value)?String(Number(key)+1):label(key)} value={item} path={path+'/'+key}
-        disabled={disabled || readOnlyFields?.includes(key)} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
+      <FieldValue key={key} field={Array.isArray(value)?rowName(path,key,item):label(key)} value={item} path={path+'/'+key}
+        disabled={disabled || readOnlyFields?.includes(key) || key==='type'&&!!value.name} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
   }
-  if(value===null || typeof value==='string' && technicalField(value))return null;
+  if(value===null)return <small>{field} — не задано</small>;
+  if(typeof value==='string' && technicalField(value))return <small>{field} — служебное значение</small>;
   if(typeof value==='string'){
     // A trailing separator can be an unfinished name. Keep the editor mounted while typing.
     const stem=value.replace(/[\s:·_-]+$/, '');
@@ -63,7 +91,7 @@ function LinkInputs({actions,row,draft,edit}:{actions:WorldActions;row:Entry;dra
   if(!scene||!context)return null;
   const roles:Record<string,string[]>={instrument_id:['instrument','transmitter','receiver'],carrier_id:['carrier'],transmitter_id:['transmitter'],
     receiver_id:['receiver'],target_id:['target'],instrument_ids:['instrument']};
-  return <>{(links[kind]??[]).filter(key=>Object.hasOwn(draft,key)).map(key=>{
+  return <div className="authoring-links">{(links[kind]??[]).filter(key=>Object.hasOwn(draft,key)).map(key=>{
     const options:{value:string;label:string}[]=key==='input_ref'?inputContract.projectInputs(context.project,context.catalogue):key==='object_id'?
       (descriptor.data?.objects??[]).map(item=>({value:item.id,label:item.title||item.id})):['connection_id','observation_ids'].includes(key)?
       (scene.data[key==='connection_id'?'connections':'observations']??[]).map((item:any)=>({value:item.id,label:item.title??item.id})):
@@ -74,12 +102,19 @@ function LinkInputs({actions,row,draft,edit}:{actions:WorldActions;row:Entry;dra
       const order=new Map<string,number>(row.value[key].map((id:string,index:number)=>[id,index]));
       options.sort((a,b)=>(order.get(a.value)??order.size)-(order.get(b.value)??order.size));
     }
-    return <label key={key}>{label(key)}<select data-port={key} multiple={multi} value={draft[key]} onChange={event=>{
+    const source=multi?row.value[key].map((id:string)=>readableName(id)).join(', '):readableName(row.value[key],'не задано');
+    const help=key==='input_ref'?'Сохраните вход модели в проекте.':key==='object_id'?model?'В этой модели нет подходящих объектов.':'Сначала выберите вход модели.':
+      key==='connection_id'?'Сначала добавьте радиолинию.':key==='observation_ids'?'Сначала добавьте наблюдение.':'Добавьте на доску объект нужной роли.';
+    return <div key={key}><label>{label(key)}<select data-port={key} multiple={multi} disabled={!actions.editable} value={draft[key]} onChange={event=>{
       const value=multi?Array.from(event.currentTarget.selectedOptions,opt=>opt.value):event.target.value;
       edit({...draft,[key]:value,...(key==='input_ref'?{object_id:''}:{})});}}>
       {!multi&&<option value="">Выберите на доске</option>}{options.map(o=><option key={o.value} value={o.value}>{readableName(o.label,'Объект')}</option>)}
-    </select></label>;
-  })}</>;
+    </select></label>
+      <small>В исходной записи — {source}</small>
+      {!options.length && <small className="missing-port">{key==='object_id'&&descriptor.isFetching?'Проверяю выбранную модель…':help}</small>}
+      {multi&&options.length>1&&<small>Чтобы выбрать несколько, удерживайте Ctrl или ⌘.</small>}
+    </div>;
+  })}{descriptor.error&&<p role="alert">{String(descriptor.error)}</p>}</div>;
 }
 
 export default function AuthoringLibrary({world,save,operation}:Props){
@@ -94,6 +129,21 @@ export default function AuthoringLibrary({world,save,operation}:Props){
   const choices=rows.filter(row=>row.kind===kind);
   const keyOf=(row:Entry)=>JSON.stringify([row.world??'',row.kind,row.name]);
   const row=choices.find(row=>keyOf(row)===selected);
+  const files=useMemo(()=>recordFiles(row?.value),[row]);
+  const highlight=world?.highlight;
+  const scene=world?.world;
+  const marked=useMemo(()=>{
+    if(!open || !row || !scene || !highlight)return '';
+    const values={...draft};
+    // Show the template's intended endpoints until the user picks their own. Never fill ports implicitly.
+    for(const key of links[row.kind]??[])if(!values[key]?.length)values[key]=row.value[key];
+    return JSON.stringify(recordNodes(scene,row.kind,values));
+  },[open,row,scene,highlight,draft]);
+  useEffect(()=>{
+    if(!highlight || !marked)return;
+    highlight(JSON.parse(marked));
+    return ()=>highlight([]);
+  },[highlight,marked]);
   const disabled=busy||!row||(!operation && !world?.editable);
   const needsLink=row && (links[row.kind]??[]).some(key=>Object.hasOwn(draft,key) && !draft[key]?.length);
   const relation=!!row && (row.kind==='mounts' || row.kind==='connections');
@@ -149,13 +199,24 @@ export default function AuthoringLibrary({world,save,operation}:Props){
       if(next)for(const key of links[next.kind]??[])if(Object.hasOwn(values,key))values[key]=Array.isArray(values[key])?[]:'';
       edit(values);notify('');}}>
       <option value="">Выберите запись</option>{choices.map(v=><option key={keyOf(v)} value={keyOf(v)}>{v.world?readableName(v.world)+', ':''}{v.kind==='settings'?label(v.name):readableName(v.label)}</option>)}</select></label>}
-    {row && <>{row.kind==='input' && draft.type==='ExperimentIntent' && <ExperimentFields data={draft} disabled={disabled} onChange={edit}/>}
+    {catalogue.error&&<p role="alert">{String(catalogue.error)}</p>}
+    {collection&&entries.isFetching&&<p>Загружаю записи выбранной коллекции…</p>}
+    {collection&&entries.data&&!keys.length&&<p>В этой коллекции нет настроек для выбранной операции.</p>}
+    {row && <section key={selected} className="authoring-record">
+      <h3>{groups[row.kind]} · {row.kind==='settings'?label(row.name):row.operation?(workflowNames[row.task??row.operation]??readableName(row.label)):readableName(row.label)}</h3>
+      <p>{prompts[row.kind]}</p>
+      {!!files.length&&<div className="authoring-files"><strong>Научные файлы этой записи</strong>
+        <p>При сохранении в проекте закрепятся следующие файлы из коллекции.</p>
+        <ul>{files.map(({key,bytes},i)=><li key={i}>{blockTitle(key)} · {bytes.toLocaleString('ru-RU')} байт</li>)}</ul></div>}
+      {row.goal_model&&<p>Экспозиция связана с целью «{readableName(row.value.id)}» модели «{readableName(row.goal_model)}». В коллекции — {row.value.duration_s} с.</p>}
+      {row.kind==='input' && draft.type==='ExperimentIntent' && <ExperimentFields data={draft} disabled={disabled} onChange={edit}/>}
       {world && links[row.kind] && <LinkInputs actions={world} row={row} draft={draft} edit={edit}/>}
-      <FieldValue field={row.kind==='settings'?label(row.name):'Значения записи'}
+      <FieldValue initialOpen field={row.kind==='settings'?label(row.name):'Значения записи'}
         value={links[row.kind]?Object.fromEntries(Object.entries(draft).filter(([field])=>!links[row.kind].includes(field))):draft}
         disabled={disabled} onChange={next=>edit(links[row.kind]?{...draft,...next}:next)}/>
+      {needsLink&&<small>Выберите все связи из объектов своего мира.</small>}
       {relation && !existing && <button disabled={disabled||!!needsLink} onClick={()=>void add(true)}>Разместить связь</button>}
-      <button disabled={disabled||!!needsLink} onClick={()=>void add()}>{operation?'Применить к шагу':row.kind==='input'?'Сохранить вход в проекте':incomplete?'Заполнить связь':'Добавить в мир'}</button></>}
+      <button disabled={disabled||!!needsLink} onClick={()=>void add()}>{operation?'Применить к шагу':row.kind==='input'?'Сохранить вход в проекте':incomplete?'Заполнить связь':'Добавить в мир'}</button></section>}
     {entries.error && <p role="alert">{String(entries.error)}</p>}{message && <p role="status">{message}</p>}</>}
   </details>;
 }

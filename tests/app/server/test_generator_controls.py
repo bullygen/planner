@@ -1,6 +1,5 @@
 """Inspector settings reuse private Git, RunScript and prepared-input publication."""
 
-import json
 import pytest
 
 from aps_app.projects.catalogue.store import EnvironmentStore
@@ -10,7 +9,8 @@ from aps_app.launcher.controller import Launcher
 from aps_app.launcher.policy import LaunchPolicy
 from aps_app.launcher.store import LaunchStore
 from planner.errors import PlannerError
-from .test_generator_dependencies import setup
+from .test_generator_dependencies import setup, program
+from aps_app.projects.code.embedded import declaration
 from .test_prepared_inputs import preparation, preview, adopt
 from .test_scripts import ScriptRuntime
 
@@ -27,7 +27,7 @@ def test_inspector_settings_prepare_and_publish_a_new_version_through_the_same_q
     original_code = service.read_file(project, 'owner', ws['id'], 'prepare.py')['text']
     assert initial['data_files'] == ['catalogue.json'] and initial['output_name'] == 'project'
     assert initial['execution_editable'] and initial['full_edit']
-    assert set(initial['configuration']['files']) == {'aps-project.json', 'prepare.py', 'catalogue.json'}
+    assert set(initial['configuration']['files']) == {'main.py', 'prepare.py', 'catalogue.json'}
     execution = initial['execution'] | {'seed': 8, 'environment': {'APS_USER_GAIN': '4'}}
     args = dict(version=ws['version'], base_revision=ws['base_revision'], object_name='world', execution=execution, request_key='settings')
     changed = service.patch_generator(project, 'owner', ws['id'], **args)
@@ -37,10 +37,10 @@ def test_inspector_settings_prepare_and_publish_a_new_version_through_the_same_q
     assert service.projects.read(project, 'work', 'owner')['project']['items']['world']['data']['value'] == 15.
     current = service.read(project, 'owner', ws['id'])
     code = service.read_file(project, 'owner', ws['id'], 'prepare.py')['text']
-    description = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
+    description = declaration(service.read_file(project, 'owner', ws['id'], 'main.py')['text'])[3]
     description['sections']['program']['inputs']['world']['entity'] = 'world-v2'
     service.save(project, 'owner', ws['id'], version=current['version'], changes={
-        'prepare.py': code.replace("'world'", "'world-v2'"), 'aps-project.json': json.dumps(description)}, request_key='new-name')
+        'prepare.py': code.replace("'world'", "'world-v2'"), 'main.py': program(description)}, request_key='new-name')
     current = service.read(project, 'owner', ws['id']); recipe = state(service, project, current)
     assert recipe['configuration']['environment'] == {'APS_USER_GAIN': '4'} and recipe['configuration']['seed'] == 8
     applied = service.apply_script(project, 'owner', ws['id'], version=recipe['version'], base_revision=recipe['base_revision'],
@@ -75,14 +75,14 @@ def test_generator_view_does_not_rehash_the_original_scientific_job_inputs(prepa
 
 def test_invalid_and_stale_settings_keep_source_and_request_drafts(preparation):
     service, project, ws, _, _, _, _ = setup(preparation)
-    before = service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text']
+    before = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
     initial = state(service, project, ws)
     kwargs = dict(version=ws['version'], base_revision=ws['base_revision'], object_name='world',
         execution=initial['execution'] | {'seed': -1}, request_key='invalid')
     rejected = service.patch_generator(project, 'owner', ws['id'], **kwargs)
     assert rejected['status'] == 'invalid' and rejected['code'] == '1185_SCRIPT_POLICY_INVALID'
     assert service.draft(project, 'owner', ws['id'], rejected['request_id'])['payload']['execution']['seed'] == -1
-    assert service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'] == before
+    assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == before
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={'notes.txt': 'another edit'}, request_key='other')
     conflict = service.patch_generator(project, 'owner', ws['id'], **{**kwargs, 'execution': initial['execution'], 'request_key': 'stale'})
     assert conflict['status'] == 'conflict' and conflict['code'] == '1645_WORKSPACE_CONFLICT'
@@ -96,16 +96,14 @@ def test_invalid_and_stale_settings_keep_source_and_request_drafts(preparation):
 def test_renaming_declared_source_files_does_not_restore_obsolete_bundle_paths(preparation):
     service, project, ws, description, _, _, _ = setup(preparation)
     code = service.read_file(project, 'owner', ws['id'], 'prepare.py')['text']
-    description['entrypoint'] = 'builder.py:main'
-    description['sections']['program']['symbol'] = 'builder.py:run_experiment'
     description['generators']['world']['entrypoint'] = 'builder.py'
     description['generators']['world']['files'] = ['builder.py']
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={
-        'prepare.py': None, 'builder.py': code, 'aps-project.json': json.dumps(description)}, request_key='rename-source')
+        'prepare.py': None, 'builder.py': code, 'main.py': program(description)}, request_key='rename-source')
     current = service.read(project, 'owner', ws['id'])
     recipe = state(service, project, current)
     assert recipe['configuration']['entrypoint'] == 'builder.py'
-    assert set(recipe['configuration']['files']) == {'builder.py', 'catalogue.json', 'aps-project.json'}
+    assert set(recipe['configuration']['files']) == {'builder.py', 'catalogue.json', 'main.py'}
 
 
 def test_partial_editor_cannot_change_whole_generator_execution_or_read_anothers_workspace(preparation):

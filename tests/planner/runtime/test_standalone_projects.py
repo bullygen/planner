@@ -25,11 +25,23 @@ def test_copy_standalone_project(name, tmp_path, monkeypatch):
     folder = shutil.copytree(SCENARIOS / name, tmp_path / "copy")
     monkeypatch.chdir(tmp_path)
     main = folder / "main.py"
-    assert (folder / "aps-project.json").is_file()
+    assert sorted(folder.glob('*.json')) == []
+    assert all(path.suffix == '.py' for path in folder.iterdir() if path.name != '__pycache__')
+    assert all('_inputs.json' not in path.read_text() for path in folder.glob('*.py'))
     worlds = ["world.py"]
     if name == "S08":
         worlds.insert(0, "reference_world.py")
-    project = runpy.run_path(str(main))["make_project"]()
+    module = runpy.run_path(str(main))
+    project = module["make_project"]()
+    from planner.program_source import experiment_program
+    description = experiment_program(main.read_text())
+    assert 'PROJECT_CODE' not in main.read_text() and '# aps:' not in main.read_text()
+    assert [name + '.py' for name in sorted(description['physical_worlds'].values())] == sorted(worlds)
+    for binding in description['sections']['program']['inputs'].values():
+        assert project.get_item(binding['entity']).name == binding['entity']
+    for generator in description.get('generators', {}).values():
+        assert not generator.get('data_files')
+        assert set(generator['files']) == {p.name for p in folder.glob('*.py')}
     expected = load_world_project(str(main), *worlds)
     assert project.to_dict() == expected.to_dict()
     result = subprocess.run(

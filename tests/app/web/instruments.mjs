@@ -104,7 +104,7 @@ try {
           description.generators.instruments.execution = { argv: ['--prepare-output', 'prepared-project.json'],
             environment: {}, inputs: {}, seed: 42, runtime_digest: runtime.digest };
         }
-        files['aps-project.json'] = JSON.stringify(description, null, 2);
+        source = source.replace('def build_world():', 'PROJECT_CODE = ' + JSON.stringify(description, null, 2) + '\n\n\ndef build_world():');
       }
       files['main.py'] = source;
       const saved = await context.request.post(wsURL + '/files', { headers: { ...headers, 'Idempotency-Key': 'prepare-code' },
@@ -226,16 +226,17 @@ try {
           await controls.getByRole('button', { name: 'Подготовить из кода', exact: true }).click();
           await controls.getByText('Параметры и файлы подготовки', { exact: true }).click();
           await controls.getByLabel('Seed подготовки', { exact: true }).fill('43');
-          // Another client saves an ordinary manifest in the same private Git workspace.
-          const fileReply = await context.request.get(preparationInfo.workspaceURL + '/file?path=aps-project.json');
+          // Another client edits the generator settings in main.py in the same private Git workspace.
+          const fileReply = await context.request.get(preparationInfo.workspaceURL + '/file?path=main.py');
           if (!fileReply.ok()) throw new Error(await fileReply.text());
           const { text, version } = await fileReply.json();
-          const edited = JSON.parse(text);
-          edited.generators.instruments.execution.seed = 41;
-          edited.generators.instruments.execution.environment = { APS_USER_MODE: 'shared-file-edit' };
+          const edited = text.replace(/(["']seed["']\s*:\s*)42/, (_, field)=>field+'41')
+            .replace(/(["']environment["']\s*:\s*)\{\}/, '$1{"APS_USER_MODE": "shared-file-edit"}');
+          expect(edited).toMatch(/["']seed["']\s*:\s*41/);
+          expect(edited).toContain('shared-file-edit');
           const changed = await context.request.post(preparationInfo.workspaceURL + '/files', {
             headers: { ...headers, 'Idempotency-Key': 'concurrent-settings' },
-            data: { version, changes: { 'aps-project.json': JSON.stringify(edited, null, 2) } } });
+            data: { version, changes: { 'main.py': edited } } });
           if (!changed.ok()) throw new Error(await changed.text());
           await controls.getByRole('button', { name: 'Перечитать подготовку', exact: true }).click();
           const conflict = controls.getByRole('alert').filter({ hasText: 'Настройки изменились' });

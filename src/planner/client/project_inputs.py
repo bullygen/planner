@@ -143,7 +143,8 @@ def run_program(main, make_project, manifest, *, file_arguments=None, exclude_re
         if key in context.get('inputs', {}):
             options[argument] = context['inputs'][key]
     project = make_project(**options)
-    bindings = {alias: row['entity'] for alias, row in manifest['sections']['program']['inputs'].items()}
+    from planner.program_source import program_bindings
+    bindings = program_bindings(manifest)
     collections = None
     if prepared is not None:
         extra, collections = prepared(project)
@@ -171,9 +172,10 @@ def add_project_inputs(project, inputs):
 def program_inputs(project, manifest, *, name):
     """Copy the program's input objects and the physical models bound to its world."""
     from planner.domain import MissionProject
-    bindings = manifest['sections']['program']['inputs']
-    names = {row['entity'] for row in bindings.values()}
-    world = project.get_item(bindings['world']['entity'])
+    from planner.program_source import program_bindings
+    bindings = program_bindings(manifest)
+    names = set(bindings.values())
+    world = project.get_item(bindings['world'])
     if world is None:
         raise PlannerError('SOURCE_INPUT_MISSING', 'В проекте отсутствует мир этой программы')
     names.update(row['input_ref'] for row in world.data['model_bindings'])
@@ -198,3 +200,53 @@ def generator_origin(generator, *, base=None):
     if base is not None and generator is not base:
         origin['base_source_sha256'] = identity(base)
     return origin
+
+
+def run_local_experiment(inputs, calculate, argv=None):
+    """Run an exported calculation with the local planner and the user's own scientific files."""
+    import argparse
+    from tempfile import TemporaryDirectory
+    from uuid import uuid4
+
+    from planner import MissionPlanner
+    from planner.domain.jobs import artifact_references
+    from planner.storage.local_project_store import ProjectStore
+
+    parser = argparse.ArgumentParser(description='Выполнить расчёт на локальной установке planner')
+    parser.add_argument('--data-root', type=Path, help='Сохранить входы и результаты в новом проекте')
+    parser.add_argument('--ephemeris', type=Path, help='Файл эфемериды JPL из постановки')
+    parser.add_argument('--eop', type=Path, help='Таблица C04 и каталог остальных таблиц ARIADNA')
+    parser.add_argument('--input', type=Path, action='append', default=[], help='Другой файл, указанный в мире')
+    options = parser.parse_args(argv)
+    sources = options.input
+    if options.ephemeris or options.eop:
+        from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
+        if not options.eop:
+            import ariadna_data
+            options.eop = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        sources.extend([options.eop, *(options.eop.parent / name for name in CATALOGUES)])
+        if options.ephemeris:
+            sources.append(options.ephemeris)
+    required = {ref.sha256: ref for ref in artifact_references(inputs.to_dict())}
+    from planner.storage.local_project_store import file_digest
+    supplied = {file_digest(path): path for path in sources}
+    if missing := required.keys() - supplied.keys():
+        parser.error('Укажите --ephemeris, --eop или --input для файлов ' +
+                     ', '.join(required[key].name for key in sorted(missing)))
+    with TemporaryDirectory() as temporary:
+        store = ProjectStore(options.data_root or temporary)
+        project = store.create('experiment-' + uuid4().hex)
+        for key, ref in required.items():
+            store.put_artifact_file(project.name, supplied[key], role=ref.role,
+                                    media_type=ref.media_type, expected_reference=ref)
+        add_project_inputs(project, inputs)
+        directory = store.project_path(project.name) / 'runs' / 'calculation'
+        directory.mkdir()
+        with MissionPlanner(project, artifact_store=store, run_directory=directory) as planner:
+            result = calculate(planner, project)
+            if hasattr(result, 'payload_refs'):
+                result = planner.materialize(result)
+        if options.data_root:
+            store.save(project.name, project)
+            print(store.project_path(project.name))
+        return result

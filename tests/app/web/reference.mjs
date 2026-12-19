@@ -160,7 +160,7 @@ try {
     await expect(reader.getByRole('status')).toContainText('В IDE сохранён проект S02');
     const workspace = (await stored).url().replace(/\/tutorial$/, '');
     const state = await (await context.request.get(workspace)).json();
-    const sources = await Array.fromAsync(glob('tutorials/scenarios/S02/*.{py,json}'));
+    const sources = await Array.fromAsync(glob('tutorials/scenarios/S02/*.py'));
     assert.deepEqual(Object.keys(state.files).filter(f => f.startsWith('examples/')).sort(),
       sources.map(f => 'examples/S02/'+path.basename(f)).sort());
     await expect(reader.getByRole('button', {name:'Открыть как проект'})).toBeVisible();

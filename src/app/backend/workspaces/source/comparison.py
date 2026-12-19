@@ -1,6 +1,5 @@
 """Three-way source comparison using Git, with no user code or hooks executed."""
 
-import json
 import tempfile
 from pathlib import Path
 
@@ -16,31 +15,18 @@ def projection_hash(source):
 
 def source_files(source):
     if source['format_id'] == 'aps-project-source-2.0':
-        return {**source['files'], 'aps-project.json': json.dumps(source['manifest'], ensure_ascii=False, sort_keys=True, indent=2) + '\n'}
+        return source['files']
     return {'workflow.py': source['source_text']}
-
-
-def canonical_manifest(text):
-    if text is None:
-        return None
-    try:
-        from aps_app.projects.code.project_source import manifest
-        return json.dumps(manifest(text), ensure_ascii=False, sort_keys=True, indent=2) + '\n'
-    except PlannerError:
-        return text  # Invalid local drafts must remain recoverable and visible.
 
 
 def merge_file(repository, path, base, local, incoming):
     """Retain exact local text on no-op; Git handles nonoverlapping text edits."""
-    raw_local = local
-    if path == 'aps-project.json':
-        base, local, incoming = map(canonical_manifest, (base, local, incoming))
     if local == incoming or incoming == base:
-        return {'text': raw_local, 'conflict': False}
+        return {'text': local, 'conflict': False}
     if local == base:
         return {'text': incoming, 'conflict': False}
     if base is None or local is None or incoming is None:
-        return {'text': raw_local, 'conflict': True}  # add/add or modify/delete
+        return {'text': local, 'conflict': True}  # add/add or modify/delete
     with tempfile.TemporaryDirectory(prefix='source-merge-', dir=repository.directory.parent) as temporary:
         paths = [Path(temporary) / name for name in ('local', 'base', 'incoming')]
         for target, text in zip(paths, (local, base, incoming), strict=True):
@@ -56,17 +42,18 @@ def compare(repository, commit, base, incoming):
         raise PlannerError('SOURCE_MERGE_FORMAT', 'Сначала явно согласуйте разные форматы исходника')
     original, target = source_files(base), source_files(incoming)
     current = repository.files(commit)
-    if ('aps-project.json' in current) != (base['format_id'] == 'aps-project-source-2.0'):
-        raise PlannerError('SOURCE_MERGE_FORMAT', 'Локальный проект меняет формат исходника; согласуйте миграцию явно')
+    if ('main.py' if base['format_id'] == 'aps-project-source-2.0' else 'workflow.py') not in current:
+        raise PlannerError('SOURCE_MERGE_FORMAT', 'Восстановите основной файл проекта перед слиянием')
     if base['format_id'] == 'aps-project-source-2.0' and source_identity(base) != source_identity(incoming):
-        from aps_app.projects.code.project_source import manifest
+        from aps_app.projects.code.embedded import read_manifest
         try:
-            local_manifest = manifest(repository.content(commit, 'aps-project.json'))
+            local_manifest = read_manifest(current, lambda path: repository.content(commit, path))
         except PlannerError:
             local_manifest = None
         if local_manifest:
             selected = local_manifest['sections']['program']; original_scope = base['manifest']['sections']['program']
-            if selected['symbol'] != original_scope['symbol'] or 'region' in selected and selected['region'] != original_scope['region']:
+            if (selected['symbol'] != original_scope['symbol']
+                    or 'region' in selected and selected['region'] != original_scope['region']):
                 raise PlannerError('SOURCE_MERGE_SCOPE', 'Локально изменена функция/регион проекции; сначала согласуйте эту границу')
     files = {}
     for path in sorted(original.keys() | target.keys()):

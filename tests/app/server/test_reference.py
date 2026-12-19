@@ -32,6 +32,13 @@ def test_reference_bundle_preserves_all_tutorials_and_current_library_pages():
         assert value['sha256'] == hashlib.sha256(original).hexdigest()
         assert value['execution_status'] == 'NOT_EXECUTED'
     assert book.read('docs/planner/TUTORIALS.md')['links']['../../tutorials/antenna/01_hierarchy.py']['id'] == 'tutorials/antenna/01_hierarchy.py'
+    for i in range(1, 10):
+        folder = f'tutorials/scenarios/S{i:02}'
+        names = {path.name for path in Path(folder).glob('*.py')}
+        assert set(book.manifest['projects'][folder]['files']) == names
+        links = book.read('docs/planner/TUTORIALS.md')['links']
+        for name in ('main.py', 'world.py'):
+            assert links[f'../../{folder}/{name}']['id'] == f'{folder}/{name}'
     from scripts.app.build_reference import resolve_link
     for private in ('agents', 'personal'):
         assert resolve_link('docs/README.md', f'{private}/notes.md', set()) == {'kind':'unavailable'}
@@ -104,7 +111,7 @@ def test_project_source_names_apply_only_to_links_in_the_book(tmp_path):
         check(tmp_path, book='app')
 
 
-def test_multifile_project_bundles_json_and_checks_every_file(tmp_path, monkeypatch):
+def test_multifile_project_bundles_python_and_checks_every_file(tmp_path, monkeypatch):
     from scripts.app import build_reference as builder
 
     root = tmp_path / 'sources'
@@ -116,8 +123,8 @@ def test_multifile_project_bundles_json_and_checks_every_file(tmp_path, monkeypa
     provider.mkdir(parents=True)
     for filename in ['aps_decision_transformer.py', 'pyproject.toml', 'requirements-extra.lock']:
         (provider / filename).write_text('')
-    files = {'main.py': b'raise RuntimeError("never run")\n', 'world.py': b'# world\n',
-             'world_inputs.json': b'{"a":1}', 'aps-project.json': b'{"physical_worlds":{"world":"world"}}'}
+    files = {'main.py': b'raise RuntimeError("never run")\nPROJECT_CODE = project_program("x", inputs="world", worlds=True)\n', 'world.py': b'# world\n',
+             'variants.py': b'config = {"a":1}'}
     for name, content in files.items():
         (directory / name).write_bytes(content)
     monkeypatch.setattr(builder, 'ROOT', root)
@@ -133,7 +140,7 @@ def test_multifile_project_bundles_json_and_checks_every_file(tmp_path, monkeypa
     assert builder.project_digest(files | {'world.py': b'# changed'}) != record['project_digest']
     assert builder.project_digest(files | {'extra.py': b''}) != record['project_digest']
     assert book.project_files(record) == {name: raw.decode() for name, raw in files.items()}
-    row = book.entries[folder + 'world_inputs.json']
+    row = book.entries[folder + 'variants.py']
     (book.root / row['payload']).write_bytes(b'changed')
     with pytest.raises(PlannerError, match='REFERENCE_INTEGRITY'):
         damaged = ReferenceBook(builder.DESTINATION)
@@ -161,7 +168,7 @@ def test_project_archive_and_private_copy_are_complete_and_do_not_overwrite(clie
     download = owner.get(url, params=params).raise_for_status()
     assert download.headers['content-type'] == 'application/zip'
     assert download.headers['x-content-sha256'] == hashlib.sha256(download.content).hexdigest()
-    files = {path.name: path.read_bytes() for path in folder.iterdir() if path.suffix in ('.py','.json')}
+    files = {path.name: path.read_bytes() for path in folder.iterdir() if path.suffix == '.py'}
     with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
         assert {name:archive.read(name) for name in archive.namelist()} == {'S02/'+name: data for name,data in files.items()}
 

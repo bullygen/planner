@@ -13,9 +13,9 @@ import { keyForTitle, restoredTitle } from './project-intent.ts';
 
 type Visibility = { revision: string | null; version: number };
 type Source = { source_text: string; source_hash: string; source_path?: string; files?: Record<string, string>;
-  manifest?: unknown; workspace?: { code_commit?: string } };
+  workspace?: { code_commit?: string } };
 function snapshotText(path: string, text: string) {
-  if (!/^(?:aps-project|bindings|physical_inputs|[\w-]+_inputs)\.json$/.test(path)) return text;
+  if (!path.endsWith('.json')) return text;
   try { return shownJson(JSON.parse(text)); }
   catch { return 'Не удалось прочитать данные этого файла.'; }
 }
@@ -39,9 +39,7 @@ export function SnapshotSource({ url }: { url: string }) {
     {source.error && <p role="alert">{String(source.error)}</p>}
     {value && <><label>Файл<select value={selected} onChange={e => setFile(e.target.value)}>
       {Object.keys(files).map((name,i) => <option key={name} value={name}>{readableName(name,'Файл '+(i+1))}</option>)}</select></label>
-      <pre>{snapshotText(selected, files[selected])}</pre>
-
-      {value.manifest != null && <details><summary>aps-project.json</summary><pre>{shownJson(value.manifest)}</pre></details>}</>}
+      <pre>{snapshotText(selected, files[selected])}</pre></>}
   </details>;
 }
 

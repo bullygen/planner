@@ -12,6 +12,7 @@ from pathlib import Path
 from runpy import run_path
 
 from planner import MissionPlanner
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
@@ -30,24 +31,17 @@ def make_project(**options):
     return load_world_project(__file__, 'world.py')
 
 
+@experiment('svlbi-image')
 def run_experiment(planner, project):
     """План GDS, проверка, фактическая орбита SOAP, видности и восстановление яркости."""
     world = project.get_item("space-ground-array")
-    # aps:region interferometry v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node schedule
-    schedule = planner.schedule(intent)
-    # aps:node check
-    checked = planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node measure
-    visibilities = planner.synthesize(execution, seed=42)
-    # aps:node estimate
-    image = planner.infer(visibilities)
-    # aps:end interferometry
-    return checked, execution, visibilities, image
+    program = planner.prepare(world)
+    schedule = planner.schedule(program)
+    check = planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    measure = planner.synthesize(execute, seed=42)
+    estimate = planner.infer(measure)
+    return check, execute, measure, estimate
 
 
 REPORT_SCHEMA = {

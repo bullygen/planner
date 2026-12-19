@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS
+from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS, variant
 from tests.app.server.test_project_http import clients as clients
 
 
@@ -29,6 +29,8 @@ def test_template_catalogue_and_private_editable_project(clients):
     source = owner.get(work + '/workflow', params={'object_name':created['graph']}).json()
     assert source['source_path'] == 'main.py' and 'def make_project(' in source['source_text']
     assert source['bindings']['world'] == created['world']
+    preview = owner.post(work + '/world-preview', json={'revision':created['revision'], 'entity':items[created['world']]}).raise_for_status().json()
+    assert 'needs_inputs' not in preview and 'world_inputs()' in preview['source_text']
     assert all(value in items for value in source['bindings'].values())
     assert sessions['stranger'].get(work).status_code == 404
     assert owner.post('/api/v1/projects', json={'scenario':'S10'}).status_code == 400
@@ -123,14 +125,10 @@ def assert_prepared_job(owner, created, branch, source):
     assert submitted.json()['job_id']
 
 
-@pytest.mark.parametrize('legacy', [False, True])
-def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, monkeypatch, legacy):
+def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
     from planner.errors import PlannerError
 
     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
-    if legacy:
-        from tests.app.fixtures.legacy import use_legacy_s02
-        use_legacy_s02(monkeypatch)
     app, sessions = clients
     owner = sessions['owner']
     created = owner.post('/api/v1/projects', json={'scenario': 'S02'}).json()
@@ -142,10 +140,7 @@ def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, m
         row = service._revision(connection, project, created['revision'])
         snapshot = service._snapshot(project, row)
         files = dict(source['files'])
-        if legacy:
-            files['main.py'] = files['main.py'].replace('def receiver_setup():', 'def receiver_setup():\n    gain = 1.5')
-        else:
-            files['world.py'] = files['world.py'].replace('1000.0 * u.Jy', '900.0 * u.Jy')
+        files['world.py'] = files['world.py'].replace('1000.0 * u.Jy', '900.0 * u.Jy')
         with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'):
             verify_bound_inputs(service, project, row, snapshot, source['manifest'], files, source['bindings'], connection=connection)
 
@@ -283,27 +278,25 @@ def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
     from planner.world_source import load_world_project
 
     _, snapshot, source = load(scenario.partition('-')[0])
-    data = snapshot['variants'][scenario] if scenario in VARIANTS else snapshot['project']
+    data = variant(scenario) if scenario in VARIANTS else snapshot['project']
     project = MissionProject.from_dict(data)
     initial = board.draft_inputs(project)
     if scenario in VARIANTS:
         # Component variants have different worlds but reuse the base program.
         source = board.board_program(source['entity'], source['bindings'], read_input=initial).document()
-    first = board.canonical_program(source, initial)
-    files = first['files']
-    worlds = first['manifest']['physical_worlds']
+    files = source['files']
+    worlds = source['manifest']['physical_worlds']
     names = [stem + '.py' for stem in worlds.values()]
     for path, text in files.items():
         (tmp_path / path).write_text(text, encoding='utf-8')
     restored = load_world_project(tmp_path / 'main.py', *names)
-    board.verify_worlds(first['manifest'], files, first['bindings'], restored)
+    board.verify_worlds(source['manifest'], files, source['bindings'], restored)
     read = board.draft_inputs(restored)
     for item in restored.get_items():
         assert digest(item.to_dict()) == digest(initial(item.name))
-    regenerated = board.canonical_program(source, read)
     # A blank board has no lesson comments. The generated body must be identical.
     blank = board.board_program(source['entity'], source['bindings'], read_input=read)
-    parsed = board.parse(first['manifest'], files)
+    parsed = board.parse(source['manifest'], files)
     changed = dict(parsed.bindings)
     edited = {}
     for alias in worlds:
@@ -317,7 +310,6 @@ def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
     for path in names:
         assert ' Edit' in update.files[path]
     for path in [*names, *({'telescope.py'} & files.keys())]:
-        assert regenerated['files'][path] == files[path]
         assert again.files[path] == files[path]
         assert files[path].endswith(blank.files[path])
 
@@ -325,17 +317,56 @@ def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
 def test_distributed_sources_are_the_accepted_scenario_files():
     from scripts.app.build_reference import project_digest
     from aps_app.projects.inputs.scenarios import load
-    from aps_app.projects.code import physical_sources
-    from planner.domain import MissionProject
-    import json
     for scenario in SCENARIOS:
         _, snapshot, source = load(scenario)
         path = Path('tutorials/scenarios') / scenario
         assert 'world.py' in source['files']
         files = {file.name:file.read_bytes() for file in path.iterdir() if file.suffix in ('.py','.json')}
         assert project_digest(files) == snapshot['source_sha256'], scenario
-        assert source['manifest'] == json.loads(files.pop('aps-project.json'))
+        from aps_app.projects.code.embedded import declaration
+        assert all(name.endswith('.py') for name in files)
+        assert source['manifest'] == declaration(files['main.py'].decode())[3]
         assert {name:text.encode() for name,text in source['files'].items()} == files
-        project = MissionProject.from_dict(snapshot['project'])
-        canonical = physical_sources.canonical_program(source, physical_sources.draft_inputs(project))
-        assert canonical['files'] == source['files']
+
+
+
+def test_new_independent_python_files_rebuild_in_blank_workspace_without_a_catalogue(monkeypatch):
+    from aps_app.projects.inputs import scenarios
+    from aps_app.projects.code.project_source import parse
+    from aps_app.workspaces.service import Workspaces
+    from planner.domain import MissionProject
+    from planner.program_source import experiment_program
+    from runpy import run_path
+
+    root = Path('tutorials/scenarios/S02')
+    main = """from planner.world_source import load_world_project
+def make_project():
+    return load_world_project(__file__, 'world.py')
+
+def run_experiment(planner, project):
+    world = project.get_item('radiometer-world')
+    intent = planner.prepare(world)
+    return intent
+
+def main():
+    raise RuntimeError('Never execute workspace code')
+"""
+    files = {'main.py': main, 'world.py': (root/'world.py').read_text()}
+    parsed = parse(experiment_program(main), files)
+    monkeypatch.setattr(scenarios, 'load', lambda *args: pytest.fail("No catalogue needed"))
+    fresh = MissionProject(name='new')
+    result, objects, refs = Workspaces._physical_updates(parsed, fresh, parsed.manifest)
+    assert result.files == files and not refs
+    assert objects == run_path(str(root/'main.py'))['make_project']().to_dict()['items']
+
+
+def test_nine_physical_projects_are_built_from_only_the_installed_python(monkeypatch):
+    from aps_app.projects.inputs import scenarios
+    import runpy
+    scenarios.load.cache_clear()
+    monkeypatch.setattr(scenarios, 'files', lambda name: pytest.fail('Unexpected packaged input file'), raising=False)
+    for code in SCENARIOS:
+        _, data, source = scenarios.load(code)
+        path = Path('tutorials/scenarios') / code / 'main.py'
+        assert data['project'] == runpy.run_path(str(path))['make_project']().to_dict()
+        assert all(name.endswith('.py') for name in source['files'])

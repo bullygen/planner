@@ -1,3 +1,5 @@
+import {physicalTitles} from './physical-titles.ts';
+import type {World} from '../../world/world.ts';
 import type {Step} from '../../workflow/graph.ts';
 import type {RJSFSchema} from '@rjsf/utils';
 import {readableName,technicalField} from '../../presentation.ts';
@@ -15,6 +17,7 @@ export const workflowNames: Record<string,string> = {
 };
 
 const titles:Record<string,string>={
+  ...physicalTitles,
   physical_checks:'Проверять физическую выполнимость',restarts:'Число запусков учителя',per_plan:'Вариантов на план',
   move_slots:'Сдвиг, слотов',max_rollouts:'Предел физических прогонов',per_instance:'Прогонов на задачу',
   sampling_mix:'Квоты по генераторам',diagnostic_every:'Период диагностики, прогонов',workers:'Число исполнителей',
@@ -107,4 +110,68 @@ export function modelSections(model:Record<string,any>,objectId=''):Section[]{
     add(key==='seed'?'Зерно опыта':blockTitle(key),key);
   if(model.provenance?.screen)add('Экран','provenance','screen');
   return sections;
+}
+
+// Service identities remain in the stored object. Ordinary values, including empty inputs, are visible.
+const hiddenFields=new Set(['provenance','artifacts','schema','parameter_registry_binding']);
+export function valueFields(value:Record<string,unknown>){
+  return Object.entries(value).filter(([key])=>!technicalField(key)&&!hiddenFields.has(key));
+}
+
+export function recordFiles(value:unknown){
+  const files=new Map<string,{key:string;bytes:number}>();
+  function visit(item:any,key:string){
+    if(!item||typeof item!=='object')return;
+    if(item.type==='ArtifactRef'){
+      files.set(item.sha256??key,{key,bytes:item.size_bytes});
+      return;
+    }
+    for(const [name,child] of Object.entries(item))visit(child,name);
+  }
+  visit(value,'');
+  return [...files.values()];
+}
+
+// Use existing board identities. Targets grouped into the catalogue are reached through its own node.
+export function recordNodes(world:World,kind:string,row:Record<string,any>){
+  const nodes=new Set<string>();
+  const components=world.data.components;
+  function component(id?:string){
+    if(!id)return;
+    nodes.add('component:'+id);
+    if(components.some(c=>c.id===id&&c.roles.includes('target')))nodes.add('goal-collection');
+  }
+  function observation(item:Record<string,any>){
+    nodes.add('goal-collection');
+    component(item.target_id);
+    item.instrument_ids?.forEach(component);
+  }
+  function transfer(item:Record<string,any>){
+    const radio=world.data.connections.find(c=>c.id===item.connection_id);
+    component(radio?.transmitter_id);
+    component(radio?.receiver_id);
+    item.instrument_ids?.forEach(component);
+    for(const task of world.data.observations??[])if(item.observation_ids?.includes(task.id))observation(task);
+  }
+  switch(kind){
+    case 'components':component(row.id);break;
+    case 'model_bindings':component(row.component_id);if(row.input_ref)nodes.add('model:'+row.input_ref);break;
+    case 'mounts':component(row.instrument_id);component(row.carrier_id);break;
+    case 'connections':component(row.transmitter_id);component(row.receiver_id);break;
+    case 'observations':observation(row);break;
+    case 'transfers':transfer(row);break;
+    case 'constraints':{
+      const names=[row.expression?.before,row.expression?.after];
+      for(const task of world.data.observations??[])if(names.includes(task.id))observation(task);
+      for(const task of world.data.transfers??[])if(names.includes(task.id))transfer(task);
+      if(!nodes.size)nodes.add('world');
+      break;
+    }
+    case 'input':
+      nodes.add('model:'+row.name);
+      for(const binding of world.data.model_bindings??[])if(binding.input_ref===row.name)component(binding.component_id);
+      break;
+    default:nodes.add('world');
+  }
+  return [...nodes];
 }

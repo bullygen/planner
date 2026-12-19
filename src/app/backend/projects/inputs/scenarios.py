@@ -1,12 +1,11 @@
-"""Approved input snapshots and their original editable tutorial programs."""
+"""Build editable scenarios from the Python programs distributed with the manual."""
 
 import gzip
 import json
 from functools import lru_cache
 from importlib.resources import files
 
-from aps_app.projects.code.embedded import check
-from aps_app.projects.code.project_manifest import MANIFEST, manifest
+from aps_app.projects.code.embedded import read_manifest
 from aps_app.projects.code.project_source import parse
 from aps_app.adapters.reference.book import ReferenceBook
 from planner.domain import ArtifactRef, MissionProject, PipelineDefinition
@@ -41,40 +40,46 @@ def catalogue(*, components=False):
 @lru_cache(maxsize=len(SCENARIOS))
 def load(key):
     title, filename = SCENARIOS[key]
-    raw = files('aps_app.projects').joinpath('scenario_inputs', key + '.json.gz').read_bytes()
-    snapshot = json.loads(gzip.decompress(raw))
     source_id = 'tutorials/scenarios/' + filename
     book = ReferenceBook()
     entry = book.read(source_id)
-    if entry.get('project_digest') != snapshot['source_sha256']:
-        raise PlannerError('SOURCE_INTEGRITY', 'Обновите снимок входов после изменения программы', scenario=key)
     sources = book.project_files(entry)
-    declaration = sources.pop(MANIFEST)
-    description = manifest(declaration)
-    check(description, sources)
-    program = parse(description, sources).document()
-    if program['files'] != sources or not description.get('physical_worlds'):
-        raise PlannerError('SOURCE_INTEGRITY', 'Сверьте состав папки проекта с aps-project.json', scenario=key)
-    from aps_app.projects.code.physical_sources import verify_worlds
-    verify_worlds(description, sources, program['bindings'], MissionProject.from_dict(snapshot['project']))
-    return title, snapshot, program | {'manifest_text': declaration}
+    description = read_manifest(sources, sources.__getitem__)
+    if not description:
+        raise PlannerError('SOURCE_INTEGRITY', 'Проверьте run_experiment в main.py', scenario=key)
+    parsed = parse(description, sources)
+    if parsed.files != sources or not description.get('physical_worlds'):
+        raise PlannerError('SOURCE_INTEGRITY', 'Сверьте состав папки проекта с вызовами программы', scenario=key)
+    from aps_app.projects.code.physical_sources import source_inputs
+    items, selected = source_inputs(parsed)
+    snapshot = {'project': {'name': 'experiment', 'items': items},
+                'files': selected, 'source_sha256': entry['project_digest']}
+    return title, snapshot, parsed.document()
 
 
-def initial_inputs(description):
-    """Match a copied project declaration against the installed public scenarios without executing Python."""
-    book = ReferenceBook()
-    for key in SCENARIOS:
-        identifier = 'tutorials/scenarios/' + key + '/' + MANIFEST
-        if identifier in book.entries and manifest(book.content(identifier)) == description:
-            _, snapshot, _ = load(key)
-            return MissionProject.from_dict(snapshot['project']), snapshot['files']
-    return None
+@lru_cache(maxsize=len(VARIANTS))
+def variant(key):
+    """Optional instrument collections are separate from the nine executable projects."""
+    if key not in VARIANTS:
+        raise PlannerError('INPUT_INVALID', 'Выберите коллекцию приборов')
+    raw = files('aps_app.projects').joinpath('component_variants', key + '.json.gz').read_bytes()
+    return json.loads(gzip.decompress(raw))
+
+
+def installed_files(choices):
+    """Only allow catalogues from the installation. Never resolve a filename from user Python."""
+    from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
+    # Pin only well-known table roles. ProjectStore verifies the entire
+    # reference, including its hash, before accepting any bytes.
+    return {key: choices[key] for key in ('ephemeris', 'eop', *CATALOGUES) if key in choices}
 
 
 def input_files(root, snapshot):
     """Resolve the installation inputs before reserving a new project."""
     inputs = []
     if snapshot['files']:
+        if installed_files(snapshot['files']) != snapshot['files']:
+            raise PlannerError('INPUT_INVALID', 'Загрузите дополнительные таблицы во входные файлы проекта')
         try:
             import ariadna_data
         except ImportError as error:
@@ -93,7 +98,7 @@ def input_files(root, snapshot):
 
 
 def populate(store, project, snapshot, program, inputs):
-    """Use only the packaged snapshot and fixed installation paths. No tutorial code runs here."""
+    """Use only statically parsed objects and approved scientific data paths."""
     for path, ref in inputs:
         store.put_artifact_file(project.name, path, role=ref.role, media_type=ref.media_type, expected_reference=ref)
     for item in MissionProject.from_dict(snapshot['project']).get_items():

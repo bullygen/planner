@@ -22,14 +22,14 @@ export default function SketchControls({project,branch,graph,sketch,apply}:
       const url=path+'/'+box.id+'/sketch';
       if(direction==='send'){
         if(!sketch)return;
-        if(box.files['sketch/board.json'] && (!lease || lease.id!==box.id || lease.version!==box.version))
+        if(box.files['sketch/board.py'] && (!lease || lease.id!==box.id || lease.version!==box.version))
           throw Error('В IDE уже есть эскиз. Сначала верните его на доску, чтобы сохранить правки.');
         const result=await request<{version:number}>(url,{version:box.version,revision:branch.revision,...sketch},requestId());
         sessionStorage.setItem(key,JSON.stringify({id:box.id,version:result.version,drawing:JSON.stringify(sketch)}));
         window.dispatchEvent(new CustomEvent('aps-sketch',{detail:box.id}));
         notify('Эскиз передан. Откройте в IDE папку sketch и сохраните изменённый файл кнопкой «Сохранить файлы».');
       }else{
-        if(!box.files['sketch/board.json'])throw Error('Сначала передайте эскиз с доски.');
+        if(!box.files['sketch/board.py'])throw Error('Сначала передайте эскиз с доски.');
         if(lease?.drawing && sketch && JSON.stringify(sketch)!==lease.drawing)
           throw Error('Доска изменилась после передачи. Сохраните местную правку перед возвратом эскиза.');
         const result=await request<ReturnedSketch>(url);

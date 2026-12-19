@@ -157,9 +157,10 @@ class LivePreviews:
                 return None
             with self.cache() as db:
                 if client_id:
-                    db.execute('UPDATE previews SET expires=? WHERE workspace=? AND side=? AND client_id=? '
+                    # A browser tab shares its client ID across the two views of a private draft.
+                    db.execute('UPDATE previews SET expires=? WHERE workspace=? AND client_id=? '
                                "AND access_epoch=? AND status!='clear' AND head_commit=?",
-                               (time.time()+TTL, workspace, side, client_id, epoch, row['head_commit']))
+                               (time.time()+TTL, workspace, client_id, epoch, row['head_commit']))
                 item = self.active(db, workspace, SIDES[side], epoch, row)
                 if item and item['cursor'] > after:
                     payload = db.execute('SELECT payload FROM previews WHERE workspace=? AND side=?',
@@ -197,7 +198,7 @@ class LivePreviews:
                 try:
                     if side == 'editor':
                         bindings = {}
-                        if 'workflow.py' in edits and 'aps-project.json' not in self.service.repository(project,workspace).files(row['head_commit']):
+                        if 'workflow.py' in edits and not self.service.describe(row)['project_manifest']:
                             bindings = self.service._accepted_source(connection, project, actor, revision['id'], row['graph_name']).get('bindings', {})
                         payload = editor_projection(self.service, row, edits, snapshot, bindings)
                     else:

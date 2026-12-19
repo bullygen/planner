@@ -7,7 +7,7 @@ from sqlalchemy import insert, select
 
 from aps_app.db.schema import project_inputs
 from aps_app.projects.access import require
-from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS, input_files, load
+from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS, input_files, load, variant
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
 from planner.workflow import arguments
@@ -32,7 +32,7 @@ def _collection(key):
         raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
     base = key.partition('-')[0]
     _, snapshot, program = load(base)
-    project = snapshot['project'] if key == base else snapshot['variants'][key]
+    project = snapshot['project'] if key == base else variant(key)
     return project['items'], snapshot['files'], program
 
 

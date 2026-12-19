@@ -222,13 +222,13 @@ def test_copy_project_tutorial_includes_the_approved_world_and_manifest(endpoint
     saved = call(client, token, 'copy_tutorial', workspace_id=ws['id'], version=ws['version'],
                  identifier=ref['id'], snapshot=ref['snapshot'], request_key='source')
     assert saved['status'] == 'saved'
-    manifest = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='aps-project.json')
-    assert 'shared-receiver-program' in str(manifest)
+    assert all(path.endswith('.py') for path in ref['project_files'])
+    main = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='main.py')
+    assert 'def run_experiment(' in main['content'] and 'shared-receiver-program' in main['content']
+    assert 'PROJECT_CODE' not in main['content'] and '# aps:' not in main['content']
     assert saved['execution_status'] == 'NOT_EXECUTED'
-    world = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='world.py')
-    assert 'def make_world()' in world['content']
-    assert json.loads(call(client, token, 'read_workspace_file', workspace_id=ws['id'],
-                           path='world_inputs.json')['content'])['world_name'] == 'two-spacecraft'
+    world = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='world.py', limit=32768)
+    assert 'def make_world()' in world['content'] and 'def world_inputs()' in world['content']
 
 
 def test_operator_guide_inputs_and_immutable_scope(endpoint):

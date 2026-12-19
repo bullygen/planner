@@ -77,7 +77,8 @@ try{
       model.geometry.polygons.parameters[0].reflectivity=0.317;
       await area.fill(JSON.stringify(model));
       await button('Применить JSON',region).click();
-      await expect(button('Принять с доски',editor)).toBeEnabled({timeout:9000});
+      await expect(editor.locator('.editor-proposal')).toContainText('world.py',{timeout:9000});
+      await expect(button('Сохранить файлы',editor)).toBeEnabled({timeout:9000});
       expect((await readJson(page,base)).revision).toBe(project.revision);
       await editor.close();
     }else{

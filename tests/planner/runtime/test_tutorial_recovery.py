@@ -99,8 +99,9 @@ def standalone_project(tmp_path, monkeypatch):
     root = tmp_path / 'checkout'
     project = root / 'tutorials/scenarios/S08'
     project.mkdir(parents=True)
-    for name in ('main.py', 'world.py', 'reference_world.py', 'world_inputs.json', 'aps-project.json'):
-        (project / name).write_text('{}' if name.endswith('.json') else 'pass')
+    (project / 'main.py').write_text("def make_project(): return load_world_project(__file__, 'world.py')")
+    for name in ('world.py', 'reference_world.py', 'variants.py'):
+        (project / name).write_text('pass')
     monkeypatch.setattr(runner, 'ROOT', root)
     row = lesson('tutorials/scenarios/S08/main.py')
     row['project_files'] = {p.name: runner.checksum(p) for p in project.iterdir()}
@@ -126,12 +127,11 @@ def test_project_runs_outside_checkout_with_all_local_files(tmp_path, monkeypatc
         runner.main()
     assert result.value.code == 0
     assert runner.success(tmp_path, 0, row)
-    (project / 'world_inputs.json').write_text('{"value":3}')
+    (project / 'world.py').write_text('value = 3')
     assert not runner.success(tmp_path, 0, row)
 
 
-@pytest.mark.parametrize('modified', ['world.py', 'reference_world.py', 'world_inputs.json',
-                                      'aps-project.json', 'added.json'])
+@pytest.mark.parametrize('modified', ['world.py', 'reference_world.py', 'variants.py', 'added.py', 'added.json'])
 def test_report_rejects_stale_scenario_files(tmp_path, monkeypatch, standalone_project, modified):
     project, row = standalone_project
     (tmp_path / 'result-000.json').write_text(json.dumps(dict(row, exit_code=0)))

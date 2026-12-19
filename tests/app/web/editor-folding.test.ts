@@ -21,7 +21,7 @@ test('multiline world calls fold independently of the following source',()=>{
 });
 
 test('JSON arrays and objects fold independently even with no indentation',()=>{
-  const state=open('world_inputs.json','{\n"sources": [\n{"name":"K1"}\n]\n}');
+  const state=open('catalogue.json','{\n"sources": [\n{"name":"K1"}\n]\n}');
   assert.deepEqual(range(state,1),{from:state.doc.line(1).to,to:state.doc.line(5).from});
   assert.deepEqual(range(state,2),{from:state.doc.line(2).to,to:state.doc.line(4).from});
 });

@@ -11,13 +11,12 @@
 # Подготовить физический вход без вычисления расписания или задержек.
 
 from copy import deepcopy
-from pathlib import Path
 from astropy import units as u
 from planner import World
 
 
 def make_world():
-    world = World.draft('network-world', inputs=Path(__file__).with_name("world_inputs.json"))
+    world = World.draft('network-world', inputs=world_inputs())
     world.settings(
         system_id='Наземный интерферометр',
         epoch_utc='2014-04-23T13:00:00Z',
@@ -270,6 +269,95 @@ def make_world():
         instrument_ids=['feed-BADARY', 'feed-KALYAZIN', 'feed-HART15M'],
     )
     return world
+
+
+def world_inputs():
+    return {
+        'input_files': {
+            'VLBI_atmload4_12.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-3633d160e1a7f103',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/36/3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
+                'role': 'project-input',
+                'sha256': '3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
+                'size_bytes': 39451,
+                'type': 'ArtifactRef',
+            },
+            'VLBI_ocload_40.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-df1b787eef346556',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/df/df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
+                'role': 'project-input',
+                'sha256': 'df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
+                'size_bytes': 137510,
+                'type': 'ArtifactRef',
+            },
+            'antenna-info.cat': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-e4c1fce023cdb689',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/e4/e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
+                'role': 'project-input',
+                'sha256': 'e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
+                'size_bytes': 85979,
+                'type': 'ArtifactRef',
+            },
+            'eop': {
+                'isactive': True,
+                'media_type': 'text/plain',
+                'name': 'project-input-632cbf01c825c74e',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/63/632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
+                'role': 'project-input',
+                'sha256': '632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
+                'size_bytes': 3478920,
+                'type': 'ArtifactRef',
+            },
+            'ephemeris': {
+                'isactive': True,
+                'media_type': 'application/octet-stream',
+                'name': 'project-input-ddd474135f5322c1',
+                'payload_refs': {},
+                'provenance': {},
+                'relative_path': 'objects/sha256/dd/ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
+                'role': 'project-input',
+                'sha256': 'ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
+                'size_bytes': 112720608,
+                'type': 'ArtifactRef',
+            },
+        },
+        'model_headers': {
+            'earth-rotation-session': {
+                'model': {
+                    'provenance': {
+                        'catalogue_sha256': '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb',
+                        'correlation_latency': 'unknown',
+                        'drive_and_noise': 'synthetic',
+                        'eop_sha256': '632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
+                        'observables': 'simulated network delays',
+                    },
+                },
+                'scenario': {'name': 'ground-network', 'goal_reference_fields': {}},
+                'profile': {'name': 'network-eop'},
+                'collection': {'name': 'geodetic-scans'},
+                'configuration': {
+                    'direction/["ICRF J073918.0+013704", "ICRF", 2.0040767788116987, 0.028238543724819244, "https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt", 1408]': '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb',
+                    'direction/["ICRF J083740.2+245423", "ICRF", 2.2587648073186926, 0.4346990798070876, "https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt", 1620]': '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb',
+                    'direction/["ICRF J092833.4-040908", "ICRF", 2.4808014991597886, -0.07247405585949512, "https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt", 1792]': '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb',
+                    'direction/["ICRF J094635.0+101706", "ICRF", 2.559457713550112, 0.1795077653986414, "https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt", 1849]': '83abfa7c8ece43066cff93cd256e8744ecd46cdb4c1f6cde6ed4c411b0bab3bb',
+                },
+            },
+        },
+    }
 
 
 if __name__ == "__main__":

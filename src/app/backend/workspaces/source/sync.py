@@ -1,13 +1,12 @@
 """Synchronize a Python draft and its project declaration in one Git edit."""
 
-import json
 from functools import cache
 
 import libcst as cst
 
-from aps_app.projects.code.embedded import declaration, module, replace
+from aps_app.projects.code.embedded import module, read_manifest, replace
 from aps_app.projects.code.preparation.parameters import parse as parameters
-from aps_app.projects.code.project_manifest import MANIFEST, declared_paths, manifest, symbol
+from aps_app.projects.code.project_manifest import declared_paths, symbol
 from aps_app.projects.code.project_source import _get_item, function, parse, rebind
 from aps_app.workspaces.source.git import file_path, text_file
 from planner.errors import PlannerError
@@ -33,7 +32,7 @@ def lookup_bindings(text, description):
     return result
 
 
-def _manifest_changes(previous, old, changes):
+def _sync_lookups(previous, old, changes):
     if len(changes) > 32:
         return changes
     for name, value in changes.items():
@@ -41,50 +40,29 @@ def _manifest_changes(previous, old, changes):
         if value is not None:
             text_file(value)
 
-    def sidecar(desc):
-        return {**changes, MANIFEST: json.dumps(desc, ensure_ascii=False, indent=2) + '\n'}
-
     try:
-        if MANIFEST not in previous and MANIFEST not in changes:
-            candidates = []
-            for path, text in changes.items():
-                if path.endswith('.py'):
-                    found = declaration(text)
-                    if found and symbol(found[3]['entrypoint'])[0] == path:
-                        candidates.append(found[3])
-            return sidecar(candidates[0]) if len(candidates) == 1 else changes
-        raw = changes[MANIFEST] if MANIFEST in changes else old(MANIFEST)
-        if raw is None:
+        def content(name):
+            return changes[name] if name in changes else old(name)
+
+        # In a regular run_experiment() bindings already come from project.get_item().
+        if 'PROJECT_CODE' not in (content('main.py') or ''):
             return changes
-        desc = manifest(raw)
-        path = symbol(desc['entrypoint'])[0]
-        program_path = symbol(desc['sections']['program']['symbol'])[0]
-        if not {path, MANIFEST, program_path}.intersection(changes):
+        desc = read_manifest(previous.keys() | changes.keys(), content)
+        if not desc:
             return changes
-        old_source = old(path)
-        text = changes.get(path, old_source)
-        found = declaration(text)
-        if not found or found[3] == desc:
-            if (program_path in changes and changes[program_path] is not None and old(program_path)
-                    and MANIFEST not in changes):
-                before = lookup_bindings(old(program_path), desc)
-                after = lookup_bindings(changes[program_path], desc)
-                changed = False
-                for alias, row in desc['sections']['program']['inputs'].items():
-                    if before.get(alias) == row['entity'] and after.get(alias) and after[alias] != before[alias]:
-                        row['entity'] = after[alias]
-                        changed = True
-                if changed:
-                    return {**sidecar(desc), **({path: replace(text, desc)} if found else {})}
+        role = desc['sections']['program']
+        path = symbol(role['symbol'])[0]
+        if changes.get(path) is None or not old(path):
             return changes
-        prior = declaration(old_source)
-        before = old(MANIFEST)
-        side_changed = MANIFEST in changes and (not before or manifest(before) != desc)
-        py_changed = path in changes and (not prior or prior[3] != found[3])
-        if py_changed and not side_changed and symbol(found[3]['entrypoint'])[0] == path:
-            return sidecar(found[3])
-        if side_changed and not py_changed:
-            return {**changes, path: replace(text, desc)}
+        before = lookup_bindings(old(path), desc)
+        after = lookup_bindings(changes[path], desc)
+        changed = False
+        for alias, row in role['inputs'].items():
+            if before.get(alias) == row['entity'] and after.get(alias) and after[alias] != before[alias]:
+                row['entity'] = after[alias]
+                changed = True
+        if changed:
+            return {**changes, 'main.py': replace(content('main.py'), desc)}
     except PlannerError:
         # Keep the exact draft. The ordinary validation boundary diagnoses it before publication.
         pass
@@ -102,14 +80,18 @@ def synchronized_changes(repo, head, changes):
     def old(path):
         return repo.content(head, path) if path in previous else None
 
-    edits = _manifest_changes(previous, old, changes)
+    edits = _sync_lookups(previous, old, changes)
     if not head or not any(isinstance(path, str) and path.endswith('.py') for path in edits):
         return edits
-    if MANIFEST not in previous or edits.get(MANIFEST, '') is None:
+    if edits.get('main.py', '') is None or 'PROJECT_CODE' not in (old('main.py') or ''):
         return edits
     try:
-        prior_description = manifest(old(MANIFEST))
-        current = manifest(edits[MANIFEST]) if MANIFEST in edits else prior_description
+        prior_description = read_manifest(previous, old)
+        if not prior_description or not prior_description.get('parameters'):
+            return edits
+        current = read_manifest(previous.keys() | edits.keys(), lambda name: edits[name] if name in edits else old(name))
+        if not current:
+            return edits
         inputs = current['sections']['program']['inputs']
         aliases = {}
         paths = set()
@@ -142,8 +124,8 @@ def synchronized_changes(repo, head, changes):
             files = {path: edits[path] if path in edits else old(path) for path in declared_paths(current)}
             parsed = parse(current, files)
             renamed = rebind(parsed, {**parsed.bindings, **updates})
-            return {**edits, **{path: value for path, value in renamed.files.items() if value != files[path]},
-                    MANIFEST: json.dumps(renamed.manifest, ensure_ascii=False, indent=2) + '\n'}
+            result = {**edits, **{path: value for path, value in renamed.files.items() if value != files[path]}}
+            return result
     except PlannerError:
         # Saving an incomplete program must retain the draft; validation diagnoses it on apply.
         pass

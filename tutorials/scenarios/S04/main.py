@@ -10,6 +10,7 @@ from pathlib import Path
 from runpy import run_path
 
 from planner import MissionPlanner
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
@@ -23,28 +24,19 @@ def make_project(**options):
     return load_world_project(__file__, 'world.py')
 
 
+@experiment('solar-monitoring')
 def run_experiment(planner,project):
     """Общий GDS и SOAP; у каждого солнечного прибора собственные измерения и результат обнаружения."""
     world=project.get_item("solar-world")
-    # aps:region monitor v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node schedule
-    schedule=planner.schedule(intent)
-    # aps:node check
-    checked=planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node measure
-    measurements=planner.run_task(execution,task="synthesize_instrument",instrument_id="receiver",input_ref="transmitting-spacecraft",seed=42)
-    # aps:node estimate
-    events=planner.infer(measurements)
-    # aps:node auxiliary
-    auxiliary=planner.run_task(execution,task="synthesize_instrument",instrument_id="receiver",input_ref="second-spacecraft",seed=43)
-    # aps:node auxiliary_events
+    program = planner.prepare(world)
+    schedule=planner.schedule(program)
+    check=planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    measure=planner.run_task(execute,task="synthesize_instrument",instrument_id="receiver",input_ref="transmitting-spacecraft",seed=42)
+    estimate=planner.infer(measure)
+    auxiliary=planner.run_task(execute,task="synthesize_instrument",instrument_id="receiver",input_ref="second-spacecraft",seed=43)
     auxiliary_events=planner.infer(auxiliary)
-    # aps:end monitor
-    return checked,execution,measurements,events,auxiliary,auxiliary_events
+    return check,execute,measure,estimate,auxiliary,auxiliary_events
 
 
 def main():

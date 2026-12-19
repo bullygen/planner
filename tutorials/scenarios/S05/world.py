@@ -44,13 +44,12 @@
 # В конструкторе этот же вызов готовит переносимые научные входы проекта.
 
 from copy import deepcopy
-from pathlib import Path
 from astropy import units as u
 from planner import World
 
 
 def make_world():
-    world = World.draft('two-spacecraft', inputs=Path(__file__).with_name("world_inputs.json"))
+    world = World.draft('two-spacecraft', inputs=world_inputs())
     world.settings(
         system_id='common-downlink',
         epoch_utc='2014-08-23T08:29:43.000Z',
@@ -693,6 +692,115 @@ def make_world():
         ],
     )
     return world
+
+
+def world_inputs():
+    return {
+        'calibrations': {
+            'transport': {
+                'registry': {
+                    'configuration_id': 'joint-example',
+                    'registry_id': 'transport',
+                    'revision': 1,
+                    'schema_version': 'parameter-registry-1.0',
+                },
+                'defaults': {
+                    'confirmation_ref': None,
+                    'coverage': ['joint-example'],
+                    'label': 'Заданный срок транспорта',
+                    'quantity': 'time',
+                    'retrieval_date': '2026-01-01',
+                    'source_kind': 'synthetic',
+                    'source_url_or_ref': 'declared_in_this_example',
+                    'unit': 's',
+                },
+                'parameters': {'latency': {}},
+            },
+        },
+        'precedence': {
+            'record-signal': {
+                'deliver-recording': {'kind': 'hard', 'name': 'record-signal-before-deliver-recording'},
+                'deliver-second': {'kind': 'hard', 'name': 'record-signal-before-deliver-second'},
+            },
+        },
+        'model_headers': {
+            'transmitting-spacecraft': {
+                'scenario': {
+                    'name': 'spacecraft-demo',
+                    'goal_reference_fields': {
+                        'batch_anchor_goal_id': 'one',
+                        'calibrates_goal_id': 'one',
+                        'calibrates_goal_ids': 'many',
+                        'calibration_goal_id': 'one',
+                        'dump_goal_id': 'one',
+                        'hold_for': 'one',
+                        'service_goal_id': 'one',
+                        'services_goal_id': 'one',
+                        'stabilization_goal_id': 'one',
+                        'transition_to': 'one',
+                    },
+                },
+                'profile': {'name': 'spacecraft'},
+                'collection': {'name': 'no-observation-program'},
+                'configuration': {
+                    'registry_binding': {
+                        'demonstration': True,
+                        'product_name': 'parameter-passport',
+                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
+                        'rows': [
+                            {
+                                'parameter_id': 'latency',
+                                'reason': 'Нет тождественного числового входа этой модели',
+                                'status': 'not_bound',
+                            },
+                        ],
+                        'source_intent_fingerprint': '3c69b4ed7429adc3',
+                        'validity_scope': 'structural',
+                    },
+                },
+            },
+            'ground-network': {
+                'scenario': {'name': 'ground-conditions', 'goal_reference_fields': {}},
+                'profile': {'name': 'ground'},
+                'collection': {'name': 'empty'},
+            },
+            'second-spacecraft': {
+                'scenario': {
+                    'name': 'spacecraft-demo',
+                    'goal_reference_fields': {
+                        'batch_anchor_goal_id': 'one',
+                        'calibrates_goal_id': 'one',
+                        'calibrates_goal_ids': 'many',
+                        'calibration_goal_id': 'one',
+                        'dump_goal_id': 'one',
+                        'hold_for': 'one',
+                        'service_goal_id': 'one',
+                        'services_goal_id': 'one',
+                        'stabilization_goal_id': 'one',
+                        'transition_to': 'one',
+                    },
+                },
+                'profile': {'name': 'spacecraft'},
+                'collection': {'name': 'no-observation-program'},
+                'configuration': {
+                    'registry_binding': {
+                        'demonstration': True,
+                        'product_name': 'parameter-passport',
+                        'registry_hash': 'e69de7cc01380d34acaafebafb437fa24c645a8379308b9116dd87cd876e0bd5',
+                        'rows': [
+                            {
+                                'parameter_id': 'latency',
+                                'reason': 'Нет тождественного числового входа этой модели',
+                                'status': 'not_bound',
+                            },
+                        ],
+                        'source_intent_fingerprint': '3c69b4ed7429adc3',
+                        'validity_scope': 'structural',
+                    },
+                },
+            },
+        },
+    }
 
 
 if __name__ == "__main__":

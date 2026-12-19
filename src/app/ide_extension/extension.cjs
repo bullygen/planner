@@ -36,7 +36,7 @@ function activate(context) {
   const setStatus = () => {
     if (!refreshScm && state && vscode.scm && folder()) {
       refreshScm = require('./scm.cjs').install(vscode, context, folder(), connected, () => state, async (receipt, changes) => {
-        state = { ...state, version: receipt.version, head_commit: receipt.code_commit }; validation = undefined; setStatus();
+        state = savedState(receipt); validation = undefined; setStatus();
         await syncSavedFiles(receipt, changes);
       }, retained, retain, register);
     }
@@ -89,24 +89,22 @@ function activate(context) {
     }
     return current;
   }
-  async function projectionFiles() {
-    const uri = vscode.Uri.joinPath(folder().uri, 'aps-project.json');
-    try { await vscode.workspace.fs.stat(uri); }
-    catch (error) {
-      if (error.code === 'FileNotFound' && !state?.project_manifest) return { primary: 'workflow.py', files: ['workflow.py'] };
-      if (error.code === 'FileNotFound') throw new Error('Восстановите aps-project.json: принятая рабочая область использует полный проект.');
-      throw error;
+  function savedState(receipt) {
+    const next = { ...state, version: receipt.version, head_commit: receipt.code_commit };
+    if (Object.hasOwn(receipt, 'project_manifest')) {
+      next.project_manifest = receipt.project_manifest;
+      next.project_files = receipt.project_files;
+      next.project_primary = receipt.project_primary;
     }
-    const document = await vscode.workspace.openTextDocument(uri);
-    return require('./project.cjs').projectFiles(document.getText());
+    return next;
   }
   async function saveProjection() {
     await connected();
     // Replay the original bundle before reading possibly invalid new edits.
     let pending = retained('aps.pendingProjection');
     if (!pending) {
-      output.appendLine('Читаю manifest и объявленные файлы проекта.');
-      const { files } = await projectionFiles(), changes = {};
+      output.appendLine('Читаю объявленные файлы проекта.');
+      const { files } = require('./project.cjs').workspaceFiles(state), changes = {};
       for (const name of files) {
         const document = await projectDocument(name);
         changes[name] = document.getText();
@@ -116,8 +114,7 @@ function activate(context) {
     }
     output.appendLine('Сохраняю файлы проекции: ' + Object.keys(pending.changes).length);
     const result = await client.saveFiles(pending.version, pending.changes, pending.key);
-    state = { ...state, version: result.version, head_commit: result.code_commit,
-      project_manifest: Object.hasOwn(pending.changes, 'aps-project.json') ? 'aps-project.json' : null };
+    state = savedState(result);
     validation = undefined; setStatus(); await retain('aps.pendingProjection', undefined);
     output.appendLine('Черновик проекта сохранён');
     // A lost response must not overwrite subsequent edits in any file.
@@ -142,7 +139,7 @@ function activate(context) {
     const pending = retained('aps.pendingEdit') || { path, text, version: state.version, key: randomUUID() };
     await retain('aps.pendingEdit', pending);
     const result = await client.save(pending.version, pending.path, pending.text, pending.key);
-    state = { ...state, version: result.version, head_commit: result.code_commit };
+    state = savedState(result);
     validation = undefined; setStatus(); await retain('aps.pendingEdit', undefined);
     output.appendLine('Сохранён файл ' + pending.path);
     if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
@@ -165,10 +162,6 @@ function activate(context) {
       try { document = await projectDocument(path); }
       catch (error) {
         if (error.code !== 'ENOENT') throw error;
-        if (before === null && path === 'aps-project.json') {
-          try { await require('node:fs/promises').writeFile(vscode.Uri.joinPath(folder().uri, path).fsPath, text, { flag: 'wx' }); continue; }
-          catch (creation) { if (creation.code !== 'EEXIST') throw creation; }
-        }
         drafts.push(path); continue;
       }
       if (document.getText() === text) {
@@ -239,7 +232,7 @@ function activate(context) {
   register('aps.pull', async () => {
     await connected();
     const current = await client.read();
-    const path = current.project_manifest ? require('./project.cjs').projectFiles((await client.file(current.project_manifest)).text).primary : 'workflow.py';
+    const { primary: path } = require('./project.cjs').workspaceFiles(current);
     const file = await client.file(path);
     const document = await vscode.workspace.openTextDocument({ language: 'python', content: file.text });
     // Opening an untitled copy cannot overwrite an unsaved local file.
@@ -293,7 +286,7 @@ function activate(context) {
     if (retained('aps.pendingRun') || retained('aps.pendingApply') || retained('aps.pendingEdit') || retained('aps.pendingProjection') || retained('aps.pendingScriptApply') || retained('aps.pendingScriptRun') || retained('aps.pendingMergePreview') || retained('aps.pendingMergeApply') || retained('aps.pendingPreparationPreview') || retained('aps.pendingPreparationApply'))
       throw new Error('Сначала повторите неподтверждённую команду с сохранённым ключом.');
     const current = await client.read();
-    const selected = current.project_manifest ? require('./project.cjs').projectFiles((await client.file(current.project_manifest)).text).files : ['workflow.py'];
+    const { files: selected } = require('./project.cjs').workspaceFiles(current);
     for (const path of selected) {
       const remote = await client.file(path), uri = comparison(path, remote.text);
       await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.joinPath(folder().uri, path), 'APS: сравнить с файлом ' + path);

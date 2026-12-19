@@ -7,8 +7,9 @@ from aps_app.projects.code.preparation.generators import matches_generator, para
 from aps_app.projects.code.preparation.input_versions import verify as verify_versions
 from aps_app.projects.code.preparation.parameters import parse, verify_snapshot
 from aps_app.projects.code.physical_sources import verify_worlds
+from aps_app.projects.code.embedded import read_manifest
 from aps_app.projects.code.preparation.source import signature
-from aps_app.projects.code.project_manifest import check_bundle_sources, declared_paths, generator_error, manifest
+from aps_app.projects.code.project_manifest import check_bundle_sources, declared_paths, generator_error
 from aps_app.scripts.spec import load_bundle
 from planner.domain import ArtifactRef
 from planner.domain.content import digest
@@ -30,21 +31,20 @@ def _verify_values(store, project, snapshot, origin, entries, **details):
 
 def _sources(store, project, origin, *, required):
     bundle = load_bundle(store, project, origin['code_ref'])
-    if 'aps-project.json' not in bundle['files']:
-        if required:
-            generator_error('В коде подготовки отсутствует объявленный файл', path='aps-project.json')
-        return None
-
     def code(path):
         return store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
 
-    original = manifest(code('aps-project.json'))
+    original = read_manifest(bundle['files'], code)
+    if original is None:
+        if required:
+            generator_error('В коде подготовки отсутствует объявление проекта')
+        return None
     check_bundle_sources(original, bundle)
     return original, {path: code(path) for path in declared_paths(original)}
 
 
 def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings, *, connection):
-    """Check both declared generators and older projects with a single preparation."""
+    """Check declared generators or a single prepared set of inputs."""
     verify_versions(description, files, snapshot)
     if description.get('physical_worlds'):
         verify_worlds(description, files, bindings, snapshot)

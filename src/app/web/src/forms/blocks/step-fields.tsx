@@ -1,13 +1,53 @@
 import {useState} from 'react';
-import {FieldValue} from '../../world/authoring-library.tsx';
+import {FieldValue,fieldTitle} from '../../world/authoring-library.tsx';
 import {stepLabel,shownJson} from '../../presentation.ts';
-import {stepFields,workflowNames,type Contract} from './fields.ts';
+import {blockTitle,stepFields,workflowNames,type Contract} from './fields.ts';
 import {editParameters,type Step} from '../../workflow/graph.ts';
 
 type Parameter=ReturnType<typeof stepFields>[number];
-type Editor={row:Parameter;options:string[];id:string;change:(value:unknown)=>void};
+type Editor={operation:string;row:Parameter;options:string[];id:string;change:(value:unknown)=>void};
 
-function JsonArgument({row,change,id}:Editor){
+// Only materialize fields explicitly entered by the operator. These contracts accept
+// an open dictionary, so preserve any additional provider fields in the same editor.
+type Fields = {[key:string]:'number'|'text'|Fields};
+const inference:Fields={mode:'text',beam_width:'number',top_k:'number',max_steps:'number',max_expansions:'number',
+  max_repairs:'number',ood_range_tolerance:'number'};
+const configurations:Record<string,Fields>={
+  train:{profile:'text',seed:'number',max_training_steps:'number',max_validation_steps:'number'},
+  propose:inference,
+  benchmark:{role:'text',confidence:'number',minimum_test_families:'number',max_instances:'number',
+    split_limits:{test:'number',ood_test:'number'},minimum_structural_feasible_fraction:'number',
+    maximum_failure_increase:'number',minimum_cost_reduction:'number',minimum_ranking_gain:'number',
+    objective_absolute_tolerance:{ut1_uncertainty:'number'},max_ranking_pairs:'number',
+    ranking_preference:{'objective:ut1_uncertainty':'number'},inference},
+};
+
+function Configuration({fields,value,path='',change}:{fields:Fields;value:Record<string,unknown>;path?:string;
+  change:(next:Record<string,unknown>|undefined)=>void}){
+  return <>{[...new Set([...Object.keys(fields),...Object.keys(value)])].map(key=>{
+    const current=value[key], type=Object.hasOwn(fields,key)?fields[key]:undefined;
+    const label=key==='objective:ut1_uncertainty'?'Вес неопределённости UT1':fieldTitle(key)===key?blockTitle(key):fieldTitle(key);
+    const field=path+'/'+key;
+    function set(next:unknown){
+      const updated={...value,[key]:next};
+      if(next===undefined)delete updated[key];
+      change(Object.keys(updated).length?updated:undefined);
+    }
+    if(typeof type==='object' && (current===undefined || current && typeof current==='object' && !Array.isArray(current)))
+      return <fieldset key={key}><legend>{label}</legend>
+        <Configuration fields={type} path={field} value={(current??{}) as Record<string,unknown>} change={set}/>
+      </fieldset>;
+    if(type==='text' || type==='number'){
+      if(current===undefined || typeof current===(type==='text'?'string':'number'))
+        return <label key={key}>{label}<input type={type} step={type==='number'?'any':undefined}
+          data-field={field} value={String(current??'')} placeholder="Не задано"
+          onChange={event=>set(!event.target.value?undefined:type==='number'?event.target.valueAsNumber:event.target.value)}/></label>;
+    }
+    return <FieldValue key={key} field={label} path={field} value={current} onChange={set}/>;
+  })}</>;
+}
+
+function JsonArgument({row,change,id,operation}:Editor){
   const [text,setText]=useState<string>();
   const [error,setError]=useState('');
   function save(){
@@ -18,6 +58,7 @@ function JsonArgument({row,change,id}:Editor){
     }catch(reason){setError('Проверьте JSON. '+String(reason));}
   }
   const {title,value,rule}=row;
+  const fields=row.key==='configuration' && Object.hasOwn(configurations,operation)?configurations[operation]:undefined;
   const array=rule.type==='array'||Array.isArray(rule.type)&&rule.type.includes('array');
   return <div>
     {text!==undefined ? <>
@@ -26,7 +67,10 @@ function JsonArgument({row,change,id}:Editor){
       <button type="button" onClick={()=>{setText(undefined);setError('');}}>Отменить ввод</button>
       {error && <p role="alert">{error}</p>}
     </> : <>
-      {value && typeof value==='object' && <FieldValue field={title} value={value} onChange={change}/>}
+      {fields && (value===undefined || value && typeof value==='object' && !Array.isArray(value))?
+        <details className="physical-values"><summary>{title}</summary>
+          <Configuration fields={fields} value={(value??{}) as Record<string,unknown>} change={change}/>
+        </details>:value && typeof value==='object' && <FieldValue field={title} value={value} onChange={change}/>}
       {shownJson(value)===JSON.stringify(value,null,2) && <button type="button" onClick={()=>setText(JSON.stringify(value ?? (array?[]:{}),null,2))}>
         {value==null?'Задать':'Открыть JSON'} «{title}»</button>}
     </>}
@@ -77,7 +121,7 @@ export function StepFields({step,contract,types,options,update,id,hasModule}:{
       const fieldId=id.replace(/[^a-zA-Z0-9]/g,'_')+'_'+key;
       return <div key={key} data-argument={key}>
         <fieldset disabled={rule.readOnly||rule.const!==undefined||!!rule['x-fixed']}>
-          <ParameterControl {...{row,options,change}} id={fieldId}/>
+          <ParameterControl operation={step.operation} {...{row,options,change}} id={fieldId}/>
           {rule.description && <small>{rule.description}</small>}
           {required && value===undefined && <small>Обязательный аргумент</small>}
           {!required && value!==undefined && <button type="button" aria-label={'Снять значение «'+title+'»'}

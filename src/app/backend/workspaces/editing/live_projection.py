@@ -1,9 +1,9 @@
 """Static projections between a personal Git tree, graph and physical worlds."""
 
-import json
 from difflib import SequenceMatcher
 
 from aps_app.projects.code import managed, project_source
+from aps_app.projects.code.embedded import read_manifest
 from aps_app.workspaces.source.sync import synchronized_changes
 from aps_app.projects.code.physical_sources import model_rows, preserve_json_numbers, refresh
 from aps_app.workspaces.source.git import MAX_FILES, MAX_TREE, text_file
@@ -22,9 +22,7 @@ def private_worlds(parsed, snapshot):
         world = get(parsed.bindings[alias])
         models = model_rows(world, get)
         path = stem + '.py'
-        result = read_world_source(parsed.files[path], world, models, partial=True,
-                                   physical_inputs=json.loads(parsed.files[stem + '_inputs.json']),
-                                   templates=parsed.files)
+        result = read_world_source(parsed.files[path], world, models, partial=True, templates=parsed.files)
         worlds[alias] = {**result, 'models': {**models, **result['models']}, 'path': path}
     return worlds
 
@@ -35,8 +33,8 @@ def editor_files(service, row, edits):
     if not isinstance(edits, dict) or len(edits) > MAX_FILES:
         raise PlannerError('INPUT_INVALID', 'Передайте открытые Python-файлы рабочей области')
     files = repo.files(head)
-    declared = (project_source.source_paths(repo.content(head, project_source.MANIFEST))
-                if project_source.MANIFEST in files else ['workflow.py'])
+    desc = read_manifest(files, lambda path: repo.content(head, path))
+    declared = project_source.declared_paths(desc) if desc else ['workflow.py']
     if any(path not in declared or not path.endswith('.py') for path in edits):
         raise PlannerError('INPUT_INVALID', 'Выберите Python-файл, объявленный в этом графе')
     for value in edits.values():

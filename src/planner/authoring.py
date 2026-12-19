@@ -1,6 +1,5 @@
 """Build the observing world from the physical inputs selected by the author."""
 from copy import deepcopy
-import json
 from pathlib import Path
 
 from planner.domain import Action, DataProduct, ExperimentIntent, MissionProject, ObservationGoal
@@ -25,9 +24,9 @@ class World:
     compose = staticmethod(compose_experiment)
 
     @staticmethod
-    def draft(name=None, *, inputs=None):
+    def draft(name=None, *, inputs=None, source=None):
         """Start a world whose physical bindings or observing requests can still be incomplete."""
-        return WorldSketch(name, inputs=inputs)
+        return WorldSketch(name, inputs=inputs, source=source)
 
     @staticmethod
     def exposure_seconds(exposure):
@@ -133,11 +132,11 @@ class WorldSketch:
 
     collections = ('components', 'mounts', 'connections', 'observations', 'transfers')
 
-    def __init__(self, name=None, *, inputs=None):
+    def __init__(self, name=None, *, inputs=None, source=None):
         from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT
-        self._directory = Path(inputs).parent if isinstance(inputs, (str, Path)) else None
-        if isinstance(inputs, (str, Path)):
-            inputs = json.loads(Path(inputs).read_text(encoding='utf-8'))
+        self._directory = Path(source).parent if source is not None else None
+        if inputs is not None and not isinstance(inputs, dict):
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Передайте словарь входных данных мира')
         inputs = inputs or {}
         self.name = name if name is not None else inputs.get('world_name', '')
         self.project = (MissionProject.from_dict({'name': 'experiment', 'items': deepcopy(inputs['items'])})

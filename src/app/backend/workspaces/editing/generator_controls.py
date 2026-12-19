@@ -7,7 +7,8 @@ from copy import deepcopy
 from sqlalchemy import update
 
 from aps_app.projects.code.preparation.generator_inputs import FIELDS, actual, validate
-from aps_app.projects.code.project_manifest import MANIFEST, declared_paths, manifest
+from aps_app.projects.code.project_manifest import declared_paths, manifest
+from aps_app.projects.code.embedded import read_manifest, replace
 from aps_app.db.schema import workspaces
 from aps_app.projects.access import require
 from aps_app.scripts.spec import load_bundle
@@ -36,7 +37,7 @@ class GeneratorControls:
         if definition.data['code_ref'] != origin['code_ref']:
             raise PlannerError('PREPARATION_INTEGRITY', 'Программа подготовки не совпала с происхождением')
         repository = self.repository(row['project_id'], row['id']); available = repository.files(row['head_commit'])
-        description = manifest(repository.content(row['head_commit'], MANIFEST)) if MANIFEST in available else None
+        description = read_manifest(available, lambda path: repository.content(row['head_commit'], path))
         identity = origin.get('generator_id')
         if identity is not None and (description is None or identity not in description.get('generators', {})):
             raise PlannerError('SOURCE_GENERATOR_INVALID', 'Генератор отсутствует в личном manifest')
@@ -45,10 +46,7 @@ class GeneratorControls:
         if description is None:
             paths = set(bundle['files'])
         else:
-            paths = {MANIFEST, *declared_paths(description)}
-            explicit_data = any('data_files' in value or 'execution' in value for value in description.get('generators', {}).values())
-            if not explicit_data:
-                paths.update(path for path in bundle['files'] if not path.endswith('.py'))
+            paths = set(declared_paths(description))
         missing = sorted(paths - available.keys())
         if missing:
             raise PlannerError('WORKSPACE_FILE_NOT_FOUND', 'Восстановите объявленные файлы подготовки', files=missing)
@@ -130,7 +128,8 @@ class GeneratorControls:
                 raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Вход должен принадлежать разрешённой ревизии')
             description['generators'][identity]['execution'] = deepcopy(execution)
             manifest(description)
-            changes = {MANIFEST: json.dumps(description, ensure_ascii=False, indent=2) + '\n'}
+            text = self.repository(project, workspace).content(row['head_commit'], 'main.py')
+            changes = {'main.py': replace(text, description)}
             return changes, {'execution': execution}
 
         return self._save_preparation(project, actor, workspace, request_key, payload, prepare)

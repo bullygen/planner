@@ -78,7 +78,7 @@ export default function SourceView({ project, branch, user, saving, selected, on
     <div className="ide-extra" id="ide-tools" popover="auto">
     <details className="source-fallback" name="ide-info"><summary><Braces size={14}/>Принятый код вычислений</summary><div>
     <p>{source.data?.generated_from_snapshot ? 'Здесь показан код подготовленных данных. Его правки не меняют программу, которая их создала.'
-      : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют участку ${source.data.region} в ${source.data.source_path}. Остальные функции сохраняются без изменений.`
+      : source.data?.scope === 'selected_function_region' ? `Блоки на доске соответствуют вызовам ${source.data.region==='calculation'?'в run_experiment() из':'в участке '+source.data.region+' из'} ${source.data.source_path}. Остальные функции сохраняются без изменений.`
       : 'Здесь показана часть вычислений. Чтобы изменить весь проект, откройте его в IDE.'}</p>
     {graph ? <button disabled={!source.data} onClick={download}>Скачать {source.data?.source_path ?? 'workflow.py'}</button>
       : <p>Сохраните вычисления, чтобы открыть их код Python.</p>}

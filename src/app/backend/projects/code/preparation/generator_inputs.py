@@ -1,6 +1,6 @@
 """Bind generator data and environment to the existing RunScript contract."""
 
-from aps_app.projects.code.project_manifest import FIELDS, check_bundle_sources, manifest, validate_execution as validate
+from aps_app.projects.code.project_manifest import FIELDS, check_bundle_sources, validate_execution as validate
 from aps_app.scripts.spec import load_bundle, reference
 from planner.errors import PlannerError
 from planner.domain.content import digest
@@ -15,9 +15,11 @@ def actual(spec, runtime_digest):
 def verify(store, project, spec, *, bundle=None):
     """Read only pinned metadata; never import or execute the user's generator."""
     bundle = bundle or load_bundle(store, project, spec['code_ref'])
-    if 'aps-project.json' not in bundle['files']:
+    from aps_app.projects.code.embedded import read_manifest
+    description = read_manifest(bundle['files'], lambda path:
+        store.read_artifact(project, reference(bundle['files'][path])).decode('utf-8'))
+    if description is None:
         return None
-    description = manifest(store.read_artifact(project, reference(bundle['files']['aps-project.json'])).decode('utf-8'))
     matches = [row for row in description.get('generators', {}).values() if row['entrypoint'] == spec['entrypoint']]
     if not matches:
         return None  # Other user scripts are not a preparation of this generator.

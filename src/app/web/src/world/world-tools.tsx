@@ -16,7 +16,7 @@ import TwinConnectionHelp from './twin-connection-view.tsx';
 import PreparedOrigin from '../forms/prepared-origin.tsx';
 import SourceCollection from '../workspace/source-collection.tsx';
 
-export type WorldActions = { previewModel:(input:Entity|undefined)=>void; world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
+export type WorldActions = { highlight?:(ids:string[])=>void; highlighted?:string[]; previewModel:(input:Entity|undefined)=>void; world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
   labelFor:(name:unknown,fallback?:string)=>string;
   openGoals: () => void;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;

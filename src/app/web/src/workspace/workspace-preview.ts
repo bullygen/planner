@@ -1,5 +1,7 @@
 import { requestId } from '../request-id.ts';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
+import type {Workspace} from './browser-editor.tsx';
 import {ApiError, branchUrl, projectUrl, request, type Entity} from '../api.ts';
 import type {Pipeline} from '../workflow/graph.ts';
 import type {World} from '../world/world.ts';
@@ -21,6 +23,51 @@ export async function read<T>(path:string,signal:AbortSignal):Promise<T|null> {
   return data as T;
 }
 
+type EditorDraft = {workspace:Workspace; changes:Record<string,string|null>};
+
+// This hook stays mounted while a user alternates between the IDE and the board.
+// The editor owns the local draft. Only its static projection can reach the board.
+function useEditorPreview(root:string,link:Link|null,client:string) {
+  const queries=useQueryClient(), cache=queries.getQueryCache();
+  const base=link && root+link.workspace_id;
+  const draft=useSyncExternalStore(cache.subscribe,()=>base ? queries.getQueryData<EditorDraft>(['editor-draft',base]) : undefined);
+  const sent=useRef(false), seq=useRef(0);
+  const [warning,warn]=useState('');
+  useEffect(()=>{
+    warn('');
+    if(!base||!link)return;
+    const {workspace_id,...context}=link;
+    function clear(){
+      if(!sent.current)return;
+      sent.current=false;
+      void request(base+'/live-preview',{...context,side:'editor',client_id:client,seq:++seq.current,clear:true}).catch(()=>{});
+    }
+    window.addEventListener('pagehide',clear);
+    return ()=>{window.removeEventListener('pagehide',clear);clear();};
+  },[base,link,client]);
+  useEffect(()=>{
+    if(!base||!link)return;
+    const {workspace_id,...context}=link;
+    const box=draft?.workspace;
+    const current=box && box.head_commit===link.head_commit && box.base_revision===link.base_revision && box.graph_name===link.graph_name;
+    const paths=current ? (box.project_manifest?box.project_files:['workflow.py']) : undefined;
+    const files=Object.fromEntries(Object.entries(draft?.changes??{}).filter(([name,text])=>
+      text!==null && name.endsWith('.py') && paths?.includes(name)));
+    const publish=Object.keys(files).length>0;
+    if(!publish && !sent.current)return;
+    let active=true;
+    const timer=setTimeout(()=>{
+      sent.current=publish;
+      void request<{status:string}>(base+'/live-preview',{...context,side:'editor',client_id:client,
+        seq:++seq.current,...(publish?{files}:{clear:true})}).then(reply=>{
+        if(active)warn(reply.status==='incomplete'?'Завершите ввод для предпросмотра на доске.':'');
+      }).catch(()=>{if(active)warn('Предпросмотр недоступен. Проверьте код перед применением.');});
+    },220);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[base,link,client,draft]);
+  return warning;
+}
+
 export function useWorkspacePreview(project:string,branch:string,graph:string|null,revision:string|null,
     draft:BoardDraft|null) {
   const [link,setLink]=useState<Link|null>(null),[incoming,setIncoming]=useState<Incoming>(empty);
@@ -29,6 +76,7 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
   const sequence=useRef(0),posted=useRef(false);
   const pending=useRef(new Set<Promise<void>>());
   const scope=branchUrl(project,branch),root=projectUrl(project)+'/workspaces/';
+  const editorWarning=useEditorPreview(root,link,client);
   useEffect(()=>{
     const controller=new AbortController();
     let joined:Link|null=null, cursor=0, timer:ReturnType<typeof setTimeout>, checking=false;
@@ -101,5 +149,5 @@ export function useWorkspacePreview(project:string,branch:string,graph:string|nu
     posted.current=false;
     return Promise.all(pending.current);
   }
-  return {beforeSave,view:current?incoming.view:null,message:current?(incoming.message||sendError):''};
+  return {beforeSave,editorWarning,view:current?incoming.view:null,message:current?(incoming.message||sendError):''};
 }

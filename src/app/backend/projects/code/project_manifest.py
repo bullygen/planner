@@ -1,18 +1,15 @@
 """Validate project declarations without loading the editor or resolving saved inputs."""
 
-import json
 import keyword
 import re
 from copy import deepcopy
 
 from aps_app.scripts.spec import validate_inputs
-from aps_app.workspaces.source.git import file_path, text_file
-from planner.domain.content import unique_object
+from aps_app.workspaces.source.git import file_path
 from planner.errors import PlannerError
 from planner.program_source import valid_parameter_path_part
 
 FORMAT = 'aps-project-code-2.0'
-MANIFEST = 'aps-project.json'
 IDENTITY = r'[A-Za-z_][A-Za-z0-9_.:-]{0,127}'
 
 
@@ -37,15 +34,11 @@ def symbol(value):
 
 
 def manifest(value):
-    if isinstance(value, str):
-        try:
-            value = json.loads(text_file(value), object_pairs_hook=unique_object)
-        except (ValueError, TypeError, RecursionError):
-            fail('Некорректный JSON manifest')
-    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'data_files', 'physical_worlds'}
+    if (not isinstance(value, dict) or set(value) - {'format_id', 'entrypoint', 'sections', 'parameters', 'dependencies', 'generators', 'physical_worlds'}
             or not {'format_id', 'entrypoint', 'sections'} <= set(value) or value['format_id'] != FORMAT):
         fail('Нужен aps-project-code-2.0 manifest')
-    symbol(value['entrypoint'])
+    if symbol(value['entrypoint'])[0] != 'main.py':
+        fail('Программа Python должна открываться из main.py')
     sections = value['sections']
     if not isinstance(sections, dict) or 'program' not in sections or set(sections) - {'inputs', 'world', 'goals', 'project', 'program', 'analysis'}:
         fail('Нужны объявленные роли проекта и program')
@@ -93,22 +86,14 @@ def manifest(value):
         identifier(stem)
         if stem.startswith('_') or stem == 'main':
             fail('Укажите отдельный модуль мира')
-    for key, suffix in (('dependencies', '.py'), ('data_files', '.json')):
-        paths = value.get(key, [])
-        if not isinstance(paths, list) or len(paths) > 64:
-            if key == 'dependencies':
-                fail('dependencies — список не более 64 Python-файлов')
-            fail('Укажите список файлов входных данных')
-        for path in paths:
-            file_path(path)
-            if path == MANIFEST or not path.endswith(suffix):
-                if key == 'dependencies':
-                    fail('Исходные dependencies должны быть Python-файлами; данные закрепляются как ArtifactRef')
-                fail('Входные данные проекта хранятся в отдельном JSON-файле')
-        if len(set(paths)) != len(paths):
-            if key == 'dependencies':
-                fail('В dependencies повторяется файл')
-            fail('В списке входов повторяется файл')
+    paths = value.get('dependencies', [])
+    if not isinstance(paths, list) or len(paths) > 64:
+        fail('dependencies — список не более 64 Python-файлов')
+    for path in paths:
+        if not file_path(path).endswith('.py'):
+            fail('В dependencies укажите Python-файлы. Внешние данные закрепляются как ArtifactRef')
+    if len(set(paths)) != len(paths):
+        fail('В dependencies повторяется файл')
     return deepcopy(value)
 
 
@@ -118,14 +103,14 @@ def source_paths(value):
 
 def declared_paths(value):
     """List the sources of a validated project, including editable physical inputs."""
-    paths = {symbol(value['entrypoint'])[0], *value.get('dependencies', []), *value.get('data_files', [])}
+    paths = {symbol(value['entrypoint'])[0], *value.get('dependencies', [])}
     for group in ('sections', 'parameters'):
         paths.update(symbol(row['symbol'])[0] for row in value.get(group, {}).values())
     for generator in value.get('generators', {}).values():
         paths.update(generator['files'])
         paths.update(generator.get('data_files', []))
     for stem in value.get('physical_worlds', {}).values():
-        paths.update((stem + '.py', stem + '_inputs.json'))
+        paths.add(stem + '.py')
     return sorted(paths)
 
 
@@ -242,7 +227,7 @@ def check_bundle_sources(description, bundle):
     declared = set(declared_paths(description))
     missing = sorted(declared - set(bundle['files']))
     explicit_data = any('data_files' in row or 'execution' in row for row in description.get('generators', {}).values())
-    untracked = sorted(path for path in bundle['files'] if path not in declared and path != 'aps-project.json'
+    untracked = sorted(path for path in bundle['files'] if path not in declared
                        and (path.endswith('.py') or explicit_data))
     if untracked or missing:
         raise PlannerError('SOURCE_PREPARATION_DEPENDENCY',

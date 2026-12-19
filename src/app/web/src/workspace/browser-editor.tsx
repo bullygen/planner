@@ -25,7 +25,7 @@ import './browser-editor.css';
 
 export type Workspace = {
   id: string; version: number; base_revision: string; head_commit: string; graph_name: string;
-  files: Record<string, unknown>; project_manifest:string|null;
+  files: Record<string, unknown>; empty_program?:boolean; project_manifest:string|null; project_files?:string[];
 };
 type Files = Record<string, string|null>;
 type Validated = { entity: { name: string }; bindings: Record<string,string> };
@@ -63,7 +63,7 @@ function PythonFile({path,initial,edit,editor,selection,line,buffers}:{
     if(saved)view.scrollDOM.scrollTo(saved.left,saved.top);
     if(line!==undefined)view.dispatch({selection:{anchor:view.state.doc.line(Math.min(line+1,view.state.doc.lines)).from},scrollIntoView:true});
     return () => {
-      if(line===undefined)buffers.set(path,{state:view.state,top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft});
+      buffers.set(path,{state:view.state,top:view.scrollDOM.scrollTop,left:view.scrollDOM.scrollLeft});
       editor.current=null;view.destroy();
     };
   }, []); // Remount only for a different file or Git commit. Keep the selection during edits.
@@ -100,6 +100,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const [history,setHistory]=useContext(GitHistory);
   const [data,setData]=useState(true), [sidebar,setSidebar]=useState(true);
   const [ignored,ignore]=useState(0);
+  const [editingBoard,setEditingBoard]=useState<{path:string;cursor:number}>();
   const [path,activate] = useState(paths.find(p=>p in changes) ?? (paths.includes('main.py') ? 'main.py' : paths[0]??''));
   const [tabs,setTabs]=useState(path?[path]:[]);
   function setPath(name:string){
@@ -137,44 +138,16 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     return () => window.removeEventListener('beforeunload',warn);
   },[workspace,changes]);
 
-  const [client] = useState(requestId), seq = useRef(0), previewed = useRef(false);
+  const [client] = useState(requestId);
   const board=useBoard(base,workspace,client,!stale&&editable);
   const proposal=board && ignored!==board.cursor ? board.files : undefined;
   const incoming=proposal && Object.keys(proposal);
   const showBoard=proposal?.[path]!==undefined && !(path in changes);
-  const [manifest,setManifest]=useState<string[]>([]);
-  useEffect(()=>{
-    setManifest([]);
-    if(!workspace.project_manifest)return;
-    let active=true;
-    void configuration(base,workspace,workspace.project_manifest).then(data=>{
-      const declared=JSON.stringify(data);
-      if(active)setManifest(Object.keys(workspace.files).filter(p=>p.endsWith('.py')&&declared.includes(p)));
-    }).catch(()=>{});
-    return ()=>{active=false;};
-  },[workspace]);
-  useEffect(() => {
-    const edits=Object.fromEntries(Object.entries(changes).filter(([p,v])=>v!==null&&(manifest.includes(p)||p==='workflow.py')));
-    const publish=Object.keys(edits).length>0;
-    if (!graph_name || stale || !editable || !publish && !previewed.current) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      previewed.current = publish;
-      void request<{status:string}>(base+'/live-preview',{
-        graph_name, base_revision, head_commit, side:'editor', client_id:client, seq:++seq.current,
-        ...(publish ? {files:edits} : {clear:true}),
-      }).then(reply => {
-        if (active && reply.status==='incomplete') setStatus('Завершите ввод для предпросмотра на доске.');
-      }).catch(() => { if (active) setStatus('Предпросмотр недоступен. Проверьте код перед применением.'); });
-    },220);
-    return () => { active=false; clearTimeout(timer); };
-  },[changes,workspace,stale,editable,manifest]);
-  useEffect(() => () => {
-    if (!previewed.current) return;
-    previewed.current=false;
-    void request(base+'/live-preview',{graph_name, base_revision, head_commit, side:'editor',
-      client_id:client, seq:++seq.current, clear:true}).catch(()=>{});
-  },[workspace]);
+  // Keep the CodeMirror instance, selection and undo history on the first local edit.
+  const cursor=showBoard ? board!.cursor : editingBoard?.path===path && path in changes ? editingBoard.cursor : null;
+  const conflict=incoming?.some(name=>name in changes);
+  const fromBoard=!!incoming?.length && !conflict;
+  const unsaved=dirty || fromBoard;
 
   useEffect(()=>{
     // A transfer can finish while the lazy editor bundle is loading.
@@ -226,7 +199,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const disabled=busy||!editable||!!pending;
   const source=showBoard?proposal![path]:changes[path]??file.data?.text;
   const runs=useRuns({base,workspace,project,branch:branch.branch_id,path,source:disabled||loading?undefined:source,
-    blocked:disabled||loading||dirty||stale||!branch.access.capabilities.includes('run'),
+    blocked:disabled||loading||unsaved||stale||!branch.access.capabilities.includes('run'),
     chosen:selected,bytes:links[path]?.bytes??0,refresh,lock:setBusy});
   function bind(chosen:Record<string,Input>,bytes:number){
     const value=setLinks(links,path,chosen,bytes);
@@ -295,16 +268,19 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     function save(event:KeyboardEvent){
       if(!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='s')return;
       event.preventDefault();
-      if(dirty&&!busy&&editable&&!pending)void run('files');
+      if(unsaved&&!busy&&editable&&!pending)void run('files');
     }
     window.addEventListener('keydown',save);
     return ()=>window.removeEventListener('keydown',save);
   });
   function edit(text:string) {
     select(undefined);
-    if(showBoard)ignore(board!.cursor);
+    if(showBoard){
+      setEditingBoard({path,cursor:board!.cursor});
+      ignore(board!.cursor);
+    }
     setChanges(previous => {
-      const updated = {...previous};
+      const updated = showBoard && fromBoard ? {...previous,...proposal} : {...previous};
       if (text===file.data?.text) delete updated[path];
       else updated[path]=text;
       return updated;
@@ -321,7 +297,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
         setStatus('Проверка пройдена. Можно применить вычисления.');
         return;
       }
-      const action = pending ?? {operation, key:requestId(), body:operation==='files' ? {version,changes} :
+      const action = pending ?? {operation, key:requestId(), body:operation==='files' ? {version,changes:fromBoard?{...changes,...proposal}:changes} :
         {version,base_revision,graph_name:validated!.entity.name,bindings:validated!.bindings}};
       setPending(action);
       const draftBeforeSave=queries.getQueryData(draftKey);
@@ -346,11 +322,16 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     queries.removeQueries({queryKey:draftKey});
     onClose();
   }
+  const [importVersion,setImportVersion]=useState(0);
   const transfer=useTransfers({project,base,head:head_commit,files:workspace.files,changes,notify:setStatus,
+    emptyProgram:workspace.empty_program,
     disabled:disabled||loading,canUpload:editable&&branch.access.write_paths.includes(''),
     add:texts=>{
       const first=Object.keys(texts)[0];
-      if(first){draft({...changes,...texts});setPath(first);}
+      if(first){
+        if(first===path)setImportVersion(version=>version+1);
+        draft({...changes,...texts});setPath(first);
+      }
       setSidebar(true);setData(true);
     }});
   const linked=Object.keys(selected).length;
@@ -380,7 +361,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
         </div>
         <div className="ide-tools" role="toolbar" aria-label="Файлы проекта">
           {pending?<Tool icon={RotateCw} label="Повторить запрос" disabled={busy} onClick={()=>void run(pending.operation)}/>:
-            <Tool icon={Save} label="Сохранить файлы" shortcut="Ctrl+S" disabled={disabled||!dirty} onClick={()=>void run('files')}/>}
+            <Tool icon={Save} label="Сохранить файлы" shortcut="Ctrl+S" disabled={disabled||!unsaved} onClick={()=>void run('files')}/>}
           {/\.(py|json)$/.test(path) && <details className="ide-fold"
             onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}
             onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;editor.current?.focus();}}}>
@@ -396,8 +377,8 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
           <Tool icon={TextSelect} label="Передать выбранные строки помощнику" disabled={disabled||dirty||!file.data||showBoard||stale} onClick={()=>void share()}/>
         </div>
         <div className="ide-tools" role="toolbar" aria-label="Вычисления">
-          <Tool icon={FileCheck2} label="Проверить код" disabled={disabled||dirty||stale} onClick={()=>void run('validate')}/>
-          <Tool icon={GitPullRequestArrow} label="Применить вычисления" title="Применить вычисления · обновить проект из проверенного кода" disabled={disabled||!validated||dirty||stale} onClick={()=>void run('apply')}/>
+          <Tool icon={FileCheck2} label="Проверить код" disabled={disabled||unsaved||stale} onClick={()=>void run('validate')}/>
+          <Tool icon={GitPullRequestArrow} label="Применить вычисления" title="Применить вычисления · обновить проект из проверенного кода" disabled={disabled||!validated||unsaved||stale} onClick={()=>void run('apply')}/>
           {runs.actions}
         </div>
       </div>
@@ -411,20 +392,19 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     {board?.message && <p>{board.message}</p>}
     {incoming && incoming.length>0 && <div className="editor-proposal">Предпросмотр из конструктора
       {incoming.map(p=><button key={p} onClick={()=>setPath(p)}>{p}</button>)}
-      <button title="Принять с доски" disabled={busy||incoming.some(p=>p in changes)} onClick={()=>{draft({...changes,...proposal});ignore(board!.cursor);}}><Check size={15} aria-hidden="true"/>Принять с доски</button>
       <button title="Скрыть" onClick={()=>ignore(board!.cursor)}><X size={15} aria-hidden="true"/>Скрыть</button>
-      {incoming.some(p=>p in changes)&&'Сохраните местные изменения перед объединением.'}</div>}
+      {conflict&&'Сохраните местные изменения перед объединением.'}</div>}
     {catalogue.error && <p role="alert">{catalogue.error.message}</p>}
     <div className="ide-document" inert={disabled}>
       {!path ? <button className="blank-editor" onClick={newAnalysis}><FilePlus2 size={18}/>Создать скрипт анализа</button> :
-        (file.data||path in changes) && <PythonFile key={head_commit+path+(showBoard?board!.cursor:'')} path={path}
+        (file.data||path in changes) && <PythonFile key={JSON.stringify([head_commit,path,importVersion,cursor])} path={path}
           editor={editor} buffers={buffers.current} selection={selection} line={showBoard?board?.line_changes?.[path]?.[0]?.[2]:undefined}
           initial={source??''} edit={edit} />}
     </div>
     {runs.panel}
     <div className="ide-status" role="status">
-      {dirty?<Circle size={8} fill="currentColor"/>:<Check size={14}/>}
-      {busy?'Запрос к серверу…':status||(dirty?'Есть изменения · Ctrl+S для сохранения':'Сохранено в Git')}
+      {unsaved?<Circle size={8} fill="currentColor"/>:<Check size={14}/>}
+      {busy?'Запрос к серверу…':(fromBoard?'Изменения с доски · Ctrl+S для сохранения':status)||(dirty?'Есть изменения · Ctrl+S для сохранения':'Сохранено в Git')}
       <span>{linked>0?'Входы скрипта · '+linked+'   ':''}{path.endsWith('.py')?'Python':path.endsWith('.json')?'JSON':''}</span>
     </div>
     </section>

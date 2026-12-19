@@ -1,0 +1,29 @@
+.authoring-library .authoring-record {
+  display: grid;
+  min-width: 0;
+  gap: .55rem;
+  padding: .65rem 0;
+  overflow-wrap: anywhere;
+}
+.authoring-record :is(h3, p, ul) {margin: 0;}
+.authoring-record h3 {font-size: .97rem; line-height: 1.4;}
+.authoring-record :is(small, p) {display: block; color: #435d70; line-height: 1.4;}
+.authoring-record :is(input, select, details, label, section, div) {min-width: 0; max-width: 100%;}
+.authoring-record :is(.authoring-files, .authoring-links) {
+  display: grid;
+  gap: .5rem;
+  background: #edf4fa;
+  border-left: 3px solid #547da3;
+  padding: .55rem;
+}
+.authoring-record ul {padding-inline-start: 1.15rem;}
+.authoring-record .missing-port {color: #874112;}
+.world-canvas .react-flow__node.world-related .world-node {
+  outline: 3px solid #2272ad;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 8px #c5e1f4;
+}
+.world-canvas .react-flow__edge.world-related-edge .react-flow__edge-path {
+  stroke: #17649d;
+  stroke-width: 4;
+}

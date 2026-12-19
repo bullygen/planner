@@ -6,9 +6,10 @@ from copy import deepcopy
 import pytest
 
 from aps_app.adapters.web.api import check_server_input_paths
+from aps_app.projects.code import embedded
 from planner.errors import PlannerError
 from .test_generators import source
-from .test_prepared_inputs import preparation, preview, adopt, output_program
+from .test_prepared_inputs import preparation, preview, adopt, output_program, project_source
 
 __all__ = ['preparation']
 BINDING = "{'world': entities[0]['name']}"
@@ -18,7 +19,7 @@ def prepare_pair(preparation):
     service, project, _, produce = preparation
     description, files = source()
     files = {path: output_program(text, BINDING) if path != 'main.py' else text for path, text in files.items()}
-    files['aps-project.json'] = json.dumps(description)
+    files['main.py'] = project_source(description, files['main.py'])
     for name in ('left', 'right'):
         path = name + '.py'
         prefix = files[path].rsplit("\nPath(ctx['outputs']['project']).write_text", 1)[0]
@@ -47,8 +48,8 @@ def test_two_generators_keep_independent_parameters_and_rerun_only_the_changed_o
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_PREPARATION_REQUIRED'):
         validate(service, project, ws)
     from aps_app.projects.code.project_source import source_paths
-    declaration = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
-    files = {path: service.read_file(project, 'owner', ws['id'], path)['text'] for path in ['aps-project.json', *source_paths(declaration)]}
+    declaration = embedded.declaration(service.read_file(project, 'owner', ws['id'], 'main.py')['text'])[3]
+    files = {path: service.read_file(project, 'owner', ws['id'], path)['text'] for path in source_paths(declaration)}
     prefix = files.pop('left.py').rsplit("\nPath(ctx['outputs']['project']).write_text", 1)[0]
     ws, job = produce(program=prefix, entrypoint='left.py', extra_files=files, binding_expression=BINDING)
     accepted = adopt(service, project, ws, preview(service, project, ws, job, 'second-left'), 'adopt-second-left')
@@ -99,7 +100,8 @@ def test_two_generators_keep_independent_parameters_and_rerun_only_the_changed_o
 
 def test_input_cannot_claim_another_generator_or_another_output(preparation):
     service, project, ws, _ = prepare_pair(preparation)
-    original = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
+    main = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
+    original = embedded.declaration(main)[3]
     for index, (owner, expected) in enumerate([
         ({'generator': 'right', 'binding': 'world'}, '1268_SOURCE_GENERATOR_MISMATCH'),
         ({'generator': 'left', 'binding': 'missing'}, '1268_SOURCE_GENERATOR_MISMATCH'),
@@ -107,7 +109,7 @@ def test_input_cannot_claim_another_generator_or_another_output(preparation):
         description = deepcopy(original)
         description['sections']['program']['inputs']['left']['prepared'] = owner
         saved = service.save(project, 'owner', ws['id'], version=ws['version'],
-            changes={'aps-project.json': json.dumps(description)}, request_key='wrong-' + str(index))
+            changes={'main.py': embedded.replace(main, description)}, request_key='wrong-' + str(index))
         assert service.draft(project, 'owner', ws['id'], saved['request_id'])['payload']['kind'] == 'save'
         with pytest.raises(PlannerError, match='DRAFT_NOT_FOUND'):
             service.preparation_document(project, 'owner', ws['id'], saved['request_id'])
@@ -122,9 +124,32 @@ def test_free_code_change_only_blocks_the_owned_input(preparation):
         'left.py': text.replace("'width_m': width", "'width_m': width, 'shape': width * 2")}, request_key='shape')
     ws = service.read(project, 'owner', ws['id'])
     with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'): validate(service, project, ws)
-    description = json.loads(service.read_file(project, 'owner', ws['id'], 'aps-project.json')['text'])
+    main = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
+    description = embedded.declaration(main)[3]
     description['sections']['program']['inputs']['left'].pop('prepared')
     # Explicitly consume an immutable published input; do not claim ownership of its builder.
-    service.save(project, 'owner', ws['id'], version=ws['version'], changes={'aps-project.json': json.dumps(description)}, request_key='published-input')
+    service.save(project, 'owner', ws['id'], version=ws['version'], changes={'main.py': embedded.replace(main, description)}, request_key='published-input')
     ws = service.read(project, 'owner', ws['id'])
     assert validate(service, project, ws)['status'] == 'valid'
+
+
+def test_generator_controls_keep_the_selected_modules_and_parameters(preparation):
+    service, project, ws, _ = prepare_pair(preparation)
+    assert set(ws['files']) == {'main.py', 'left.py', 'right.py'}
+    assert validate(service, project, ws)['status'] == 'valid'
+    args = {'object_name': 'left', 'base_revision': ws['base_revision']}
+    initial = service.generator_state(project, 'owner', ws['id'], **args)
+    assert sorted(initial['configuration']['files']) == sorted(ws['files'])
+    changed = service.patch_parameters(project, 'owner', ws['id'], version=ws['version'], **args,
+        values={'left-name': 'new-left', 'left-width': 3.5}, request_key='edit-parameters')
+    assert changed['status'] == 'saved', changed
+    execution = {**initial['execution'], 'seed': 9}
+    saved = service.patch_generator(project, 'owner', ws['id'], version=changed['version'], **args,
+        execution=execution, request_key='edit-execution')
+    assert saved['status'] == 'saved', saved
+    assert service.read(project, 'owner', ws['id'])['files'].keys() == ws['files'].keys()
+    main = service.read_file(project, 'owner', ws['id'], 'main.py')['text']
+    manifest = embedded.declaration(main)[3]
+    assert manifest['sections']['program']['inputs']['left']['entity'] == 'new-left'
+    assert manifest['generators']['left']['execution'] == execution
+    assert manifest['sections']['program']['inputs']['right']['entity'] == 'right'

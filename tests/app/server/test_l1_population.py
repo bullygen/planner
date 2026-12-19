@@ -6,6 +6,7 @@ from copy import deepcopy
 import pytest
 
 from aps_app.jobs.worker import run_worker
+from aps_app.projects.code.embedded import declaration
 from aps_app.projects.code.physical_sources import board_program
 from aps_app.projects.code.project_source import parse, patch_parsed
 from planner.errors import PlannerError
@@ -36,13 +37,12 @@ def study():
         "# aps:node label\n    label = planner.inspect(item, get='name')",
         "# aps:node check\n    checked = planner.check(values)\n    # aps:node execute\n"
         "    label = planner.simulate(checked, seed=42)") + CODE
-    files['aps-project.json'] = files['aps-project.json'].replace('"input"', '"antenna"')
     return files
 
 
 def test_l1_projection_round_trip_and_algorithm_preservation():
     files = study()
-    parsed = parse(files['aps-project.json'], files)
+    parsed = parse(declaration(files['main.py'])[3], files)
     graph = deepcopy(parsed.entity)
     search = graph['provenance']['l1_search']
     assert search['variables'] == {'seed': 'execute/seed'}
@@ -57,7 +57,7 @@ def test_l1_projection_round_trip_and_algorithm_preservation():
     generated = board_program(graph, parsed.bindings)
     assert 'def next_population(rows):' in generated.text and generated.entity == graph
     with pytest.raises(PlannerError):
-        parse(files['aps-project.json'], {'main.py': files['main.py'].replace('execute/seed', 'execute/obj')})
+        parse(declaration(files['main.py'])[3], {'main.py': files['main.py'].replace('execute/seed', 'execute/obj')})
     graph['provenance']['l1_search']['algorithm'] += '\nprint("extra")'
     with pytest.raises(PlannerError):
         patch_parsed(edited, graph)
@@ -103,16 +103,11 @@ def test_l1_two_generations_use_existing_queue_and_keep_base_revision(api):
 @pytest.mark.parametrize('scenario', ['S06', 'S07', 'S08'])
 def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenario):
     from aps_app.projects.inputs.scenarios import load
-    from aps_app.projects.code.physical_sources import canonical_program
-    from planner.domain import MissionProject
-    _, snapshot, source = load(scenario)
-    spec = source['entity']['provenance']['l1_search']
+    _, snapshot, code = load(scenario)
+    spec = code['entity']['provenance']['l1_search']
     assert len(spec['initial']) == 2 and spec['generations'] == 2
     assert spec['execution_kind'] == ('worker' if scenario == 'S08' else 'trainer')
-    project = MissionProject.from_dict(snapshot['project'])
-    code = canonical_program(source, lambda name: project.get_item(name).to_dict())
-    assert code['entity'] == source['entity']
-    assert code['files'] == source['files']
+    assert declaration(code['files']['main.py'])[3] == code['manifest']
     if scenario in ('S06', 'S08'):
         assert 'variants.py' in code['files']
     graph = deepcopy(code['entity'])

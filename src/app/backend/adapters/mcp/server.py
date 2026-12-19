@@ -314,7 +314,7 @@ def build_server(app, *, check_paths, access):
     @tool(write=True)
     async def apply_workflow(ctx: Context, workspace_id: str, version: int, base_revision: str,
                               graph_name: str, bindings: dict, request_key: str) -> dict[str, Any]:
-        """Apply validated main.py and world.py (or legacy workflow.py) through the same revision checks as the IDE."""
+        """Apply validated main.py and world.py (or standalone workflow.py) through the same revision checks as the IDE."""
         who = await principal(ctx, 'edit')
         return await run_in_threadpool(app.state.workspaces.apply, who['project_id'], who['user_id'], workspace_id,
             version=version, base_revision=base_revision, graph_name=graph_name, bindings=bindings,
@@ -373,17 +373,13 @@ def build_server(app, *, check_paths, access):
                                    path: str | None = None, node_id: str | None = None,
                                    offset: int = 0, limit: int = 16384) -> dict[str, Any]:
         """Read one pinned file of an accepted workflow without executing it. Omit path for the program file.
-        The manifest is canonical JSON. Request node_id for its verified source range in the selected file."""
+        Projects declare their program in main.py. Request node_id for its verified source range in the selected file."""
         source = await invoke(ctx, projects.read_source, branch_id, revision=revision, object_name=object_name)
         primary = source.get('source_path', 'workflow.py')
         files = source.get('files', {primary: source['source_text']})
         names = sorted(files)
         selected = primary if path is None else path
-        if 'manifest' in source:
-            names.append('aps-project.json')
-        if selected == 'aps-project.json' and 'manifest' in source:
-            content = json_bytes(source['manifest']).decode()
-        elif selected in files:
+        if selected in files:
             content = files[selected]
         else:
             raise PlannerError('SOURCE_FILE_NOT_FOUND', 'Файл отсутствует в этой принятой версии')

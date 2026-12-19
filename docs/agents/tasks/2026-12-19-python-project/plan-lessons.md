@@ -1,0 +1,12 @@
+# Проверка Python-проектов
+
+Ответственный blocks. Ведущий отвечает за новый planner.program_source и APS, l1 за физические данные в коде. Все команды из корня под python3 scripts/local_check.py -- в общей очереди.
+
+1. В tests/planner/runtime/test_standalone_projects.py потребовать каталог только из Python и сверить привязки PROJECT_CODE с прочитанным миром. В test_tutorial_contracts.py и test_tutorial_recovery.py проверить статическое объявление, зависимости и защиту входов от незамеченных изменений. Red на JSON, пропаже объявленных зависимостей. Команда "`$P`" -I scripts/planner/check_tests.py -- -q tests/planner/runtime/test_standalone_projects.py tests/planner/runtime/test_tutorial_contracts.py tests/planner/runtime/test_tutorial_recovery.py --tb=short.
+2. В tests/app/server/test_reference.py и tests/app/web/reference.mjs требовать при скачивании и копировании только соответствующие .py в исходной кодировке. "`$A`" -I scripts/app/check_tests.py --mode source -- -q tests/app/server/test_reference.py --tb=short. Red при требовании aps-project.json в скрипте сборки или при его наличии в передаче.
+3. Вывести для девяти программ PROJECT_CODE по прежним именам и связям. Заменить чтение файлов миров вызовом with_world_inputs и убрать лишние файлы после сравнения. Проверить на копиях равенство моделей исходной и новой программы и повторить оба набора тестов до Green. При отсутствии готового wheel временно использовать --mode source для planner.
+4. Обновить обе книги и указатель, проверить ссылки и справочные комплекты. Повторить проверку копирования, передать ведущему маршрут в браузере для итоговой опубликованной ревизии. Ограничения зафиксировать в log-lessons.md.
+
+## Уточнение по тестам приложения
+
+После уточнения задачи поддерживается только текущая структура. Blocks отвечает за перенос фикстур и зависимых тестов tests/app/server кроме test_mcp, test_world_source, test_project_source, test_scenario_templates, test_reference. Проверить отсутствие служебных JSON в ZIP и рабочей области. С помощью "`$A`" -I scripts/app/check_tests.py --mode source -- -q --tb=short tests/app/server/test_<модуль>.py получить Red при прежних ожиданиях ZIP или повторном создании описания. Обновить обращения к PROJECT_CODE, проверки выбранных данных мира, источников подготовки, прав, слияния, переименования, запуска L1 и контроля версий. После обновления пакетов повторить тесты по группам до Green. Родитель и ui правят реализацию параллельно.

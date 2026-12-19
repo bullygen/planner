@@ -97,11 +97,28 @@ export default function WorldBoard({ world, pipeline, bindings, positions, items
       if(['mount','connection','binding'].includes(section))select({section,id:rest.join(':')});
       if(section==='measurement')select({section:'instrument_model',id:rest.join(':')});
     }});
+  // A library preview never changes the graph's actual selection or its saved position.
+  const related=new Set(actions.highlighted);
+  if(!related.size&&actions.selection){
+    const selected=actions.selection;
+    const focus=graph.nodes.find(n=>n.data.kind===selected.section&&n.data.ref===selected.id)?.id;
+    const wireId=selected.section+':'+selected.id;
+    for(const edge of graph.edges){
+      if(edge.id===wireId || (focus&&focus!=='world'&&edge.source!=='world'&&edge.target!=='world'&&
+        (edge.source===focus||edge.target===focus))){
+        related.add(edge.source);related.add(edge.target);
+      }
+    }
+  }
+  const visible=(id:string)=>related.has(id);
+  const nodes=board.props.nodes?.map(node=>visible(node.id)?{...node,className:((node.className??'')+' world-related').trim()}:node);
+  const edges=board.props.edges?.map(edge=>visible(edge.source)&&visible(edge.target)?
+    {...edge,className:((edge.className??'')+' world-related-edge').trim()}:edge);
   function sourcePort(id?:string|null){
     return ({carrier:'mount',model:'model','link-in':'link-out','data-in':'data-out'} as Record<string,string>)[id?.split(':')[0]??''];
   }
   return <div className="canvas world-canvas" aria-label="Мир, модели и вычисления">
-    <ReactFlow {...board.props} nodeTypes={types} minZoom={0.1}
+    <ReactFlow {...board.props} nodes={nodes} edges={edges} nodeTypes={types} minZoom={0.1}
       fitView fitViewOptions={{ maxZoom: 1, padding: 40 }} deleteKeyCode={null} nodesConnectable={editable} nodesDraggable={editable}
       onInit={instance=>{view.current=instance;}}
       onDragOver={event=>{

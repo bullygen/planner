@@ -64,11 +64,29 @@ class Workspaces(SourceMerges, PreparedInputs):
             raise PlannerError('WORKSPACE_CONFLICT', 'Рабочая область изменилась; черновик сохранён',
                                expected_version=expected, current_version=row['version'])
 
+    @staticmethod
+    def _program_files(repository, commit, paths):
+        from aps_app.projects.code.embedded import read_manifest
+        from aps_app.projects.code.project_manifest import declared_paths, symbol
+
+        if 'main.py' in paths:
+            try:
+                desc = read_manifest(paths, lambda path: repository.content(commit, path))
+            except PlannerError:
+                # A partially typed program remains readable and editable in the IDE.
+                desc = None
+            if desc:
+                return {'project_manifest': 'main.py', 'project_files': declared_paths(desc),
+                        'project_primary': symbol(desc['sections']['program']['symbol'])[0]}
+        return {'project_manifest': None}
+
     def describe(self, row):
-        files = self.repository(row['project_id'], row['id']).files(row['head_commit'])
+        repository = self.repository(row['project_id'], row['id'])
+        files = repository.files(row['head_commit'])
         empty_program = (row['version'] == 1 and set(files) == {'main.py'}
-                         and self.repository(row['project_id'], row['id']).content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
-        return {**row, 'files': files, 'empty_program': empty_program, 'project_manifest': 'aps-project.json' if 'aps-project.json' in files else None}
+                         and repository.content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
+        return {**row, 'files': files, 'empty_program': empty_program,
+                **self._program_files(repository, row['head_commit'], files)}
 
     @staticmethod
     def _registered_files(connection, project, edits, repo=None, head=None):
@@ -80,29 +98,22 @@ class Workspaces(SourceMerges, PreparedInputs):
         paths = repo.files(head) if repo is not None else edits
         def content(path):
             return edits[path] if path in edits else repo.content(head, path)
-        manifest_path = 'aps-project.json'
-        if manifest_path not in edits and manifest_path not in paths:
-            return {}
+        from aps_app.projects.code.embedded import read_manifest
+        available = (paths.keys() | edits.keys()) - {key for key, value in edits.items() if value is None}
         try:
-            desc = json.loads(content(manifest_path))
-        except (ValueError, TypeError):
+            desc = read_manifest(available, content)
+        except PlannerError:
             return {}
-        worlds = desc.get('physical_worlds') if isinstance(desc, dict) else None
-        if not isinstance(worlds, dict):
+        worlds = (desc or {}).get('physical_worlds')
+        if not worlds:
             return {}
-        sidecars = {}
-        for name in worlds.values():
-            if isinstance(name, str):
-                path = name + '_inputs.json'
-                source = name + '.py'
-                if (path in edits or path in paths) and (source in edits or source in paths):
-                    sidecars[path] = content(path), content(source)
-        if not sidecars:
+        sources = {stem + '.py': content(stem + '.py') for stem in worlds.values() if stem + '.py' in available}
+        if not sources:
             return {}
         from aps_app.workspaces.source.git import MAX_TREE
         unchanged_bytes = sum(meta['bytes'] for path, meta in paths.items() if repo is not None and path not in edits)
         edited_bytes = sum(len(text.encode()) for text in edits.values() if isinstance(text, str))
-        return update_file_choices(sidecars, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes)
+        return update_file_choices(sources, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes)
 
     @staticmethod
     def _personal_branch(project, branch, actor):
@@ -129,7 +140,6 @@ class Workspaces(SourceMerges, PreparedInputs):
             if previous and (not graph_name or previous['graph_name']):
                 row = dict(previous)
                 if graph_name and row['graph_name']:
-                    row = self._upgrade_physics(connection, row, access)
                     repository = self.repository(project, row['id'])
                     choices = self._registered_files(connection, project, {}, repository, row['head_commit'])
                     if choices:
@@ -162,12 +172,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 files = {path: self.projects.store.read_artifact(project, ArtifactRef.from_dict(ref)).decode('utf-8') for path, ref in bundle['files'].items()}
                 applied_hash = ''
             elif source.get('format_id') == 'aps-project-source-2.0':
-                source = physical_sources.attach(source, lambda name: snapshot.get_item(name).to_dict(),
-                                prepared=json.loads(original['prepared_refs']))
-                declaration = source.get('manifest_text')
-                if declaration is None or json.loads(declaration) != source['manifest']:
-                    declaration = wire(source['manifest'])
-                files = {**source['files'], 'aps-project.json': declaration}
+                files = dict(source['files'])
                 from aps_app.projects.code.embedded import replace
                 from aps_app.projects.code.project_source import symbol
                 entry = symbol(source['manifest']['entrypoint'])[0]
@@ -195,38 +200,6 @@ class Workspaces(SourceMerges, PreparedInputs):
                 'created_at': now, 'updated_at': now}
             connection.execute(insert(workspaces).values(**row))
             return self.describe(row)
-
-    def _upgrade_physics(self, connection, row, access):
-        from aps_app.projects.code.project_source import MANIFEST
-        repository = self.repository(row['project_id'],row['id'])
-        paths = repository.files(row['head_commit'])
-        if MANIFEST not in paths:
-            return row
-        try:
-            description = json.loads(repository.content(row['head_commit'], MANIFEST))
-            if description.get('physical_worlds') or 'project' not in description.get('sections', {}):
-                return row
-            local = self.projection(row).document()
-        except (ValueError,PlannerError):
-            return row  # Keep a private unfinished Python edit intact.
-        revision = self.projects._revision(connection,row['project_id'],row['applied_revision'])
-        project = self.projects._snapshot(row['project_id'],revision)
-        current=read_source(self.projects,row['project_id'],revision,project,access,row['graph_name'],connection=connection)
-        if current.get('bindings') != local['bindings']:
-            return row  # Never migrate a draft whose input names have changed.
-        prepared = json.loads(revision['prepared_refs'])
-        get = physical_sources.draft_inputs(project)
-        new = physical_sources.attach(local, get, paths, prepared=prepared)
-        if 'physical_worlds' not in new['manifest']:
-            return row
-        changes={path:text for path,text in new['files'].items() if local['files'].get(path)!=text}
-        changes[MANIFEST]=wire(new['manifest'])
-        commit=repository.prepare_files(changes,base=row['head_commit'],actor=row['user_id'],request_id='physical-worlds')
-        updated={'head_commit':commit,'version':row['version']+1,'updated_at':time.time()}
-        if current.get('bundle_hash')==row['applied_source_hash']:
-            updated['applied_source_hash']=physical_sources.attach(current,get,paths,prepared=prepared).get('bundle_hash',row['applied_source_hash'])
-        connection.execute(update(workspaces).where(workspaces.c.id==row['id']).values(**updated))
-        return row|updated
 
     def read(self, project, actor, workspace):
         with self.database.transaction() as connection:
@@ -278,17 +251,17 @@ class Workspaces(SourceMerges, PreparedInputs):
         return self._save_files(project,actor,workspace,version,request_key,payload,prepare,'Эскиз с доски')
 
     def read_sketch(self, project, actor, workspace):
-        from aps_app.workspaces.editing.sketch import read_files
+        from aps_app.workspaces.editing.sketch import read_files, sketch_context
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
             repository = self.repository(project,workspace)
             commit = row['head_commit']
             files = {path.removeprefix('sketch/'):repository.content(commit,path)
                      for path in repository.files(commit) if path.startswith('sketch/')}
-            if 'board.json' not in files:
+            if 'board.py' not in files:
                 raise PlannerError('DRAFT_NOT_FOUND','В рабочей области нет эскиза доски')
             try:
-                revision = json.loads(files['board.json'])['revision']
+                revision = sketch_context(files)['revision']
                 snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
                 return {**read_files(files, physical_sources.draft_inputs(snapshot)), 'version': row['version']}
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
@@ -444,8 +417,9 @@ class Workspaces(SourceMerges, PreparedInputs):
                     'code': error.code, 'request_id': record['id'], 'current_version': row['version']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
                 head_commit=commit, version=version + 1, updated_at=time.time()))
+            projection = self._program_files(repository, commit, repository.files(commit)) if 'main.py' in changes else {}
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1,
-                'code_commit': commit, 'request_id': record['id'], **({'synchronized_files': additional} if additional else {})})
+                **projection, 'code_commit': commit, 'request_id': record['id'], **({'synchronized_files': additional} if additional else {})})
 
         return self._edit_request(project, actor, workspace, request_key, payload, save_files)
 
@@ -466,17 +440,29 @@ class Workspaces(SourceMerges, PreparedInputs):
     def projection(self, row, *, graph_name=None, edits=None):
         repository = self.repository(row['project_id'], row['id'])
         head = row['head_commit']
+        from functools import cache
+        from aps_app.projects.code.embedded import read_manifest
         edits = edits or {}
+        paths = repository.files(head)
+
+        @cache
         def content(path):
             return edits[path] if path in edits else repository.content(head, path)
-        if 'aps-project.json' in repository.files(head):
-            from aps_app.projects.code.project_source import declared_paths, manifest, parse as parse_project
-            description = manifest(content('aps-project.json'))
+
+        description = read_manifest(paths, content)
+        if description is not None:
+            from aps_app.projects.code.project_source import declared_paths, parse as parse_project
             files = {path: content(path) for path in declared_paths(description)}
-            from aps_app.projects.code.embedded import check
-            check(description, files)
             return parse_project(description, files, graph_name=graph_name)
+        if 'workflow.py' not in paths:
+            raise PlannerError('PROJECT_SOURCE_INVALID', 'Проверьте функцию run_experiment в main.py')
         return parse(content('workflow.py'))
+
+    @staticmethod
+    def _source_files(source):
+        if not hasattr(source, 'manifest'):
+            return ['workflow.py']
+        return list(source.files)
 
     def code_context(self, project, row, source):
         context = {'workspace_id': row['id'], 'code_commit': row['head_commit']}
@@ -484,22 +470,17 @@ class Workspaces(SourceMerges, PreparedInputs):
             reference = self.projects.store.put_artifact(project, json_bytes(source.document()), role='workspace-project-source')
             return {**context, 'path': source.path, 'source_hash': source.bundle_hash,
                     'text_hash': source_hash(source.text), 'source_ref': reference.to_dict(),
-                    'format_id': 'aps-project-source-2.0', 'source_files': ['aps-project.json', *source.files]}
+                    'format_id': 'aps-project-source-2.0', 'source_files': self._source_files(source)}
         text = source if isinstance(source, str) else source.text
         reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
         return {**context, 'path': 'workflow.py', 'source_hash': source_hash(text), 'source_ref': reference.to_dict()}
 
     @staticmethod
     def _physical_updates(parsed, snapshot, description):
-        # Only a blank branch can inherit the installed inputs. Never replace a user's model.
         if all(item.name == 'metadata' for item in snapshot.get_items()):
-            from aps_app.projects.inputs.scenarios import initial_inputs
-            seed = initial_inputs(description)
-            if seed is not None:
-                project, files = seed
-                parsed, changes = physical_sources.updates(parsed, project)
-                originals = {item.name: item.to_dict() for item in project.get_items() if item.name != 'metadata'}
-                return parsed, originals | changes, files
+            from aps_app.projects.inputs.scenarios import installed_files
+            objects, choices = physical_sources.source_inputs(parsed)
+            return parsed, objects, installed_files(choices)
         parsed, changes = physical_sources.updates(parsed, snapshot)
         return parsed, changes, {}
 
@@ -527,7 +508,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),
                 'projection_hash': parsed.bundle_hash if hasattr(parsed, 'bundle_hash') else source_hash(parsed.text),
                 'source_path': parsed.path if hasattr(parsed, 'path') else 'workflow.py',
-                'source_files': ['aps-project.json', *parsed.files] if hasattr(parsed, 'files') else ['workflow.py'],
+                'source_files': self._source_files(parsed),
                 'bindings': effective_bindings, 'scope': 'selected_function_region' if hasattr(parsed, 'bundle_hash') else 'literal_pipeline',
                 'entity': parsed.entity, 'source_map': parsed.source_map, 'opaque_ranges': parsed.opaque_ranges,
                 'base_revision': base_revision, 'code_commit': row['head_commit']}
@@ -540,12 +521,13 @@ class Workspaces(SourceMerges, PreparedInputs):
             # Keep invalid v1 text in the durable request as before. V2 source
             # files are already immutable in this user's Git commit.
             repository = self.repository(project, workspace)
-            if 'aps-project.json' not in repository.files(row['head_commit']):
+            paths = repository.files(row['head_commit'])
+            if 'workflow.py' in paths and not self._program_files(repository, row['head_commit'], paths)['project_manifest']:
                 text = repository.content(row['head_commit'], 'workflow.py')
                 return {'text': text, 'context': self.code_context(project, row, text)}
             try:
                 from aps_app.projects.code.embedded import replace
-                from aps_app.projects.code.project_source import MANIFEST, parse as parse_project, symbol
+                from aps_app.projects.code.project_source import parse as parse_project, symbol
                 parsed = self.projection(row)
                 original_manifest = parsed.manifest
                 if graph_name and graph_name != parsed.entity['name']:
@@ -563,7 +545,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 canonical = replace(parsed.files[entry], parsed.manifest)
                 if canonical != original[entry] or parsed.files != original or parsed.manifest != original_manifest:
                     edits = {path:text for path,text in parsed.files.items() if original.get(path)!=text}
-                    edits.update({entry: canonical, MANIFEST: wire(parsed.manifest)})
+                    edits[entry] = canonical
                     commit = repository.prepare_files(edits, base=row['head_commit'], actor=actor,
                                                       request_id=request_key, message='Изменение вычислений')
                     parsed = parse_project(parsed.manifest, {**parsed.files, entry: canonical})
@@ -756,10 +738,12 @@ class Workspaces(SourceMerges, PreparedInputs):
             repository = self.repository(project, workspace)
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-                for path in repository.files(row['head_commit']):
+                paths = repository.files(row['head_commit'])
+                for path in paths:
+                    # Private editor selections remain in Git. Keep every user-owned file, including data.
+                    if path == '.aps-editor/inputs.json':
+                        continue
                     archive.writestr(path, repository.content(row['head_commit'], path))
-                archive.writestr('.aps/workspace.json', wire({key: row[key] for key in
-                    ('id', 'project_id', 'branch_id', 'base_revision', 'head_commit', 'version', 'graph_name')}))
             return buffer.getvalue()
 
 

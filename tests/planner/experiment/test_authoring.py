@@ -44,7 +44,7 @@ def test_world_reads_the_mount_and_accepts_astropy_exposure():
         rendered = render_world(product, models, explicit_models=True)
         code = rendered['source_text']
         assert f"world.place(instrument={feed!r})" in code
-        assert read_world_source(code, product, models, physical_inputs=rendered['physical_inputs'])['world'] == product
+        assert read_world_source(code, product, models)['world'] == product
 
         draft = World.draft('layout', inputs={'items': models})
         draft.place(station=station)

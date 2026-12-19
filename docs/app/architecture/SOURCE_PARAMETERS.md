@@ -8,21 +8,27 @@
 
 Панель «Параметры генератора» доступна, когда автор связал поля с Python-литералами. После правки выполните задание подготовки и примите его результат. Вычисляемые выражения меняйте в IDE.
 
-В [мире S02](../../../tutorials/scenarios/S02/world.py) задайте SEFD прямо в `world.calibration`. [Описание проекта](../../../tutorials/scenarios/S02/aps-project.json) связывает этот мир с [программой](../../../tutorials/scenarios/S02/main.py).
+В [мире S02](../../../tutorials/scenarios/S02/world.py) задайте SEFD прямо в `world.calibration`. В [main.py](../../../tutorials/scenarios/S02/main.py) функция `run_experiment` выбирает этот мир вызовом `project.get_item("radiometer-world")`.
 
 Для своего однофайлового генератора используйте описатели `planner.program_source`. Вызов `radiometer_sefd("receiver_setup")` связывает поле SEFD с параметром `sefd` в Jy. Для названия прибора служит `instrument_title`, для экспозиций по имени — `observation_times`. Передайте их в `parameters` функции `project_program`.
 
-Для собственного поля добавьте запись в `parameters` файла `aps-project.json`. Имя `width` связывает запись с комментарием в функции. Переменную Python можно переименовать.
+Для собственного поля передайте словарь в аргументе `parameters` вызова `project_program`. Имя `width` связывает запись с комментарием в функции. Переменную Python можно переименовать.
 
-```json
-{
-  "width": {
-    "symbol": "main.py:build_world",
-    "title": "Ширина экрана",
-    "unit": "m",
-    "targets": [{"binding": "craft", "path": ["data", "width_m"]}]
-  }
-}
+<!-- example: runnable generator_width -->
+```python
+from planner.program_source import project_program
+
+PROJECT_CODE = project_program(
+    "screen", inputs={"craft": "telescope"}, generator="geometry",
+    parameters={
+        "width": {
+            "symbol": "main.py:build_world",
+            "title": "Ширина экрана",
+            "unit": "m",
+            "targets": [{"binding": "craft", "path": ["data", "width_m"]}],
+        }
+    },
+)
 ```
 
 <!-- example: fixture user_geometry -->

@@ -37,7 +37,8 @@ def verify(directory):
         assert len(content) == ref['size_bytes'] and hashlib.sha256(content).hexdigest() == ref['sha256']
         return content
     bundle = json.loads(read(source['data']['code_ref']))
-    description = json.loads(read(bundle['files']['aps-project.json']))
+    from aps_app.projects.code.embedded import declaration
+    description = declaration(read(bundle['files']['main.py']).decode())[3]
     generator = description['generators']['instruments']
     assert json.loads(read(bundle['files']['tuning.json'])) == {'settle_s': expected_settle}
     assert generator['data_files'] == ['tuning.json']

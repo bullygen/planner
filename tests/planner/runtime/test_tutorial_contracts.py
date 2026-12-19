@@ -125,8 +125,9 @@ def test_published_tutorials_cover_nine_projects_and_ten_workflows():
 
 def test_project_is_one_lesson_but_all_its_files_are_checked(tmp_path):
     for i in range(1, 10):
-        for name in ('main.py', 'world.py', 'world_inputs.json', 'aps-project.json'):
-            example(tmp_path, f'scenarios/S{i:02}/{name}', '{}' if name.endswith('.json') else 'pass')
+        example(tmp_path, f'scenarios/S{i:02}/world.py')
+        example(tmp_path, f'scenarios/S{i:02}/main.py',
+                "def make_project(): return load_world_project(__file__, 'world.py')")
     extra = example(tmp_path, 'scenarios/S08/reference_world.py')
     assert rules.tutorial_issues(tmp_path) == []
     extra.write_text('import aps_app\n')
@@ -134,29 +135,31 @@ def test_project_is_one_lesson_but_all_its_files_are_checked(tmp_path):
     extra.write_text('from pathlib import Path\nPath("../S07/main.py").read_text()')
     assert any('reference_world.py' in message for message in rules.tutorial_issues(tmp_path))
     extra.write_text('pass')
-    extra.with_name('world_inputs.json').unlink()
-    assert any('world_inputs.json' in message for message in rules.tutorial_issues(tmp_path))
+    extra.with_name('world.py').unlink()
+    assert any('world.py' in message for message in rules.tutorial_issues(tmp_path))
 
 
 def test_published_project_references_must_stay_inside_download(tmp_path):
-    import json
     from scripts.checks.tutorials import project_files
 
     directory = tmp_path / 'S08'
     directory.mkdir()
-    for name in ('main.py', 'world.py', 'world_inputs.json'):
-        (directory / name).write_text('{}')
-    info = directory / 'aps-project.json'
-    info.write_text(json.dumps({'generators': {'screen': {'files': ['compare.py']}},
-                                'physical_worlds': {'reference': 'reference_world'}}))
+    (directory / 'world.py').write_text('pass')
+    info = directory / 'main.py'
+    info.write_text("def make_project(): return load_world_project(__file__, 'world.py', 'reference_world.py')\n"
+                    "compare = run_path(str(Path(__file__).with_name('compare.py')))['compare']")
     with pytest.raises(ValueError, match='compare.py') as error:
         project_files(directory)
-    assert 'reference_world_inputs.json' in str(error.value)
-    for name in ('compare.py', 'reference_world.py', 'reference_world_inputs.json'):
-        (directory / name).write_text('{}')
-    assert len(project_files(directory)) == 7
-    info.write_text(json.dumps({'dependencies': ['../S07/main.py']}))
+    assert 'reference_world.py' in str(error.value)
+    for name in ('compare.py', 'reference_world.py'):
+        (directory / name).write_text('pass')
+    assert len(project_files(directory)) == 4
+    info.write_text("run_path(str(Path(__file__).with_name('../S07/main.py')))")
     with pytest.raises(ValueError, match='S07/main.py'):
+        project_files(directory)
+    info.write_text("def make_project(): return load_world_project(__file__, 'world.py')")
+    (directory / 'world_inputs.json').write_text('{}')
+    with pytest.raises(ValueError, match='world_inputs.json'):
         project_files(directory)
 
 

@@ -81,12 +81,30 @@ try {
     await page.keyboard.insertText(code);
   };
   if(!resume){
+    expect(ws.project_manifest).toBe('main.py');
+    expect(ws.project_files.slice().sort()).toEqual(Object.keys(ws.files).sort());
+    expect(ws.project_files.every(name=>name.endsWith('.py'))).toBe(true);
     const initial = await read('world.py');
+    expect(initial).toContain('def world_inputs()');
     expect(initial).toContain('1000.0 * u.Jy');
     const settings = compute ? initial.replace("'iterations': 30, 'repair_steps': 20","'iterations': 1, 'repair_steps': 1") : initial;
     const changed = settings.replace('1000.0 * u.Jy','1.8 * u.kJy') + '\n# Комментарий физика\n';
     await edit('world.py',changed);
+    if (!compute) {
+      // Switch immediately, before the editor's debounce timer. No save or apply.
+      await button('Конструктор').click();
+      await expect(button('Предпросмотр из IDE')).toHaveAttribute('aria-pressed','true',{timeout:12000});
+      await button('Мир и модели').click();
+      await button('Python мира').click();
+      await expect(page.getByLabel('Код мира на Python').filter({visible:true})).toHaveValue(/1\.8 \* u\.kJy/);
+      expect((await readJson(page,base)).head_commit).toBe(ws.head_commit);
+      expect((await readJson(page,scope+'/branches/'+project.branch_id)).revision).toBe(project.revision);
+      await button('IDE').click();
+      await expect(editor).toHaveAttribute('aria-label','world.py');
+    }
     const old = await read('main.py');
+    expect(old).toContain('def run_experiment(');
+    expect(old).not.toMatch(/PROJECT_CODE|# aps:/);
     await edit('main.py',old+'\n# Первая правка\n');
     await button('Сохранить файлы').click();
     await expect.poll(()=>read('world.py')).toContain('# Комментарий физика');
@@ -97,6 +115,7 @@ try {
     await button('Применить вычисления').click();
     const result = await (await applying).json();
     expect(result.status).toBe('accepted');
+    expect(Object.keys((await readJson(page,base)).files).sort()).toEqual(Object.keys(ws.files).sort());
     const branch = await readJson(page,scope+'/branches/'+project.branch_id);
     expect(branch.revision).toBe(result.revision);
     const {bindings} = await readJson(page,scope+'/branches/'+project.branch_id+'/workflow-bindings',

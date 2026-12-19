@@ -69,13 +69,12 @@
 # последующем вызове планирования или моделирования, а не этой фабрикой.
 
 from copy import deepcopy
-from pathlib import Path
 from astropy import units as u
 from planner import World
 
 
 def make_world():
-    world = World.draft('screen-trial', inputs=Path(__file__).with_name("world_inputs.json"))
+    world = World.draft('screen-trial', inputs=world_inputs(), source=__file__)
     world.settings(
         system_id='Телескоп с двухсекционным экраном',
         epoch_utc='2014-08-23T08:29:43.000Z',
@@ -131,6 +130,81 @@ def make_world():
         },
     )
     return world
+
+
+def world_inputs():
+    return {
+        'calibrations': {
+            'tutorial-radiometer': {
+                'registry': {
+                    'configuration_id': 'tutorial-radiometer',
+                    'registry_id': 'tutorial-radiometer',
+                    'revision': 1,
+                    'schema_version': 'parameter-registry-1.0',
+                },
+                'defaults': {
+                    'confirmation_ref': None,
+                    'coverage': ['tutorial-radiometer'],
+                    'retrieval_date': '2026-11-22',
+                    'source_kind': 'synthetic',
+                    'source_url_or_ref': 'declared-radiometer-example',
+                },
+                'parameters': {
+                    'sefd': {'label': 'sefd', 'quantity': 'flux_density', 'unit': 'Jy'},
+                    'bandwidth': {'label': 'bandwidth', 'quantity': 'frequency', 'unit': 'Hz'},
+                    'polarizations': {'label': 'polarizations', 'quantity': 'count', 'unit': '1'},
+                    'efficiency': {'label': 'efficiency', 'quantity': 'dimensionless', 'unit': '1'},
+                    'flux': {'label': 'flux', 'quantity': 'flux_density', 'unit': 'Jy'},
+                    'reference_flux': {'label': 'reference_flux', 'quantity': 'flux_density', 'unit': 'Jy'},
+                    'amplitude': {'label': 'amplitude', 'quantity': 'flux_density', 'unit': 'Jy'},
+                    'center': {'label': 'center', 'quantity': 'frequency', 'unit': 'Hz'},
+                    'sigma': {'label': 'sigma', 'quantity': 'frequency', 'unit': 'Hz'},
+                    'source_slope': {'label': 'source_slope', 'quantity': 'flux_density', 'unit': 'Jy'},
+                    'reference_slope': {'label': 'reference_slope', 'quantity': 'flux_density', 'unit': 'Jy'},
+                },
+            },
+        },
+        'precedence': {
+            'point-2': {
+                'point-0': {'kind': 'hard', 'name': 'reference-before-point-0'},
+                'point-1': {'kind': 'hard', 'name': 'reference-before-point-1'},
+            },
+        },
+        'model_headers': {
+            'telescope-trial': {
+                'model': {
+                    'provenance': {
+                        'instrument_inputs': 'receiver-frame line and linear continua, synthetic thermal noise',
+                        'production_configuration': False,
+                        'purpose': 'sunshade_geometry',
+                        'screen': {
+                            'base_source_sha256': '8354c6dcb3a59adb8f09fa130b969606a6e050e7abf377691c9c08b9adc96f14',
+                            'generator': 'trial_geometry',
+                            'source_sha256': '90b284e10b33845fdf46c669f5ffc43dd0609957c401c74b29b5167565881d38',
+                        },
+                    },
+                },
+                'scenario': {
+                    'name': 'spacecraft-demo',
+                    'goal_reference_fields': {
+                        'batch_anchor_goal_id': 'one',
+                        'calibrates_goal_id': 'one',
+                        'calibrates_goal_ids': 'many',
+                        'calibration_goal_id': 'one',
+                        'dump_goal_id': 'one',
+                        'hold_for': 'one',
+                        'service_goal_id': 'one',
+                        'services_goal_id': 'one',
+                        'stabilization_goal_id': 'one',
+                        'transition_to': 'one',
+                    },
+                },
+                'profile': {'name': 'spacecraft'},
+                'collection': {'name': 'spacecraft-demo-goals'},
+                'configuration': {'radiometer': 'single-dish-radiometry-1.0'},
+            },
+        },
+    }
 
 
 if __name__ == "__main__":

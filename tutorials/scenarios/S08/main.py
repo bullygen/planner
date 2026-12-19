@@ -17,6 +17,7 @@ from planner.domain import Goals
 from planner.errors import PlannerError
 from planner.presets.radiometer import add_wheel_unloads
 from planner.presets.spacecraft import soap_configuration
+from planner.program_source import experiment
 from planner.world_source import load_world_project, run_world_program
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
@@ -118,40 +119,26 @@ def make_variant(*, right_y_m=None, compact=False, wheel_dumps=False):
     return project
 
 
+@experiment('sunshade-study', dependencies=['telescope.py'])
 def run_experiment(planner, project):
     """Два физических исполнения и штатный поиск L1 на том же семействе экранов."""
     world = project.get_item("screen-trial")
     reference = project.get_item("screen-reference")
-    # aps:region screen v2
-    # aps:node program
     program = planner.prepare(world)
-    # aps:node schedule
     schedule = planner.schedule(program)
-    # aps:node check
-    checked = planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node measure
-    measurements = planner.synthesize(execution, seed=42)
-    # aps:node estimate
-    estimate = planner.infer(measurements)
-    # aps:node program_reference
-    ref_program = planner.prepare(reference)
-    # aps:node schedule_reference
-    ref_schedule = planner.schedule(ref_program)
-    # aps:node check_reference
-    ref_plan = planner.check(ref_schedule)
-    # aps:node execute_reference
-    ref_execution = planner.simulate(ref_plan, seed=42)
-    # aps:node measure_reference
-    ref_measurements = planner.synthesize(ref_execution, seed=42)
-    # aps:node estimate_reference
-    ref_estimate = planner.infer(ref_measurements)
-    # aps:node search
+    check = planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    measure = planner.synthesize(execute, seed=42)
+    estimate = planner.infer(measure)
+    program_reference = planner.prepare(reference)
+    schedule_reference = planner.schedule(program_reference)
+    check_reference = planner.check(schedule_reference)
+    execute_reference = planner.simulate(check_reference, seed=42)
+    measure_reference = planner.synthesize(execute_reference, seed=42)
+    estimate_reference = planner.infer(measure_reference)
     search = planner.run_task(world, task="optimize_experiment_system",
                               parameters={'population': 4, 'generations': 1})
-    # aps:end screen
-    return checked,execution,measurements,estimate,ref_plan,ref_execution,ref_measurements,ref_estimate,search
+    return check,execute,measure,estimate,check_reference,execute_reference,measure_reference,estimate_reference,search
 
 L1_SEARCH = {'variables': {'size': 'search/parameters/population'},
  'metrics': {'peak': 'search/results/front/0/objectives/wheel_peak',
@@ -261,4 +248,4 @@ def main():
 
 
 if __name__ == "__main__":
-    run_world_program(main, make_project, __file__)
+    run_world_program(main, make_project, run_experiment, generator='screen')

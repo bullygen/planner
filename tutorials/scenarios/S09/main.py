@@ -10,6 +10,7 @@ from pathlib import Path
 from runpy import run_path
 
 from planner import MissionPlanner
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
@@ -25,24 +26,17 @@ def make_project(*args, **options):
     return load_world_project(__file__, 'world.py')
 
 
+@experiment('space-space-flux')
 def run_experiment(planner, project):
     """Назначить общие времена, исполнить оба борта, совместно коррелировать и оценить поток."""
     world = project.get_item("space-space-array")
-    # aps:region correlate v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node schedule
-    schedule = planner.schedule(intent)
-    # aps:node check
-    checked = planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node measure
-    visibilities = planner.synthesize(execution, seed=42)
-    # aps:node estimate
-    flux = planner.infer(visibilities)
-    # aps:end correlate
-    return checked, execution, visibilities, flux
+    program = planner.prepare(world)
+    schedule = planner.schedule(program)
+    check = planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    measure = planner.synthesize(execute, seed=42)
+    estimate = planner.infer(measure)
+    return check, execute, measure, estimate
 
 
 def search_bandwidth(planner,project):

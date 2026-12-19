@@ -17,7 +17,7 @@ LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 
 def project_digest(files):
-    """Pin paths as well as contents, including the editable world and project declaration."""
+    """Pin paths as well as contents, including the editable world and experiment."""
     hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()}
     return hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
@@ -25,11 +25,11 @@ def project_digest(files):
 def project_paths(directory):
     if directory.is_symlink():
         raise RuntimeError('Reference project cannot be a symlink: ' + str(directory))
-    paths = sorted(path for path in directory.iterdir() if path.suffix in {'.py', '.json'})
-    if not {'main.py', 'world.py', 'aps-project.json'} <= {path.name for path in paths}:
+    paths = sorted(path for path in directory.iterdir() if path.name != '__pycache__')
+    if not {'main.py', 'world.py'} <= {path.name for path in paths}:
         raise RuntimeError('Incomplete tutorial project: ' + str(directory))
-    if any(path.is_symlink() or not path.is_file() for path in paths):
-        raise RuntimeError('Expected regular project files: ' + str(directory))
+    if any(path.is_symlink() or not path.is_file() or path.suffix != '.py' for path in paths):
+        raise RuntimeError('Expected regular Python project files: ' + str(directory))
     return paths
 
 
@@ -102,8 +102,6 @@ def build():
             title = next((line.lstrip('# ').strip() for line in content.splitlines() if line.startswith('# ')), path.stem)
             description, imports = '', []
         kind = 'provider_source' if provider else 'tutorial' if tutorial else 'markdown'
-        if parent in projects and path.suffix == '.json':
-            kind, title = 'tutorial_data', path.name
         records.append({'id': identifier, 'title': title, 'kind': kind,
             'book': 'tutorials' if identifier.startswith('tutorials/') else 'planner' if provider or identifier.startswith('docs/planner/') else 'app',
             'sha256': checksum, 'size_bytes': len(raw), 'description': description, 'imports': imports,

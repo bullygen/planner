@@ -7,7 +7,7 @@ import * as graph from '../../../src/app/web/src/workflow/graph.ts';
 import {inputContract} from '../../../src/app/web/src/forms/input-contracts.ts';
 
 function snapshot(code:string){
-  const items=JSON.parse(gunzipSync(readFileSync(new URL('../../../src/app/backend/projects/scenario_inputs/'+code+'.json.gz',import.meta.url))).toString()).project.items;
+  const items=JSON.parse(gunzipSync(readFileSync(new URL('../../../tests/app/fixtures/benchmarks/'+code+'.json.gz',import.meta.url))).toString()).project.items;
   const world=Object.values(items).find((row:any)=>row.format_id==='experiment-system-1.0') as physical.World;
   return {items,world};
 }

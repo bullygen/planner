@@ -10,6 +10,7 @@ from pathlib import Path
 from runpy import run_path
 
 from planner import MissionPlanner
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 from planner.errors import error_code
 from planner.presets.tracking import delivery_order, make_experiment
@@ -25,22 +26,16 @@ def make_project(**options):
     return load_world_project(__file__, 'world.py')
 
 
+@experiment('shared-receiver-program')
 def run_experiment(planner, project):
     """Общий GDS размещает контакты. Два SOAP и привод станции исполняют один план."""
     world = project.get_item("two-spacecraft")
-    # aps:region delivery v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node schedule
-    schedule = planner.schedule(intent)
-    # aps:node check
-    checked = planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node delivery
-    final_state = planner.inspect(execution, get="final_state")
-    # aps:end delivery
-    return checked, execution, final_state["transfers"]
+    program = planner.prepare(world)
+    schedule = planner.schedule(program)
+    check = planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    delivery = planner.inspect(execute, get="final_state")
+    return check, execute, delivery["transfers"]
 
 
 def main():

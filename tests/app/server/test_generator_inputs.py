@@ -30,7 +30,7 @@ def test_text_data_is_preserved_as_data_and_only_invalidates_its_declared_genera
     assert signature(description, changed, 'right') == signature(description, files, 'right')
 
 
-@pytest.mark.parametrize('files', ['x.csv', ['../x.csv'], ['x.py'], ['aps-project.json'], ['x.csv', 'x.csv'], [None]])
+@pytest.mark.parametrize('files', ['x.csv', ['../x.csv'], ['x.py'], ['/catalogue.json'], ['x.csv', 'x.csv'], [None]])
 def test_data_paths_do_not_hide_code_or_escape_the_workspace(files):
     description, _ = source(); description['generators']['left']['data_files'] = files
     with pytest.raises(PlannerError): manifest(description)
@@ -45,10 +45,9 @@ def test_execution_uses_the_existing_script_input_contract(change):
 
 
 def test_script_parameters_must_match_the_declaration_before_dispatch(tmp_path):
-    import json
     store = ProjectStore(tmp_path); project = store.create('test')
     description, files = source(); description['generators']['left']['execution'] = execution()
-    files['aps-project.json'] = json.dumps(description)
+    files['main.py'] = f'PROJECT_CODE = {description!r}\n' + files['main.py']
     entity = declaration(store, project.name, name='prepare', files=files, entrypoint='left.py',
         inputs={}, outputs={'answer': {'path': 'answer.json', 'media_type': 'application/json', 'max_bytes': 1024, 'json_schema': True}},
         seed=7, disk_bytes=1024**2, log_bytes=1024, argv=execution()['argv'], environment=execution()['environment'])

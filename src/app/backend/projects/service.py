@@ -184,7 +184,6 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         project = self.store.create(project_id, title)
         if source is not None:
             populate(self.store, project, snapshot, source, inputs)
-            source = physical_sources.canonical_program(source,lambda name:project.get_item(name).to_dict())
             project.get_item('metadata').provenance.update(scenario=scenario,
                 scenario_world=source['bindings']['world'], scenario_graph=source['entity']['name'])
             self.store.save(project_id, project)
@@ -608,12 +607,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             changed = bindings != before
             if isinstance(bindings, dict) and bindings.keys() == before.keys() and (changed or not preview):
                 from aps_app.projects.code.preparation.input_versions import export
-                document = physical_sources.attach(source, read_input) if changed else source
-                manifest = document['manifest']
+                manifest = source['manifest']
                 worlds = manifest.get('physical_worlds', {})
                 versioned = {key: old if key in worlds else bindings[key] for key, old in before.items()}
-                files = export(manifest, document['files'], before, versioned, read_input)
-                if document is not source or files is not source['files']:
+                files = export(manifest, source['files'], before, versioned, read_input)
+                if files is not source['files']:
                     program = project_source.parse(manifest, files)
                 if changed and worlds:
                     if digest(entity) != digest(program.entity):

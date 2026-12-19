@@ -1,4 +1,4 @@
-"""Read and update PROJECT_CODE without loading a workspace or executing user code."""
+"""Read executable planner calls and generator options without importing user Python."""
 
 import libcst as cst
 
@@ -47,7 +47,7 @@ def _parameter_fields(node):
 
 
 def declaration(text):
-    if not isinstance(text, str) or 'PROJECT_CODE' not in text:
+    if not isinstance(text, str) or ('PROJECT_CODE' not in text and 'run_experiment' not in text):
         return None
     mod = module(text)
     found = []
@@ -85,9 +85,54 @@ def declaration(text):
                 value = literal(stmt.value)
                 if isinstance(value, dict) and value.get('format_id') == FORMAT:
                     found.append((mod, line, stmt, manifest(value)))
+    if not assignments:
+        from planner.program_source import experiment_program
+        description = experiment_program(text)
+        if description is not None:
+            fn, = [node for node in mod.body if isinstance(node, cst.FunctionDef) and node.name.value == 'run_experiment']
+            return mod, fn, None, manifest(description)
     if found and assignments != 1:
         raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Нужна одна декларация PROJECT_CODE')
     return found[0] if found else None
+
+
+def read_manifest(paths, content):
+    """Read the project declaration in main.py without importing it."""
+    if 'main.py' in paths and (found := declaration(content('main.py'))):
+        return found[3]
+    return None
+
+
+def _rename_experiment(mod, fn, description):
+    """Edit only the experiment identity and nondefault planner settings."""
+    program = description['sections']['program']
+    options = {key: program[key] for key in ('profile', 'graph_metadata') if key in program}
+    name = program['graph_name']
+    if fn.decorators:
+        decorator, = fn.decorators
+        call = decorator.decorator
+        args = []
+        if not any(arg.keyword is None or arg.keyword.value == 'name' for arg in call.args):
+            args.append(cst.Arg(expression(name)))
+        for arg in call.args:
+            key = arg.keyword.value if arg.keyword else 'name'
+            if key == 'name':
+                arg = arg.with_changes(value=patch_literal(arg.value, name))
+            if key in options:
+                arg = arg.with_changes(value=patch_literal(arg.value, options.pop(key)))
+            args.append(arg)
+        args.extend(cst.Arg(expression(value), keyword=cst.Name(key)) for key, value in options.items())
+        return mod.deep_replace(call, call.with_changes(args=args)).code
+    args = [cst.Arg(expression(name)), *(cst.Arg(expression(v), keyword=cst.Name(k)) for k, v in options.items())]
+    decorator = cst.Decorator(cst.Call(cst.Name('experiment'), args))
+    imported = cst.parse_statement('from planner.program_source import experiment\n')
+    body = []
+    for node in mod.body:
+        if node is fn:
+            body.extend([imported, fn.with_changes(decorators=[decorator])])
+        else:
+            body.append(node)
+    return mod.with_changes(body=body).code
 
 
 def replace(text, description):
@@ -95,6 +140,8 @@ def replace(text, description):
     if not found or found[3] == description:
         return text
     mod, line, assignment, _ = found
+    if assignment is None:
+        return _rename_experiment(mod, line, description)
     if isinstance(assignment.value, cst.Call):
         from copy import deepcopy
         program = description['sections']['program']
@@ -114,7 +161,7 @@ def replace(text, description):
             elif arg.keyword.value == 'observations' and goals:
                 arg = arg.with_changes(value=patch_literal(arg.value, goals['entity']))
             args.append(arg)
-        # Custom sidecars can use other modules or bindings outside this shorthand.
+        # Explicit declarations can use other modules or bindings outside this shorthand.
         value = assignment.value.with_changes(args=args)
         candidate = mod.deep_replace(assignment.value, value).code
         if prior == description and declaration(candidate)[3] == description:
@@ -131,5 +178,5 @@ def replace(text, description):
 def check(description, files):
     entry = symbol(description['entrypoint'])[0]
     found = declaration(files.get(entry))
-    if found and found[3] != description:
-        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'PROJECT_CODE и aps-project.json расходятся')
+    if not found or found[3] != description:
+        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Сверьте функции построения проекта и run_experiment')

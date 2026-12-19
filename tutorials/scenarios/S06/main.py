@@ -15,12 +15,12 @@ from planner.client.project_inputs import add_project_inputs, program_inputs, ru
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.presets.geodesy import c04_orientation
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
 make_intent = variants["make_intent"]
 make_world = variants["make_world"]
-MANIFEST = json.loads(Path(__file__).with_name('aps-project.json').read_text(encoding='utf-8'))
 
 
 def make_project(ephemeris_path=None, eop_path=None, **options):
@@ -75,36 +75,26 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
     return MissionProject.from_dict(data)
 
 
+@experiment('learned-vlbi-schedule')
 def run_experiment(planner,project):
     """Разметить планы двойником, обучить сеть, сравнить её с GDS и исполнить контрольный сеанс."""
     world=project.get_item('network-world')
     families=project.get_item('session-families')
-    # aps:region learning v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node instances
+    program = planner.prepare(world)
     instances=planner.generate_training_instances(families)
-    # aps:node teacher
     teacher=planner.solve_teacher(instances,restarts=2,physical_checks=True)
-    # aps:node alternate
-    alternatives=planner.perturb_plans(teacher,per_plan=1,seed=42,move_slots=2)
-    # aps:node selection
-    selected=planner.select_simulation_batch(alternatives,max_rollouts=24,per_instance=3)
-    # aps:node rollouts
-    simulated=planner.simulate_training(selected,workers=1,diagnostic_every=0)
-    # aps:node labels
-    labels=planner.run_science_generator(simulated,enabled=True,workers=1)
-    # aps:node dataset
+    alternate=planner.perturb_plans(teacher,per_plan=1,seed=42,move_slots=2)
+    selection=planner.select_simulation_batch(alternate,max_rollouts=24,per_instance=3)
+    rollouts=planner.simulate_training(selection,workers=1,diagnostic_every=0)
+    labels=planner.run_science_generator(rollouts,enabled=True,workers=1)
     dataset=planner.build_dataset(labels,max_pairs_per_instance=12)
-    # aps:node train
-    trained = planner.train(dataset, configuration={
+    train = planner.train(dataset, configuration={
         'profile': 'small-cpu',
         'seed': 42,
         'max_training_steps': 48,
         'max_validation_steps': 32,
     })
-    # aps:node compare
-    comparison=planner.benchmark(trained,dataset=dataset,configuration={
+    compare=planner.benchmark(train,dataset=dataset,configuration={
         'role':'l2','confidence':0.95,'minimum_test_families':2,'max_instances':4,
         'split_limits':{'test':2,'ood_test':2},'minimum_structural_feasible_fraction':1.,
         'maximum_failure_increase':0.05,'minimum_cost_reduction':0.05,'minimum_ranking_gain':0.05,
@@ -112,20 +102,14 @@ def run_experiment(planner,project):
         'ranking_preference':{'objective:ut1_uncertainty':1.},
         'inference':{'mode':'neural_proposal_gds_repair','beam_width':1,'top_k':1,
                      'max_steps':16,'max_expansions':32,'max_repairs':1,'ood_range_tolerance':0.}})
-    # aps:node proposal
-    proposal=planner.propose(intent,training_run=trained,configuration={
+    proposal=planner.propose(program,training_run=train,configuration={
         'mode':'neural_proposal_gds_repair','beam_width':1,'top_k':1,'max_steps':16,
         'max_expansions':32,'max_repairs':1,'ood_range_tolerance':0.})
-    # aps:node check
-    checked=planner.check(proposal)
-    # aps:node execute
-    execution=planner.simulate(checked, seed=42)
-    # aps:node measure
-    delays=planner.synthesize(execution,seed=42)
-    # aps:node estimate
-    estimate=planner.infer(delays)
-    # aps:end learning
-    return checked,execution,delays,estimate,dataset,trained,comparison,proposal
+    check=planner.check(proposal)
+    execute=planner.simulate(check, seed=42)
+    measure=planner.synthesize(execute,seed=42)
+    estimate=planner.infer(measure)
+    return check,execute,measure,estimate,dataset,train,compare,proposal
 
 L1_SEARCH = {'variables': {'steps': 'train/configuration/max_training_steps'},
  'metrics': {'sigma_s': 'estimate/metrics/sigma_ut1_s'},
@@ -158,7 +142,7 @@ def main():
         if not store.project_path(name).is_dir() or args.scans is not None or args.eop is not None:
             parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите --ephemeris для новой постановки или --project с уже сохранёнными входами')))
         project=store.open(name)
-        inputs = program_inputs(project, MANIFEST, name='graph-schedule')
+        inputs = program_inputs(project, run_experiment, name='graph-schedule')
     else:
         project=store.open(name) if store.project_path(name).exists() else store.create(name)
         eop=args.eop or ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat'
@@ -186,4 +170,4 @@ def main():
 
 if __name__ == "__main__":
     # В конструкторе этот же вызов готовит переносимые научные входы проекта.
-    run_program(main, make_project, MANIFEST, file_arguments={"eop_path": "eop"})
+    run_program(main, make_project, run_experiment, file_arguments={"eop_path": "eop"})

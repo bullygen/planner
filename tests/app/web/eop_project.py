@@ -76,7 +76,8 @@ def submit(out, ephemeris, eop):
                     'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions', 'region': 'observations',
                         'planner_parameter': 'planner', 'project_parameter': 'project', 'graph_name': 'eop-network',
                         'inputs': {'intent': {'entity': intent.name}}}}}
-                saved = ws.save_files(ws.state()['version'], {'main.py': source, 'aps-project.json': json.dumps(manifest)}, request_key='program')
+                source += '\n\nPROJECT_CODE = ' + repr(manifest) + '\n'
+                saved = ws.save_files(ws.state()['version'], {'main.py': source}, request_key='program')
                 checked = ws.validate(saved['version'], revision)
                 assert checked['scope'] == 'selected_function_region'
                 accepted = ws.apply_workflow(saved['version'], revision, 'eop-network', request_key='accept')

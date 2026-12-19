@@ -7,9 +7,9 @@ import {Tool} from '../actions.tsx';
 import {filename} from './tree.ts';
 import {inspectFiles,importIssue,type Incoming} from './imports.ts';
 
-export function useTransfers({project,base,head,files,changes,canUpload,disabled,add,notify}:{
+export function useTransfers({project,base,head,files,changes,emptyProgram,canUpload,disabled,add,notify}:{
   project:string; base:string; head:string; files:Record<string,unknown>; changes:Record<string,string|null>;
-  canUpload:boolean; disabled:boolean; add:(texts:Record<string,string>)=>void; notify:(message:string)=>void;
+  emptyProgram?:boolean; canUpload:boolean; disabled:boolean; add:(texts:Record<string,string>)=>void; notify:(message:string)=>void;
 }){
   const queries=useQueryClient();
   const chooser=useRef<HTMLInputElement>(null), dialog=useRef<HTMLDialogElement>(null);
@@ -18,6 +18,8 @@ export function useTransfers({project,base,head,files,changes,canUpload,disabled
   const sizes:Record<string,number>={};
   if(rows.length){
     for(const [name,info] of Object.entries(files))sizes[name]=(info as {bytes:number}).bytes;
+    // Only the server's untouched starter file can give way to an imported main.py.
+    if(emptyProgram && rows.some(row=>!row.shared && row.path==='main.py'))delete sizes['main.py'];
     for(const [name,text] of Object.entries(changes)){
       if(text===null)delete sizes[name];else sizes[name]=new TextEncoder().encode(text).length;
     }

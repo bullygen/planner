@@ -49,15 +49,9 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifes
                         url, fixture, 'copy-source'], check=True)
     ws = remote.open_workspace(branch, revision)
     version = ws.state()['version']
-    descriptor = args.source.with_name('aps-project.json')
-    if descriptor.is_file():
-        from aps_app.projects.code.project_manifest import declared_paths
-        files = {path:(args.source.parent/path).read_text() for path in declared_paths(json.loads(descriptor.read_bytes()))}
-        files['aps-project.json'] = descriptor.read_text()
-    else:
-        files = {'main.py': args.source.read_text()}
-        if manifest is not None:
-            files['aps-project.json'] = json.dumps(manifest, ensure_ascii=False)
+    from aps_app.projects.code.project_manifest import declared_paths
+    paths = declared_paths(manifest) if manifest else ['main.py']
+    files = {path:(args.source.parent/path).read_text() for path in paths}
     if args.from_knowledge:
         for path, text in files.items():
             assert ws.read_file(path)['text'] == text, path
@@ -68,8 +62,8 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifes
 
 def submit(args, root, receipt):
     tutorial = runpy.run_path(str(args.source))
-    descriptor = args.source.with_name('aps-project.json')
-    manifest = json.loads(descriptor.read_bytes()) if descriptor.is_file() else tutorial['PROJECT_CODE']
+    from planner.program_source import experiment_program
+    manifest = experiment_program(args.source.read_text())
     code = manifest['sections']['program']
     graph = code['graph_name']
     branch = 'observations'
@@ -121,7 +115,7 @@ def submit(args, root, receipt):
                 assert world_name in {obj.name for obj in objects}
                 for obj in objects:
                     revision = remote.configure(branch,revision,obj.to_dict(),request_key='configuration-'+obj.name)['revision']
-                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision)
+                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest=manifest)
             assert ws.validate(version,revision)['scope']=='selected_function_region'
             applied = ws.apply_workflow(version,revision,graph,request_key='apply')
             accepted = remote.workflow(branch,graph,revision=applied['revision'])

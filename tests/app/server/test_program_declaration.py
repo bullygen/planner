@@ -45,12 +45,13 @@ def test_project_program_does_not_evaluate_expressions():
 def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
     from planner.domain import EngineProfile, PipelineDefinition
     from aps_app.projects.code.physical_sources import board_program
-    from aps_app.projects.code.project_manifest import declared_paths, manifest
     graph = PipelineDefinition(name='board', profile=EngineProfile(name='selected'), steps={
         'program': {'operation':'prepare','obj':'@world','attributes':{},'after':[]},
         'plan': {'operation':'schedule','obj':'@program','attributes':{},'after':['program']}}).to_dict()
     rendered = board_program(graph, {'world':'observatory'})
     assert rendered.entity == graph
+    assert set(rendered.files) == {'main.py'}
+    assert declaration(rendered.text)[3] == rendered.manifest
     assert 'program = planner.prepare(world)' in rendered.text
     assert 'plan = planner.schedule(program)' in rendered.text
     assert parse(rendered.manifest, rendered.files).entity == rendered.entity
@@ -64,16 +65,16 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     from aps_app.projects.code import project_source
     from pathlib import Path
     from aps_app.projects.code.physical_sources import board_program
-    from aps_app.projects.code.project_manifest import declared_paths, manifest
+    from aps_app.projects.code.project_manifest import declared_paths
     from aps_app.projects.inputs.scenarios import SCENARIOS
     from planner.domain import MissionProject
 
     root = Path(__file__).resolve().parents[3]
     for scenario, (_, filename) in SCENARIOS.items():
         folder = (root / 'tutorials/scenarios' / filename).parent
-        description = manifest((folder / 'aps-project.json').read_text())
+        description = declaration((folder / 'main.py').read_text())[3]
         source = parse(description, {name:(folder/name).read_text() for name in declared_paths(description)})
-        with gzip.open(root / 'src/app/backend/projects/scenario_inputs' / (scenario + '.json.gz')) as stream:
+        with gzip.open(root / 'tests/app/fixtures/benchmarks' / (scenario + '.json.gz')) as stream:
             snapshot = json.load(stream)['project']
         with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
             rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
@@ -91,3 +92,89 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         assert isinstance(reopened, MissionProject)
         for name in source.bindings.values():
             assert reopened.get_item(name).to_dict() == snapshot['items'][name], (scenario, name)
+
+
+def test_python_project_uses_its_own_declaration_without_json():
+    from aps_app.projects.code import embedded
+    from aps_app.projects.code.project_manifest import declared_paths
+    text = """from planner.program_source import project_program
+PROJECT_CODE = project_program("survey", inputs={"world": "dish", "reference": "control"},
+    region="study", worlds={"world":"world", "reference":"reference_world"},
+    dependencies=["telescope.py"], analysis="compare.py:compare", generator="screen")
+"""
+    files = {'main.py': text}
+    desc = embedded.read_manifest(files, files.__getitem__)
+    assert set(desc) == {'entrypoint', 'format_id', 'sections', 'dependencies', 'physical_worlds', 'generators'}
+    assert desc['physical_worlds']['reference'] == 'reference_world'
+    assert declared_paths(desc) == ['compare.py', 'main.py', 'reference_world.py', 'telescope.py', 'world.py']
+    assert sorted(desc['generators']['screen']['files']) == declared_paths(desc)
+    assert 'versions' not in desc['sections']['project']
+    assert embedded.read_manifest({'main.py'}, lambda _: "print('no project')") is None
+
+
+def test_unmarked_python_calls_are_the_board_and_the_executable_program():
+    from aps_app.projects.code.embedded import read_manifest, check
+    from aps_app.projects.code.project_source import patch
+    from types import SimpleNamespace
+    text = '''def make_project():
+    return load_world_project(__file__, 'world.py')
+
+
+def run_experiment(planner, project):
+    world = project.get_item("dish")
+    # Keep my notes here.
+    proposal = planner.prepare(world)
+    checked = planner.check(proposal, seed=3)
+    return checked
+
+
+def main():
+    return run_experiment(planner, make_project())
+'''
+    files = {'main.py': text, 'world.py': ''}
+    description = read_manifest(files, files.__getitem__)
+    assert description and description['physical_worlds'] == {'world': 'world'}
+    parsed = parse(description, files)
+    assert list(parsed.entity['steps']) == ['proposal', 'checked']
+    graph = deepcopy(parsed.entity)
+    graph['steps']['checked']['attributes']['seed'] = 7
+    changed = patch(description, files, graph)
+    assert changed.text == text.replace('seed=3', 'seed=7')
+    check(changed.manifest, changed.files)
+    scope = {}
+    exec(changed.text, scope)
+    result = scope['run_experiment'](SimpleNamespace(prepare=lambda x: x, check=lambda x, seed: (x, seed)),
+                                     SimpleNamespace(get_item=lambda x: x))
+    assert result == ('dish', 7)
+    graph['name'] = 'edited'
+    revision = patch(description, files, graph)
+    assert declaration(revision.text)[3] == revision.manifest
+    assert 'PROJECT_CODE' not in revision.text and '# aps:' not in revision.text
+
+
+def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monkeypatch):
+    from runpy import run_path
+    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.code.physical_sources import board_program
+    from pathlib import Path
+    from planner.domain.jobs import artifact_references
+    import sys
+
+    _, snapshot, source = load('S03')
+    program = board_program(source['entity'], source['bindings'], read_input=snapshot['project']['items'].__getitem__)
+    for path, content in program.files.items():
+        (tmp_path / path).write_text(content)
+    code = run_path(str(tmp_path/'main.py'))
+    seen = []
+    def check_files(planner, project):
+        assert planner.artifact_store is not None
+        for ref in artifact_references(project.to_dict()):
+            assert planner.artifact_store.artifact_path(project.name, ref).is_file()
+            seen.append(ref.sha256)
+        assert planner.run_directory.is_dir()
+    monkeypatch.setitem(code['main'].__globals__, 'run_experiment', check_files)
+    path = Path('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t').resolve()
+    monkeypatch.setattr(sys, 'argv', ['main.py', '--ephemeris', str(path), '--data-root', str(tmp_path/'data')])
+    code['main']()
+    assert set(seen) == {ref['sha256'] for ref in snapshot['files'].values()}
+    assert 'graph_metadata=' not in program.text and 'profile=' not in program.text

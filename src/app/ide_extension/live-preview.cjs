@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID, createHash } = require('node:crypto');
-const { projectFiles } = require('./project.cjs');
+const { workspaceFiles } = require('./project.cjs');
 
 function gitBlob(text) {
   const bytes = Buffer.from(text);
@@ -203,7 +203,7 @@ function installPreview(vscode, context, hooks) {
       }
       const current = scope;
       if (!declared) {
-        const names = state.project_manifest ? projectFiles((await workspace.file(state.project_manifest, state.head_commit)).text).files : ['workflow.py'];
+        const { files: names } = workspaceFiles(state);
         if (!hooks.current(state) || disposed) return;
         declared = new Set(names.filter(name => name.endsWith('.py')));
         for (const doc of vscode.workspace.textDocuments) if (doc.isDirty && !overlays.has(pathOf(doc))) changed.add(doc);

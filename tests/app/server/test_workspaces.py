@@ -155,7 +155,7 @@ def test_apply_uses_existing_revision_and_retains_git_identity(workspace):
     assert service.projects.store.read_artifact(project, ArtifactRef.from_dict(source['workspace']['source_ref'])).decode() == text
     archive = zipfile.ZipFile(io.BytesIO(service.export(project, 'owner', ws['id'])))
     assert archive.read('workflow.py').decode() == text
-    assert set(archive.namelist()) == {'workflow.py', '.aps/workspace.json'}
+    assert set(archive.namelist()) == {'workflow.py'}
 
 
 def test_file_to_directory_change_is_order_independent(workspace):

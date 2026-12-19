@@ -1,11 +1,11 @@
 """Graph-origin edits merge with private code, using immutable three-way bases."""
 
 from copy import deepcopy
-import json
 
 import pytest
 
 from aps_app.adapters.web.api import check_server_input_paths
+from aps_app.projects.code import embedded
 from planner.errors import PlannerError
 from .test_project_source_workspace import sources, apply
 from .test_workspaces import workspace
@@ -161,9 +161,10 @@ def test_invalid_resolution_remains_a_private_draft_and_never_replaces_accepted_
     service.save(project, 'owner', ws['id'], version=ws['version'], changes={'main.py': local}, request_key='local')
     ws = service.read(project, 'owner', ws['id']); changed = graph_edit(service, project, ws['base_revision'])
     draft = preview(service, project, ws, changed)
-    result = merge(service, project, ws, draft, {'main.py': 'unfinished('})
+    incomplete = local.replace('label = planner.inspect(', 'label = unfinished((')
+    result = merge(service, project, ws, draft, {'main.py': incomplete})
     assert result['status'] == 'merged' and result['validation_code'] == '1299_SOURCE_SYNTAX'
-    assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == 'unfinished('
+    assert service.read_file(project, 'owner', ws['id'], 'main.py')['text'] == incomplete
     assert service.projects.read(project, 'work', 'owner')['revision'] == changed['revision']
     with pytest.raises(PlannerError, match='WORKSPACE_UNAPPLIED'):
         service.submit(project, 'owner', ws['id'], version=result['version'], bindings={}, budget=None, environment=None, request_key='invalid')
@@ -171,9 +172,9 @@ def test_invalid_resolution_remains_a_private_draft_and_never_replaces_accepted_
 
 def test_changed_local_projection_owner_is_not_silently_merged_into_an_unused_function(workspace):
     service, project, ws, files = prepared(workspace)
-    declaration = json.loads(files['aps-project.json'])
+    declaration = embedded.declaration(files['main.py'])[3]
     declaration['sections']['program']['symbol'] = 'main.py:build_world'
-    service.save(project, 'owner', ws['id'], version=ws['version'], changes={'aps-project.json': json.dumps(declaration)}, request_key='scope')
+    service.save(project, 'owner', ws['id'], version=ws['version'], changes={'main.py': embedded.replace(files['main.py'], declaration)}, request_key='scope')
     ws = service.read(project, 'owner', ws['id']); changed = graph_edit(service, project, ws['base_revision'])
     with pytest.raises(PlannerError, match='SOURCE_MERGE_SCOPE'):
         preview(service, project, ws, changed)

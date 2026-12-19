@@ -69,15 +69,14 @@ def test_unsupported_or_ambiguous_code_stays_out_of_the_graph(replace):
 
 def test_manifest_paths_and_required_symbols_cannot_be_inferred_or_escape():
     from aps_app.projects.code.project_manifest import source_paths
-    for key, extension in [('dependencies', '.py'), ('data_files', '.json')]:
-        paths = [f'f{i}{extension}' for i in range(64)]
-        assert set(source_paths({**manifest(), key: paths})) == {'main.py', *paths}
-        for invalid in (paths + ['more'+extension], paths[:1]*2, ['aps-project.json']):
-            with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
-                source_paths({**manifest(), key: invalid})
-        with pytest.raises(PlannerError, match='файл') as error:
-            source_paths({**manifest(), key: paths[:1]*2 + ['mismatch.txt']})
-        assert 'повторяется' not in error.value.message
+    paths = [f'f{i}.py' for i in range(64)]
+    assert set(source_paths({**manifest(), 'dependencies': paths})) == {'main.py', *paths}
+    for invalid in (paths + ['more.py'], paths[:1]*2, ['bad.json']):
+        with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
+            source_paths({**manifest(), 'dependencies': invalid})
+    with pytest.raises(PlannerError, match='файл') as error:
+        source_paths({**manifest(), 'dependencies': paths[:1]*2 + ['mismatch.txt']})
+    assert 'повторяется' not in error.value.message
     for symbol in ('../private.py:main', '.aps/key.py:main', '/etc/passwd:main', 'main.py:absent'):
         value = deepcopy(manifest()); value['entrypoint'] = symbol
         with pytest.raises(PlannerError): parse(value, {'main.py': tutorial()})
@@ -142,10 +141,11 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
 
 
 def _scenario_sources(scenario):
-    from aps_app.projects.code.project_manifest import manifest, declared_paths
+    from aps_app.projects.code.project_manifest import declared_paths
+    from aps_app.projects.code.embedded import declaration
 
     root = Path('tutorials/scenarios') / scenario
-    description = manifest((root / 'aps-project.json').read_text())
+    description = declaration((root / 'main.py').read_text())[3]
     return description, {path:(root / path).read_text() for path in declared_paths(description)}
 
 
@@ -156,7 +156,7 @@ def test_tutorial_source_board_source_roundtrip(scenario):
     description, files = _scenario_sources(scenario)
     source = files['main.py']
     # Меняем открытый аргумент программы и читаем его на доске.
-    files['main.py'] = source.replace('planner.simulate(checked, seed=42)', 'planner.simulate(checked, seed=17)')
+    files['main.py'] = source.replace('planner.simulate(check, seed=42)', 'planner.simulate(check, seed=17)')
     original = parse(description, files)
     assert original.entity['steps']['execute']['attributes']['seed'] == 17
     reverse = deepcopy(original.entity)
@@ -168,7 +168,10 @@ def test_tutorial_source_board_source_roundtrip(scenario):
     restored = parse(changed.manifest, changed.files)
     assert restored.entity == reverse and restored.bindings == bound
     assert list(restored.source_map) == list(original.source_map)
-    assert source.split('def run_experiment(')[0] == restored.text.split('def run_experiment(')[0]
+    # Only the name of the experiment changes before the calculation.
+    before = source.split('def run_experiment(')[0]
+    expected = before.replace(repr(original.entity['name']), repr(reverse['name']), 1)
+    assert expected == restored.text.split('def run_experiment(')[0]
     assert all(restored.files[name] == text for name,text in files.items() if name != 'main.py')
 
 
@@ -206,9 +209,8 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path
 def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(tmp_path):
     import runpy
     from aps_app.projects.code.preparation import parameters
-    from aps_app.projects.code.physical_sources import attach
     from aps_app.projects.code.embedded import declaration
-    path=Path(__file__).resolve().parents[3]/'tests/app/fixtures/legacy/S08.py'
+    path=Path(__file__).resolve().parents[3]/'tests/app/fixtures/generators/S08.py'
     source=path.read_text()
     bindings={'world':'screen-trial','telescope':'telescope-trial','reference':'screen-reference',
               'reference_telescope':'telescope-reference'}
@@ -226,13 +228,7 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     assert changed.get_item('new-telescope').scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
     assert description['sections']['program']['inputs']['world']['entity']=='new-world'
     assert 'Координата центра правой секции' in files['main.py']
-    program = parse(description, files).document()
-    def get(name):
-        return changed.get_item(name).to_dict()
-    assert attach(program, get, prepared={'new-world', 'screen-reference'}) == program
-    assert attach(program, get, prepared={'new-world'}) == program
-    upgraded = attach(program, get, prepared={'unrelated'})
-    assert set(upgraded['manifest']['physical_worlds']) == {'world', 'reference'}
+    assert parse(description, files).bindings['world'] == 'new-world'
     with pytest.raises(ValueError,match='центральную полосу'):
         functions['make_project'](right_y_m=0.,compact=True)
 
@@ -240,22 +236,20 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     import json
     from aps_app.projects.code.embedded import declaration, replace
 
-    # A legacy, embedded declaration must still round-trip independently of key order.
-    current = _scenario_sources('S01')[1]['main.py']
-    source = ("PROJECT_CODE = project_program('svlbi-image', inputs='space-ground-array', "
-              "region='interferometry')\nINPUT_VERSIONS = {}\n" + current)
-    manifest = declaration(source)[3]
-    parsed = parse(manifest, {'main.py': source})
+    manifest, files = _scenario_sources('S01')
+    source = files['main.py']
+    assert declaration(source)[3] == manifest
+    parsed = parse(manifest, files)
     graph = deepcopy(parsed.entity)
     graph['name'] = 'image-board'
     graph['steps']['measure']['attributes']['seed'] = 43
     result = patch(manifest, parsed.files, graph)
     expected = source.replace("'svlbi-image'", "'image-board'", 1).replace(
-        'planner.synthesize(execution, seed=42)', 'planner.synthesize(execution, seed=43)')
+        'planner.synthesize(execute, seed=42)', 'planner.synthesize(execute, seed=43)')
     assert result.text == expected
-    sidecar = json.loads(json.dumps(result.manifest, sort_keys=True))
-    sidecar['sections']['program']['graph_name'] = 'image-editor'
-    assert replace(expected, sidecar) == expected.replace("'image-board'", "'image-editor'", 1)
+    sorted_declaration = json.loads(json.dumps(result.manifest, sort_keys=True))
+    sorted_declaration['sections']['program']['graph_name'] = 'image-editor'
+    assert replace(expected, sorted_declaration) == expected.replace("'image-board'", "'image-editor'", 1)
 
 
 @pytest.mark.parametrize('code', list(SCENARIOS))
@@ -304,3 +298,69 @@ def test_nested_training_edit_keeps_multiline_layout_and_inline_comment():
     changed['steps']['train']['attributes']['configuration']['max_training_steps'] = 31
     repaired = patch(parsed.manifest, parsed.files, changed)
     assert repaired.text == text.replace("'max_training_steps': 48,", "'max_training_steps': 31,")
+
+
+def test_only_main_declares_a_project():
+    from aps_app.projects.code.embedded import read_manifest
+    from aps_app.projects.code.project_manifest import manifest as validate
+    import json
+
+    files = {'aps-project.json': json.dumps(manifest())}
+    assert read_manifest(files, files.__getitem__) is None
+    files['main.py'] = "PROJECT_CODE = project_program('graph', inputs='sky')\n"
+    assert read_manifest(files, files.__getitem__)['sections']['program']['graph_name'] == 'graph'
+    with pytest.raises(PlannerError):
+        validate(files['aps-project.json'])
+    with pytest.raises(PlannerError):
+        validate({**manifest(), 'data_files': ['world_inputs.json']})
+
+
+@pytest.mark.parametrize('code', list(SCENARIOS))
+def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path):
+    """Trace real Python execution, including the references inside the two training pipelines."""
+    import runpy
+    from types import SimpleNamespace
+    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.code.physical_sources import board_program
+    from aps_app.projects.code.embedded import read_manifest
+
+    _, snapshot, source = load(code)
+
+    class Value(str):
+        def __getitem__(self, key):
+            return self if key == 'transfers' else super().__getitem__(key)
+
+    def verify(files, expected):
+        parsed = parse(read_manifest(files, files.__getitem__), files)
+        assert parsed.entity == expected
+        for path, content in files.items():
+            (tmp_path / path).write_text(content)
+        module = runpy.run_path(str(tmp_path / 'main.py'))
+        project = module['make_project']()
+        assert project.to_dict()['items'] == snapshot['project']['items']
+        trace = {}
+        order = iter(parsed.source_map)
+        aliases = {name: alias for alias, name in parsed.bindings.items()}
+        def item(name):
+            assert project.get_item(name) is not None
+            return Value('@' + aliases[name])
+
+        class Recorder:
+            def __getattr__(self, operation):
+                def call(obj, **attributes):
+                    key = next(order)
+                    after = [next(reversed(trace))] if trace else []
+                    trace[key] = dict(operation=operation, obj=obj, attributes=attributes, after=after)
+                    return Value('@' + key)
+                return call
+
+        module['run_experiment'](Recorder(), SimpleNamespace(get_item=item))
+        assert trace == expected['steps']
+
+    verify(source['files'], source['entity'])
+    changed = deepcopy(source['entity'])
+    changed['steps']['execute']['attributes']['seed'] = 106
+    edited = patch(source['manifest'], source['files'], changed)
+    verify(edited.files, changed)
+    generated = board_program(changed, source['bindings'], read_input=snapshot['project']['items'].__getitem__)
+    verify(generated.files, changed)

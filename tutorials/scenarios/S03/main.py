@@ -11,6 +11,7 @@ from pathlib import Path
 from runpy import run_path
 
 from planner import MissionPlanner
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 
 variants = run_path(str(Path(__file__).with_name("variants.py")))
@@ -25,24 +26,17 @@ def make_project(**options):
     return load_world_project(__file__, 'world.py')
 
 
+@experiment('network-delays')
 def run_experiment(planner, project):
     """Один общий план; каждая базовая задержка формируется на исполненной паре."""
     world = project.get_item('network-world')
-    # aps:region observations v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node schedule
-    schedule = planner.schedule(intent)
-    # aps:node check
-    checked = planner.check(schedule)
-    # aps:node execute
-    execution = planner.simulate(checked, seed=42)
-    # aps:node measure
-    delays = planner.synthesize(execution, seed=42)
-    # aps:node estimate
-    solution = planner.infer(delays)
-    # aps:end observations
-    return checked, execution, delays, solution
+    program = planner.prepare(world)
+    schedule = planner.schedule(program)
+    check = planner.check(schedule)
+    execute = planner.simulate(check, seed=42)
+    measure = planner.synthesize(execute, seed=42)
+    estimate = planner.infer(measure)
+    return check, execute, measure, estimate
 
 
 def local_project(ephemeris, eop):

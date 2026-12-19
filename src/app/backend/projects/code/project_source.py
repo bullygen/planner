@@ -17,7 +17,7 @@ from aps_app.projects.code import population
 from aps_app.projects.code.embedded import module, replace
 from aps_app.projects.code.managed import comments, expression, literal, orphaned_comments, patch_literal, source_hash
 from aps_app.projects.code.project_manifest import (
-    FORMAT as FORMAT, IDENTITY, MANIFEST as MANIFEST, declared_paths, fail, identifier,
+    FORMAT as FORMAT, IDENTITY, declared_paths, fail, identifier,
     manifest, source_paths as source_paths, symbol,
 )
 from aps_app.workspaces.source.git import text_file
@@ -32,22 +32,6 @@ def function(mod, name):
     matches = [node for node in mod.body if isinstance(node, cst.FunctionDef) and node.name.value == name]
     if len(matches) != 1: fail('Нужна одна объявленная функция: ' + name)
     return matches[0]
-
-
-def analysis_script(mod, name):
-    """Expose the tutorial's analysis as a script for saved step results."""
-    fn = function(mod, name)
-    inputs = ''.join(f'        {p.name.value}=read_result({p.name.value!r}),\n'
-                     for p in (*fn.params.params, *fn.params.kwonly_params))
-    return (
-        'import json\nfrom planner.client.script import output_path, read_result\n\n\n'
-        + mod.code_for_node(fn).strip() + '\n\n\n'
-        'if __name__ == "__main__":\n'
-        f'    report = {name}(\n{inputs}    )\n'
-        '    output_path("report").write_text(\n'
-        '        json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2), encoding="utf-8"\n'
-        '    )\n'
-    )
 
 
 def _get_item(node, project_name):
@@ -149,26 +133,25 @@ class ProjectSource:
             'opaque_ranges': self.opaque_ranges, 'scope': 'selected_function_region', 'region': self.region}
 
 
-def parse(value, files, *, graph_name=None):
-    description = manifest(value)
-    paths = declared_paths(description)
-    if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
-    selected = {path: text_file(files[path]) for path in paths}
-    if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')
-    world_paths = {name+'.py' for name in description.get('physical_worlds', {}).values()}
-    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
-    for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
-        path, name = symbol(row['symbol']); function(modules[path], name)
-    program = description['sections']['program']; path, name = symbol(program['symbol'])
-    mod, text = modules[path], selected[path]
-    fn = function(mod, name)
-    if fn.decorators or fn.asynchronous or not isinstance(fn.body, cst.IndentedBlock):
-        fail('Управляемая программа — обычная функция с отступом без decorators/async')
-    parameters = {p.name.value for p in (*fn.params.posonly_params, *fn.params.params, *fn.params.kwonly_params)}
-    planner_name, project_name = program['planner_parameter'], program['project_parameter']
-    if not {planner_name, project_name} <= parameters: fail('Не совпали параметры функции planner/project')
-    positions = MetadataWrapper(mod, unsafe_skip_copy=True).resolve(PositionProvider)
-    lines = text.splitlines()
+def _step_name(identity, used):
+    if (identity.isidentifier() and not keyword.iskeyword(identity)
+            and identity not in used and not identity.startswith('_step_')):
+        return identity
+    return '_step_' + identity.encode().hex()
+
+
+def _step_id(variable):
+    if variable.startswith('_step_'):
+        try:
+            name = bytes.fromhex(variable[6:]).decode()
+            if re.fullmatch(IDENTITY, name):
+                return name
+        except ValueError:
+            pass
+    return variable
+
+
+def _calculation(fn, program, positions, lines):
     class Markers(cst.CSTVisitor):
         def __init__(self): self.values = []
         def visit_Comment(self, node):
@@ -193,6 +176,30 @@ def parse(value, files, *, graph_name=None):
             node_markers[line] = match[1]
         else:
             fail('Неизвестная метка проекта')
+    if not markers.values:
+        # The function body is the program. Refuse dynamic control flow instead
+        # of silently dropping a call that a local Python execution would make.
+        statements = list(fn.body.body)
+        def single(line):
+            return line.body[0] if isinstance(line, cst.SimpleStatementLine) and len(line.body) == 1 else None
+        first = single(statements[0])
+        if isinstance(first, cst.Expr) and isinstance(first.value, cst.SimpleString):
+            statements.pop(0)
+        if statements and isinstance(single(statements[-1]), cst.Return):
+            result = single(statements.pop())
+            class Calls(cst.CSTVisitor):
+                def visit_Call(self, node):
+                    fail('Присвойте результат вызова отдельной переменной до return')
+            result.visit(Calls())
+        while statements:
+            item = single(statements[0])
+            if not isinstance(item, cst.Assign) or _get_item(item.value, program['project_parameter']) is None:
+                break
+            statements.pop(0)
+        if not statements:
+            fail('Добавьте вызов planner в run_experiment')
+        return ('calculation', positions[statements[0]].start.line - 1,
+                positions[statements[-1]].end.line + 1, statements, None)
     if opened or not regions: fail('Нужен завершённый region v2')
     region = program.get('region')
     if region is None and len(regions) == 1: region = next(iter(regions))
@@ -200,8 +207,36 @@ def parse(value, files, *, graph_name=None):
     start, end = regions[region]
     statements = [node for node in fn.body.body if start < positions[node].start.line < end]
     if not statements or any(positions[node].end.line >= end for node in statements): fail('Region должен содержать отдельные команды')
+    return region, start, end, statements, node_markers
+
+
+def parse(value, files, *, graph_name=None):
+    description = manifest(value)
+    paths = declared_paths(description)
+    if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
+    selected = {path: text_file(files[path]) for path in paths}
+    if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')
+    world_paths = {name+'.py' for name in description.get('physical_worlds', {}).values()}
+    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
+    for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
+        path, name = symbol(row['symbol']); function(modules[path], name)
+    program = description['sections']['program']; path, name = symbol(program['symbol'])
+    mod, text = modules[path], selected[path]
+    fn = function(mod, name)
+    named = (len(fn.decorators) == 1 and isinstance(fn.decorators[0].decorator, cst.Call)
+             and cst.helpers.get_full_name_for_node(fn.decorators[0].decorator.func) == 'experiment')
+    if (fn.decorators and not named) or fn.asynchronous or not isinstance(fn.body, cst.IndentedBlock):
+        fail('Управляемая программа — обычная функция с отступом без decorators/async')
+    parameters = {p.name.value for p in (*fn.params.posonly_params, *fn.params.params, *fn.params.kwonly_params)}
+    planner_name, project_name = program['planner_parameter'], program['project_parameter']
+    if not {planner_name, project_name} <= parameters: fail('Не совпали параметры функции planner/project')
+    positions = MetadataWrapper(mod, unsafe_skip_copy=True).resolve(PositionProvider)
+    lines = text.splitlines()
+    region, start, end, statements, node_markers = _calculation(fn, program, positions, lines)
     refs = {alias: alias for alias in program['inputs']}
     rebound = {name: [node for node in nodes if positions[node].start.line < end] for name, nodes in writes(fn.body).items()}
+    if node_markers is None and (parameters != {planner_name, project_name} or name != 'run_experiment'):
+        fail('Объявите run_experiment(planner, project)')
     if any(rebound.get(name) for name in (planner_name, project_name)):
         fail('Параметры planner/project переопределяются до конца region')
     # Keep only verified calls so a later edit never touches independent Python.
@@ -212,7 +247,7 @@ def parse(value, files, *, graph_name=None):
             continue
         assignments = []
         for node in fn.body.body:
-            if positions[node].start.line >= start: break
+            if positions[node].start.line > start: break
             if isinstance(node, cst.SimpleStatementLine):
                 for item in node.body:
                     if isinstance(item, cst.Assign) and any(isinstance(t.target, cst.Name) and t.target.value == alias for t in item.targets): assignments.append(item)
@@ -226,14 +261,17 @@ def parse(value, files, *, graph_name=None):
     previous_line, previous_id = start, None
     for statement in statements:
         position = positions[statement]
-        candidates = [node_markers[line] for line in range(previous_line + 1, position.start.line) if line in node_markers]
-        if len(candidates) != 1: fail('Перед каждой командой нужен один stable node ID')
-        identity = candidates[0]
-        if identity in definitions or identity in program['inputs']: fail('Идентификатор узла повторяется')
         if not isinstance(statement, cst.SimpleStatementLine) or len(statement.body) != 1 or not isinstance(statement.body[0], cst.Assign): fail('В region разрешены только присваивания результатов MissionPlanner')
         assignment = statement.body[0]
         if len(assignment.targets) != 1 or not isinstance(assignment.targets[0].target, cst.Name): fail('Результат должен иметь одно имя')
         variable = assignment.targets[0].target.value
+        if node_markers is None:
+            identity = _step_id(variable)
+        else:
+            candidates = [node_markers[line] for line in range(previous_line + 1, position.start.line) if line in node_markers]
+            if len(candidates) != 1: fail('Перед каждой командой нужен один stable node ID')
+            identity = candidates[0]
+        if identity in definitions or identity in program['inputs']: fail('Идентификатор узла повторяется')
         if variable in refs or variable in {planner_name, project_name}: fail('Повторное присваивание требует отдельного имени результата')
         call = assignment.value
         if not isinstance(call, cst.Call) or not isinstance(call.func, cst.Attribute) or not isinstance(call.func.value, cst.Name) or call.func.value.value != planner_name or call.func.attr.value.startswith('_'):
@@ -265,7 +303,7 @@ def parse(value, files, *, graph_name=None):
         source_map[identity] = {'path': path, 'start': [position.start.line, position.start.column],
             'end': [position.end.line, position.end.column], 'source_hash': file_hash}
         previous_line, previous_id = position.end.line, identity
-    if any(previous_line < line < end for line in node_markers): fail('Метка node не относится к команде')
+    if node_markers and any(previous_line < line < end for line in node_markers): fail('Метка node не относится к команде')
     name = graph_name or program.get('graph_name') or region
     description['sections']['program']['graph_name'] = name
     description['sections']['program']['region'] = region
@@ -278,7 +316,7 @@ def parse(value, files, *, graph_name=None):
     opaque = [{'path': path, 'start': [1, 0], 'end': [start, 0]},
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
     opaque.extend({'path': item, 'start': [1, 0], 'end': [len(selected[item].splitlines()) + 1, 0]} for item in paths if item != path)
-    return ProjectSource(description, selected, modules, path, fn, region, (start, end), steps, entity,
+    return ProjectSource(description, selected, modules, path, fn, region, (start, end) if node_markers else (start + 1, end - 1), steps, entity,
         {key: binding['entity'] for key, binding in program['inputs'].items()}, lookups, source_map, opaque)
 
 
@@ -349,14 +387,21 @@ def generate_calculation(entity, bindings):
         fail('Добавьте операцию в граф')
     desc = project_program(desired['name'], inputs=bindings, region='calculation')
     program = desc['sections']['program']
-    program['profile'] = desired['profile']
-    program['graph_metadata'] = {key: desired[key] for key in ('isactive', 'provenance', 'payload_refs') if key in desired}
-    program['graph_metadata']['provenance'] = population.metadata(desired)
+    profile = desired['profile']
+    if profile != EngineProfile(name='project-source').to_dict():
+        defaults = EngineProfile(name=profile['name']).to_dict()
+        program['profile'] = {key: value for key, value in profile.items()
+                              if key in {'type', 'name'} or defaults.get(key) != value}
+    defaults = {'isactive': True, 'payload_refs': {}}
+    metadata = {k: desired[k] for k, default in defaults.items() if k in desired and desired[k] != default}
+    if provenance := population.metadata(desired):
+        metadata['provenance'] = provenance
+    if metadata:
+        program['graph_metadata'] = metadata
     names = {alias: identifier(alias) for alias in bindings}
     lines = ['def run_experiment(planner, project):']
     for alias, name in bindings.items():
         lines.append(f'    {alias} = project.get_item({name!r})')
-    lines.append('    # aps:region calculation v2')
     used = {*names, 'planner', 'project'}
     for identity in ordered:
         step = desired['steps'][identity]
@@ -365,17 +410,15 @@ def generate_calculation(entity, bindings):
         operation = identifier(step['operation'])
         if operation.startswith('_'):
             fail('Выберите публичную операцию')
-        result = identity if identity.isidentifier() and not keyword.iskeyword(identity) else 'result'
-        while result in used:
-            result += '_'
+        result = _step_name(identity, used)
         used.add(result)
         args = [cst.Arg(_expression(step.get('obj'), names))]
         args.extend(cst.Arg(_expression(value, names), keyword=cst.Name(identifier(key)))
                     for key, value in arguments(step).items())
         call = cst.Call(cst.Attribute(cst.Name('planner'), cst.Name(operation)), args)
-        lines.extend([f'    # aps:node {identity}', f'    {result} = ' + cst.Module([]).code_for_node(call)])
+        lines.append(f'    {result} = ' + cst.Module([]).code_for_node(call))
         names[identity] = result
-    lines.extend(['    # aps:end calculation', '    return ' + result])
+    lines.append('    return ' + result)
     return desired, desc, '\n'.join(lines) + population.emit(desired)
 
 
@@ -452,8 +495,15 @@ def patch_parsed(parsed, entity, *, bindings=None):
     all_names = Names(); parsed.function.visit(all_names)
     used = set(all_names.values)
     variables = {identity: step.variable for identity, step in previous.items() if identity in desired['steps']}
+    marked = any(c.startswith('# aps:region ') for c in comments(parsed.steps[0].statement))
     for identity in ordered:
-        if identity not in variables:
+        if identity not in variables and not marked:
+            name = _step_name(identity, used)
+            if name in used:
+                fail('У шага и переменной одинаковое имя')
+            variables[identity] = name
+            used.add(name)
+        elif identity not in variables:
             candidate = 'aps_' + re.sub('[^A-Za-z0-9_]', '_', identity)
             name, suffix = candidate, 1
             while name in used: suffix += 1; name = candidate + '_' + str(suffix)
@@ -463,7 +513,8 @@ def patch_parsed(parsed, entity, *, bindings=None):
     leading = list(first.leading_lines)
     marker = '# aps:region ' + parsed.region + ' v2'
     mark = next((i for i, line in enumerate(leading) if line.comment and line.comment.value == marker), None)
-    if mark is None: fail('Граница region не принадлежит первому выражению')
+    if mark is None:
+        mark = -1
     prefix = leading[:mark + 1]
     missing = []
     for step in removed:
@@ -504,7 +555,7 @@ def patch_parsed(parsed, entity, *, bindings=None):
             call = cst.Call(cst.Attribute(cst.Name(parsed.manifest['sections']['program']['planner_parameter']), cst.Name(operation)),
                 [cst.Arg(obj), *[cst.Arg(_expression(item, names), keyword=cst.Name(key)) for key, item in params.items()]])
             statement = cst.SimpleStatementLine([cst.Assign([cst.AssignTarget(cst.Name(variables[identity]))], call)],
-                leading_lines=[cst.EmptyLine(comment=cst.Comment('# aps:node ' + identity))])
+                leading_lines=[cst.EmptyLine(comment=cst.Comment('# aps:node ' + identity))] if marked else [])
         if index == 0:
             orphaned = [cst.EmptyLine(comment=cst.Comment(comment)) for comment in missing]
             statement = statement.with_changes(leading_lines=(*prefix, *orphaned, *statement.leading_lines))

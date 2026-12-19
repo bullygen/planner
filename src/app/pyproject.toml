@@ -33,4 +33,4 @@ aps_scripts = "aps_app.scripts.operation:application_plugin"
 aps_app = "backend"
 
 [tool.setuptools.package-data]
-aps_app = ["web_assets/*", "web_assets/assets/*", "web_assets/cesium/**/*", "reference_data/*", "projects/scenario_inputs/*.json.gz", "deploy/third_party/*"]
+aps_app = ["web_assets/*", "web_assets/assets/*", "web_assets/cesium/**/*", "reference_data/*", "projects/component_variants/*.json.gz", "deploy/third_party/*"]

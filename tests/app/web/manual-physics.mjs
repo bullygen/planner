@@ -6,6 +6,9 @@ import {mkdir,writeFile,chmod,rename} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
+import {enterOperation,enterSearch} from './manual-arguments.mjs';
+import {resolve,sep} from 'node:path';
+const buildOnly=process.env.APS_BUILD_ONLY==='1';
 const continueInEditor=process.env.APS_EDIT_SKETCH==='1';
 const [profile,root='http://127.0.0.1:8080',width='1366']=process.argv.slice(2);
 const scenario=profile.split('-')[0];
@@ -16,19 +19,29 @@ const recipe=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-re
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:width==='1366'?{width:1366,height:768}:{width:1920,height:1080}});
 page.setDefaultTimeout(7500);
+if(buildOnly){
+  assert.ok(!continueInEditor,'Передача изменённого эскиза проверяется отдельно');
+  await page.route('**/jobs',route=>route.abort());
+  const dist=process.env.APS_BOARD_DIST;
+  if(dist && new URL(root).hostname==='127.0.0.1')await page.route(root+'/workbench/**',route=>{
+    const file=resolve(dist,new URL(route.request().url()).pathname.slice('/workbench/'.length)||'index.html');
+    return file.startsWith(resolve(dist)+sep)?route.fulfill({path:file}):route.abort();
+  });
+}
 const btn=name=>page.getByRole('button',{name,exact:true});
 const palette=page.locator('#edge-palette'), inspect=page.locator('#edge-inspector');
 const lib=palette.locator('.authoring-library');
 const metrics={scenario,profile,width,models:0,components:0,worldRows:0,steps:0,links:0,settings:0};
 const blocked=[];let action='';
 page.on('request',req=>{
+  if(buildOnly && req.method()==='POST' && new URL(req.url()).pathname.endsWith('/jobs'))blocked.push('постановка в очередь');
   if(req.method()==='POST' && new URL(req.url()).pathname==='/api/v1/projects' && req.postDataJSON()?.scenario)blocked.push('готовый проект');
 });
 await page.addInitScript(()=>{window.jsonEdits=[];window.numericEdits=0;window.authoringClicks=0;window.choices=0;window.textFields=0;
 document.addEventListener('change',event=>{if(event.target instanceof HTMLSelectElement)window.choices++;},true);document.addEventListener('click',()=>window.authoringClicks++,true);document.addEventListener('input',event=>{
   if(event.target instanceof HTMLInputElement && event.target.type==='number')window.numericEdits++;
   if(event.target instanceof HTMLInputElement && event.target.type==='text')window.textFields++;
-  if(event.target instanceof HTMLTextAreaElement)window.jsonEdits.push(event.target.id||event.target.getAttribute('aria-label'));
+  if(event.target instanceof HTMLTextAreaElement && !event.target.labels?.[0]?.textContent.startsWith('Алгоритм Python'))window.jsonEdits.push(event.target.id||event.target.getAttribute('aria-label'));
 },true);});
 async function openPalette(){
   const tab=page.getByRole('tab',{name:'Объекты',exact:true});if(await tab.getAttribute('aria-selected')!=='true')await tab.click();
@@ -108,41 +121,52 @@ try {
       await inspect.getByLabel('Параметр операции').fill(field);await inspect.getByLabel('Вход или результат').selectOption(names[other]);
       await btn('Связать параметр').click();await expect(page.locator('[data-id="data:'+names[other]+':'+step+'"]')).toHaveCount(1);metrics.links++;
     }
+    if(buildOnly && Object.keys(row.params).length){
+      action='Ввод аргументов '+row.id;
+      await enterOperation(inspect,row);metrics.settings++;
+    }
     names[row.id]=step;
   }
   const elapsedSketch=(performance.now()-started)/1000;
   const sketch=await page.evaluate(()=>({clicks:window.authoringClicks,choices:window.choices,textFields:window.textFields,numericInputs:window.numericEdits}));
-  assert.equal(sketch.numericInputs,0);
+  if(!buildOnly)assert.equal(sketch.numericInputs,0);
   assert.deepEqual(Object.keys((await get(base)).project.items),['metadata']);
   await expect(btn('Сохранить вычисления')).toHaveCount(0);
   await expect(btn('Запустить')).toBeDisabled();
-  await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
-  const drawn=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/sketch'));
-  await btn('Передать эскиз в IDE').click();const snapshot=await drawn;assert.ok(snapshot.ok(),await snapshot.text());
-  const sketchUrl=snapshot.url(), workspace=sketchUrl.slice(0,-'/sketch'.length);
-  const files=(await get(workspace)).files;assert.ok(files['sketch/main.py'] && files['sketch/world.py']);
-  const worldText=(await get(workspace+'/file?path=sketch/world.py')).text;
-  assert.ok(worldText.includes('world.mount('));
-  assert.ok(!worldText.includes('position_m='),'Эскиз содержит концы креплений без координат');
-  const graphText=(await get(workspace+'/file?path=sketch/main.py')).text;
-  assert.equal((graphText.match(/# aps:node /g)??[]).length,recipe.steps.length);
-  if(continueInEditor){
-    const {editSketch}=await import('./edit-sketch.mjs');
-    await editSketch(page,workspace,worldText,recipe.worlds[primary].horizon_s);
+  let sketchName;
+  if(!buildOnly){
+    await btn('IDE').click();await expect(page.locator('.source-view')).toBeVisible();
+    const drawn=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/sketch'));
+    await btn('Передать эскиз в IDE').click();const snapshot=await drawn;assert.ok(snapshot.ok(),await snapshot.text());
+    const sketchUrl=snapshot.url(), workspace=sketchUrl.slice(0,-'/sketch'.length);
+    const files=(await get(workspace)).files;assert.ok(files['sketch/main.py'] && files['sketch/world.py']);
+    const worldText=(await get(workspace+'/file?path=sketch/world.py')).text;
+    assert.ok(worldText.includes('world.mount('));
+    assert.ok(!worldText.includes('position_m='),'Эскиз содержит концы креплений без координат');
+    const graphText=(await get(workspace+'/file?path=sketch/main.py')).text;
+    assert.ok(files['sketch/board.py'] && Object.keys(files).every(name=>name.endsWith('.py')));
+    assert.match(graphText,/def run_experiment\(/);
+    assert.doesNotMatch(graphText,/PROJECT_CODE|# aps:/);
+    assert.equal((graphText.match(/^\s*\w+\s*=\s*planner\.\w+\(/gm)??[]).length,recipe.steps.length);
+    if(continueInEditor){
+      const {editSketch}=await import('./edit-sketch.mjs');
+      await editSketch(page,workspace,worldText,recipe.worlds[primary].horizon_s);
+    }
+    const returned=page.waitForResponse(r=>r.request().method()==='GET' && r.url()===sketchUrl);
+    await btn('Вернуть эскиз из IDE').click();const restored=await returned;assert.ok(restored.ok(),await restored.text());
+    const restoredSketch=await restored.json();
+    if(continueInEditor)assert.equal(restoredSketch.world.data.horizon_s,recipe.worlds[primary].horizon_s);
+    await expect(btn('Мир и модели')).toBeVisible();
+    await btn('Вычисления').click();
+    for(const row of recipe.steps)await expect(page.locator('.canvas .react-flow__node[data-id="'+names[row.id]+'"]')).toHaveCount(1);
+    sketchName=restoredSketch.graph.name;
   }
-  const returned=page.waitForResponse(r=>r.request().method()==='GET' && r.url()===sketchUrl);
-  await btn('Вернуть эскиз из IDE').click();const restored=await returned;assert.ok(restored.ok(),await restored.text());
-  const restoredSketch=await restored.json();
-  if(continueInEditor)assert.equal(restoredSketch.world.data.horizon_s,recipe.worlds[primary].horizon_s);
-  await expect(btn('Мир и модели')).toBeVisible();
-  await btn('Вычисления').click();
-  for(const row of recipe.steps)await expect(page.locator('.canvas .react-flow__node[data-id="'+names[row.id]+'"]')).toHaveCount(1);
   await btn('Мир и модели').click();
   for(const row of recipe.worlds[primary].components)await expect(page.locator('.world-canvas .react-flow__node[data-id="component:'+row.id+'"]')).toHaveCount(1);
   const resumed=performance.now();
   for(const name of recipe.inputs){
     await choose('input',name);
-    if(!variant && !changed.length && (scenario!=='S08' || name==='telescope-trial')){
+    if(!buildOnly && !variant && !changed.length && (scenario!=='S08' || name==='telescope-trial')){
       const params=lib.getByLabel('Параметры модели');
       if(await params.count()){
         const choices=await params.locator('option').allTextContents();
@@ -156,11 +180,11 @@ try {
         }
       }
     }
-    if(scenario==='S02'){
+    if(!buildOnly && scenario==='S02'){
       await lib.getByLabel('Параметры модели').selectOption({label:'Скан point-0'});
       await lib.getByLabel('Экспозиция, с',{exact:true}).fill('3');
     }
-    if(scenario==='S08' && name==='telescope-trial'){
+    if(!buildOnly && scenario==='S08' && name==='telescope-trial'){
       await lib.getByLabel('Параметры модели').selectOption('Размеры секций экрана');
       const width=lib.getByLabel('Ширина секции (м)',{exact:true});
       await expect(width).toHaveValue('1.6');await width.fill('1.75');
@@ -187,7 +211,7 @@ try {
           await expect(field).toHaveValue(id);
           await expect(field).toBeFocused();
         }
-        if(scenario==='S02' && kind==='observations' && id==='point-0'){
+        if(!buildOnly && scenario==='S02' && kind==='observations' && id==='point-0'){
           const values=lib.locator('details.physical-values').first();
           await expand(values);
           const exposure=values.getByLabel('Экспозиция, с',{exact:true});
@@ -218,7 +242,12 @@ try {
   }
   const worldsDone=performance.now();
   await btn('Вычисления').click();
-  for(const row of recipe.steps){
+  const search=buildOnly && recipe.l1?await (async()=>{
+    action='Внешняя оптимизация L1';
+    await openPalette();
+    return enterSearch(page,recipe,names);
+  })():null;
+  if(!buildOnly)for(const row of recipe.steps){
     if(!Object.keys(row.params).length)continue;
     const active=page.locator('.activity-tab[aria-selected=true]');
     if(await active.count())await active.click();
@@ -235,11 +264,11 @@ try {
   await clickSaved();
   const graphDone=performance.now();
   const accepted=await get(base), graph=accepted.active_workflow, current=accepted.project.items;
-  assert.equal(graph,restoredSketch.graph.name);
+  if(!buildOnly)assert.equal(graph,sketchName);
   assert.deepEqual(Object.values(current).filter(item=>item.type==='PipelineDefinition').map(item=>item.name),[graph]);
-  if(!variant)assert.ok(changed.length,'Физическое значение введено самостоятельно');
+  if(!buildOnly && !variant)assert.ok(changed.length,'Физическое значение введено самостоятельно');
   for(const field of changed)assert.equal(field.path.reduce((row,key)=>row[key],current[field.name]),field.after,field.field);
-  if(scenario==='S08'){
+  if(!buildOnly && scenario==='S08'){
     const areas=name=>current[name].scenario.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
     assert.deepEqual(areas('telescope-trial'),[3.5,3.5]);
     assert.deepEqual(areas('telescope-reference'),[3.2,3.2]);
@@ -251,13 +280,13 @@ try {
         assert.deepEqual(current[name].data[field],recipe.worlds[old][field],old+' '+field);
     }
     for(const group of ['components','observations','mounts','connections','transfers','model_bindings','constraints','state_conditions'])
-      if(scenario==='S02' && group==='model_bindings'){
+      if(!buildOnly && scenario==='S02' && group==='model_bindings'){
         const receiver=current[name].data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
         assert.notEqual(receiver.input_ref,'spacecraft-demo');
         assert.deepEqual(current[name].data[group],recipe.worlds[old][group].map(row=>({...row,input_ref:receiver.input_ref})));
       }else assert.deepEqual(current[name].data[group]??[],recipe.worlds[old][group]??[],old+' '+group);
   }
-  if(scenario==='S02'){
+  if(!buildOnly && scenario==='S02'){
     const world=current[Object.values(createdWorlds)[0]];
     const receiver=world.data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
     assert.equal(current[receiver.input_ref].goals.items['point-0'].duration_s,5);
@@ -272,24 +301,57 @@ try {
   }
   const {bindings}=await readJson(page,base+'/workflow-bindings',{object_name:graph,revision:accepted.revision});
   assert.deepEqual(bindings,Object.fromEntries(Object.entries(recipe.ports).map(([alias,name])=>[alias,createdWorlds[name]??name])));
-  const queued=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/jobs'));
-  await btn('Запустить').click();const submission=await queued;
-  assert.ok(submission.ok(),await submission.text());const job=(await submission.json()).job_id;
+  const directory=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
+  let job=null;
+  if(buildOnly){
+    action='Сверка принятой версии';
+    assert.deepEqual(changed,[]);
+    const source=await readJson(page,base+'/workflow',{object_name:graph,revision:accepted.revision});
+    if(directory){
+      await mkdir(directory,{recursive:true,mode:0o700});
+      for(const [suffix,record] of Object.entries({source,accepted}))
+        await writeFile(join(directory,profile+'-'+suffix+'.json'),JSON.stringify(record),{mode:0o600});
+    }
+    assert.ok(source.files['world.py']);
+    for(const [path,text] of Object.entries(source.files)){
+      assert.ok(path.endsWith('.py'),path);
+      assert.doesNotMatch(text,/PROJECT_CODE|# aps:/);
+    }
+    assert.equal(source.source_text,source.files['main.py']);
+    const actual=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py','-'],{input:source.source_text,encoding:'utf8'}));
+    assert.deepEqual(actual.ports,bindings);
+    assert.deepEqual(actual.steps,recipe.steps.map(row=>({...row,id:names[row.id],obj:names[row.obj],
+      links:Object.fromEntries(Object.entries(row.links).map(([field,id])=>[field,names[id]]))})));
+    assert.deepEqual(actual.l1,search);
+    assert.equal(actual.algorithm,recipe.algorithm);
+    if(search)assert.deepEqual(current[graph].provenance.l1_search,{...search,algorithm:recipe.algorithm});
+    for(const [name,model] of Object.entries(recipe.models))assert.deepEqual(current[name],model,name);
+    for(const [old,name] of Object.entries(createdWorlds))assert.deepEqual(current[name].data,recipe.worlds[old],old);
+  }else{
+    const queued=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/jobs'));
+    await btn('Запустить').click();const submission=await queued;
+    assert.ok(submission.ok(),await submission.text());job=(await submission.json()).job_id;
+  }
   assert.deepEqual(blocked,[]);assert.deepEqual(await page.evaluate(()=>window.jsonEdits),[]);
   const clicks=await page.evaluate(()=>window.authoringClicks);
   const seconds=(a,b)=>Math.round((b-a)/100)/10;
-  const receipt={...metrics,clicks,continueInEditor,sketch:{...sketch,seconds:Number(elapsedSketch.toFixed(2))},seconds:{inputs:seconds(resumed,inputsDone),worlds:seconds(inputsDone,worldsDone),
+  const receipt={...metrics,buildOnly,revision:accepted.revision,l1:!!search,clicks,continueInEditor,sketch:{...sketch,seconds:Number(elapsedSketch.toFixed(2))},seconds:{inputs:seconds(resumed,inputsDone),worlds:seconds(inputsDone,worldsDone),
     graph:seconds(worldsDone,graphDone),submit:seconds(graphDone,performance.now())},changed,project,branch,graph,job,worlds:createdWorlds,stepNames:names};
-  const directory=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
   if(directory){
     await mkdir(directory,{recursive:true,mode:0o700});
-    const temporary=join(directory,'.login-'+nonce);
-    await writeFile(temporary,JSON.stringify(account),{flag:'wx',mode:0o600});
-    await rename(temporary,join(directory,scenario+'-login.json'));
-    const sessionPath=join(directory,scenario+'-session.json');
-    await writeFile(sessionPath,JSON.stringify(await page.context().storageState()),{mode:0o600});
-    await chmod(sessionPath,0o600);
-    await writeFile(join(directory,scenario+'-project.json'),JSON.stringify(receipt,null,2),{mode:0o600});
+    if(!buildOnly){
+      const temporary=join(directory,'.login-'+nonce);
+      await writeFile(temporary,JSON.stringify(account),{flag:'wx',mode:0o600});
+      await rename(temporary,join(directory,scenario+'-login.json'));
+      const sessionPath=join(directory,scenario+'-session.json');
+      await writeFile(sessionPath,JSON.stringify(await page.context().storageState()),{mode:0o600});
+      await chmod(sessionPath,0o600);
+    }
+    await writeFile(join(directory,(buildOnly?profile:scenario)+'-project.json'),JSON.stringify(receipt,null,2),{mode:0o600});
   }
   console.log(JSON.stringify(receipt));
-}catch(error){console.error(action,await page.getByRole('status').allTextContents(),await page.getByRole('alert').allTextContents());throw error;}finally{await browser.close();}
+}catch(error){
+  console.error(action,await page.getByRole('status').allTextContents(),await page.getByRole('alert').allTextContents());
+  if(buildOnly && await inspect.isVisible())console.error((await inspect.innerText()).slice(0,1200));
+  throw error;
+}finally{await browser.close();}

@@ -81,7 +81,8 @@ class ReferenceBook:
         if group:
             entry_file = 'main.py'
             project = {'project_root': folder, 'project_files': group['files'], 'project_digest': group['digest']}
-        elif row['kind'] == 'tutorial':
+        elif row['kind'] == 'tutorial' and ('PROJECT_CODE' in content or '@experiment(' in content):
+            # Standalone lessons can use a function called run_experiment for unrelated examples.
             from aps_app.projects.code.embedded import declaration
             from aps_app.projects.code.project_source import symbol
             found = declaration(content)

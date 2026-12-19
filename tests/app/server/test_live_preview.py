@@ -192,7 +192,7 @@ def test_membership_revocation_and_disconnection_release_the_personal_preview(li
     assert owner.get(url, params=read).status_code == 404
     assert colleague.get(ws + '/live-preview',params={**read,**context}).status_code == 404
     text = colleague.get(path + '/file', params={'path':'main.py'}).json()['text']
-    changed = text.replace('planner.infer(measurements)', 'planner.infer(execution)')
+    changed = text.replace('planner.infer(measure)', 'planner.infer(execute)')
     assert changed != text
     data = {**pair,'side':'editor','client_id':'colleague','seq':1,'files':{'main.py':changed}}
     assert colleague.post(url,json=data).json()['status'] == 'ready'

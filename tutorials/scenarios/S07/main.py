@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 from planner.client.training_archive import TrainingArchive
+from planner.program_source import experiment
 from planner.world_source import load_world_project
 from planner import MissionPlanner
 from planner.client.project_inputs import add_project_inputs, program_inputs, run_program
@@ -64,9 +65,6 @@ def prepare_new_session(project):
     return project
 
 
-MANIFEST = json.loads(Path(__file__).with_name('aps-project.json').read_text(encoding='utf-8'))
-
-
 def make_project(**options):
     if options:
         return make_variant(**options)
@@ -118,39 +116,27 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
     return prepare_new_session(project)
 
 
+@experiment('decision-transfer')
 def run_experiment(planner,project):
     """Два бюджета по 32 обновления. Исходные train-веса проходят отдельный этап адаптации."""
     world=project.get_item('network-world')
     trajectories=project.get_item('training-trajectories')
     holdouts=project.get_item('transfer-holdouts')
-    # aps:region transfer v2
-    # aps:node program
-    intent = planner.prepare(world)
-    # aps:node pretrain
-    base=planner.train(intent,module='vlbi-decision-transformer',training_data=trajectories,
+    program = planner.prepare(world)
+    pretrain=planner.train(program,module='vlbi-decision-transformer',training_data=trajectories,
         parameters={'family':'sweep-east','updates':16,'learning_rate':0.001,'desired_return':0.35,'contrast_return':-1.})
-    # aps:node scratch
-    scratch=planner.train(intent,module='vlbi-decision-transformer',training_data=trajectories,
+    scratch=planner.train(program,module='vlbi-decision-transformer',training_data=trajectories,
         parameters={'family':'paired-arcs','updates':32,'learning_rate':0.001,'desired_return':0.35,'contrast_return':-1.})
-    # aps:node adapt
-    adapted=planner.train(intent,module='vlbi-decision-transformer',training_data=trajectories,initial_model=base,
+    adapt=planner.train(program,module='vlbi-decision-transformer',training_data=trajectories,initial_model=pretrain,
         parameters={'family':'paired-arcs','updates':16,'learning_rate':0.001,'desired_return':0.35,'contrast_return':-1.})
-    # aps:node proposal
-    proposal=planner.propose(intent,model_entry=adapted,sandbox=True)
-    # aps:node repair
-    repaired=planner.repair(proposal)
-    # aps:node check
-    checked=planner.check(repaired)
-    # aps:node execute
-    execution=planner.simulate(checked, seed=42)
-    # aps:node measure
-    delays=planner.synthesize(execution,seed=42)
-    # aps:node estimate
-    estimate=planner.infer(delays)
-    # aps:node comparison
-    comparison=planner.run_task(holdouts,task='compare_decision_policies',scratch=scratch,adapted=adapted)
-    # aps:end transfer
-    return checked,execution,delays,estimate,base,scratch,adapted,proposal,comparison
+    proposal=planner.propose(program,model_entry=adapt,sandbox=True)
+    repair=planner.repair(proposal)
+    check=planner.check(repair)
+    execute=planner.simulate(check, seed=42)
+    measure=planner.synthesize(execute,seed=42)
+    estimate=planner.infer(measure)
+    comparison=planner.run_task(holdouts,task='compare_decision_policies',scratch=scratch,adapted=adapt)
+    return check,execute,measure,estimate,pretrain,scratch,adapt,proposal,comparison
 
 L1_SEARCH = {'variables': {'rate': 'adapt/parameters/learning_rate'},
  'metrics': {'sigma_s': 'estimate/metrics/sigma_ut1_s'},
@@ -213,7 +199,7 @@ def main():
             inputs=make_project()
         else:
             saved=store.open(name)
-            inputs = program_inputs(saved, MANIFEST, name='return-conditioned-sessions')
+            inputs = program_inputs(saved, run_experiment, name='return-conditioned-sessions')
         args.export_inputs.write_text(json.dumps(inputs.to_dict(),ensure_ascii=False))
         return
     if not exists and args.source_root is None and args.ephemeris is None:
@@ -240,4 +226,4 @@ def main():
 
 if __name__ == "__main__":
     # В конструкторе этот же вызов готовит переносимые научные входы проекта.
-    run_program(main, make_project, MANIFEST, file_arguments={"packet": "study"}, exclude_refs=("study",))
+    run_program(main, make_project, run_experiment, file_arguments={"packet": "study"}, exclude_refs=("study",))

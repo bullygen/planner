@@ -1,5 +1,4 @@
 """The board exchanges physical inputs and editable Python with the same planner API."""
-import json
 from copy import deepcopy
 from runpy import run_path
 from unittest.mock import patch
@@ -7,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from astropy import units as u
 from planner import World
-from planner.world_source import render_world, read_world_source
+from planner.world_source import render_world, read_world_source, with_world_inputs
 
 
 @pytest.fixture
@@ -15,9 +14,8 @@ def dish():
     return run_path('tutorials/scenarios/S02/main.py')['make_project']()
 
 
-def execute_world(folder, code, inputs):
+def execute_world(folder, code):
     (folder / 'world.py').write_text(code)
-    (folder / 'physical_inputs.json').write_text(json.dumps(inputs))
     return run_path(str(folder / 'world.py'))['make_world']()
 
 
@@ -29,10 +27,11 @@ def test_world_program_can_be_run_and_edited(tmp_path, dish):
     code = result['source_text']
     assert '1000.0 * u.Jy' in code and '4.0 * u.s' in code
     assert 'world.mount(' in code and 'world.observe(' in code
-    assert 'schema_version' not in code and 'fingerprint' not in code
+    declaration = code.split('def world_inputs():')[0]
+    assert 'schema_version' not in declaration and 'fingerprint' not in declaration
     code = code.replace('1000.0 * u.Jy', '1.8 * u.kJy').replace('4.0 * u.s', '4100 * u.ms', 1)
     code += '\n# Комментарий физика\ndef my_analysis():\n    return 17\n'
-    executed = execute_world(tmp_path, code, result['physical_inputs'])
+    executed = execute_world(tmp_path, code)
     assert executed.build().data['observations'][0]['duration_s'] == 4.1
     assert executed.receiver('radiometer').sefd.value == pytest.approx(1800)
     parsed = read_world_source(code, world, inputs)
@@ -61,8 +60,8 @@ def test_calibration_limits_preserve_unfinished_measurements(tmp_path, dish):
         code, inputs = rendered['source_text'], rendered['physical_inputs']
         assert ('world.calibration(' in code) == (unit == 'Jy')
         assert bool(inputs.get('calibrations')) == (unit == 'Jy')
-        assert read_world_source(code, world, models, physical_inputs=inputs)['models'] == {}
-        live = execute_world(tmp_path, code, inputs)
+        assert read_world_source(code, world, models)['models'] == {}
+        live = execute_world(tmp_path, code)
         assert live.project.get_item(model['name']).to_dict() == model
 
 
@@ -103,7 +102,7 @@ def test_unfinished_world_can_be_run_before_physical_fields_exist(tmp_path):
     settings['name'] = world['data']['workflow_ref'] = 'radio'
     rendered = render_world(world, {}, explicit_models=True, partial=True)
     inputs = dict(rendered['physical_inputs'], project_inputs={'radio': settings})
-    draft = execute_world(tmp_path, rendered['source_text'], inputs)
+    draft = execute_world(tmp_path, with_world_inputs(rendered['source_text'], inputs))
     assert draft.additional[draft.definition['workflow_ref']] == settings
     assert "id='dish'" in rendered['source_text']  # Keep the draft editable field by field.
     assert draft.definition['components'] == world['data']['components']
@@ -154,7 +153,7 @@ def test_unbound_native_model_cannot_disappear_on_publication(dish):
     assert "instrument='radiometer',\n" in rendered['source_text']
     source=rendered['source_text'].replace('    return world','    world.model(type="DataProduct", name="extra", format_id="spectrum", data={})\n    return world')
     with pytest.raises(ValueError):
-        read_world_source(source,world,models,physical_inputs=rendered['physical_inputs'])
+        read_world_source(source,world,models)
 
 
 def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_path):
@@ -170,9 +169,7 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
         files = {}
         for key, stem in worlds.items():
             model = models[key]
-            side = stem + '_inputs.json'
-            rendered = render_world(scenes[key], {model['name']: model}, explicit_models=True, input_file=side)
-            (tmp_path / side).write_text(json.dumps(rendered['physical_inputs']))
+            rendered = render_world(scenes[key], {model['name']: model}, explicit_models=True)
             files[stem + '.py'] = rendered['source_text']
         return files
 
@@ -196,8 +193,7 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
         path.write_text(code)
         name = models[key]['name']
         live = run_path(str(path))['make_world']().project.get_item(name).to_dict()
-        parsed = read_world_source(code, scenes[key], {name: models[key]}, templates=changed,
-                                   physical_inputs=json.loads((tmp_path / (stem + '_inputs.json')).read_text()))
+        parsed = read_world_source(code, scenes[key], {name: models[key]}, templates=changed)
         assert live == parsed['models'].get(name, models[key])
         assert live['scenario'] == models[key]['scenario']
         assert {goal['duration_s'] for goal in live['goals']['items'].values()} == ({4.5} if key == 'trial' else {4.})
@@ -253,7 +249,7 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     edited = source.replace('**deepcopy(mount),', "**deepcopy(mount), 'position_m': [0.1, 0., 0.],", 1)
     positions = deepcopy(world['data']['mounts'])
     positions[0]['position_m'][0] = 0.1
-    assert execute_world(tmp_path, edited, result['physical_inputs']).definition['mounts'] == positions
+    assert execute_world(tmp_path, edited).definition['mounts'] == positions
     assert read_world_source(edited, world, models)['world']['data']['mounts'] == positions
     groups = [
         arg.value for call in ast.walk(ast.parse(source))
@@ -261,16 +257,16 @@ def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
         for arg in call.keywords if arg.arg == 'objects'
     ]
     assert groups and all(len({key.lineno for key in group.keys}) == len(group.keys) for group in groups)
-    executed = execute_world(tmp_path, source, result['physical_inputs']).build().data
+    executed = execute_world(tmp_path, source).build().data
     assert executed == world['data']
-    sketch = execute_world(tmp_path, source, result['physical_inputs'])
+    sketch = execute_world(tmp_path, source)
     sketch.definition['mounts'][0]['position_m'][0] = 0.1
     assert sketch.definition['mounts'] == positions
-    parsed = read_world_source(source, world, models, physical_inputs=result['physical_inputs'])
+    parsed = read_world_source(source, world, models)
     assert parsed['world']['data'] == executed
 
 
-def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path, dish):
+def test_world_files_use_project_names_and_embedded_inputs(tmp_path, dish):
     from pathlib import Path
     from planner.errors import PlannerError
     from planner.storage.local_project_store import artifact_reference
@@ -292,7 +288,7 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path, dish)
     scratch = sketch.input_file('morning/C04.cat')
     scratch['provenance']['note'] = 'private copy'
     assert sketch.input_file('morning/C04.cat') == first
-    actual = read_world_source(edited, world, models, physical_inputs=side)['models'][model['name']]
+    actual = read_world_source(edited, world, models)['models'][model['name']]
     original_science = model['scenario']['config']['science']
     assert actual['scenario']['config']['science'] == {**original_science, 'delay_model':{'file_refs':{'eop':second}}}
     with patch.object(World, 'draft', side_effect=AssertionError('Selecting one table must not build a world')):
@@ -301,19 +297,13 @@ def test_world_files_use_project_names_and_keep_old_saved_fields(tmp_path, dish)
     assert selection == {'world': world, 'models': {model['name']: actual}}
     assert original_science['delay_model']['file_refs']['eop'] == first
     assert selection['models'][model['name']]['scenario']['config']['science']['delay_model']['file_refs']['eop'] is not second
-    assert execute_world(tmp_path, edited, side).project.get_item(model['name']).to_dict() == actual
+    assert execute_world(tmp_path, edited).project.get_item(model['name']).to_dict() == actual
     for name in ('C04.cat', '../C04.cat', str(Path('/tmp')/'C04.cat')):
         bad = code.replace("world.input_file('morning/C04.cat')", f'world.input_file({name!r})')
         with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
-            read_world_source(bad, world, models, physical_inputs=side)
+            read_world_source(bad, world, models)
         with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
             World.draft(inputs=side).input_file(name)
-    # An already published Python file and its original positional input table stay executable.
-    legacy = edited.replace("world.input_file('evening/C04.cat')", 'world.saved(0)')
-    side['world_fields'] = [first]
-    del side['input_files']
-    assert read_world_source(legacy,world,models,physical_inputs=side)['models'] == {}
-    assert execute_world(tmp_path, legacy, side).project.get_item(model['name']).to_dict() == model
 
 
 def test_catalogue_proof_stays_with_its_measured_direction(dish):
@@ -366,10 +356,10 @@ def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
     result = render_world(world, inputs, explicit_models=True)
     code = result['source_text']
     assert "world.receiver('rx_a').configure(" in code and code.count("'difference'") == 1
-    assert not read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models']
+    assert not read_world_source(code, world, inputs)['models']
     code = code.replace("reference='off'", "reference='another'")
-    executed = execute_world(tmp_path, code, result['physical_inputs'])
-    changed = read_world_source(code, world, inputs, physical_inputs=result['physical_inputs'])['models'][source.name]
+    executed = execute_world(tmp_path, code)
+    changed = read_world_source(code, world, inputs)['models'][source.name]
     assert changed == executed.project.get_item(source.name).to_dict() == updated["models"][source.name]
     model = changed['scenario']['config']['system_instruments']['rx_a']['measurement_model']
     assert model['parameters'] == dict(parameters, reference='another')
@@ -387,14 +377,32 @@ def test_shared_program_fields_allow_individual_edits(tmp_path, dish):
     assert source.count("'sample_rate_hz':") == 1
     assert source.count("'max_thrust_n':") == 1
     override = [1., 0., 0., 0.]
-    live = execute_world(tmp_path, source, rendered['physical_inputs']).project.get_item(model['name'])
+    live = execute_world(tmp_path, source).project.get_item(model['name'])
     live.goals['point-0'].parameters['target_quaternion_wxyz'][0] = 1.
     assert live.goals['point-1'].parameters['target_quaternion_wxyz'] == attitude
     field = "'target_quaternion_wxyz': "
     edited = source.replace(field + 'deepcopy(target_quaternion_wxyz)', field + repr(override), 1)
     assert edited != source
-    inputs = rendered['physical_inputs']
-    changed = read_world_source(edited, world, models, physical_inputs=inputs)['models']
+    changed = read_world_source(edited, world, models)['models']
     goals['point-0']['parameters']['target_quaternion_wxyz'] = override
     assert changed == models
-    assert execute_world(tmp_path, edited, inputs).project.get_item(model['name']).to_dict() == model
+    assert execute_world(tmp_path, edited).project.get_item(model['name']).to_dict() == model
+
+
+def test_integer_receiver_from_board_runs_with_native_python_numbers(tmp_path, dish):
+    from planner.plugins.science.spacecraft.radiometer_model import configuration
+
+    model = dish.get_item('spacecraft-demo').to_dict()
+    world = dish.get_item('radiometer-world').to_dict()
+    registry = model['scenario']['config']['science']['radiometer']['parameter_registry']
+    sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
+    sefd['value'] = 1000  # JSON sent by the browser for 1000.0 Jy
+    models = {model['name']: model}
+    code = render_world(world, models, explicit_models=True)['source_text']
+    edited = code.replace('1000 * u.Jy', '1.8 * u.kJy')
+    for source, expected in ((code, 1000), (edited, 1800)):
+        executed = execute_world(tmp_path, source).project.get_item(model['name'])
+        _, actual = configuration(executed.scenario)
+        assert actual.get('sefd').value == pytest.approx(expected)
+        parsed = read_world_source(source, world, models)
+        assert parsed['models'].get(model['name'], model) == executed.to_dict()

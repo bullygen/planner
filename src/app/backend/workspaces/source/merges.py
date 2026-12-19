@@ -54,18 +54,8 @@ class SourceMerges:
                         raise PlannerError('SOURCE_INTEGRITY', 'Нарушена связь исходников между ревизиями')
                 else:
                     raise PlannerError('SOURCE_MERGE_LIMIT', 'Цепочка исходников превышает 64 ревизии')
-                from aps_app.projects.code.physical_sources import attach
-                def expanded(source, revision):
-                    if source.get('format_id') != 'aps-project-source-2.0' or source['manifest'].get('physical_worlds'):
-                        return source
-                    snapshot = self.projects._snapshot(project, self.projects._revision(connection,project,revision))
-                    return attach(source,lambda name:snapshot.get_item(name).to_dict())
-                if projection_hash(base) != row['applied_source_hash']:
-                    base = expanded(base,row['applied_revision'])
                 if projection_hash(base) != row['applied_source_hash']:
                     raise PlannerError('SOURCE_MERGE_BASE','Сохранённая база исходника больше не соответствует рабочей области')
-                if base.get('manifest',{}).get('physical_worlds'):
-                    incoming = expanded(incoming,target_revision)
             document = {'version': version, 'code_commit': row['head_commit'], 'base_revision': row['applied_revision'],
                 'base_graph': row['graph_name'], 'target_revision': target_revision, 'target_graph': target_graph,
                 'target_hash': projection_hash(incoming), 'files': compare(self.repository(project, workspace), row['head_commit'], base, incoming)}

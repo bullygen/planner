@@ -7,7 +7,8 @@ import time
 from sqlalchemy import update
 
 from aps_app.projects.code import board_workflow
-from aps_app.projects.code.project_manifest import check_bundle_sources, declared_paths, manifest
+from aps_app.projects.code.project_manifest import check_bundle_sources, declared_paths
+from aps_app.projects.code.embedded import read_manifest, replace
 from aps_app.projects.code.managed import generate, source_hash
 from aps_app.projects.code.preparation.outputs import MAX_BYTES, document as prepared_document
 from aps_app.db.schema import branches, workspaces
@@ -29,7 +30,9 @@ class PreparedInputs(GeneratorControls):
         if origin['status'] != 'prepared_snapshot' or not origin.get('parameters'):
             raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'У этого снимка нет объявленных параметров кода')
         repository = self.repository(row['project_id'], row['id'])
-        declaration = manifest(repository.content(row['head_commit'], 'aps-project.json'))
+        declaration = read_manifest(repository.files(row['head_commit']), lambda path: repository.content(row['head_commit'], path))
+        if declaration is None:
+            raise PlannerError('SOURCE_PARAMETER_UNDECLARED', 'В проекте нет описания параметров генератора')
         declared = {key: {field: value for field, value in spec.items() if field in {'symbol', 'title', 'unit', 'targets', 'overrides'}}
                     for key, spec in origin['parameters'].items()}
         from aps_app.projects.code.preparation.generators import parameter_ids
@@ -106,7 +109,7 @@ class PreparedInputs(GeneratorControls):
             validate_values(parameters, load_bases(self.projects.store, project, origin), requested)
             changes = {path: text for path, text in updated_files.items() if text != files[path]}
             if updated != declaration:
-                changes['aps-project.json'] = json.dumps(updated, ensure_ascii=False, indent=2) + '\n'
+                changes['main.py'] = replace(updated_files['main.py'], updated)
             return changes, {'parameters': parameters}
 
         return self._save_preparation(project, actor, workspace, request_key, payload, prepare)
@@ -147,13 +150,13 @@ class PreparedInputs(GeneratorControls):
         prepared = prepared_document(self.projects.store.read_artifact(project, ref), read_page=read_page)
         entities, bindings = prepared['entities'], prepared.get('bindings', {})
         parameters, generator_id, collections = {}, None, {}
-        if 'aps-project.json' in bundle['files']:
+        def code(path):
+            if path not in bundle['files']:
+                raise PlannerError('SOURCE_PARAMETER_INVALID', 'Файл проекта не включён в code bundle', path=path)
+            return self.projects.store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
+        declaration = read_manifest(bundle['files'], code)
+        if declaration:
             from aps_app.projects.code.preparation.parameters import parse, public, verify_snapshot
-            def code(path):
-                if path not in bundle['files']:
-                    raise PlannerError('SOURCE_PARAMETER_INVALID', 'Файл manifest не включён в code bundle', path=path)
-                return self.projects.store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
-            declaration = manifest(code('aps-project.json'))
             check_bundle_sources(declaration, bundle)
             from aps_app.projects.code.preparation.generators import selected, parameter_ids
             generator_id = selected(declaration, definition.data['entrypoint'])

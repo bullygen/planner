@@ -3,7 +3,7 @@ import {useEffect, useRef, useState} from 'react';
 import {request, type Entity} from '../api.ts';
 import type {World} from './world.ts';
 
-type Preview = {source_text:string; needs_inputs:boolean; physical_inputs:unknown};
+type Preview = {source_text:string};
 export type PhysicalChanges = {world:World; models:Record<string,Entity>};
 export type ApplyPhysical = (change:PhysicalChanges,revision:string)=>Promise<World>;
 
@@ -66,7 +66,6 @@ export default function WorldSource({base, revision, world, applyPhysical, peer=
     {applyPhysical && <button disabled={!dirty || saving} onClick={()=>void apply()}>Применить к миру</button>}
     {dirty && !peer && <button disabled={saving} onClick={()=>{editing.current=false;setDirty(false);setText(preview?.source_text ?? '');setError('');}}>Вернуть код с доски</button>}
     {!peer && <button disabled={!preview} onClick={()=>downloadText('world.py',text)}>Скачать Python</button>}
-    {!peer && preview?.needs_inputs && <button onClick={()=>downloadText('physical_inputs.json',JSON.stringify(preview.physical_inputs,null,2))}>Скачать физические входы</button>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }

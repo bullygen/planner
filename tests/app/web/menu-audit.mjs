@@ -145,7 +145,7 @@ try {
   await btn('Python вычислений').click();
   const code=page.getByRole('region',{name:'Исходник черновика'});
   await expect(code).toContainText('planner.',{timeout:12000});
-  await expect(code).not.toContainText('PROJECT_CODE');await expect(code).not.toContainText('INPUT_VERSIONS');
+  await expect(code).not.toContainText(/PROJECT_CODE|# aps:/);await expect(code).not.toContainText('INPUT_VERSIONS');
   if(id==='S02'){
     await tab('Объекты').click();
     const palette=page.locator('#edge-palette');
@@ -218,13 +218,21 @@ try {
     }
     if(name==='История проекта'){
       await page.getByLabel('Ветвь проекта').selectOption(scenario.branch_id);
+      await btn('Снимок конфигурации').click();
       const code=page.getByText('Код вычислений',{exact:true});
       await code.click();
       const source=code.locator('xpath=parent::details');
       const files=source.getByRole('combobox',{name:'Файл',exact:true});
-      await files.selectOption('world_inputs.json');
-      const data=await source.locator('pre').first().innerText();
-      assert.doesNotMatch(data,/"(?:[^"]*_)?(?:hash|sha256|version|revision|digest)"\s*:|[0-9a-f]{32,64}/i);
+      await expect(files).toBeVisible();
+      const names=await files.locator('option').evaluateAll(options=>options.map(option=>option.value));
+      assert.ok(names.includes('main.py') && names.includes('world.py'),names);
+      assert.ok(names.every(path=>path.endsWith('.py')),names);
+      await files.selectOption('main.py');
+      await expect(source.locator('pre').first()).toContainText('def run_experiment(');
+      await expect(source.locator('pre').first()).not.toContainText(/PROJECT_CODE|# aps:/);
+      await files.selectOption('world.py');
+      await expect(source.locator('pre').first()).toContainText('def world_inputs()');
+      await expect(source.locator('summary').filter({hasText:'aps-project.json'})).toHaveCount(0);
       inspected.push('Физические входы в истории');
     }
     await inspect(name);await btn('К проектам').click();

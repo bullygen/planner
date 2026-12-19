@@ -10,13 +10,13 @@ from planner.errors import PlannerError
 
 
 def source():
-    description = {'format_id': 'aps-project-code-2.0', 'entrypoint': 'prepare.py:main', 'sections': {
-        'program': {'symbol': 'prepare.py:run_experiment', 'projection': 'regions', 'planner_parameter': 'planner',
+    description = {'format_id': 'aps-project-code-2.0', 'entrypoint': 'main.py:main', 'sections': {
+        'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions', 'planner_parameter': 'planner',
             'project_parameter': 'project', 'inputs': {'world': {'entity': 'world', 'prepared': {'generator': 'world', 'binding': 'world'}}}}},
-        'generators': {'world': {'entrypoint': 'prepare.py', 'files': ['prepare.py'], 'parameters': ['world-name', 'goal-edits']}},
+        'generators': {'world': {'entrypoint': 'main.py', 'files': ['main.py'], 'parameters': ['world-name', 'goal-edits']}},
         'parameters': {
-            'world-name': {'symbol': 'prepare.py:build_world', 'targets': [{'binding': 'world', 'path': ['name']}]},
-            'goal-edits': {'symbol': 'prepare.py:goal_changes', 'title': 'Переопределения заданий',
+            'world-name': {'symbol': 'main.py:build_world', 'targets': [{'binding': 'world', 'path': ['name']}]},
+            'goal-edits': {'symbol': 'main.py:goal_changes', 'title': 'Переопределения заданий',
                 'overrides': {'binding': 'world', 'path': ['data', 'goals'], 'id_field': 'id'}},
         }}
     text = '''import json, os
@@ -56,7 +56,7 @@ ctx = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_text())
 base_goals = raw_goals()
 entities = [build_world().to_dict()]
 '''
-    return description, {'prepare.py': text}
+    return description, {'main.py': text}
 
 
 def test_override_source_and_output_are_checked_against_the_generated_base():
@@ -78,18 +78,18 @@ def test_growing_and_reducing_override_literals_preserves_comments_and_ids():
     first = {'id': 'scan-a', 'base': 'a' * 64, 'value': {'id': 'scan-a', 'duration_s': 25.}}
     second = {'id': 'scan-b', 'base': 'b' * 64, 'value': {'id': 'scan-b', 'duration_s': 35.}}
     _, changed, _ = patch(description, files, {'goal-edits': [first]}, {'world': 'world'})
-    assert '# User keeps this explanation.' in changed['prepare.py']
+    assert '# User keeps this explanation.' in changed['main.py']
     _, extended, _ = patch(description, changed, {'goal-edits': [first, second]}, {'world': 'world'})
-    assert '# User keeps this explanation.' in extended['prepare.py']
+    assert '# User keeps this explanation.' in extended['main.py']
     _, reduced, _ = patch(description, extended, {'goal-edits': [second]}, {'world': 'world'})
-    assert '# User keeps this explanation.' in reduced['prepare.py']
+    assert '# User keeps this explanation.' in reduced['main.py']
     assert parse(description, reduced)[1]['goal-edits']['value'] == [second]
-    assert 'def raw_goals():' in reduced['prepare.py'] and '# aps:node inspect_world' in reduced['prepare.py']
-    annotated = files['prepare.py'].replace('changes = [\n        # User keeps this explanation.\n    ]',
+    assert 'def raw_goals():' in reduced['main.py'] and '# aps:node inspect_world' in reduced['main.py']
+    annotated = files['main.py'].replace('changes = [\n        # User keeps this explanation.\n    ]',
         'changes = [\n        ' + repr(first) + ', # belongs to scan-a\n        ' + repr(second) + ', # belongs to scan-b\n    ]')
-    _, retained, _ = patch(description, {'prepare.py': annotated}, {'goal-edits': [second]}, {'world': 'world'})
-    assert '# belongs to scan-a' in retained['prepare.py']
-    assert retained['prepare.py'].index('# belongs to scan-b') > retained['prepare.py'].index('changes = [')
+    _, retained, _ = patch(description, {'main.py': annotated}, {'goal-edits': [second]}, {'world': 'world'})
+    assert '# belongs to scan-a' in retained['main.py']
+    assert retained['main.py'].index('# belongs to scan-b') > retained['main.py'].index('changes = [')
 
 
 def test_literal_field_and_override_cannot_both_own_the_same_collection():
@@ -108,7 +108,7 @@ def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_bas
     from aps_app.projects.code.embedded import declaration
     from planner.client.project_inputs import write_prepared_inputs
 
-    tutorial = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/legacy/S02.py'
+    tutorial = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/generators/S02.py'
     source_text = tutorial.read_text()
     description = declaration(source_text)[3]
     original = runpy.run_path(str(tutorial))['make_project']()

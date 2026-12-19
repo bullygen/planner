@@ -57,11 +57,15 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     project=created['project_id']; base=created['revision']; graph=created['graph']
     box=ws.create(project,'work','owner',revision=base,graph_name=graph)
     with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
+        assert all(path.endswith('.py') for path in archive.namelist()), archive.namelist()
+        assert box['project_manifest'] == 'main.py'
+        assert set(box['project_files']) == set(archive.namelist())
         assert 'world.py' in archive.namelist()
         physics=archive.read('world.py').decode()
         assert 'world.goal_series(' in physics and '1000.0 * u.Jy' in physics
         main=archive.read('main.py').decode()
-        assert 'world.py' in main and 'def make_intent(' not in main
+        assert 'world.py' in main and 'def run_experiment(' in main
+        assert 'PROJECT_CODE' not in main and '# aps:' not in main
         assert 'prepare_inputs.py' not in archive.namelist()
     change=physics.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)+'\n# Laboratory measurement\n'
     saved=ws.save(project,'owner',box['id'],version=box['version'],changes={'world.py':change},request_key='edit-physics')
@@ -111,27 +115,35 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     assert '# Laboratory measurement' in accepted_text and '1.8 * u.kJy' in accepted_text
 
 
-def test_existing_workspace_adds_physics_without_losing_private_code(tmp_path,monkeypatch):
-    from aps_app.projects.code import physical_sources
+    # Result links stay in the private editor. User-owned data is part of the export.
+    index = '.aps-editor/inputs.json'
+    links = json.dumps({'analysis.py': {'chosen': {'measurement': {'job_id': 'example'}}, 'bytes': 5}})
+    extras = {'analysis.py': '# personal analysis', 'table.json': '[1, 2, 3]', index: links}
+    saved = ws.save(project, 'owner', box['id'], version=applied['workspace_version'], changes=extras, request_key='notes')
+    assert saved['status'] == 'saved'
+    with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
+        assert 'analysis.py' in archive.namelist() and archive.read('table.json') == b'[1, 2, 3]'
+        assert index not in archive.namelist()
+    assert ws.read_file(project, 'owner', box['id'], index)['text'] == links
+
+
+def test_python_declaration_does_not_consume_user_data_files(tmp_path):
     from aps_app.workspaces.service import Workspaces
-    projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
-    ws=Workspaces(projects)
-    with monkeypatch.context() as legacy:
-        legacy.setattr(physical_sources,'attach',lambda source,*args,**kwargs:source)
-        from tests.app.fixtures.legacy import use_legacy_s02
-        use_legacy_s02(legacy)
-        created=projects.create('owner',scenario='S02')
-        project=created['project_id']
-        options=dict(revision=created['revision'],graph_name=created['graph'])
-        old=ws.create(project,'work','owner',**options)
-    assert 'world.py' not in old['files']
-    private=ws.read_file(project,'owner',old['id'],'main.py')['text']+'\n# private user note\n'
-    ws.save(project,'owner',old['id'],version=old['version'],changes={'main.py':private},request_key='private-note')
-    migrated=ws.create(project,'work','owner',**options)
-    assert migrated['id']==old['id'] and 'world.py' in migrated['files']
-    current=ws.read_file(project,'owner',old['id'],'main.py')['text']
-    assert '# private user note' in current and 'world.py' in current
-    assert ws.create(project,'work','owner',**options)['version']==migrated['version']
+    from aps_app.adapters.web.api import check_server_input_paths
+
+    projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
+    ws = Workspaces(projects)
+    created = projects.create('owner', scenario='S02')
+    project, base = created['project_id'], created['revision']
+    box = ws.create(project, 'work', 'owner', revision=base, graph_name=created['graph'])
+    extras = {'aps-project.json': '{"note": "unrelated data"}', 'world_inputs.json': '[42]'}
+    saved = ws.save(project, 'owner', box['id'], version=box['version'], changes=extras, request_key='private-data')
+    assert ws.read(project, 'owner', box['id'])['project_manifest'] == 'main.py'
+    checked = ws.validate(project, 'owner', box['id'], version=saved['version'], base_revision=base,
+                          bindings={}, source_guard=check_server_input_paths)
+    assert checked['status'] == 'valid'
+    for name, text in extras.items():
+        assert ws.read_file(project, 'owner', box['id'], name)['text'] == text
 
 
 def test_board_to_existing_ide_three_way_conflict(tmp_path):
@@ -223,7 +235,7 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
 
 
 def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
-    import json
+    from planner.world_source import world_inputs_from_source, with_world_inputs
     from runpy import run_path
     from aps_app.projects.code.physical_sources import updates, verify_worlds
     from aps_app.projects.code.project_source import parse
@@ -252,7 +264,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
                                   entity=graph, bindings={'world':scenario['world']})
     assert accepted['status'] == 'accepted', accepted
     source = projects.read_source(project, 'work', 'owner', object_name=graph['name'])
-    assert 'world.py' in source['files'] and 'physical_inputs.json' not in source['files']
+    assert 'world.py' in source['files']
     assert '1000.0 * u.Jy' in source['files']['world.py']
     assert 'load_world_project' in source['files']['main.py']
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
@@ -265,9 +277,10 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     files, manifest = source['files'], source['manifest']
     verify_worlds(manifest, files, source['bindings'], restored)
     assert updates(parse(manifest, files), restored)[1] == {}
-    altered = json.loads(files['world_inputs.json'])
+    assert all(name.endswith('.py') for name in files)
+    altered = world_inputs_from_source(files['world.py'])
     altered['project_inputs'][reference]['steps']['analysis']['channels'][0]['channel_id'] = 'another'
-    tampered = {**files, 'world_inputs.json': json.dumps(altered)}
+    tampered = {**files, 'world.py': with_world_inputs(files['world.py'], altered)}
     with pytest.raises(PlannerError) as error:
         verify_worlds(manifest, tampered, source['bindings'], restored)
     assert error.value.code.endswith('_SOURCE_PREPARATION_STALE')
@@ -275,17 +288,16 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
         updates(parse(manifest, tampered), restored)
     assert error.value.code.endswith('_SOURCE_BINDINGS_MISMATCH')
 
-    # Older IDE projects kept the reference but omitted the matching definition.
-    del altered['project_inputs']
-    legacy = {**files, 'world_inputs.json': json.dumps(altered)}
-    repaired, additions = updates(parse(manifest, legacy), restored)
-    assert not additions and repaired.files['world.py'] == files['world.py']
-    verify_worlds(manifest, repaired.files, source['bindings'], restored)
+    incomplete = world_inputs_from_source(files['world.py'])
+    del incomplete['project_inputs']
+    with pytest.raises(PlannerError) as error:
+        updates(parse(manifest, {**files, 'world.py': with_world_inputs(files['world.py'], incomplete)}), restored)
+    assert error.value.code.endswith('_SOURCE_BINDINGS_MISMATCH')
 
     without = files['world.py'].replace("    world.settings(workflow_ref='radio-processing')\n", '')
     changed, additions = updates(parse(manifest, {**files, 'world.py': without}), restored)
     assert 'workflow_ref' not in additions[changed.bindings['world']]['data']
-    assert 'project_inputs' not in json.loads(changed.files['world_inputs.json'])
+    assert 'project_inputs' not in world_inputs_from_source(changed.files['world.py'])
     assert restored.get_item(world['name']).data['workflow_ref'] == reference
     original = projects.read_source(scenario['project_id'], 'work', 'owner', object_name=scenario['graph'], revision=scenario['revision'])
     assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
@@ -403,7 +415,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
     from runpy import run_path
     from planner.world_source import render_world, read_world_source
     from pathlib import Path
-    snapshot=json.loads(gzip.decompress((Path('src/app/backend/projects/scenario_inputs')/(scenario+'.json.gz')).read_bytes()))
+    snapshot=json.loads(gzip.decompress((Path('tests/app/fixtures/benchmarks')/(scenario+'.json.gz')).read_bytes()))
     items=snapshot['project']['items']
     for world in (obj for obj in items.values() if obj.get('format_id')=='experiment-system-1.0'):
         models={row['input_ref']:items[row['input_ref']] for row in world['data']['model_bindings']}
@@ -430,7 +442,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         if scenario=='S08':
             assert "'width_m': 1.6" in code and "'height_m': 2.0" in code
             native_name=next(iter(models))
-            corrected=read_world_source(code.replace("'width_m': 1.6","'width_m': 1.75",1),world,models,physical_inputs=package['physical_inputs'])
+            corrected=read_world_source(code.replace("'width_m': 1.6","'width_m': 1.75",1),world,models)
             instrument=corrected['models'][native_name]
             screens=instrument['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
             assert screens[0]['area']==screens[1]['area']==3.5
@@ -455,7 +467,6 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             for goal in model['goals']['items'].values():
                 assert repr(goal['name']) in code
         (tmp_path/'world.py').write_text(code)
-        (tmp_path/'physical_inputs.json').write_text(json.dumps(package['physical_inputs']))
         live=run_path(str(tmp_path/'world.py'))['make_world']()
         assert live.build().data==world['data']
         from planner.domain.content import digest
@@ -471,7 +482,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             assert code.split('    filenames = {')[1].split('}', 1)[0].count("_path': ") == 6
             first, _, tail = code.rpartition(link)
             edited = first + "'filenames': {**filenames, 'eop_path': 'local.txt'}" + tail
-            updates = read_world_source(edited, world, models, physical_inputs=package['physical_inputs'])['models']
+            updates = read_world_source(edited, world, models)['models']
             name, = updates
             assert updates[name]['scenario']['config']['soap_payload']['filenames']['eop_path'] == 'local.txt'
             (tmp_path/'world.py').write_text(edited)
@@ -485,7 +496,10 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         if scenario in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code
-            assert 'calibration_defaults' not in code and 'confirmation_ref' not in code and 'retrieval_date' not in code
+            builder, embedded = code.split('def world_inputs():')
+            for field in ('calibration_defaults', 'confirmation_ref', 'retrieval_date'):
+                assert field not in builder
+            assert 'confirmation_ref' in embedded and 'retrieval_date' in embedded
         if scenario=='S02':
             assert 'model_name=' not in code
             assert 'world.precedence(' in code and '* 7' in code
@@ -495,7 +509,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             distinct[2] *= 0.8
             modified = code.replace(f'[{capacities[0]!r}] * 7',repr(distinct),1)
             modified = modified.replace('maximum_gap=0.0 * u.s','maximum_gap=1.5 * u.s',1)
-            custom = read_world_source(modified,world,models,physical_inputs=package['physical_inputs'])
+            custom = read_world_source(modified,world,models)
             config = custom['models']['spacecraft-demo']['scenario']['config']
             assert config['resources']['storage']['capacity_bytes']==distinct
             assert config['constraints'][0]['expression']['max_gap_s']==1.5
@@ -523,14 +537,12 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
                 edited = prefix + f"{key!r}: {value!r}" + second + entry + third
                 rows[1][key] = value
             (tmp_path/'world.py').write_text(edited)
-            (tmp_path/'physical_inputs.json').write_text(json.dumps(expanded['physical_inputs']))
             live = run_path(str(tmp_path/'world.py'))['make_world']()
             assert live.project.get_item('spacecraft-demo').to_dict() == models['spacecraft-demo']
 
 
 def test_private_outline_roundtrip_before_required_fields(tmp_path):
     """The same physical and computation nodes can be completed in the mounted IDE working tree."""
-    import json
     from aps_app.workspaces.editing.sketch import files_for_sketch, read_files
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
@@ -554,6 +566,7 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
     assert 'world.mount(' in file and "carrier_id='station'" in file
     code=ws.read_file(project,'owner',box['id'],'sketch/main.py')['text']
     assert 'planner.prepare(world)' in code and 'planner.schedule(intent)' in code
+    assert 'PROJECT_CODE' not in code and '# aps:' not in code
     updated=file.replace('    return world','    world.settings(horizon_s=7200.0)\n    return world')
     edit=ws.save(project,'owner',box['id'],version=saved['version'],request_key='physical-duration',changes={'sketch/world.py':updated})
     assert edit['status']=='saved'
@@ -583,9 +596,12 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
     get = {'published': accepted}.get
     sketch = files_for_sketch(current['world'], graph, {'world':'published'}, {}, {}, revision, get)
     files = {path.removeprefix('sketch/'): text for path, text in sketch.items()}
-    stem = json.loads(files['board.json'])['manifest']['physical_worlds']['world']
+    from aps_app.projects.code.embedded import declaration
+    from planner.world_source import world_inputs_from_source
+    assert all(path.endswith('.py') for path in files)
+    stem = declaration(files['main.py'])[3]['physical_worlds']['world']
     assert "system_id='array'" in files[stem + '.py']
-    assert json.loads(files[stem + '_inputs.json'])['world_name'] == 'published'
+    assert world_inputs_from_source(files[stem + '.py'])['world_name'] == 'published'
     assert read_files(files, get)['world'] == current['world']
 
 
@@ -614,16 +630,16 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
     assert accepted['status']=='accepted',accepted
     source=projects.read_source(project,branch,'owner',object_name=graph['name'])
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
-    # Export the whole project as the IDE does. The manifest travels separately from source['files'].
+    # Export the whole project as the IDE does.
     import io
-    import json
     import zipfile
     from aps_app.workspaces.service import Workspaces
     workspaces = Workspaces(projects)
     workspace = workspaces.create(project, branch, 'owner', revision=accepted['revision'], graph_name=graph['name'])
     exported = tmp_path / 'rebound'
     with zipfile.ZipFile(io.BytesIO(workspaces.export(project, 'owner', workspace['id']))) as archive:
-        assert json.loads(archive.read('aps-project.json')) == source['manifest']
+        assert set(archive.namelist()) == set(source['files'])
+        assert all(path.endswith('.py') for path in archive.namelist())
         for path, text in source['files'].items():
             assert archive.read(path).decode() == text
         archive.extractall(exported)
@@ -640,7 +656,6 @@ def test_shared_telescope_keeps_renamed_model_in_its_variant():
 
 def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, database, monkeypatch, record_testsuite_property):
     import io
-    import json
     import zipfile
     from copy import deepcopy
     from pathlib import Path
@@ -735,15 +750,17 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     assert changed['status'] == 'accepted', changed
     board = projects.read_source(project, 'work', 'owner', object_name=graph['name'])['files']
     assert "world.input_file('evening/C04.cat')" in board['world.py'] and '# Local C04 measurement' in board['world.py']
-    physical = json.loads(board['world_inputs.json'])
+    from planner.world_source import world_inputs_from_source
+    physical = world_inputs_from_source(board['world.py'])
     assert {**physical['registered_files'], **physical['input_files']}['morning/C04.cat'] == morning
     projects.set_visibility(project, 'owner', revision=changed['revision'], version=0)
     fork = projects.copy_project(project, 'colleague', revision=changed['revision'], title='Copied C04 observation', request_key='copy-c04')
     copied = fork['project_id']
     published = projects.read_source(copied, 'main', 'colleague', object_name=graph['name'])['files']
-    assert 'morning/C04.cat' not in published['world_inputs.json'] and published['world.py'] == board['world.py']
+    assert 'morning/C04.cat' not in published['world.py']
+    assert "world.input_file('evening/C04.cat')" in published['world.py']
     copied_box = ws.create(copied, 'main', 'colleague', revision=fork['revision'], graph_name=graph['name'])
-    copied_side = json.loads(ws.read_file(copied, 'colleague', copied_box['id'], 'world_inputs.json')['text'])
+    copied_side = world_inputs_from_source(ws.read_file(copied, 'colleague', copied_box['id'], 'world.py')['text'])
     assert copied_side['input_files']['evening/C04.cat'] == alternate
     assert 'morning/C04.cat' not in copied_side.get('registered_files', {})
     assert not (projects.store.project_path(copied) / morning['relative_path']).exists()
@@ -798,9 +815,11 @@ def test_copy_spacecraft_keeps_array_names_in_world_python_and_rebinds_optimizat
     updated = rename_inputs(text, world['name'], world['name'], aliases)
     assert comment in updated
     models[copy_name] = {**models.pop(name), 'name': copy_name}
-    side = package['physical_inputs']
-    if 'model_headers' in side:
-        side['model_headers'][copy_name] = side['model_headers'].pop(name)
-    parsed = read_world_source(updated, world, models, physical_inputs=side)
+    from planner.world_source import with_world_inputs, world_inputs_from_source
+    inputs = world_inputs_from_source(updated)
+    if name in inputs.get('model_headers', {}):
+        inputs['model_headers'][copy_name] = inputs['model_headers'].pop(name)
+        updated = with_world_inputs(updated, inputs)
+    parsed = read_world_source(updated, world, models)
     assert parsed['world'] == world and parsed['models'] == {}
     assert participants.keys() == original['data']['joint_science']['config']['participants'].keys()

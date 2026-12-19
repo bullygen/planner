@@ -11,9 +11,25 @@ from aps_app.projects.catalogue.store import EnvironmentStore
 from planner import MissionPlanner
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from .test_prepared_inputs import preparation, preview, adopt
+from .test_prepared_inputs import preparation, preview, adopt, project_source
 
 __all__ = ['preparation']
+
+
+def program(description):
+    entity = description['sections']['program']['inputs']['world']['entity']
+    return project_source(description, f'''
+def main():
+    pass
+
+def run_experiment(planner, project):
+    world = project.get_item({entity!r})
+    # aps:region read v2
+    # aps:node inspect_world
+    result = planner.inspect(world, get='data')
+    # aps:end read
+    return result
+''')
 
 
 def setup(preparation):
@@ -25,8 +41,8 @@ def setup(preparation):
     environment = EnvironmentStore(service.database).select('scripts', 1)[1]
     execution = {'argv': ['4'], 'environment': {'APS_USER_GAIN': '3'}, 'inputs': {'calibration': reference.to_dict()}, 'seed': 7,
         'runtime_digest': environment['digest']}
-    description = {'format_id': 'aps-project-code-2.0', 'entrypoint': 'prepare.py:main',
-        'sections': {'program': {'symbol': 'prepare.py:run_experiment', 'projection': 'regions',
+    description = {'format_id': 'aps-project-code-2.0', 'entrypoint': 'main.py:main',
+        'sections': {'program': {'symbol': 'main.py:run_experiment', 'projection': 'regions',
             'planner_parameter': 'planner', 'project_parameter': 'project',
             'inputs': {'world': {'entity': 'world', 'prepared': {'generator': 'world', 'binding': 'world'}}}}},
         'generators': {'world': {'entrypoint': 'prepare.py', 'files': ['prepare.py'], 'data_files': ['catalogue.json'],
@@ -35,17 +51,6 @@ def setup(preparation):
 from pathlib import Path
 from planner.domain import DataProduct
 
-def main():
-    pass
-
-def run_experiment(planner, project):
-    world = project.get_item('world')
-    # aps:region read v2
-    # aps:node inspect_world
-    result = planner.inspect(world, get='data')
-    # aps:end read
-    return result
-
 ctx = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_text())
 catalogue = json.loads((Path(ctx['code_directory']) / 'catalogue.json').read_text())
 calibration = json.loads(Path(ctx['inputs']['calibration']).read_text())
@@ -53,7 +58,7 @@ value = catalogue['value'] * float(os.environ['APS_USER_GAIN']) + float(sys.argv
 entities = [DataProduct(name='world', format_id='dependency-world', data={'value': value, 'seed': ctx['seed']}).to_dict()]
 '''
     def run(description, code, data, *, revision=None):
-        return produce(program=code, extra_files={'aps-project.json': json.dumps(description), 'catalogue.json': json.dumps(data)},
+        return produce(program=code, extra_files={'main.py': program(description), 'catalogue.json': json.dumps(data)},
             binding_expression="{'world': entities[0]['name']}", base_revision=revision,
             script_inputs={key: description['generators']['world']['execution'][key] for key in ('argv', 'environment', 'inputs', 'seed')})
     ws, job = run(description, code, {'value': 2}, revision=published['revision'])
@@ -93,7 +98,7 @@ def test_changes_to_arguments_data_references_seed_and_runtime_invalidate_the_bi
     for index, change in enumerate([{'argv': ['5']}, {'environment': {'APS_USER_GAIN': '5'}}, {'inputs': {}},
                                   {'seed': 8}, {'runtime_digest': 'b' * 64}]):
         changed = deepcopy(description); changed['generators']['world']['execution'].update(change)
-        service.save(project, 'owner', ws['id'], version=ws['version'], changes={'aps-project.json': json.dumps(changed)}, request_key=f'change-{index}')
+        service.save(project, 'owner', ws['id'], version=ws['version'], changes={'main.py': program(changed)}, request_key=f'change-{index}')
         ws = service.read(project, 'owner', ws['id'])
         with pytest.raises(PlannerError, match='SOURCE_GENERATOR_EXECUTION_STALE'): validate(service, project, ws)
 

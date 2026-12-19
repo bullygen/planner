@@ -1,12 +1,12 @@
 """The installed Python client and graphical editor share immutable source and workspace receipts."""
 
 from copy import deepcopy
-import json
 
 import httpx
 import pytest
 
 from aps_app.jobs.worker import run_worker
+from aps_app.projects.code.embedded import declaration
 from planner.client import RemoteError, WorkspaceHandle
 
 from .test_mcp import call
@@ -69,8 +69,8 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         assert linked['content'] == derived['source_text'] and linked['sha256'] == derived['source_hash']
         assert linked['source_range'] == derived['source_map']['label'] and linked['bundle_hash'] == derived['bundle_hash']
         manifest_page = call(browser, mcp, 'read_workflow_source', branch_id='sdk', revision=changed['revision'],
-                             object_name=workflow, path='aps-project.json')
-        assert json.loads(manifest_page['content']) == derived['manifest']
+                             object_name=workflow, path='main.py')
+        assert declaration(manifest_page['content'])[3] == derived['manifest']
         assert browser.get('/api/v1/projects/' + project + '/branches/sdk/workflow',
             params={'object_name':workflow, 'revision':changed['revision']}).json() == derived
         preview = ws.preview_merge(private['version'], changed['revision'], workflow)
@@ -82,7 +82,7 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         merged = ws.apply_merge(private['version'], preview['request_id'], {'main.py': comment + file['incoming']})
         assert merged['requires_apply']
         assert ws.read_file('analysis.txt')['text'] == 'Unmanaged notes\n'
-        manifest = json.loads(ws.read_file('aps-project.json')['text'])
+        manifest = declaration(ws.read_file('main.py')['text'])[3]
         assert manifest['sections']['program']['graph_name'] == workflow
         accepted = ws.apply_workflow(merged['version'], changed['revision'], workflow)
         assert remote.workflow('sdk', workflow)['source_text'] == comment + file['incoming']

@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Проекты на Python](tasks/2026-12-19-python-project/task.md) · [Проверка](tasks/2026-12-19-python-project/log.md)
+
 [Доска, расписание, результаты и L1](tasks/2026-12-19-workbench/task.md) · [Ход проверки](tasks/2026-12-19-workbench/log.md)
 
 [Корневое описание и лицензия](tasks/2026-12-16-readme-license/task.md) · [Проверка](tasks/2026-12-16-readme-license/log.md)

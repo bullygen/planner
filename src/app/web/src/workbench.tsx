@@ -681,6 +681,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [storageError, setStorageError] = useState('');
   const [proposed, setProposed] = useState<ProposedConnection | null>(null);
   const [localPython,setLocalPython]=useState(false);
+  const [highlighted,highlight]=useState<string[]>([]);
   const sending = useRef(false);
   const latest = useRef({ pipeline, bindings, world });
   const openingGraph = useRef(0);
@@ -1289,7 +1290,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     setBoardMode('goals');showPanel(null);
   }
   const goalsEntity=goalsName ? shownBranch.project.items?.[goalsName] : shownWorld;
-  const worldActions: WorldActions = { previewModel,world:shownWorld, labelFor, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
+  const worldActions: WorldActions = { highlighted,highlight,previewModel,world:shownWorld, labelFor, selection: peer && peerSelection?.world || worldSelection, context: formContext, editable: canEdit && !busy,privatePreview:!!peer,
     openGoals: () => showGoals(),
     dirty: worldDirty, start: startWorld, open: chooseWorld, update: updateWorld, applyPhysical, select: inspectWorld, addComponent,
     showModel: name => setVisibleModels(previous => previous.includes(name) ? previous : [...previous, name]), save: saveWorld,
@@ -1345,7 +1346,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
     </header>
     <div className="status-strip" aria-live="polite">{graphFailure ? <span role="alert">Схема осталась в черновике. {graphFailure} {!conflict && canEdit &&
       <button onClick={()=>setSaveError(null)}>Повторить сохранение</button>}</span>
-      : graphStatus ? <span>{graphStatus} {message && message!=='Схема вычислений сохранена.' && message}</span> : message || (space==='knowledge' ? 'Документация проекта' : space==='code' ? 'IDE проекта' : 'Конструктор проекта')}
+      : graphStatus ? <span>{graphStatus} {message && message!=='Схема вычислений сохранена.' && message}</span> : message || (space==='knowledge' ? 'Документация проекта' : space==='code' ? privateView.editorWarning || 'IDE проекта' : 'Конструктор проекта')}
       <span className="connection-status" data-testid="project-stream">{connected ? 'Изменения подключены' : 'Соединение с потоком изменений восстанавливается'}</span>
       {conflict && (dirty || worldDirty || formDraft
         ? <strong> Ветка изменилась. Черновик сохранён; запись требует разрешения конфликта.</strong>

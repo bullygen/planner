@@ -9,7 +9,7 @@ import {readJson} from './browser-read.mjs';
 export async function checkScenarioIDE(root='http://127.0.0.1:8080',scenario='S02',route='editor',local=null){
 const evidence=scenario==='S01' && process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
 if(!evidence && !['S02','S08'].includes(scenario))throw Error('Для S01 сначала выполните world-files.mjs с каталогом результатов');
-if(!['editor','board','publish-field','edge','board-edge','reference','shared','goal'].includes(route))throw Error('Неизвестный маршрут');
+if(!['editor','board','board-save','publish-field','edge','board-edge','reference','shared','goal'].includes(route))throw Error('Неизвестный маршрут');
 const timings={};
 const started=()=>performance.now(), elapsed=start=>Math.round(performance.now()-start);
 const soon={timeout:8000,intervals:[40]};
@@ -19,6 +19,14 @@ const ctx=await browser.newContext({viewport:{width:1600,height:1000},
   storageState:evidence?join(evidence,'S01-session.json'):undefined});
 const board=await ctx.newPage(), editor=await ctx.newPage();
 const btn=(page,name)=>page.getByRole('button',{name,exact:true});
+if(process.env.APS_IDE_DIST){
+  const {resolve,sep}=await import('node:path');
+  const dist=resolve(process.env.APS_IDE_DIST);
+  await ctx.route(root+'/workbench/**',route=>{
+    const file=resolve(dist,new URL(route.request().url()).pathname.slice('/workbench/'.length)||'index.html');
+    return file.startsWith(dist+sep)?route.fulfill({path:file}):route.abort();
+  });
+}
 const events=await ctx.newCDPSession(board);
 await events.send('Network.enable');
 let diagnose;
@@ -131,7 +139,8 @@ try {
     await ide.screenshot({path:join(directory,scenario+'-'+route+suffix+'.png')});
   }
   async function visitProposal(){
-    await expect(btn(ide,'Принять с доски')).toBeEnabled(soon);
+    await expect(ide.locator('.editor-proposal')).toContainText(editedFile,soon);
+    await expect(btn(ide,'Сохранить файлы')).toBeEnabled(soon);
     await goToPython(editor,editedFile,editedLine+1);
   }
   async function reverseField(){
@@ -146,6 +155,13 @@ try {
     timings.boardFieldToEditorMs=elapsed(from);
     await capturePreview();
     await checkUnpublished();expect(await source('world.py')).toBe(original);
+    if(route==='board-save'){
+      await editor.keyboard.press('Control+s');
+      await expect.poll(()=>source('world.py'),{timeout:14000}).toMatch(/1650(?:\.0)? ?\* ?u\.Jy/);
+      expect((await state()).head_commit).not.toBe(privateHead);
+      expect((await readJson(board,base)).revision).toBe(accepted);
+      return;
+    }
     if(route==='publish-field'){
       const save=async(name)=>{
         const reply=board.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===base+'/configure');
@@ -202,12 +218,13 @@ try {
       return;
     }
     // An independent edit in that document must survive the next board change.
-    await btn(ide,'Принять с доски').click();
     await goToPython(editor,'world.py',editedLine+1);
     await editor.keyboard.press('End');
-    await editor.keyboard.insertText(' # локальная заметка о шуме');
+    await editor.keyboard.insertText(' # локальная заметка');
+    await expect(lines).toBeFocused();
+    await editor.keyboard.insertText(' о шуме');
     await field.fill('1700');
-    await expect(btn(ide,'Принять с доски')).toBeDisabled(soon);
+    await expect(ide.locator('.editor-proposal')).toContainText('Сохраните местные изменения',soon);
     await expect.poll(asText,soon).toContain('локальная заметка о шуме');
     expect(await asText()).not.toMatch(/1700(?:\.0)? ?\* ?u\.Jy/);
     await expect(field).toHaveValue('1700');
@@ -228,9 +245,9 @@ try {
     const execute=byOperation('simulate'),checked=byOperation('check'),schedule=byOperation('schedule');
     const edge=(a,b)=>board.locator('.react-flow__edge[data-id="data:'+a+':'+b+'"]');
     await expect(edge(checked,execute)).toHaveCount(1);
-    const oldCall='planner.simulate(checked, seed=42)',newCall='planner.simulate(schedule, seed=42)';
+    const oldCall=`planner.simulate(${checked}, seed=42)`,newCall=`planner.simulate(${schedule}, seed=42)`;
     if(route==='edge'){
-      const from=await edit('main.py',oldCall,newCall,'checked','schedule');
+      const from=await edit('main.py',oldCall,newCall,checked,schedule);
       await expect(edge(schedule,execute)).toHaveCount(1,soon);
       await expect(edge(checked,execute)).toHaveCount(0,soon);
       timings.typedConnectionToEdgeMs=elapsed(from);
@@ -238,7 +255,7 @@ try {
       await editor.keyboard.press('Control+z');
       await expect(edge(checked,execute)).toHaveCount(1,soon);
     }else{
-      await position('main.py',oldCall,'checked');
+      await position('main.py',oldCall,checked);
       await board.locator('.react-flow__node[data-id="'+execute+'"]').click();
       await inspector.getByLabel('Данные для операции').selectOption(schedule);
       await btn(inspector,'Подключить данные').click();
@@ -264,7 +281,7 @@ try {
     await btn(goals,'Открыть цель point-0').click();
     await expect(exposure).toBeVisible();
   }
-  if(route==='board'||route==='publish-field')await reverseField();
+  if(['board','board-save','publish-field'].includes(route))await reverseField();
   else if(route==='edge' || route==='board-edge')await projectedLink();
   else {
     let charAt,rendered;
