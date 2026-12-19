@@ -3,7 +3,7 @@ import {useQuery} from '@tanstack/react-query';
 import {ApiError, branchUrl, projectUrl, request, type Branch, type Job} from '../api.ts';
 import {shownJson} from '../presentation.ts';
 import {comparisonSteps, type Pipeline} from './graph.ts';
-import type {EnvironmentChoice, RunOptions} from './submission.ts';
+import {comparisonEnvironment, type EnvironmentChoice, type RunOptions} from './submission.ts';
 
 type Workspace = {id:string; base_revision:string; version:number; files:Record<string,unknown>};
 type Applied = {workspace_version:number; script_request:string; revision:string};
@@ -69,8 +69,7 @@ export default function Comparison({branch,job,saved,options,choice,canRun,stora
     },refetchInterval:q=>q.state.error || q.state.data?false:1500});
   if (!steps || !world || !world.optimization?.variables?.some(v=>v.name==='right_y_m') ||
       Object.values(steps).some(id=>result.data.steps[id]?.status!=='COMPLETE')) return null;
-  const env=options?.environments.find(e=>e.available && e.container_image &&
-    (!choice || choice.id===e.id && choice.revision===e.revision && choice.manifest_digest===e.manifest_digest));
+  const env=comparisonEnvironment(options,choice);
   async function publish(steps:Record<string,string>){
     const box=await request<Workspace>(root,{branch_id,revision:branch.revision,graph_name:obj});
     if(box.base_revision!==branch.revision)throw new Error('Согласуйте изменения ветви с IDE и повторите сравнение.');
@@ -93,7 +92,7 @@ export default function Comparison({branch,job,saved,options,choice,canRun,stora
     return {workspace:box.id,applied};
   }
   async function submit(){
-    if(!env || !options || !steps)return;
+    if(env===undefined || !options || !steps)return;
     setBusy(true);setError('');
     try {
       const {workspace,applied}=retry ?? await publish(steps);
@@ -102,7 +101,7 @@ export default function Comparison({branch,job,saved,options,choice,canRun,stora
       const budget={...limits,cpu_count:1,rss_bytes:Math.min(512*1024**2,limits.rss_bytes),
         wall_time_s:Math.min(60,limits.wall_time_s),cpu_time_s:Math.min(60,limits.cpu_time_s)};
       const submitted=await request<{job_id:string}>(root+'/'+workspace+'/scripts/jobs',{version:applied.workspace_version,
-        script_request:applied.script_request,budget,environment:{id:env.id,revision:env.revision}},'report-'+applied.script_request);
+        script_request:applied.script_request,budget,environment:env},'report-'+applied.script_request);
       const next={workspace,job:submitted.job_id};
       setRetry(null);
       setReceipt(next);
@@ -115,8 +114,8 @@ export default function Comparison({branch,job,saved,options,choice,canRun,stora
   }
   const waiting=!!receipt && !report.error && !report.data;
   return <>
-    {canRun && <><button disabled={busy || waiting || !env} onClick={()=>void submit()}>{retry && !busy?'Повторить отправку сравнения':'Сравнить экраны'}</button>
-      <small> {env?'Запустить сохранённый compare.py для двух сеансов этого задания. Если файла нет, он будет добавлен из библиотеки.':'Выберите доступное окружение для скриптов в панели «Запуск».'}</small></>}
+    {canRun && <><button disabled={busy || waiting || env===undefined} onClick={()=>void submit()}>{retry && !busy?'Повторить отправку сравнения':'Сравнить экраны'}</button>
+      <small> {env!==undefined?'Запустить сохранённый compare.py для двух сеансов этого задания. Если файла нет, он будет добавлен из библиотеки.':'Выберите доступное окружение для скриптов в панели «Запуск».'}</small></>}
     {(error || report.error) && <p role="alert">{error || String(report.error)}</p>}
     {(busy || waiting) && <p role="status">{busy?'Подготовка сравнения…':'Сравнение в очереди или выполняется…'}</p>}
     {report.data && <ReportTable report={report.data}/>}

@@ -19,9 +19,13 @@ export function outputName(output:Output) {
 
 export function runInput(run:Run, output:Output):Input {
   const {job_id,revision}=run, {step,variant}=output;
-  const stage=slug(outputName(output)), key=slug(step ?? '');
-  const stamp=run.created_at.slice(0,19).replace(/\D/g,'').replace(/^(\d{8})/,'$1_');
-  const suggestedName=[output.catalogue?'каталог':'',stage, key===stage || stage.endsWith('_'+key)?'':key, slug(variant ?? ''),stamp,slug(job_id).slice(-6)].filter(Boolean).join('_');
+  const title=outputName(output);
+  const stage=slug(output.catalogue?title.replace(/^Исполнение · /,''):title);
+  const key=slug(step ?? '');
+  const knownStage=step && Object.hasOwn(workflowNames,step) && stage===slug(workflowNames[step]);
+  const extraKey=knownStage || stage===key || stage.endsWith('_'+key)?'':key;
+  const suggestedName=[output.catalogue?'каталог':'',stage,extraKey,slug(variant ?? ''),
+    runStamp(run.created_at),slug(job_id).slice(-6)].filter(Boolean).join('_');
   return {source:{job_id,revision,step,variant,...(output.catalogue?{catalogue:true}:{})},suggestedName, bytes:output.size_bytes??0, binary:output.description==='Файл',
     label:datedTitle(run.title,run.created_at)+' · '+output.title};
 }
@@ -138,6 +142,14 @@ export function template(lines:string[]){
 
 export function runName(title:string) {
   return title==='workflow'?'Расчёт':title.replace(/^Анализ [0-9]{4}-[0-9]{2}-[0-9]{2}T.*Z$/, 'Анализ');
+}
+
+function runStamp(created:string) {
+  // Use the same time zone as the date shown beside the run in the IDE.
+  const date=new Date(created);
+  if(Number.isNaN(date.valueOf()))return '';
+  const digits=(...values:number[])=>values.map(v=>String(v).padStart(2,'0')).join('');
+  return digits(date.getFullYear(),date.getMonth()+1,date.getDate())+'_'+digits(date.getHours(),date.getMinutes(),date.getSeconds());
 }
 
 const shortDate=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});

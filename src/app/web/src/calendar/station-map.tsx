@@ -1,6 +1,6 @@
 import {distinctTitles,readableName} from '../presentation.ts';
 import {useEffect,useRef,useState} from 'react';
-import {Map as GeoMap,Marker,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
+import {Map as GeoMap,Marker,MercatorCoordinate,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import landUrl from 'world-atlas/land-50m.json?url';
@@ -53,8 +53,14 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
   const [ready,setReady]=useState(false),[error,setError]=useState('');
   const latest=useRef({data,onStation});latest.current={data,onStation};
   const markers=useRef(new Map<string,Marker>());
+  // Without world copies the map cannot zoom out beyond one full world across its width.
+  // Reserve the projected latitude span plus room for the markers before fitting the camera.
+  const projectedY=data.stations.map(s=>MercatorCoordinate.fromLngLat([s.lon_deg,s.lat_deg]).y);
+  const span=projectedY.length>1 ? Math.max(...projectedY)-Math.min(...projectedY) : 0;
+  const stationKey=JSON.stringify(data.stations.map(s=>[s.id,s.name,s.lon_deg,s.lat_deg]));
   useEffect(()=>{
     const abort=new AbortController();let alive=true;
+    setReady(false);setError('');
     async function init(){
       setWorkerUrl(workerUrl);setWorkerCount(1);
       const resp=await fetch(landUrl,{signal:abort.signal});if(!resp.ok)throw Error('Не удалось прочитать контуры суши');
@@ -80,13 +86,13 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
         map.jumpTo({center:[stations[0].lon_deg,stations[0].lat_deg],zoom:2});
       }else if(stations.length>1){
         const lon=stations.map(s=>s.lon_deg),lat=stations.map(s=>s.lat_deg);
-        map.fitBounds([[Math.min(...lon),Math.min(...lat)],[Math.max(...lon),Math.max(...lat)]],{padding:50,maxZoom:4,duration:0});
+        map.fitBounds([[Math.min(...lon),Math.min(...lat)],[Math.max(...lon),Math.max(...lat)]],{padding:32,maxZoom:4,duration:0});
       }
     }
     void init().catch(e=>{if(alive)setError(String(e));});
     const observer=new ResizeObserver(()=>engine.current?.resize());if(host.current)observer.observe(host.current);
     return ()=>{alive=false;abort.abort();observer.disconnect();markers.current.forEach(m=>m.remove());markers.current.clear();engine.current?.remove();engine.current=null;};
-  },[]);
+  },[stationKey]);
   const stations=distinctTitles(data.stations.map(s=>({...s,title:s.name})),'Станция');
   useEffect(()=>{
     const map=engine.current;if(!ready||!map)return;
@@ -103,8 +109,8 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
     }
   },[data,ready,selected,pending]);
   const station=data.stations.find(s=>s.id===selected);
-  return <section aria-label="Карта станций"><h4>Карта станций</h4>
-    <div ref={host} className="station-map" aria-label="Географическая карта" data-ready={ready}/>
+  return <section aria-label="Карта станций" style={{containerType:'inline-size'}}><h4>Карта станций</h4>
+    <div ref={host} className="station-map" style={{minHeight:`calc(${100*span}cqw + 68px)`}} aria-label="Географическая карта" data-ready={ready}/>
     <small>Суша Natural Earth. Координаты станций ITRS, эллипсоид WGS 84.</small>
     {error&&<p role="alert">{error}</p>}
     {!!stations.length && <label>Станция<select aria-label="Станция на карте" value={station?.id??''} onChange={ev=>onStation(ev.target.value)}>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from '../../../src/app/web/src/workflow/submission.ts';
+import { comparisonEnvironment, budgetErrors, environmentError, pendingSubmissions, persistSubmission, snapshotSubmission, submissionPrefix } from '../../../src/app/web/src/workflow/submission.ts';
 import type { Budget, RunOptions } from '../../../src/app/web/src/workflow/submission.ts';
 
 const budget: Budget = { wall_time_s: 30, cpu_time_s: 20, rss_bytes: 256 * 1024 ** 2, cpu_count: 1, simulator_calls: 0, cancel_grace_s: 1 };
@@ -70,4 +70,17 @@ test('LAN HTTP can submit and retry the same UUID without Secure Context APIs', 
     assert.equal(keyForTitle(storage, 'intent', 'Копия'), key);
     assert.notEqual(keyForTitle(storage, 'intent', 'Вторая'), key);
   } finally { Reflect.deleteProperty(crypto, 'randomUUID'); }
+});
+
+test('screen comparison supports the local script sandbox and respects pinned environments', () => {
+  const pin={id:'worker', revision:3, manifest_digest:'fixed'};
+  const options={current:{script_sandbox:true},environments:[]} as unknown as RunOptions;
+  assert.equal(comparisonEnvironment(undefined,null),undefined);
+  assert.equal(comparisonEnvironment(options,null),null);
+  assert.equal(comparisonEnvironment(options,pin),undefined);
+  options.current.script_sandbox=false;
+  assert.equal(comparisonEnvironment(options,null),undefined);
+  options.environments=[{...pin,available:true,container_image:true}] as RunOptions['environments'];
+  assert.deepEqual(comparisonEnvironment(options,null),{id:'worker',revision:3});
+  assert.equal(comparisonEnvironment(options,{...pin,revision:1}),undefined);
 });

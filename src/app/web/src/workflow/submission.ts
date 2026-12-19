@@ -6,7 +6,7 @@ export type RunOptions = { budget: { limits: { worker: Budget; trainer: Budget }
   environments: { id: string; revision: number; label: string; enabled: boolean; manifest_digest: string;
     container_image?: boolean; trainer_pool?: TrainerPool;
     available: boolean; reason: string | null; engine_digest: string; catalog_digest: string; scientific_readiness: string }[];
-  current: { trainer_pool?: TrainerPool; engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
+  current: { script_sandbox?:boolean; trainer_pool?: TrainerPool; engine_digest: string; catalog_digest: string; delivery: string; scientific_readiness: string }; execution: string };
 export type Submission = { key: string; createdAt: number; body: { revision: string; operation: 'run_pipeline'|'run_training_pipeline'; object_name: string;
   attributes: { bindings: Record<string, string>; compute_budget: Budget }; environment?: { id: string; revision: number } } };
 
@@ -35,6 +35,16 @@ export function environmentError(choice: EnvironmentChoice, options: RunOptions)
   const row = options.environments.find(item => item.id === choice.id);
   if (!row || row.revision !== choice.revision || row.manifest_digest !== choice.manifest_digest) return 'Окружение изменилось. Выберите его заново.';
   return row.available ? null : row.reason === 'disabled' ? 'Окружение отключено администратором.' : 'Для этого окружения ещё нет подходящего исполнителя.';
+}
+
+// null uses the server sandbox. undefined means no eligible execution environment.
+export function comparisonEnvironment(options:RunOptions|undefined,choice:EnvironmentChoice) {
+  if(!options)return undefined;
+  const sandbox=options.current.script_sandbox;
+  if(sandbox && !choice)return null;
+  const env=options.environments.find(e=>e.available && (sandbox || e.container_image) &&
+    (!choice || choice.id===e.id && choice.revision===e.revision && choice.manifest_digest===e.manifest_digest));
+  return env && {id:env.id,revision:env.revision};
 }
 
 export function snapshotSubmission(key: string, saved: { revision: string; name: string }, bindings: Record<string, string>,

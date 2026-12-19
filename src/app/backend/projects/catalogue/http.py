@@ -152,7 +152,8 @@ def install_routes(app, projects, authorize, json_body):
                 'scientific_readiness': manifest['scientific_readiness']})
         return {'budget': budgets(), 'environments': environments,
             'current': {key: current[key] for key in ('engine_digest', 'catalog_digest', 'delivery', 'scientific_readiness')}
-                | {'trainer_pool': trainer_pool(current['engine_digest'], False)},
+                | {'trainer_pool': trainer_pool(current['engine_digest'], False),
+                   'script_sandbox': executor_matches('sandbox', 'offline-process')},
             'execution': 'process_runtime', 'capacity_reserved': False}
 
     @app.post('/api/v1/projects/{project_id}/connections/check')

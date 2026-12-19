@@ -143,3 +143,10 @@ test('the name in the displayed report still identifies the run and its operatio
   assert.deepEqual(Object.keys(JSON.parse(shownJson({[name]:123}))),[name]);
   assert.match(name,/проверка/);
 });
+
+test('catalogue calls use the displayed planning stage and the local run time without splitting words',()=>{
+  const created=new Date(2026,11,19,16,20,3);
+  const output={...step,step:'schedule',title:'Исполнение · Планирование',catalogue:true};
+  const item=inputs.runInput({...run,created_at:created.toISOString(),job_id:'00000000d441fd'},output);
+  assert.equal(inputs.inputAlias({},item),'каталог_планирование_20261219_162003_d441fd');
+});

@@ -114,3 +114,14 @@ def test_http_budget_and_environment_survive_policy_change_and_lost_acknowledgem
     assert published['manifest']['provenance']['environment']['revision'] == 1
     assert published['result']['data']['steps']['read']['output']['value'] == {'value': 7}
     assert users['stranger'].get(url + '/jobs/' + job).status_code == 404
+
+
+def test_local_script_sandbox_does_not_need_a_registered_image(clients, monkeypatch):
+    _, users = clients
+    owner = users['owner']
+    url = '/api/v1/projects/' + owner.post('/api/v1/projects', json={}).json()['project_id'] + '/run-options'
+    for mode in ('sandbox', 'docker', 'podman'):
+        monkeypatch.setenv('APS_SCRIPT_EXECUTOR', mode)
+        options = owner.get(url).json()
+        assert options['environments'] == []
+        assert options['current']['script_sandbox'] is (mode == 'sandbox')

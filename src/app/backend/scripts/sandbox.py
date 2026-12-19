@@ -12,6 +12,7 @@ import resource
 import signal
 import sys
 import sysconfig
+import time
 from pathlib import Path
 
 # linux/landlock.h, ABI 3 includes TRUNCATE (also applies to O_RDONLY|O_TRUNC).
@@ -96,6 +97,16 @@ def syscalls(lib):
         lib.seccomp_release(policy)
 
 
+def wait_for_single_thread():
+    # FontManager cancels its timer without joining it. On one CPU the timer
+    # may still be exiting. Never install per-thread restrictions while it lives.
+    deadline = time.monotonic() + 0.5
+    while len(os.listdir('/proc/self/task')) != 1:
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Для изоляции нужен один поток')
+        time.sleep(0.005)
+
+
 def confine(context, value, parent, disk_bytes):
     # Matplotlib starts a timer thread to build its font index. Complete this
     # in the private cache before locking the child down to one thread.
@@ -103,8 +114,7 @@ def confine(context, value, parent, disk_bytes):
 
     libc = c.CDLL(None, use_errno=True)
     lib = c.CDLL('libseccomp.so.2')
-    if len(os.listdir('/proc/self/task')) != 1:
-        raise RuntimeError('Для изоляции нужен один поток')
+    wait_for_single_thread()
     os.closerange(3, max(map(int, os.listdir('/proc/self/fd'))) + 1)
     checked(libc.prctl(38, 1, 0, 0, 0))  # PR_SET_NO_NEW_PRIVS
     # Clear effective, permitted and inheritable capabilities even in rootful containers.

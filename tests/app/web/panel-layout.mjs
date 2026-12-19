@@ -38,7 +38,11 @@ const inputs={
   progress:<div className="window-editor"><div className="goals-dialog">
     <ObservationReport url="/api/calendar/catalogue"/></div></div>,
   members:<Members {...project}/>,
-  map:<StationMap data={{stations:[],zones:{type:'FeatureCollection',features:[]},visits:[]}}/>,
+  map:<StationMap data={{stations:[
+    {id:'BADARY',name:'BADARY',lat_deg:51.77,lon_deg:102.23},
+    {id:'KALYAZIN',name:'KALYAZIN',lat_deg:57.22,lon_deg:37.9},
+    {id:'HART15M',name:'HART15M',lat_deg:-25.89,lon_deg:27.69},
+  ],zones:{type:'FeatureCollection',features:[]},visits:[]}}/>,
   plan:<div className="calendar-pane"><CalendarFigure preferences="test" address="/api/calendar" step={null}
     range={[0,10]} horizon={10} cursor={null} edits={{}} driveIntervals={[]} resourceLabels={{}} density={[]}
     clockTicks={[]} clockUtc={[]} actions={[{start_s:0,duration_s:5,id:'scan',kind:'observe',goal:'test',resources:['test']}]}/></div>,
@@ -176,7 +180,14 @@ try {
         });
         assert.deepEqual(coast,{closed:true,jumps:[]});
         await page.waitForFunction(()=>window.geo.loaded());
-        await capture(page,name);
+        for(const viewport of [{width:1366,height:768},{width:1920,height:1080}]){
+          await page.setViewportSize(viewport);
+          await expect.poll(()=>page.locator('.station-pin').evaluateAll(nodes=>nodes.filter(node=>{
+            const pin=node.getBoundingClientRect(),box=node.closest('.station-map').getBoundingClientRect();
+            return pin.top>=box.top && pin.bottom<=box.bottom && pin.left>=box.left && pin.right<=box.right;
+          }).length)).toBe(3);
+          await capture(page,name+viewport.width);
+        }
       }
       console.log(name,'passed');
     }catch(error){errors.push(name+' '+error.message);console.error(name,error.message);}

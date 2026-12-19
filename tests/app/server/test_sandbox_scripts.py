@@ -196,3 +196,14 @@ Path('report.json').write_text('0')
     final = jobs.get(job)
     assert final['status'] == 'FAILED' and 'JOB_DISK_LIMIT' in final['error']
     assert final['executor_stopped_at'] is not None
+
+
+def test_sandbox_waits_for_font_timer_but_refuses_a_remaining_thread(monkeypatch):
+    from aps_app.scripts import sandbox
+
+    snapshots = iter([['1', '2'], ['1']])
+    monkeypatch.setattr(sandbox.os, 'listdir', lambda path: next(snapshots))
+    sandbox.wait_for_single_thread()
+    monkeypatch.setattr(sandbox.os, 'listdir', lambda path: ['1', '2'])
+    with pytest.raises(RuntimeError, match='один поток'):
+        sandbox.wait_for_single_thread()
