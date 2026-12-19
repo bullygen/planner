@@ -86,8 +86,13 @@ try{
     await writeFile(join(evidence,id+'-accepted.json'),JSON.stringify(branch));
     await writeFile(join(evidence,id+'-source.json'),JSON.stringify(source));
   }
-  assert.deepEqual(Object.keys(source.files).sort(),paths);
-  for(const name of paths)assert.deepEqual(source.files[name],await readFile(join(directory,name),'utf8'));
+  const program=paths.filter(name=>name!=='variants.py');
+  assert.deepEqual(Object.keys(source.files).sort(),program);
+  for(const name of program)assert.deepEqual(source.files[name],await readFile(join(directory,name),'utf8'));
+  if(paths.includes('variants.py')){
+    const script=await readJson(page,'/api/v1/projects/'+created.project_id+'/workspaces/'+ws.id+'/file',{path:'variants.py'});
+    assert.equal(script.text,await readFile(join(directory,'variants.py'),'utf8'));
+  }
   const steps=Object.keys(branch.project.items[graph].steps);
   assert.deepEqual(Object.keys(source.source_map).sort(),[...steps].sort());
   assert.deepEqual(blocked,[]);

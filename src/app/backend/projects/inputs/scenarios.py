@@ -43,7 +43,7 @@ def load(key):
     source_id = 'tutorials/scenarios/' + filename
     book = ReferenceBook()
     entry = book.read(source_id)
-    sources = book.project_files(entry)
+    sources = {'main.py': entry['content'], 'world.py': book.content(entry['project_root'] + '/world.py')}
     description = read_manifest(sources, sources.__getitem__)
     if not description:
         raise PlannerError('SOURCE_INTEGRITY', 'Проверьте run_experiment в main.py', scenario=key)

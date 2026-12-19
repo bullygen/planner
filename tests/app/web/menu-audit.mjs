@@ -163,7 +163,7 @@ try {
   }
   await btn('Python вычислений').click();
   const operations=new Set();
-  if(['S06','S07','S08'].includes(id)){
+  if(['S06','S07'].includes(id)){
     const navigation=page.locator('.canvas .training-navigation');
     await expect(navigation).toBeVisible();
     if(await btn('К этапам').isVisible())await btn('К этапам').click();

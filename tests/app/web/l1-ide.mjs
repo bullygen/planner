@@ -46,8 +46,18 @@ try{
   const scope='/api/v1/projects/'+project.project_id;
   if(scenario==='S08'){
     await button('Вычисления').click();
-    await page.locator('.react-flow__node[data-id="search"]:visible').click();
-    const inspector=page.locator('#edge-inspector');
+    await expect(page.locator('.canvas .react-flow__node:visible')).toHaveCount(7);
+    const palette=page.locator('#edge-palette'), inspector=page.locator('#edge-inspector');
+    if(!await palette.isVisible())await page.getByRole('tab',{name:'Объекты',exact:true}).click();
+    const op=Object.values((await readJson(page,'/api/catalogue')).public_operations)
+      .find(row=>row.task==='optimize_experiment_system');
+    await palette.getByLabel('Поиск операции').fill(op.id);
+    await palette.locator('[data-operation="'+op.id+'"]').click();
+    const input=inspector.locator('#step-source');
+    if(await input.inputValue()!=='world'){
+      await input.selectOption('world');
+      await button('Подключить данные').click();
+    }
     await expect(inspector.getByLabel('Алгоритм из библиотеки')).toHaveValue('nsga');
     await expect(inspector.getByLabel('Размер популяции')).toHaveCount(1);
     await expect(inspector.getByLabel('Размер популяции')).toHaveValue('4');
@@ -61,7 +71,9 @@ try{
     expect(version.status).toBe('accepted');
     const branch=scope+'/branches/'+project.branch_id;
     const source=await readJson(page,branch+'/workflow',{object_name:'sunshade-study',revision:version.revision});
-    expect(source.entity.steps.search.attributes.parameters.population).toBe(6);
+    const added=Object.values(source.entity.steps).find(step=>step.attributes?.task==='optimize_experiment_system');
+    expect(added.obj).toBe('@world');
+    expect(added.attributes.parameters.population).toBe(6);
     expect(source.source_text).toMatch(/['"]population['"]:\s*6/);
     console.log('S08 L1',project.project_id,version.revision,'population 4 → 6');
   }else{

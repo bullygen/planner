@@ -88,7 +88,15 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         directory.mkdir()
         for name, content in rendered.files.items():
             (directory / name).write_text(content)
-        reopened = runpy.run_path(str(directory / 'main.py'))['make_project']()
+        module = runpy.run_path(str(directory / 'main.py'))
+        reopened = module['make_project']()
+        # A local study can read the checked plan, execution and downstream results in both workflows.
+        from unittest.mock import MagicMock
+        planner = MagicMock()
+        outputs = module['run_experiment'](planner, reopened)
+        assert isinstance(outputs, tuple) and outputs[:2] == (planner.check.return_value, planner.simulate.return_value), scenario
+        if scenario != 'S05':
+            assert outputs[3] is planner.infer.return_value
         assert isinstance(reopened, MissionProject)
         for name in source.bindings.values():
             assert reopened.get_item(name).to_dict() == snapshot['items'][name], (scenario, name)
@@ -181,12 +189,18 @@ def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monk
 
 
 def test_shared_instrument_is_inferred_from_world_use_without_decorator():
-    from pathlib import Path
     from aps_app.projects.code.embedded import read_manifest, check
-    from aps_app.projects.code.physical_sources import source_inputs
+    from aps_app.projects.code.physical_sources import board_program, source_inputs
+    from tests.fixtures.sunshade import two_screens
+    from planner.domain import EngineProfile, PipelineDefinition
 
-    folder = Path('tutorials/scenarios/S08')
-    files = {path.name: path.read_text() for path in folder.glob('*.py')}
+    items = two_screens().to_dict()['items']
+    graph = PipelineDefinition(name='shared', profile=EngineProfile(name='example'), steps={
+        'program': dict(operation='prepare', obj='@world', attributes={}, after=[]),
+        'baseline': dict(operation='prepare', obj='@reference', attributes={}, after=['program'])})
+    files = board_program(graph.to_dict(), {'world':'screen-trial', 'reference':'screen-reference'},
+                          read_input=items.__getitem__).files
+    files['main.py'] += "\nif __name__ == '__main__':\n    run_world_program(main, make_project, run_experiment, generator='screen')\n"
     files['main.py'] = ''.join(line for line in files['main.py'].splitlines(True)
                                if not line.startswith('@experiment('))
     files['unrelated.py'] = 'raise RuntimeError()'

@@ -25,7 +25,7 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, scenar
     box = owner.post(base + '/workspaces', json={**start, 'graph_name': ''}).raise_for_status().json()
     url = base + '/workspaces/' + box['id']
     source = Path('tutorials/scenarios') / scenario
-    files = {path.name: path.read_text() for path in source.glob('*.py')}
+    files = {name: (source/name).read_text() for name in ('main.py', 'world.py')}
     # No installed tutorial has this name or this execution seed.
     path = tmp_path / 'main.py'
     name = 'locally-written-' + scenario

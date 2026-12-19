@@ -120,7 +120,7 @@ def test_published_tutorials_cover_nine_projects_and_ten_workflows():
         assert index.count(f'[{code}. ') == 1
         assert f'../../tutorials/scenarios/{code}/main.py)' in index
         assert f'../../tutorials/scenarios/{code}/world.py)' in index
-    assert '../../tutorials/scenarios/S08/reference_world.py)' in index
+        assert f"../../tutorials/scenarios/{code}/variants.py)" in index
 
 
 def test_project_is_one_lesson_but_all_its_files_are_checked(tmp_path):

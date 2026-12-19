@@ -1,0 +1,18 @@
+"""Generate two independent worlds to exercise sharing optional model declarations."""
+
+from runpy import run_path
+
+
+def two_screens(y=4.):
+    project = run_path('tutorials/scenarios/S08/main.py')['make_project'](right_y_m=y)
+    telescope = project.get_item('telescope-trial').clone()
+    telescope.name = 'telescope-reference'
+    telescope.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1] = 2.
+    reference = project.get_item('screen-trial').clone()
+    reference.name = 'screen-reference'
+    reference.data.pop('optimization')
+    for row in reference.data['model_bindings']:
+        row['input_ref'] = telescope.name
+    project.add_item(telescope)
+    project.add_item(reference)
+    return project

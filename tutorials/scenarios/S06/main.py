@@ -8,19 +8,15 @@ import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
-from runpy import run_path
 
 from planner import MissionPlanner
 from planner.client.project_inputs import add_project_inputs, program_inputs, run_program
+from planner.client.study import world_input
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 from planner.presets.geodesy import c04_orientation
 from planner.program_source import experiment
 from planner.world_source import load_world_project
-
-variants = run_path(str(Path(__file__).with_name("variants.py")))
-make_intent = variants["make_intent"]
-make_world = variants["make_world"]
 
 
 def make_project(ephemeris_path=None, eop_path=None, **options):
@@ -36,11 +32,12 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
     if ephemeris_path is not None and file_refs is not None:
         raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для геометрии и задержек нужен один закреплённый набор научных файлов')
 
-    data = make_project().to_dict()
+    project = make_project()
+    data = project.to_dict()
     data['name'] = 'graph-schedule'
-    control = data['items']['earth-rotation-session']
+    world = data['items'][world_input(project).name]['data']
+    control = data['items'][world['model_bindings'][0]['input_ref']]
     families = data['items']['session-families']['config']['generation']['families']
-    world = data['items']['network-world']['data']
     for intent in [control, *(family['intent'] for family in families)]:
         scene = intent['scenario']
         config = scene['config']

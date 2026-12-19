@@ -108,8 +108,7 @@ def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenari
     assert len(spec['initial']) == 2 and spec['generations'] == 2
     assert spec['execution_kind'] == ('worker' if scenario == 'S08' else 'trainer')
     assert declaration(code['files']['main.py'])[3] == code['manifest']
-    if scenario in ('S06', 'S08'):
-        assert 'variants.py' in code['files']
+    assert set(code['files']) == {'main.py', 'world.py'}
     graph = deepcopy(code['entity'])
     graph['provenance']['l1_search']['generations'] = 3
     parsed = parse(code['manifest'], code['files'])

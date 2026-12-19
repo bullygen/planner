@@ -7,29 +7,40 @@
 import argparse
 import json
 from pathlib import Path
-from runpy import run_path
 
-from planner import MissionPlanner
+from planner.client.study import observation_results, world_input
 from planner.program_source import experiment
 from planner.world_source import load_world_project, run_world_program
 
-variants = run_path(str(Path(__file__).with_name("variants.py")))
-receiver_setup = variants["receiver_setup"]
-model_names = variants["model_names"]
-make_configuration = variants["make_configuration"]
-make_intent = variants["make_intent"]
-observing_program = variants["observing_program"]
-make_observations = variants["make_observations"]
-observation_edits = variants["observation_edits"]
-make_world = variants["make_world"]
-make_variant = variants["make_variant"]
-prepared_bindings = variants["prepared_bindings"]
+from planner.presets.radiometer import short_program, without_unloads
 
 
 def make_project(**options):
     if options:
         return make_variant(**options)
     return load_world_project(__file__, 'world.py')
+
+
+def make_variant(*, wheel_dumps=True, seed=None, on_off=True, spectrum=True):
+    """Укоротить текущую программу, оставив в силе калибровку из world.py."""
+    project = make_project()
+    intent = world_input(project, 'spacecraft')
+    if seed is not None:
+        intent.seed = intent.scenario.seed = seed
+    world = world_input(project).data
+    if not wheel_dumps or not on_off:
+        without_unloads(intent, world)
+    if not on_off:
+        short_program(intent, world)
+        world["horizon_s"] = intent.scenario.horizon_s
+        intent.scenario.config['constraints'] = []
+    elif not spectrum:
+        intent.scenario.config['science']['radiometer'].pop('line_spectrum', None)
+    return project
+
+
+def make_intent(**options):
+    return world_input(make_project(**options), 'spacecraft')
 
 
 @experiment('spectral-line')
@@ -53,15 +64,12 @@ def main():
     parser.add_argument("--short", action="store_true", help="Только научные экспозиции и наведение на OFF")
     args = parser.parse_args()
     project = make_project(wheel_dumps=False) if args.short else make_project()
-    intent = project.get_item("spacecraft-demo")
+    intent = world_input(project, 'spacecraft')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(intent.to_dict(), ensure_ascii=False, indent=2) + "\n")
     if args.stages:
-        with MissionPlanner(project) as planner:
-            values = run_experiment(planner, project)
-            result = {key: value.to_dict() for key, value in
-                      zip(("plan", "execution", "measurements", "estimate"), values, strict=True)}
-        args.output.with_suffix(".stages.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        result = observation_results(project, run_experiment)
+        args.output.with_suffix('.stages.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(args.output)
 
 

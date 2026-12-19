@@ -612,16 +612,18 @@ def _input_function(data):
     import keyword
 
     def groups(item):
-        if isinstance(item, dict):
-            for key, child in item.items():
-                if isinstance(child, (dict, list)) and key.isidentifier() and not keyword.iskeyword(key):
-                    yield key, child
-                yield from groups(child)
-        elif isinstance(item, list):
-            for child in item:
+        children = item.items() if isinstance(item, dict) else enumerate(item)
+        for key, child in children:
+            if isinstance(child, (dict, list)):
+                if isinstance(key, int):
+                    key = child.get('name') or child.get('station_id') if isinstance(child, dict) else None
+                if isinstance(key, str):
+                    name = re.sub(r'\W+', '_', key)
+                    if name.isidentifier() and not keyword.iskeyword(name):
+                        yield name, child
                 yield from groups(child)
 
-    rows = list(groups(data.get('project_inputs')))
+    rows = list(groups(data.get('project_inputs') or {}))
     counts = Counter(repr(value) for _, value in rows)
     shared, declarations = {}, {}
     for key, value in rows:

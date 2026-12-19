@@ -1,79 +1,239 @@
-"""Независимые фабрики для своих опытов. Стандартную программу задаёт world.py."""
+"""S08. Сопоставление двух экранов, поиск положения секции и независимый контроль оптики."""
 
-from astropy import units as u
-from planner import World
-from planner.presets.radiometer import Radiometer, add_wheel_unloads, set_reference_pointing, start_at_reference
-from planner.presets.spacecraft import build_spacecraft_input
+import argparse
+import json
+import math
+from pathlib import Path
 
-
-def make_configuration(target_id, *, band="GP3", reference_target=None, spectrum=False):
-    """Синтетическая чувствительность, постоянный поток и отклик каналов."""
-    # Полоса 1 MHz разбита на 32 канала. У крайних каналов нет обоих соседей.
-    title, sefd_jy = "Спектральный радиометр GP3", 1000.
-    receiver = Radiometer(title, sefd=sefd_jy * u.Jy, band=band)
-    return receiver.measurement(target_id, reference_target=reference_target, spectrum=spectrum)
+from planner import MissionPlanner
+from planner.client.study import load_experiment, observation_results, summarize, world_input
+from planner.presets.radiometer import configure_screen, right_section
+from planner.domain import MissionProject
+from planner.errors import PlannerError
 
 
-def make_intent(*, seed=42, on_off=True, spectrum=True, wheel_dumps=True):
-    """Задать экспозиции по 4 s и запись 0,5 MB/s. Вариант ON/OFF содержит два ON и общий OFF.
+def reference_project(trial):
+    """Положение и нормаль опорной секции заданы относительно корпуса той же установки."""
+    reference = MissionProject.from_dict(trial.to_dict())
+    telescope = world_input(reference, component='spacecraft')
+    section = right_section(telescope)
+    section['position'][1] = 2.
+    section['normal'] = [-1., 0., 0.]
+    return reference
 
-    seed сохраняется в задаче. Динамика исполняется внешней SOAP только при
-    последующем вызове планирования или моделирования, а не этой фабрикой.
-    """
-    intent = build_spacecraft_input(seed=seed, exposure_s=4.0, scan_count=3 if on_off else 1)
-    scene = intent.scenario
-    goals = list(intent.goals.get_items())
-    receiver = Radiometer("Спектральный радиометр GP3", sefd=1000 * u.Jy)
-    if on_off:
-        on_a, on_b, off = goals
-        # Оба источника имеют заданные синтетические потоки. Разные направления
-        # требуют проверки фактического манёвра SOAP между экспозициями.
-        reference = set_reference_pointing(scene, off)
+
+def compare(plan, execution, measurements, estimate, reference_plan, reference_execution,
+            reference_measurements, reference_estimate, search=None):
+    """Сравнить два исполнения одной программы. Разность равна рабочему значению минус опорное."""
+
+    def commands(actions):
+        fields = ('name', 'goal_id', 'kind', 'target_id', 'start_s', 'duration_s', 'resources', 'parameters')
+        return [tuple(action[key] for key in fields) for action in actions]
+
+    def screen(checked, twin, data, science):
+        if checked['status'] != 'FEASIBLE' or not twin['success']:
+            raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'Для сравнения нужны два подтверждённых исполнения SOAP')
+        identity = checked['checked_hash']
+        if (not identity or twin['schedule']['checked_hash'] != identity or data['schedule_hash'] != identity
+                or science['provenance']['schedule_hash'] != identity
+                or science['provenance']['measurement_hash'] != data['provenance']['measurement_hash']):
+            raise PlannerError('SUNSHADE_RESULTS_MISMATCH', 'План, исполнение, измерения и оценка должны относиться к одному опыту')
+        if commands(twin['executed_actions']) != commands(checked['actions']):
+            raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'SOAP не подтвердил все команды плана')
+        section = checked['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+        peak = 'maximum_wheel_momentum_fraction'
+        if twin['metric_units'].get(peak) != '1' or twin['metrics'].get(peak) is None:
+            raise PlannerError('SUNSHADE_LOAD_MISSING', 'Нет безразмерной оценки нагрузки маховиков')
+        row = next((sample for sample in twin['telemetry'] if 'torque_x' in sample), None)
+
+        def vector(field, unit):
+            keys = [field + '_' + axis for axis in 'xyz']
+            if row is not None and all(twin['telemetry_units'].get(k) == unit and row.get(k) is not None for k in keys):
+                return [row[k] for k in keys]
+
+        metrics = science['metrics']
+        result = {
+            'Положение секции, м': section['position'],
+            'Нормаль секции': section['normal'],
+            load: twin['metrics'][peak],
+            'Первый отсчёт SOAP, с': row['time_s'] if row else None,
+            'Центр давления, м': vector('center_of_pressure', 'm'),
+            'Момент, Н·м': vector('torque', 'N m'),
+            'Записей измерений': len(data['records']),
+            'Параметры определимы': metrics['identifiable'],
+        }
+        for key, title, unit in [('line_amplitude_sigma_jy', 'СКО амплитуды линии, Ян', 'Jy'),
+                                 ('line_center_sigma_hz', 'СКО центра линии, Гц', 'Hz'),
+                                 ('line_width_sigma_hz', 'СКО ширины линии, Гц', 'Hz'),
+                                 ('worst_flux_sigma_jy', 'Наибольшее СКО потока, Ян', 'Jy')]:
+            if key in metrics and science['metric_units'].get(key) == unit:
+                result[title] = metrics[key]
+        return result
+
+    if (not plan['actions'] or commands(plan['actions']) != commands(reference_plan['actions'])
+            or any(plan['scenario'][key] != reference_plan['scenario'][key] for key in ('epoch_utc', 'horizon_s'))):
+        raise PlannerError('SUNSHADE_COMMANDS_MISMATCH', 'Для сравнения нужны одинаковые команды и интервалы')
+    load = 'Пиковая доля кинетического момента маховиков'
+    trial = screen(plan, execution, measurements, estimate)
+    reference = screen(reference_plan, reference_execution, reference_measurements, reference_estimate)
+    report = {
+        'Команд': len(plan['actions']),
+        'Опорный экран': reference,
+        'Рабочий экран': trial,
+        'Изменение пиковой доли': trial[load] - reference[load],
+        'Ограничение модели': 'Контроль оптики выявил расхождение знака момента и направления ускорения. '
+                             'Проверьте соглашения SOAP. Тепловой режим и взаимозатенение неизвестны.',
+    }
+    if search is not None:
+        binding = plan['scenario']['provenance']['system_program']['binding_hash']
+        if (search['provenance']['system_design']['binding_hash'] != binding
+                or search['results']['objective_units'].get('wheel_peak') != '1'):
+            raise PlannerError('SUNSHADE_SEARCH_MISMATCH', 'Нужен поиск L1 для рабочего мира по доле кинетического момента')
+        report['Поиск L1'] = [{'Y, м': p['values']['right_y_m'], load: p['objectives']['wheel_peak']}
+                         for p in search['results']['front']]
+    json.dumps(report, allow_nan=False)
+    return report
+
+
+def optical_controls(program):
+    """Независимый контроль нормального падения. Сравниваем нативные векторы без смены их знака."""
+    import numpy as np
+    from astropy.constants import au, c
+    from astropy.coordinates import get_body_barycentric
+    from astropy.time import Time
+    from scipy.spatial.transform import Rotation
+
+    results={}
+    for case, coefficient in [('absorber',1.),('mirror',2.),('symmetric_pair',0.),('back_face',0.)]:
+        project = configure_screen(program.make_project(), compact=True)
+        payload = world_input(project, component='spacecraft').scenario.config['soap_payload']
+        instant=Time(payload['simulation']['start_time'])
+        body=payload['spacecraft']
+        earth=get_body_barycentric('earth',instant,ephemeris='builtin')
+        sun=get_body_barycentric('sun',instant,ephemeris='builtin')
+        ray=(earth-sun).xyz.to_value('m')+np.array(body['state_vector'][:3])*1000.
+        distance=np.linalg.norm(ray)
+        k=Rotation.from_quat(body['quaternion'],scalar_first=True).inv().apply(ray/distance)
+        surface={'position':[0.,2.,0.],'normal':(k if case=='back_face' else -k).tolist(),
+                 'area':3.2,'reflectivity':float(case=='mirror'),'specularity':1.}
+        # Грань в ЦМ задаёт ненулевую освещённую площадь и имеет нулевое плечо.
+        faces=[dict(surface,position=[0.,0.,0.],normal=(-k).tolist(),reflectivity=0.),surface]
+        if case=='symmetric_pair':
+            faces.append(dict(surface,position=[0.,-2.,0.]))
+        payload['geometry']={'polygons':{'count':len(faces),'parameters':faces},
+                             'solar_panels':{'count':0,'parameters':[]}}
+        payload['forces'].update(gravity_torque=False,gravity_force=False,outer_gravity=False)
+        body['state_vector'][3:]=[0.,0.,0.]
+        with MissionPlanner(project) as planner:
+            intent = planner.prepare(world_input(project))
+            twin=planner.simulate(planner.check(planner.schedule(intent)),seed=42)
+            if not twin.success or any(twin.telemetry_units.get('torque_'+axis)!='N m' for axis in 'xyz'):
+                raise PlannerError("SUNSHADE_TELEMETRY_INVALID", "Требуется исполнение с измеренными компонентами момента в N м")
+            row=next(row for row in twin.telemetry if 'torque_x' in row)
+            native=np.array([row['torque_'+axis] for axis in 'xyz'])
+            endpoint=next(row for row in reversed(twin.telemetry) if row.get('table')=='ephemeris')
+            if endpoint['time_s']!=twin.schedule.scenario.horizon_s or any(
+                    twin.telemetry_units.get('vel_'+axis)!='km/s' for axis in 'xyz'):
+                raise PlannerError("SUNSHADE_TELEMETRY_INVALID", "Нужна конечная скорость в km/s на конце контрольного интервала")
+            # В этом контроле установлена одна пирамида одинаковых роторов. SOAP
+            # прибавляет их массу к spacecraft.mass при чтении control_systems.
+            wheels=payload['control_systems']['reaction_wheels']
+            total_mass_kg=body['mass']+wheels['count']*wheels['parameters'][0]['mass']
+            mean_force=total_mass_kg*1000.*np.array([endpoint['vel_'+a] for a in 'xyz'])/endpoint['time_s']
+        # S=1361 W/m² на 1 а.е.; эталон — момент на тело в правой системе.
+        pressure=1361./c.value*(au.value/distance)**2
+        absorber=np.cross(surface['position'],k)*surface['area']*pressure
+        expected=coefficient*absorber
+        # Численный контроль короткого шага, геометрия эталона задана на эпоху.
+        tolerance=1.e-5*np.linalg.norm(absorber)
+        matches=np.linalg.norm(native-expected)<=tolerance
+        opposite=coefficient!=0 and np.linalg.norm(native+expected)<=tolerance
+        # Поглощающая площадка в ЦМ вносит ещё SA/c в силу. Для пары силовые вклады складываются.
+        force=(1.+(2. if case=='symmetric_pair' else coefficient))*surface['area']*pressure*ray/distance
+        angle=math.degrees(math.atan2(np.linalg.norm(np.cross(mean_force,force)),np.dot(mean_force,force)))
+        results[case]={'time_s':row['time_s'],'pressure_pa':float(pressure),'soap_nm':native.tolist(),'expected_nm':expected.tolist(),
+                       'torque_status':'MATCH' if matches else 'OPPOSITE_SIGN' if opposite else 'MISMATCH',
+                       'force_interval_s':[0.,endpoint['time_s']],'total_mass_kg':total_mass_kg,
+                       'mean_force_from_velocity_n':mean_force.tolist(),
+                       'expected_force_icrf_n':force.tolist(),'force_norm_ratio':float(np.linalg.norm(mean_force)/np.linalg.norm(force)),
+                       'force_angle_deg':angle if np.linalg.norm(mean_force)>0 else None}
+    return results
+
+
+def search_geometry(project, directory, populations):
+    """Сравнить бюджеты NSGA при одних границах Y и одной программе телескопа."""
+    trials = []
+    for size in populations:
+        candidate = MissionProject.from_dict(project.to_dict())
+        with MissionPlanner(candidate, run_directory=directory / f'population-{size}') as planner:
+            world = world_input(candidate)
+            search = planner.run_task(world, task='optimize_experiment_system',
+                                      parameters={'population': size, 'generations': 1})
+            trials.append((size, search.to_dict()))
+
+    def score(row):
+        size, search = row
+        peak = min((p['objectives']['wheel_peak'] for p in search['results']['front']), default=math.inf)
+        return peak, size
+
+    # Эталон один для всех запусков. При равном выигрыше достаточно меньшего бюджета.
+    return min(trials, key=score)
+
+
+def study(program, args):
+    trial = configure_screen(program.make_project(), right_y_m=args.right_y_m,
+                             compact=args.short, wheel_dumps=args.wheel_dumps)
+    reference = reference_project(trial)
+    size, search = None, None
+    if args.search_dir:
+        size, search = search_geometry(trial, args.search_dir, args.population)
+    base = observation_results(reference, program.run_experiment)
+    report = compare(**observation_results(trial, program.run_experiment),
+                     **{'reference_' + key: value for key, value in base.items()}, search=search)
+    if search is not None:
+        report['Выбранный размер популяции'] = size
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--compare-saved', action='store_true', help='Сравнить два выбранных в APS задания')
+    source.add_argument('--compare-files', nargs=2, type=Path, metavar=('TRIAL', 'REFERENCE'),
+                        help='Два результата main.py, сначала рабочий, затем опорный')
+    source.add_argument('--check-optics', action='store_true', help='Сопоставить силы и моменты при нормальном падении')
+    parser.add_argument('--right-y-m', type=float, help='Положение правой секции рабочего экрана по Y, м')
+    parser.add_argument('--short', action='store_true', help='Одна экспозиция вместо ON/OFF')
+    parser.add_argument('--wheel-dumps', action='store_true', help='Две разгрузки при полной программе')
+    parser.add_argument('--search-dir', type=Path, help='Выполнить поиск L1 и сохранить его контрольные точки')
+    parser.add_argument('--population', nargs='+', type=int, default=[4], help='Размеры популяции для поиска L1')
+    parser.add_argument('--study-dir', type=Path, help='Сохранить таблицу и график двух исполнений')
+    parser.add_argument('--output', type=Path, help='Сохранить отчёт в JSON')
+    args = parser.parse_args()
+    if args.compare_saved:
+        # В задании анализа нужны лишь выбранные результаты. Код опыта заново не исполняется.
+        from planner.client.script import output_path, read_result
+        results = {prefix + key: read_result(prefix + key) for prefix in ('', 'reference_')
+                   for key in ('plan', 'execution', 'measurements', 'estimate')}
+        report = compare(**results)
+        args.output = output_path('report')
+    elif args.compare_files:
+        trial, reference = (json.loads(path.read_bytes()) for path in args.compare_files)
+        report = compare(**trial, **{'reference_' + key: value for key, value in reference.items()})
     else:
-        reference = None
-    instrument = receiver.measurement(goals[0].target_id, reference_target=reference, spectrum=spectrum)
-    if on_off:
-        receiver.spectrum(instrument, on=[on_a, on_b], reference=off)
-    # Источник определяет направление. Смонтированный прибор задаёт единую
-    # схему записи и допуск наведения для всех экспозиций программы мира.
-    intent = receiver.mount(intent, measurement=instrument, position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.])
-    if on_off:
-        # Начальное состояние и связь с общим OFF задаются до расчёта.
-        # Поворот от OFF к ON рассчитывает SOAP из фактического состояния.
-        start_at_reference(intent, off, before=[] if wheel_dumps else [on_a, on_b])
-    if wheel_dumps:
-        # Следующие условия относятся к программе ON/OFF при включённых разгрузках.
-        # После первой разгрузки давление света и гравитационный момент
-        # продолжают менять момент маховиков между наблюдениями.
-        # Начальное состояние из soap_configuration — покой. Измеряем накопление
-        # при разгоне, торможении и удержании под внешними моментами в самом опыте.
-        # Снять общий OFF первым, затем один раз навестись на источник.
-        # Две научные экспозиции разделены разгрузкой и восстановлением наведения.
-        # Очерёдность нужна для измерения влияния разгрузки между двумя ON.
-        # Смежность уже задана dump_and_stabilize.
-        add_wheel_unloads(intent)
-    return intent
+        program = load_experiment(__file__)
+        report = optical_controls(program) if args.check_optics else study(program, args)
+    if args.study_dir and not args.check_optics:
+        rows = [{'y_m': screen['Положение секции, м'][1],
+                 'wheel_peak': screen['Пиковая доля кинетического момента маховиков']}
+                for screen in (report['Опорный экран'], report['Рабочий экран'])]
+        report['Статистика'] = summarize(rows, x='y_m', y='wheel_peak', directory=args.study_dir)
+    text = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    if args.output:
+        args.output.write_text(text, encoding='utf-8')
+    else:
+        print(text)
 
 
-def make_world(intent, name):
-    """Носитель, радиометр и два направления той же наблюдательной программы."""
-    world = World(name, title="Телескоп с двухсекционным экраном", model=intent)
-    telescope = world.spacecraft()
-    receiver = world.mount("radiometer", on=telescope)
-    sources = {s["source_id"]: world.source(s["source_id"]) for s in intent.scenario.config["sources"]}
-    for goal in intent.goals.get_items():
-        if goal.kind == "point":
-            world.observe(sources[goal.target_id], with_instrument=receiver, exposure=goal.duration_s, name=goal.name)
-    return world.build()
-
-
-def trial_names():
-    telescope = "telescope-trial"
-    world = "screen-trial"
-    return telescope, world
-
-
-def prepared_bindings(project):
-    telescope, world = trial_names()
-    return {"world": world, "reference": "screen-reference", "telescope": telescope,
-            "reference_telescope": "telescope-reference"}, None
+if __name__ == '__main__':
+    main()

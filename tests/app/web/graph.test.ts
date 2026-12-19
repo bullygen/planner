@@ -145,48 +145,38 @@ test('training stages never merge independent datasets, branches or interleaved 
   assert.equal(overview(), null);
 });
 
-test('a comparison condenses two sessions and binds their nine outputs by data flow', ()=>{
+test('one saved session resolves its own outputs by data flow without a search or second world', ()=>{
   const bindings={a:'reference',z:'study'};
   const pipeline:Pipeline={type:'PipelineDefinition',name:'experiment',steps:{}};
-  let last='';
+  const resolve=()=>comparisonSteps(pipeline,bindings);
+  const overview=()=>workflowOverview(pipeline,bindings,projection(pipeline,bindings,{}));
   function session(source:string){
+    let last=source;
     return ['prepare','schedule','check','simulate','synthesize','infer'].map((operation,i)=>{
       const id=source+(8-i);
-      pipeline.steps[id]={operation,obj:'@'+(i?last:source),after:last?[last]:[]};
+      pipeline.steps[id]={operation,obj:'@'+last,after:i?[last]:[]};
       return last=id;
     });
   }
-  const first=session('z'),second=session('a');
-  pipeline.steps.fit={operation:'run_task',attributes:{task:'optimize_experiment_system'},obj:'@z',after:last};
+  const first=session('z');
   pipeline.steps=Object.fromEntries(Object.entries(pipeline.steps).sort());
-  const graph=projection(pipeline,bindings,{z8:{x:9999,y:1}});
-  const before=structuredClone({graph,pipeline,bindings});
-  assert.deepEqual([graph.nodes.length,graph.edges.length],[15,25]);
-  const view=workflowOverview(pipeline,bindings,graph)??graph;
-  assert.deepEqual([view.nodes.length,view.edges.length],[5,5]);
-  assert.deepEqual(view.nodes.find(n=>n.data.label==='Рабочий сеанс')?.data.members,first);
-  assert.deepEqual(view.nodes.find(n=>n.data.label==='Опорный сеанс')?.data.members,second);
-  assert.deepEqual(new Set(view.nodes.flatMap(n=>n.data.members ?? n.id)),new Set(graph.nodes.map(n=>n.id)));
-  assert.deepEqual(comparisonSteps(pipeline,bindings),{
-    plan:'z6',execution:'z5',measurements:'z4',estimate:'z3',reference_plan:'a6',reference_execution:'a5',
-    reference_measurements:'a4',reference_estimate:'a3',search:'fit',
-  });
-  assert.deepEqual({graph,pipeline,bindings},before);
-  const reject=()=>{
-    assert.equal(comparisonSteps(pipeline,bindings),null);
-    assert.equal(workflowOverview(pipeline,bindings,projection(pipeline,bindings,{})),null);
-  };
-  pipeline.steps.z8.after='fit';reject();
+  const before=structuredClone(pipeline);
+  assert.deepEqual(resolve(),{input:'z',steps:{plan:'z6',execution:'z5',measurements:'z4',estimate:'z3'}});
+  assert.equal(overview(),null);
+  assert.deepEqual(pipeline,before);
+  pipeline.steps.z8.after='z3';assert.equal(resolve(),null);
   pipeline.steps.z8.after=[];
-  pipeline.steps.duplicate={...pipeline.steps.a3};reject();
-  pipeline.steps.duplicate={...pipeline.steps.fit};reject();
+  pipeline.steps.duplicate={...pipeline.steps.z3};assert.equal(resolve(),null);
   delete pipeline.steps.duplicate;
-  pipeline.steps.fit.obj='@a';
-  assert.equal(comparisonSteps(pipeline,bindings)?.plan,'a6');
-  bindings.a='study';reject();
-  bindings.a='reference';
-  pipeline.steps.a4.obj='@z5';reject();
-  delete pipeline.steps.a4;reject();
+  pipeline.steps.z4.obj='@z5.data';assert.equal(resolve(),null);
+  pipeline.steps.z4.obj='@z5';
+  const second=session('a');
+  assert.equal(resolve(),null);
+  const view=overview()!;
+  assert.deepEqual(view.nodes.filter(n=>n.data.members).map(n=>n.data.members),[first,second]);
+  assert.deepEqual(new Set(view.nodes.flatMap(n=>n.data.members ?? n.id)),new Set([...first,...second,'z','a']));
+  pipeline.steps.a4.obj='@z5';assert.equal(overview(),null);
+  delete pipeline.steps.a4;assert.equal(overview(),null);
 });
 
 test('deleting one block detaches downstream steps without removing their parameters',async()=>{
@@ -244,4 +234,25 @@ test('Python order stays sequential when adding a different input or deleting th
   const next=removeBlock(graph,{world:'demo'},'middle').pipeline;
   assert.equal(next.steps.end.obj,null);
   assert.deepEqual(next.steps.end.after,['first']);
+});
+
+test('screen comparison binds each result to its own job, saved revision and renamed model',async()=>{
+  const {comparisonResults}=await import('../../../src/app/web/src/workflow/graph.ts');
+  for(const name of ['original','copy']){
+    const operations=['prepare','schedule','check','simulate','synthesize','infer'];
+    const steps=Object.fromEntries(operations.map((operation,i)=>[name+i,{operation,obj:'@'+(i?name+(i-1):'scene')}]));
+    const items={
+      experiment:{type:'PipelineDefinition',name:'experiment',steps},
+      [name]:{type:'DataProduct',name,data:{optimization:{variables:[{name:'right_y_m',targets:[{input_ref:name+'-model'}]}]}}},
+    };
+    const saved={revision:name,manifest:{pipeline:{obj:'experiment',bindings:{scene:name}}},
+      result:{data:{steps:Object.fromEntries(Object.keys(steps).map(k=>[k,{status:'COMPLETE'}]))}}};
+    const read=(revision:string)=>comparisonResults('job-'+name,saved,{revision,project:{items}});
+    assert.equal(read('unrelated'),null);
+    const outputs=read(name)!;
+    assert.deepEqual(outputs.plan,{job_id:'job-'+name,revision:name,step:name+'2',variant:null});
+    assert.equal(outputs.estimate.step,name+'5');
+    saved.result.data.steps[name+'3'].status='FAILED';
+    assert.equal(read(name),null);
+  }
 });

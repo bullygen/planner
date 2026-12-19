@@ -3,6 +3,7 @@ import path from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {editPreparedWorld,inspectFailedPreparation} from './edit-prepared-world.mjs';
 import {openSelection,markField,applySelection} from './calendar-selection.mjs';
+import {editRightSection} from './manual-arguments.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 
 const [url, fixture, view] = process.argv.slice(2);
@@ -79,7 +80,7 @@ try{
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();
     await checkActive();
-    if(training || scenario==='S08')await button(page,'Все шаги').click();
+    if(training)await button(page,'Все шаги').click();
     await page.locator('.canvas .react-flow__node[data-id="'+seed_node+'"]').click();
     await page.getByText('Все поля шага (JSON)',{exact:true}).click();
     const field=page.locator('#step-json');
@@ -101,13 +102,14 @@ try{
     const objects=page.getByRole('tab',{name:'Объекты',exact:true});
     const timedGoal=view==='repair-contact' ? 'send-receiver-scan-1' : view==='edit' ? ({S05:'deliver-recording',S04:'receiver-scan-1'})[scenario] : null;
     const editCutoff=view==='edit' && scenario==='S09';
+    const editSurface=view==='edit' && scenario==='S08';
     if(view==='world' || timedGoal || editCutoff){
       await checkActive();
       if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     }
     await button(page,'Мир и модели').click();
     await objects.click();
-    await page.getByLabel('Мир проекта').selectOption(view==='edited-world'?'screen-trial-v2':world);
+    await page.getByLabel('Мир проекта').selectOption(world);
     await expect(page.locator('.world-canvas .react-flow__node[data-id="world"]')).toBeVisible();
     await objects.click();
     const settings=page.getByRole('tab',{name:'Настройки',exact:true});
@@ -116,30 +118,11 @@ try{
     await canvas.locator('.react-flow__controls-fitview').click();
     await expect.poll(()=>canvas.locator('.world-node-component').count()).toBeGreaterThan(1);
     if(view==='edited-world'){
-      await canvas.locator('.react-flow__node[data-id="model:telescope-trial-v2"]').click();
+      await canvas.locator('.react-flow__node[data-id="model:telescope-trial_copy"]').click();
       const surface=page.getByRole('region',{name:'Геометрия SOAP',exact:true});
       await surface.getByRole('combobox').selectOption('polygons/1');
       await expect(surface).toContainText('-1.025, 3.5, 0');
       await capture('surface-edited');
-    }else if(view==='edit' && scenario==='S08'){
-      const manifest=await externalGenerator();
-      await canvas.locator('.react-flow__node[data-id="model:telescope-trial"]').click();
-      const controls=page.getByRole('region',{name:'Параметры генератора'});
-      await button(controls,'Параметры генератора').click();
-      await expect(controls.getByLabel('Координата Y правой секции')).toHaveValue('4');
-      await controls.getByLabel('Координата Y правой секции').fill('3.5');
-      await expect(controls.locator('input')).toHaveCount(1);
-      const response=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/parameters'));
-      await button(controls,'Сохранить параметры в код').click();
-      const saved=await response;
-      if(!saved.ok())throw Error(await saved.text());
-      const change=await saved.json(),ws=new URL(saved.url()).pathname.slice(0,-'/parameters'.length);
-      const parameter=Object.values(manifest.parameters).find(value=>value.title==='Координата Y правой секции');
-      if(!parameter)throw Error('Проверяемая геометрия не объявлена во внешнем генераторе');
-      const source=await (await page.request.get(url+ws+'/file?'+new URLSearchParams({path:parameter.symbol.split(':')[0]}))).json();
-      if(!source.text.includes('center_y_m = 3.5') || !source.text.includes('screen-trial-v2'))
-        throw Error('Physical parameter and binding missing from source');
-      await writeFile(path.join(path.dirname(fixture),'edit.json'),JSON.stringify({workspace:ws.split('/').at(-1),version:change.version}));
     }else if(view==='edit'||timedGoal||editSeed){
       let edited, previousDuration, editedDuration, editedCutoff;
       if(editSeed){
@@ -166,10 +149,11 @@ try{
           await expect(flow.locator('.react-flow__node[data-id="measure"]')).toBeVisible();
           await capture('training-steps');
         }else{
-          if(scenario==='S08')await button(flow,'Все шаги').click();
           await flow.locator('.react-flow__node[data-id="measure"]').click();
         }
         await page.locator('#operation_synthesize_seed').fill('43');
+      }else if(editSurface){
+        edited=await editRightSection(page,'telescope-trial',3.5);
       }else if(editCutoff){
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
         await button(page,'Настройки совместной модели').click();
@@ -220,8 +204,7 @@ try{
       await expect(page.getByText(/Мир сохранён/)).toBeVisible();
       await button(page,'Вычисления').click();
       }
-      const saved=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
-      const response=await saved;
+      const response=editSurface?edited:await page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
       const reply=await response.json();
       if(!reply.revision)throw Error(JSON.stringify(reply));
       if(editSeed){
@@ -235,21 +218,29 @@ try{
         revision:reply.revision,object_name:name});
       const published=await (await page.request.get(url+endpoint)).json();
       if(editSeed){
-        if(!/planner\.synthesize\(execution,\s*seed\s*=\s*43\)/.test(published.source_text)||published.bindings.world!==world)
+        if(!/planner\.synthesize\(execute,\s*seed\s*=\s*43\)/.test(published.source_text)||published.bindings.world!==world)
           throw Error('Edited seed or bound world lost from the published program: '+JSON.stringify({measure:published.entity.steps.measure,bindings:published.bindings,lines:published.source_text.split('\n').filter(line=>line.includes('planner.synthesize('))}));
       }else{
-        if(published.bindings?.world===world || !published.source_text?.includes(published.bindings.world) || !published.source_map?.bind)
+        if(published.bindings?.world===world || !published.source_text?.includes(published.bindings.world) || !published.files?.['world.py'])
           throw Error('World edit missing from published source: '+JSON.stringify(reply));
-        if(timedGoal){
+        if(editSurface){
+          expect(Object.keys(published.files).sort()).toEqual(['main.py','world.py']);
+          const head=await (await page.request.get(url+branchEndpoint)).json();
+          const data=head.project.items[published.bindings.world].data;
+          const name=data.model_bindings.find(b=>b.object_id==='instrument:radiometer').input_ref;
+          expect(data.optimization.variables[0].targets[0].input_ref).toBe(name);
+          expect(head.project.items[name].scenario.config.soap_payload.geometry.polygons.parameters[1].position[1]).toBe(3.5);
+          expect(published.files['world.py']).toContain('[-1.025, 3.5, 0.0]');
+        }else if(timedGoal){
           const head=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch)).json();
           const data=head.project.items[published.bindings.world].data;
           const action=[...data.observations,...data.transfers].find(row=>row.id===timedGoal);
           if(head.revision!==reply.revision || action?.duration_s!==editedDuration)throw Error('Accepted physical duration differs');
-        }else if(!published.source_text.includes(edited))throw Error('Edited value missing from published source');
+        }else if(!published.files['world.py'].includes(edited))throw Error('Edited value missing from published source');
       }
       console.log('Board to published Python',name,published.bindings.world);
       const trainer=['S06','S07'].includes(scenario);
-      if(trainer||editSeed||timedGoal||editCutoff){
+      if(trainer||editSeed||timedGoal||editCutoff||editSurface){
         await page.getByRole('tab',{name:'Запуск',exact:true}).click();
         const settings=page.locator('.run-settings');
         await expect(settings).toContainText(trainer?'trainer':'worker');
@@ -265,12 +256,13 @@ try{
         if(body.operation!==(trainer?'run_training_pipeline':'run_pipeline')||body.revision!==reply.revision)throw Error('Submitted graph or revision differs');
         await writeFile(path.join(path.dirname(fixture),'board-job.json'),JSON.stringify({...receipt,graph:name,
           ...(editSeed?{measurement_seed:43}:{}),
+          ...(editSurface?{world:published.bindings.world,right_y_m:3.5}:{}),
           ...(timedGoal?{timed_goal:timedGoal,duration_s:editedDuration,previous_duration_s:previousDuration,seed_node:scenario==='S05'?'execute':'measure',seed_before:42}:{}),
           ...(editCutoff?{as_of_s:editedCutoff,seed_before:42}:{})}));
       }
     }else{
     if(scenario==='S01'){
-      for(const id of ['component:space-GP3','calculation:bind','calculation:program'])
+      for(const id of ['component:space-GP3','calculation:program'])
         await expect(canvas.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
       await expect(canvas.locator('.world-node-component').filter({hasText:'Приёмник GP3, HART15M'})).toBeVisible();
       await expect(canvas.locator('.world-edge-mount')).toHaveCount(2);
@@ -280,7 +272,7 @@ try{
       if((await receiver.boundingBox()).y <= (await carrier.boundingBox()).y)throw Error('Mount layout');
     }
     if(scenario==='S05'){
-      for(const id of ['component:receiver','component:second-receiver','component:feed-ground-a','calculation:bind','calculation:delivery'])
+      for(const id of ['component:receiver','component:second-receiver','component:feed-ground-a','calculation:delivery'])
         await expect(canvas.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
       await expect(canvas.locator('.world-edge-mount')).toHaveCount(7);
       const components=await canvas.locator('.react-flow__node[data-id^="component:"]').evaluateAll(nodes=>Object.fromEntries(
@@ -338,8 +330,8 @@ try{
     if(scenario==='S08'){
       const model=canvas.locator('.react-flow__node[data-id="model:'+(panel?.model ?? 'telescope-trial')+'"]');
       await expect(model).toContainText('Поверхности SOAP, 6');
-      await expect(canvas.locator('.react-flow__node[data-id="calculation:search"]')).toContainText('L1');
-      await expect(canvas.locator('.react-flow__node[data-id="calculation:execute_reference"]')).toHaveCount(0);
+      await expect(canvas.locator('.react-flow__node[data-id^="model:"]')).toHaveCount(1);
+      await expect(canvas.locator('.react-flow__node[data-id^="calculation:"]')).toHaveCount(6);
       await model.click();
       const surface=page.getByRole('region',{name:'Геометрия SOAP',exact:true});
       await expect(surface).toBeVisible();
@@ -414,15 +406,8 @@ try{
       expect(after.entity).toEqual(before.entity);
     }
     if(scenario==='S08'){
-      await expect(flow.locator('.react-flow__node')).toHaveCount(5);
-      await expect(flow.locator('.react-flow__edge')).toHaveCount(5);
-      await capture('screen-stages');
-      for(const name of ['Рабочий сеанс','Опорный сеанс']){
-        await button(flow,name).click();
-        await expect(flow.getByLabel('Шаг этапа').locator('option')).toHaveCount(6);
-        await button(flow,'К этапам').click();
-      }
-      await button(flow,'Все шаги').click();
+      expect(nodes).toHaveLength(6);
+      await expect(flow.locator('.react-flow__node')).toHaveCount(7);
     }
     for(const id of nodes)await expect(flow.locator('.react-flow__node[data-id="'+id+'"]')).toBeVisible();
     await flow.locator('.react-flow__controls-fitview').click();
@@ -558,23 +543,9 @@ try{
       await expect.poll(()=>dialog.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(2);
     }
     await capture('plots');
-    if(scenario==='S08' && step==='check' && fields.every(id=>id.startsWith('execution/')) && fields.some(id=>id.endsWith(':torque_z'))){
-      const calendar=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
-      const samples=()=>fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').map(t=>t.y));
-      const trial=await samples();
-      await dialog.getByLabel('Этап расчёта').selectOption('check_reference');
-      const index=await (await page.request.get(calendar+'/series',{params:{step:'check_reference'}})).json();
-      const selection=await openSelection(dialog);
-      for(const id of fields){
-        const suffix=id.slice(id.indexOf(':'));
-        const actual=index.fields.find(f=>f.source==='Исполнение' && f.id.endsWith(suffix));
-        if(!actual || actual.id===id)throw Error('Missing independent reference series: '+id);
-        await markField(selection,actual.id);
-      }
-      await applySelection(selection);
-      await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers' && t.y.some(Number.isFinite)).map(t=>t.yaxis)).size)).toBe(fields.length);
-      await expect.poll(async()=>JSON.stringify(await samples())!==JSON.stringify(trial)).toBe(true);
-      await capture('reference-plots');
+    if(scenario==='S08' && fields.some(id=>id.endsWith(':torque_z'))){
+      await expect.poll(()=>fig.evaluate(el=>el.data.some(trace=>
+        trace.mode==='lines+markers' && trace.y.some(value=>Number.isFinite(value) && value!==0)))).toBe(true);
     }
     if(['S06','S07'].includes(scenario)){
       await dialog.getByText('Сравнение методов, '+(scenario==='S06'?'compare':'comparison'),{exact:true}).click();

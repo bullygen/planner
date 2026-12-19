@@ -29,14 +29,14 @@ def record_inputs(store, project_id, refs):
         atomic_json(safe_path(store.project_path(project_id), 'models/soap/inputs.json'), refs)
 
 
-def pin_inputs(store, project_id):
+def pin_inputs(store, project_id, *, directory=None):
     """Copy the selected installation tables into the project's immutable CAS once."""
     with store.lock(project_id):
         stored = recorded_inputs(store, project_id)
         if stored is not None:
             return stored
-        source = safe_path(store.project_path(project_id), 'models/soap/Files')
-        if not source.is_dir():
+        source = directory or safe_path(store.project_path(project_id), 'models/soap/Files')
+        if directory is None and not source.is_dir():
             source = catalogue_root(store.root)/'Files'
         if not source.is_dir():
             return {}

@@ -23,9 +23,10 @@ def live(tmp_path, database, monkeypatch):
         yield app, owner, colleague
 
 
-def opened(live, scenario):
+def opened(live, scenario=None, *, created=None):
     app, owner, other = live
-    created = owner.post('/api/v1/projects', json={'scenario': scenario}).json()
+    if created is None:
+        created = owner.post('/api/v1/projects', json={'scenario': scenario}).json()
     root = '/api/v1/projects/' + created['project_id']
     discovery = root + '/branches/' + created['branch_id'] + '/live-preview'
     query = {'graph_name': created['graph']}
@@ -130,8 +131,11 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
 
 
 def test_board_preview_uses_personal_text_and_shared_physical_roles(live):
+    from tests.app.fixtures.sunshade import paired_project
+
     app,owner,_=live
-    created,ws,context=opened(live,'S08')
+    user = owner.get('/api/session').json()['user']['user_id']
+    created,ws,context=opened(live, created=paired_project(app.state.project_service, user))
     url=ws+'/live-preview'
     def read(name):
         return owner.get(ws+'/file',params={'path':name}).json()['text']
@@ -208,3 +212,24 @@ def test_membership_revocation_and_disconnection_release_the_personal_preview(li
     colleague.post(path+'/disconnect').raise_for_status()
     closed = colleague.get(url, params=read).json()
     assert closed['status'] == 'clear' and 'files' not in closed
+
+
+def test_sunshade_personal_preview_keeps_one_model_and_six_steps(live):
+    _, owner, _ = live
+    created, ws, context = opened(live, 'S08')
+    url = ws + '/live-preview'
+    text = owner.get(ws + '/file', params={'path': 'world.py'}).json()['text']
+    changed = text.replace('[-1.025, 4.0, 0.0]', '[-1.025, 3.25, 0.0]')
+    assert changed != text
+    sent = owner.post(url, json={**context, 'side': 'editor', 'seq': 1, 'client_id': 'screen-ide',
+                                 'files': {'world.py': changed}})
+    assert sent.json()['status'] == 'ready', sent.text
+    result = owner.get(url, params={**context, 'side': 'board', 'after': 0}).json()
+    assert set(result['worlds']) == {'world'}
+    assert set(result['graph']['steps']) == {'program', 'schedule', 'check', 'execute', 'measure', 'estimate'}
+    assert result['worlds']['world']['path'] == 'world.py'
+    model, = result['worlds']['world']['models'].values()
+    panels = model['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+    assert [face['position'][1] for face in panels[:2]] == [-2., 3.25]
+    assert owner.get(ws + '/file', params={'path': 'world.py'}).json()['text'] == text
+    assert owner.get(ws).json()['current_project_revision'] == created['revision']

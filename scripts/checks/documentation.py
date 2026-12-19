@@ -195,7 +195,7 @@ def tutorial_index(root=ROOT):
         '[наблюдения, калибровки и окна аппарата](L2_scheduler/spacecraft/observations.md),',
         '[доставка и возраст данных](L4_science/data_transport/delivery.md).', '']
     default_intro = '\n'.join(lines)
-    lines = ['В проектах S01–S09 запускайте main.py из полной папки проекта.',
+    lines = ['В S01–S09 положите main.py и world.py рядом. Скрипт variants.py нужен для серии расчётов.',
              'В остальных разделах каждый пронумерованный файл можно запускать отдельно.', '']
     lessons = entries(root)
     seen = set()
@@ -236,7 +236,7 @@ def tutorial_index(root=ROOT):
                 options += ', другие — в файле'
             links = [f'[{title}]({os.path.relpath(path, docs)})']
             if group == 'scenarios':
-                for module in ('world.py', 'reference_world.py'):
+                for module in ('world.py', 'variants.py'):
                     world = path.with_name(module)
                     if world.is_file():
                         links.append(f'[{module}]({os.path.relpath(world, docs)})')

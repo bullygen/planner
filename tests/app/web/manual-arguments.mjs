@@ -68,3 +68,22 @@ export async function enterSearch(page,recipe,names){
   await button('Применить поиск L1').click();
   return l1;
 }
+
+export async function editRightSection(page,model,position){
+  const button=(root,name)=>root.getByRole('button',{name,exact:true});
+  await page.locator('.world-canvas .react-flow__node[data-id="model:'+model+'"]').click();
+  await button(page,'Изменить модель').click();
+  const fields=page.locator('#edge-palette');
+  await fields.getByLabel('Параметры модели').selectOption('Геометрия SOAP');
+  await fields.getByRole('combobox',{name:'Поверхность',exact:true}).selectOption('Грань 2');
+  const y=fields.getByLabel('Грань 2, Y (м)',{exact:true});
+  await expect(y).toHaveValue('4');
+  await y.fill(String(position));
+  for(const [root,name] of [[page,'Сохранить конфигурацию'],[page.locator('.board-tools'),'Сохранить мир'],[page,'Вычисления']]){
+    const next=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
+    await button(root,name).click();
+    const response=await next;
+    assert.ok(response.ok(),await response.text());
+    if(name==='Вычисления')return response;
+  }
+}

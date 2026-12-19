@@ -61,8 +61,9 @@ def test_no_execution_when_reading_input_literals(tmp_path):
 
 @pytest.mark.parametrize('before_sharing', [False, True])
 def test_project_relative_shared_instrument_with_inline_settings(tmp_path, monkeypatch, before_sharing):
-    folder = Path('tutorials/scenarios/S08')
-    project = run_path(str(folder / 'main.py'))['make_project']()
+    from tests.fixtures.sunshade import two_screens
+
+    project = two_screens()
     scenes = {'trial': 'world', 'reference': 'reference_world'}
     models = {k: project.get_item('telescope-' + k).to_dict() for k in scenes}
     worlds = {k: project.get_item('screen-' + k).to_dict() for k in scenes}

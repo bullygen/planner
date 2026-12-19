@@ -1,8 +1,16 @@
 # Примеры для самостоятельной сборки опыта
 
-Скопируйте целиком нужную папку из `tutorials/scenarios`. Для запуска нужны установленный planner, зависимости выбранных моделей и внешние научные данные. Откройте скопированную папку и выполните `python -I main.py --help`. Укажите пути к файлам, которые запрашивает программа. В примерах с флагом `--run` этот флаг включает расчёт.
+Для одного расчёта или обучения и применения сети скопируйте **main.py** и **world.py** из одного каталога. Установите planner, пакеты нужных моделей и подготовьте научные данные. Откройте каталог и выполните `python -I main.py --help`. Укажите требуемые пути. В примерах с флагами `--run` или `--stages` выберите нужный режим расчёта.
 
-В `main.py` задаются операции и порядок расчёта. В `world.py` можно менять приборы, задания наблюдений и параметры моделей. Для некоторых вариантов запуска `main.py` собирает входы через `variants.py`. Проект состоит из файлов Python. В `main.py` откройте функцию `run_experiment`, в `world.py` откройте `world_inputs()` для правки дополнительных входов. В S08 для сравнения экранов задан второй мир в `reference_world.py`. Для запуска S07 с комплектной выборкой укажите `--data-root` и `--ephemeris`. Чтобы взять свою выборку из S06, передайте `--data-root`, `--source-root` и `--source-project` с именем сохранённого проекта S06.
+В `main.py` функция `run_experiment` задаёт операции и их порядок. В `world.py` изменяйте приборы, наблюдения и параметры моделей. Функция `world_inputs()` задаёт дополнительные входы, в том числе данные обучения. В APS откройте эти же два файла в IDE или создайте мир и вычисления в конструкторе. Для одного запуска отдельный скрипт не нужен.
+
+Для серии расчётов скопируйте рядом **variants.py**. В S01–S07 и S09 это пример поиска L1 перебором параметра. Например, в S03 выполните `python -I variants.py --ephemeris /path/to/linux_p1550p2650.440t --values 20 25 30 --directory study`. Для каждой точки скрипт открывает мир заново и запускает ту же последовательность вычислений. В `study` останутся проекты, таблица `results.csv` и график `results.png`. Сводка в терминале содержит лучший вариант, среднее, медиану, стандартное отклонение и диапазон критерия. Для графиков нужен Matplotlib. В S08 один запуск считает один экран. Для сравнения двух положений выполните `python -I variants.py --study-dir study`, для поиска добавьте `--search-dir search`. Два сохранённых результата можно передать через `--compare-files trial.json reference.json`.
+
+Скрипт серии работает и рядом с двумя файлами, которые вы получили из конструктора для этой программы. В программах с проверкой плана и последующим исполнением функция `run_experiment` возвращает проверенный план, результат исполнения и следующие выходы в порядке вычислений. Если меняете состав операций, проверьте, какой результат берёт функция оценки в скрипте.
+
+Для серий с SOAP нужны таблицы установленной модели. Если они находятся в отдельном каталоге, укажите `--soap-files /path/to/Files`. Для эфемериды укажите `--ephemeris`, для своей таблицы C04 и соседних каталогов ARIADNA используйте `--eop`. При сохранении в новый каталог файлы закрепляются для каждого расчёта. Учтите место под таблицы, результаты и веса сети.
+
+Для запуска S07 с комплектной выборкой укажите `--data-root` и `--ephemeris`. Чтобы взять свою выборку из S06, передайте `--data-root`, `--source-root` и `--source-project` с именем сохранённого проекта S06.
 
 Параметры учебной сети меняйте в `build_antenna_input`. Функция `planner.presets.antenna.network_scan_program` переводит долготу, широту и высоту в геоцентрические координаты станций и задаёт поочерёдные сканы целей. Для космического телескопа задайте начальное состояние и геометрию в `soap_configuration`, баланс питания в `resource_inputs`, время и приёмники в `build_spacecraft_input`. Функция `planner.presets.spacecraft.pointing_program` вычисляет общее направление и разворачивает аппарат на источник в модели этого опыта.
 
@@ -10,7 +18,7 @@
 
 <!-- tutorials: generated:start -->
 
-В проектах S01–S09 запускайте main.py из полной папки проекта.
+В S01–S09 положите main.py и world.py рядом. Скрипт variants.py нужен для серии расчётов.
 В остальных разделах каждый пронумерованный файл можно запускать отдельно.
 
 ## Наземные антенны
@@ -96,15 +104,15 @@
 
 | Пример | Аргументы командной строки |
 | --- | --- |
-| [S01. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/S01/main.py) · [world.py](../../tutorials/scenarios/S01/world.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
-| [S02. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/S02/main.py) · [world.py](../../tutorials/scenarios/S02/world.py) | `--output`, `--stages`, `--short` |
-| [S03. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/S03/main.py) · [world.py](../../tutorials/scenarios/S03/world.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
-| [S04. Два солнечных радиометра и доставка событий](../../tutorials/scenarios/S04/main.py) · [world.py](../../tutorials/scenarios/S04/world.py) | `--rounds`, `--output` |
-| [S05. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/S05/main.py) · [world.py](../../tutorials/scenarios/S05/world.py) | `--run`, `--two-spacecraft`, `--rounds`, `--stages` |
-| [S06. Графовый Transformer и GDS на отдельных семействах сеансов РСДБ](../../tutorials/scenarios/S06/main.py) · [world.py](../../tutorials/scenarios/S06/world.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
-| [S07. Перенос внешнего Decision Transformer между программами наблюдений](../../tutorials/scenarios/S07/main.py) · [world.py](../../tutorials/scenarios/S07/world.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
-| [S08. Две формы экрана, момент солнечного давления и нагрузка маховиков](../../tutorials/scenarios/S08/main.py) · [world.py](../../tutorials/scenarios/S08/world.py) · [reference_world.py](../../tutorials/scenarios/S08/reference_world.py) | `--right-y-m`, `--short`, `--check-optics`, `--wheel-dumps`, другие — в файле |
-| [S09. Совместные межбортовые видности и поток источника](../../tutorials/scenarios/S09/main.py) · [world.py](../../tutorials/scenarios/S09/world.py) | `--ephemeris`, `--eop`, `--rounds`, `--output`, другие — в файле |
+| [S01. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/S01/main.py) · [world.py](../../tutorials/scenarios/S01/world.py) · [variants.py](../../tutorials/scenarios/S01/variants.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
+| [S02. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/S02/main.py) · [world.py](../../tutorials/scenarios/S02/world.py) · [variants.py](../../tutorials/scenarios/S02/variants.py) | `--output`, `--stages`, `--short` |
+| [S03. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/S03/main.py) · [world.py](../../tutorials/scenarios/S03/world.py) · [variants.py](../../tutorials/scenarios/S03/variants.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
+| [S04. Два солнечных радиометра и доставка событий](../../tutorials/scenarios/S04/main.py) · [world.py](../../tutorials/scenarios/S04/world.py) · [variants.py](../../tutorials/scenarios/S04/variants.py) | `--rounds`, `--output` |
+| [S05. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/S05/main.py) · [world.py](../../tutorials/scenarios/S05/world.py) · [variants.py](../../tutorials/scenarios/S05/variants.py) | `--run`, `--two-spacecraft`, `--single-spacecraft`, `--rounds`, другие — в файле |
+| [S06. Графовый Transformer и GDS на отдельных семействах сеансов РСДБ](../../tutorials/scenarios/S06/main.py) · [world.py](../../tutorials/scenarios/S06/world.py) · [variants.py](../../tutorials/scenarios/S06/variants.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
+| [S07. Перенос внешнего Decision Transformer между программами наблюдений](../../tutorials/scenarios/S07/main.py) · [world.py](../../tutorials/scenarios/S07/world.py) · [variants.py](../../tutorials/scenarios/S07/variants.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
+| [S08. Две формы экрана, момент солнечного давления и нагрузка маховиков](../../tutorials/scenarios/S08/main.py) · [world.py](../../tutorials/scenarios/S08/world.py) · [variants.py](../../tutorials/scenarios/S08/variants.py) | `--right-y-m`, `--short`, `--wheel-dumps`, `--output` |
+| [S09. Совместные межбортовые видности и поток источника](../../tutorials/scenarios/S09/main.py) · [world.py](../../tutorials/scenarios/S09/world.py) · [variants.py](../../tutorials/scenarios/S09/variants.py) | `--ephemeris`, `--eop`, `--rounds`, `--output`, другие — в файле |
 
 ## Сценарии нескольких предметных областей
 

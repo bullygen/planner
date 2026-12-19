@@ -592,7 +592,7 @@ function Execution({jobKey,onPublished}:{jobKey:string;onPublished:(revision:str
       {work.job?.resource_wait != null && <p>Ожидание ресурсов: {shownJson(work.job.resource_wait)}</p>}
       {work.job?.compute_budget && <details><summary>Закреплённый бюджет задания</summary><pre data-testid="job-budget">{JSON.stringify(work.job.compute_budget, null, 2)}</pre></details>}
       {saved !== undefined && <>
-        {saved.result?.data?.steps && Object.keys(saved.manifest?.pipeline?.bindings ?? {}).length>=2 &&
+        {saved.result?.data?.steps && saved.manifest?.pipeline?.bindings &&
           <Comparison key={work.jobId} branch={work.branch} job={work.jobId} saved={saved} options={work.runOptions}
             choice={work.environment} canRun={work.canRun && work.editable && !work.busy && work.job?.branch_id===work.branch.branch_id}
             storageKey={jobKey+':comparison:'+work.jobId} onPublished={onPublished}/>}

@@ -12,7 +12,6 @@ import { PhysicalObject } from './physical-form.tsx';
 import { DomainSchemaField } from './domain-fields.tsx';
 import type { DomainContext, FieldContext } from './domain-fields.tsx';
 import {inputContract, type FormDescriptor, type Path} from './input-contracts.ts';
-import {engineOptions} from './module-model.js';
 import {ModulePanel} from './blocks/module-panel.tsx';
 import {MethodRows} from './blocks/method-rows.tsx';
 import {rowsOf} from './blocks/methods.ts';

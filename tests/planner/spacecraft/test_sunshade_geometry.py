@@ -4,6 +4,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import runpy
+import shutil
 
 import pytest
 
@@ -11,23 +12,54 @@ import pytest
 TUTORIAL = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S08/main.py'
 
 
+def test_only_main_and_world_are_required(tmp_path, monkeypatch):
+    from planner.program_source import program_bindings
+    from planner.world_source import read_world_source
+
+    for source in (TUTORIAL, TUTORIAL.with_name('world.py')):
+        shutil.copyfile(source, tmp_path / source.name)
+    monkeypatch.chdir(tmp_path.parent)
+    program = runpy.run_path(str(tmp_path / 'main.py'))
+    assert program_bindings(program['run_experiment']) == {'world': 'screen-trial'}
+    original = program['make_project']()
+    model = original.get_item('telescope-trial').to_dict()
+    world = original.get_item('screen-trial').to_dict()
+    assert set(original.get_all()) == {'telescope-trial', 'screen-trial'}
+    code = (tmp_path / 'world.py').read_text()
+    assert read_world_source(code, world, {model['name']: model}) == {'world': world, 'models': {}}
+    with pytest.raises(ValueError, match='выходит за раму'):
+        program['make_project'](right_y_m=5.)
+    with pytest.raises(ValueError, match='конечной'):
+        program['make_project'](right_y_m=float('nan'))
+
+
 def test_right_section_can_rotate_independently():
     program = runpy.run_path(str(TUTORIAL))
-    original = program['soap_configuration']()['geometry']['polygons']
-    before = deepcopy(original)
-    geometry = program['trial_geometry'](original, 3.5)
-    left, right, *other = geometry['parameters']
+    original = program['make_project']().get_item('telescope-trial')
+    before = original.to_dict()
+    trial = program['make_project'](right_y_m=3.5).get_item('telescope-trial')
+    left, right, *other = trial.scenario.config['soap_payload']['geometry']['polygons']['parameters']
     right['normal'][:] = [0., 0., 1.]
     other[0]['position'][0] += 1.
-    assert left['normal'] == before['parameters'][0]['normal']
+    assert left['normal'] == before['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['normal']
     assert right['position'][1] == 3.5
-    assert original == before
-    with pytest.raises(ValueError, match='выходит за раму'):
-        program['trial_geometry'](original, 5.)
+    assert original.to_dict() == before
+
+
+def test_s08_noise_trials_keep_the_geometry_fixed():
+    program = runpy.run_path(str(TUTORIAL))
+    settings = program['L1_SEARCH']
+    assert settings['variables'] == {'seed': 'measure/seed'}
+    initial = settings['initial']
+    entries = [dict(values=point, metrics=dict(chi_square=10., dof=10, peak=.05)) for point in initial]
+    more = program['next_population'](entries)
+    assert more and not {p['seed'] for p in more}.intersection(p['seed'] for p in initial)
+    entries[0]['metrics']['chi_square'] = 35.
+    assert len(program['next_population'](entries)) > len(more)
 
 
 def test_compare_uses_both_executions_and_the_selected_geometry():
-    compare = runpy.run_path(str(TUTORIAL))['compare']
+    compare = runpy.run_path(str(TUTORIAL.with_name('variants.py')))['compare']
     inputs = {}
     peak = 'maximum_wheel_momentum_fraction'
     for prefix, y, load in [('', 3.5, .25), ('reference_', 2., .5)]:
@@ -54,6 +86,8 @@ def test_compare_uses_both_executions_and_the_selected_geometry():
                  'front': [{'values': {'right_y_m': 4.}, 'objectives': {'wheel_peak': .2}}]})
     before = deepcopy(inputs)
     report = json.loads(json.dumps(compare(**inputs), allow_nan=False))
+    saved = compare(**{key: value for key, value in inputs.items() if key != 'search'})
+    assert saved == {key: value for key, value in report.items() if key != 'Поиск L1'}
     assert inputs == before
     assert report['Команд'] == 1 and report['Изменение пиковой доли'] == -.25
     assert report['Рабочий экран']['Положение секции, м'][1] == 3.5
@@ -72,3 +106,55 @@ def test_compare_uses_both_executions_and_the_selected_geometry():
     before['execution']['success'] = False
     with pytest.raises(ValueError, match='SOAP'):
         compare(**before)
+
+
+def test_s08_cli_and_comparison_follow_renamed_world_and_model(tmp_path):
+    text = TUTORIAL.with_name('world.py').read_text()
+    (tmp_path / 'world.py').write_text(text.replace('screen-trial', 'new-screen').replace('telescope-trial', 'new-instrument'))
+    # The IDE renames declarations and bindings, leaving the user's own helpers intact.
+    main = tmp_path / 'main.py'
+    main.write_text(TUTORIAL.read_text().replace('project.get_item("screen-trial")', 'project.get_item("new-screen")'))
+    variant = runpy.run_path(str(TUTORIAL.with_name('variants.py')))
+    trial = runpy.run_path(str(main))['make_project'](right_y_m=3.2, compact=True)
+    reference = variant['reference_project'](trial)
+    for project, y in ((trial, 3.2), (reference, 2.0)):
+        model = project.get_item('new-instrument')
+        section = model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]
+        assert section['position'][1] == y
+        assert project.get_item('new-screen').data['horizon_s'] == 8.
+
+
+def test_s08_short_uses_calibration_from_world(tmp_path):
+    from astropy import units as u
+
+    text = TUTORIAL.with_name('world.py').read_text()
+    edited = text.replace("'sefd': 1000.0 * u.Jy", "'sefd': 1.8 * u.kJy")
+    edited = edited.replace("'bandwidth': 1000000.0 * u.Hz", "'bandwidth': 2.0 * u.MHz")
+    assert edited != text
+    (tmp_path / 'world.py').write_text(edited)
+    shutil.copyfile(TUTORIAL, tmp_path / 'main.py')
+    module = runpy.run_path(str(tmp_path / 'main.py'))
+    model = module['make_project'](compact=True).get_item('telescope-trial')
+    registry = model.scenario.config['science']['radiometer']['parameter_registry']
+    sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
+    assert (sefd['value'] * u.Unit(sefd['unit'])).to_value(u.Jy) == pytest.approx(1800.)
+    band = next(row for row in registry['parameters'] if row['parameter_id'] == 'bandwidth')
+    assert (band['value'] * u.Unit(band['unit'])).to_value(u.MHz) == pytest.approx(2.)
+
+
+def test_study_runs_with_only_the_two_public_functions_of_a_board_program():
+    from types import SimpleNamespace
+    main = runpy.run_path(str(TUTORIAL))
+    script = runpy.run_path(str(TUTORIAL.with_name('variants.py')))
+    observed = []
+
+    def calculate(planner, project):
+        observed.append(project.get_item('screen-trial').data['horizon_s'])
+        return [SimpleNamespace(to_dict=lambda: {})] * 4
+
+    board = SimpleNamespace(make_project=lambda: main['make_project'](), run_experiment=calculate)
+    args = SimpleNamespace(short=True, wheel_dumps=False, right_y_m=3., search_dir=None)
+    script['study'].__globals__['compare'] = lambda **results: results
+    result = script['study'](board, args)
+    assert observed == [8., 8.]
+    assert result['plan'] == result['reference_estimate'] == {}

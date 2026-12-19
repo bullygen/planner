@@ -1,7 +1,7 @@
 export {stepFields} from '../forms/blocks/fields.ts';
 import { operationFor, outputPort, portMatch, type ConnectionContext } from './typed-graph.ts';
 import type { Edge, Node } from '@xyflow/react';
-import type { Entity } from '../api.ts';
+import type { Branch, Entity } from '../api.ts';
 
 export type Step = { operation: string; obj?: string | null; after?: string | string[];
   attributes?: Record<string, unknown>; [key: string]: unknown };
@@ -156,17 +156,9 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
   return { nodes, edges };
 }
 
-function comparisonSessions(pipeline:Pipeline, bindings:Record<string,string>, graph?:ReturnType<typeof projection>) {
+function sessions(pipeline:Pipeline, bindings:Record<string,string>, graph:ReturnType<typeof projection>) {
   const steps=pipeline.steps, ids=Object.keys(steps);
-  const searches=ids.filter(id=>steps[id].operation==='run_task' &&
-    (steps[id].attributes?.task ?? steps[id].task)==='optimize_experiment_system');
   const starts=ids.filter(id=>steps[id].operation==='prepare');
-  if(searches.length!==1 || starts.length!==2) return null;
-  const search=searches[0];
-  if (!graph) {
-    graph=projection(pipeline,bindings,{});
-    if(!orderedDepths(graph.nodes,graph.edges))return null;
-  }
   // Only a whole-object data dependency can carry one session into its next step.
   const source=new Map<string,string>();
   for(const edge of graph.edges) if(edge.id.startsWith('data:')) {
@@ -174,9 +166,7 @@ function comparisonSessions(pipeline:Pipeline, bindings:Record<string,string>, g
     if(source.has(edge.target) || (obj!==undefined && obj!=='@'+edge.source)) return null;
     source.set(edge.target,edge.source);
   }
-  const main=source.get(search);
-  if(!main || !bindings[main])return null;
-  const sessions=[];
+  const chains=[];
   for(const id of starts){
     const input=source.get(id);
     if(!input || !bindings[input])return null;
@@ -186,10 +176,9 @@ function comparisonSessions(pipeline:Pipeline, bindings:Record<string,string>, g
       if(next.length!==1)return null;
       members.push(next[0]);
     }
-    sessions.push({input,members,label:input===main?'Рабочий сеанс':'Опорный сеанс'});
+    chains.push({input,members});
   }
-  const trial=sessions.find(s=>s.input===main),reference=sessions.find(s=>s.input!==main);
-  return trial && reference && bindings[main]!==bindings[reference.input] ? {trial,reference,search} : null;
+  return chains;
 }
 
 function orderedDepths(nodes:Node[],edges:Edge[]) {
@@ -197,12 +186,31 @@ function orderedDepths(nodes:Node[],edges:Edge[]) {
   return edges.some(e=>depth.get(e.source)!>=depth.get(e.target)!) ? null : depth;
 }
 
-export function comparisonSteps(pipeline:Pipeline, bindings:Record<string,string>):Record<string,string>|null {
-  const pair=comparisonSessions(pipeline,bindings);
-  if(!pair)return null;
-  const [,,plan,execution,measurements,estimate]=pair.trial.members;
-  const [,,reference_plan,reference_execution,reference_measurements,reference_estimate]=pair.reference.members;
-  return {plan,execution,measurements,estimate,reference_plan,reference_execution,reference_measurements,reference_estimate,search:pair.search};
+export function comparisonSteps(pipeline:Pipeline, bindings:Record<string,string>) {
+  const graph=projection(pipeline,bindings,{});
+  const chains=sessions(pipeline,bindings,graph);
+  if(chains?.length!==1 || !orderedDepths(graph.nodes,graph.edges))return null;
+  const {input,members}=chains[0];
+  const [,,plan,execution,measurements,estimate]=members;
+  return {input,steps:{plan,execution,measurements,estimate}};
+}
+
+export type Saved = {revision:string; manifest:{pipeline:{obj:string;bindings:Record<string,string>}};
+  result:{data:{steps:Record<string,{status:string}>}}};
+
+export function comparisonResults(job:string,saved?:Saved,source?:Pick<Branch,'revision'|'project'>) {
+  if(!saved?.manifest?.pipeline?.bindings || source?.revision!==saved.revision)return null;
+  const {obj,bindings}=saved.manifest.pipeline;
+  const items=source.project.items;
+  const pipeline=items?.[obj] as Pipeline | undefined;
+  if(!pipeline?.steps || Object.values(pipeline.steps).filter(step=>step.operation==='prepare').length!==1)return null;
+  const session=comparisonSteps(pipeline,bindings);
+  if(!session)return null;
+  const world=items?.[bindings[session.input]]?.data as {optimization?:{variables?:{name:string}[]}}|undefined;
+  if(!world?.optimization?.variables?.some(v=>v.name==='right_y_m'))return null;
+  if(Object.values(session.steps).some(id=>saved.result.data.steps[id]?.status!=='COMPLETE'))return null;
+  return Object.fromEntries(Object.entries(session.steps).map(([name,step])=>
+    [name,{job_id:job,revision:saved.revision,step,variant:null}]));
 }
 
 /** A read-only view. Keep the actual steps and their positions for editing. */
@@ -210,8 +218,9 @@ export function workflowOverview(pipeline: Pipeline, bindings: Record<string, st
   const steps = pipeline.steps;
   const ids = Object.keys(steps);
   if (graph.nodes.length > 400) return null;
-  const pair=comparisonSessions(pipeline,bindings,graph);
-  if (!pair && !ids.some(id => steps[id].operation === 'train')) return null;
+  const training=ids.some(id=>steps[id].operation==='train');
+  const chains=training ? [] : sessions(pipeline,bindings,graph);
+  if (!chains || chains.length<2 && !training) return null;
   const depth = orderedDepths(graph.nodes, graph.edges);
   if (!depth) return null;
   ids.sort((a, b) => depth.get(a)! - depth.get(b)!);
@@ -225,12 +234,12 @@ export function workflowOverview(pipeline: Pipeline, bindings: Record<string, st
   for (const id of ids) {
     if (groups.has(id)) continue;
     const step = steps[id];
-    const session=pair && [pair.trial,pair.reference].find(s=>s.members[0]===id);
+    const session=chains.find(s=>s.members[0]===id);
     const members=session?.members ?? [id];
     let label: string;
     let chain: string[] = [];
     if (session) {
-      label=session.label;
+      label='Сеанс · '+bindings[session.input];
     } else if (step.operation === 'generate_training_instances') {
       label = 'Подготовка выборки';
       chain = ['solve_teacher', 'perturb_plans', 'select_simulation_batch', 'simulate_training', 'run_science_generator', 'build_dataset'];
@@ -294,8 +303,7 @@ export function workflowOverview(pipeline: Pipeline, bindings: Record<string, st
     const column = columns.get(node.id)!;
     const member = (node.data.members as string[] | undefined)?.[0] ?? node.id;
     const op = steps[member]?.operation ?? steps[data.get(member)![0]]?.operation;
-    let lane = pair ? (member===pair.trial.input || member===pair.search ? 0 : member===pair.trial.members[0] ? 1 : 2)
-      : op === 'prepare' || op === 'propose' ? 0
+    let lane = op === 'prepare' || op === 'propose' ? 0
       : op === 'train' ? 1 : op === 'generate_training_instances' ? 2 : 3;
     while (occupied.has(column + ':' + lane)) lane++;
     occupied.add(column + ':' + lane);

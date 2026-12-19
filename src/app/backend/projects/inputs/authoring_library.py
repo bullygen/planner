@@ -39,15 +39,19 @@ def _collection(key):
 @lru_cache(maxsize=len(PROFILE_IDS) + 1)
 def profiles(collection):
     if collection == "analysis":
-        from aps_app.projects.code.project_source import symbol
+        import ast
+        from aps_app.adapters.reference.book import ReferenceBook
 
+        book = ReferenceBook()
         scripts = []
-        for key in SCENARIOS:
-            title, _, program = load(key)
-            if section := program['manifest']['sections'].get('analysis'):
-                path, _ = symbol(section['symbol'])
-                scripts.append({'kind': 'analysis', 'name': path, 'label': title,
-                                'value': program['files'][path]})
+        for key, (title, filename) in SCENARIOS.items():
+            path = 'tutorials/scenarios/' + filename.rpartition('/')[0] + '/variants.py'
+            if path in book.entries:
+                text = book.content(path)
+                comparison = any(isinstance(fn, ast.FunctionDef) and fn.name == 'compare'
+                                 for fn in ast.parse(text).body)
+                scripts.append({'kind': 'analysis', 'name': 'variants.py', 'scenario': key,
+                                'label': title, 'value': text, 'compare': comparison})
         return scripts
     items, _, program = _collection(collection)
     from planner.world_source import goal_model

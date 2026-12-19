@@ -50,36 +50,115 @@ def test_s07_packet_can_supply_a_different_training_corpus(tmp_path):
 
 
 def test_s08_cli_overrides_only_requested_fields(tmp_path):
-    module = copied(tmp_path, 'S08', 'panel_position_m=[-1.025, 4.0, 0.0]', 'panel_position_m=[-1.025, 3.2, 0.0]')
+    module = copied(tmp_path, 'S08', '[-1.025, 4.0, 0.0]', '[-1.025, 3.2, 0.0]')
 
-    def y(project, label):
-        model = project.get_item('telescope-' + label)
+    def y(project):
+        model = project.get_item('telescope-trial')
         return model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]
 
-    assert y(module['make_project'](), 'trial') == 3.2
+    assert y(module['make_project']()) == 3.2
     compact = module['make_project'](compact=True)
-    assert y(compact, 'trial') == 3.2 and y(compact, 'reference') == 2
+    assert y(compact) == 3.2
     assert len(compact.get_item('screen-trial').data['observations']) == 1
     extended = module['make_project'](wheel_dumps=True, right_y_m=3.5)
-    assert y(extended, 'trial') == 3.5 and y(extended, 'reference') == 2
+    assert y(extended) == 3.5
     assert len(extended.get_item('telescope-trial').scenario.config['system_support_goal_ids']) == 4
     with pytest.raises(PlannerError, match='SUNSHADE_POSITION_INVALID'):
         module['make_project'](right_y_m=0.)
+    with pytest.raises(PlannerError, match='SUNSHADE_DUMPS_UNAVAILABLE'):
+        module['make_project'](compact=True, wheel_dumps=True)
 
 
-def test_s06_independent_intent_and_world_api():
-    module = runpy.run_path(str(SCENARIOS / 'S06/main.py'))
-    session = module['make_project']().get_item('earth-rotation-session')
-    refs = session.scenario.to_dict()['config']['science']['delay_model']['file_refs']
-    intent = module['make_intent'](file_refs=refs, scan_count=5, cadence_s=140., settle_s=1.)
-    world = module['make_world'](intent)
-    assert world.data['horizon_s'] == 700 and len(world.data['observations']) == 5
+@pytest.mark.parametrize('scenario', ['S06', 'S07'])
+def test_s06_s07_training_project_requires_only_two_files(tmp_path, scenario):
+    from planner import MissionPlanner
+
+    for name in ('main.py', 'world.py'):
+        shutil.copyfile(SCENARIOS / scenario / name, tmp_path / name)
+    program = runpy.run_path(str(tmp_path / 'main.py'))
+    project = program['make_project']()
+    with MissionPlanner(project) as planner:
+        session = planner.prepare(project.get_item('network-world'))
+        assert len(session.goals.get_items()) == 4
+    search = program['L1_SEARCH']
+    assert search['execution_kind'] == 'trainer'
+    assert program['next_population']([{'values': search['initial'][0], 'metrics': {'sigma_s': 1e-5}}])
 
 
-def test_s08_independent_intent_world_and_binding_api():
-    module = runpy.run_path(str(SCENARIOS / 'S08/main.py'))
-    intent = module['make_intent'](on_off=False, spectrum=False, wheel_dumps=False)
-    world = module['make_world'](intent, 'single')
-    assert world.name == 'single' and len(world.data['observations']) == 1
-    bindings, _ = module['prepared_bindings'](module['make_project']())
-    assert bindings['telescope'] == 'telescope-trial' and bindings['reference'] == 'screen-reference'
+def test_s06_control_changes_preserve_world_edits_and_training_families(tmp_path):
+    from planner import MissionPlanner
+
+    program = copied(tmp_path, 'S06', "'max_az_speed_deg_s': 10.0", "'max_az_speed_deg_s': 8.0")
+    change = runpy.run_path(str(SCENARIOS / 'S06/variants.py'))['control_session']
+    project = program['make_project']()
+    families = project.get_item('session-families').fingerprint()
+    change(project, 1., scan_count=5, cadence_s=140., seed=8, source_order=(1, 0))
+    assert project.get_item('session-families').fingerprint() == families
+    with MissionPlanner(project) as planner:
+        session = planner.prepare(project.get_item('network-world'))
+        assert session.scenario.horizon_s == 700 and session.seed == 8
+        station = session.scenario.config['stations'][0]
+        assert station['settle_s'] == 1 and station['max_az_speed_deg_s'] == 8
+        sources = session.scenario.config['sources']
+        targets = [sources[i]['source_id'] for i in (1, 0, 1, 0, 1)]
+        assert [goal.target_id for goal in session.goals.get_items()] == targets
+
+
+def test_s07_exposure_leaves_training_corpus_and_heldout_data_unchanged():
+    from planner import MissionPlanner
+
+    project = runpy.run_path(str(SCENARIOS / 'S07/main.py'))['make_project']()
+    records = [project.get_item(name) for name in ('training-trajectories', 'transfer-holdouts')]
+    before = [item.fingerprint() for item in records]
+    change = runpy.run_path(str(SCENARIOS / 'S07/variants.py'))['change_exposure']
+    change(project, 20.)
+    assert [item.fingerprint() for item in records] == before
+    with MissionPlanner(project) as planner:
+        session = planner.prepare(project.get_item('network-world'))
+        assert [goal.duration_s for goal in session.goals.get_items()] == [20.] * 4
+
+
+def test_s08_reference_reuses_one_world_without_overwriting_trial():
+    variants = runpy.run_path(str(SCENARIOS / 'S08/variants.py'))
+    trial = runpy.run_path(str(SCENARIOS / 'S08/main.py'))['make_project'](right_y_m=3.7)
+    model = trial.get_item('telescope-trial')
+    model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['normal'][:] = [0., 0., 1.]
+    original = trial.to_dict()
+    reference = variants['reference_project'](trial)
+    polygons = reference.get_item(model.name).scenario.config['soap_payload']['geometry']['polygons']['parameters']
+    assert polygons[1]['position'][1] == 2. and polygons[1]['normal'] == [-1., 0., 0.]
+    assert trial.to_dict() == original
+    assert reference.get_item('screen-trial').to_dict() == trial.get_item('screen-trial').to_dict()
+
+
+@pytest.mark.parametrize('scenario', ['S06', 'S07'])
+def test_s06_s07_cli_and_study_use_renamed_world_and_model(tmp_path, scenario):
+    from planner import MissionPlanner
+
+    folder = shutil.copytree(SCENARIOS / scenario, tmp_path / 'project')
+    path = folder / 'world.py'
+    source = path.read_text().replace("World.draft('network-world'", "World.draft('session-world'")
+    path.write_text(source.replace("name='earth-rotation-session'", "name='my-antenna-model'"))
+    path = folder / 'main.py'
+    path.write_text(path.read_text().replace("world=project.get_item('network-world')",
+                                             "world=project.get_item('session-world')"))
+    program = runpy.run_path(str(path))
+    study = runpy.run_path(str(folder / 'variants.py'))
+    if scenario == 'S06':
+        project = program['make_project'](scans=5)
+        study['control_session'](project, 3.)
+    else:
+        inputs = program['make_project']()
+        packet = tmp_path / 'trajectories.json'
+        packet.write_text(json.dumps(inputs.to_dict()))
+        model = inputs.get_item('my-antenna-model')
+        files = model.scenario.config['science']['delay_model']['file_refs']
+        project = program['make_project'](packet=packet, file_refs=files)
+        study['change_exposure'](project, 20.)
+    with MissionPlanner(project) as planner:
+        session = planner.prepare(project.get_item('session-world'))
+        if scenario == 'S06':
+            assert len(session.goals.get_items()) == 5
+            assert session.scenario.config['stations'][0]['settle_s'] == 3.
+        else:
+            assert session.goals.get_items()[0].duration_s == 20.

@@ -166,7 +166,7 @@ try {
   const resumed=performance.now();
   for(const name of recipe.inputs){
     await choose('input',name);
-    if(!buildOnly && !variant && !changed.length && (scenario!=='S08' || name==='telescope-trial')){
+    if(!buildOnly && !variant && !changed.length){
       const params=lib.getByLabel('Параметры модели');
       if(await params.count()){
         const choices=await params.locator('option').allTextContents();
@@ -271,7 +271,7 @@ try {
   if(!buildOnly && scenario==='S08'){
     const areas=name=>current[name].scenario.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
     assert.deepEqual(areas('telescope-trial'),[3.5,3.5]);
-    assert.deepEqual(areas('telescope-reference'),[3.2,3.2]);
+    assert.equal(Object.keys(createdWorlds).length,1);
   }
   for(const [old,name] of Object.entries(createdWorlds)){
     assert.equal(current[name].data.horizon_s,recipe.worlds[old].horizon_s);
@@ -312,9 +312,8 @@ try {
       for(const [suffix,record] of Object.entries({source,accepted}))
         await writeFile(join(directory,profile+'-'+suffix+'.json'),JSON.stringify(record),{mode:0o600});
     }
-    assert.ok(source.files['world.py']);
-    for(const [path,text] of Object.entries(source.files)){
-      assert.ok(path.endsWith('.py'),path);
+    assert.deepEqual(Object.keys(source.files).sort(),['main.py','world.py']);
+    for(const text of Object.values(source.files)){
       assert.doesNotMatch(text,/PROJECT_CODE|# aps:/);
     }
     assert.equal(source.source_text,source.files['main.py']);

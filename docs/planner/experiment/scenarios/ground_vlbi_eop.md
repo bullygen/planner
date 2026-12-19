@@ -2,7 +2,9 @@
 
 [Пользовательская программа S03](../../../../tutorials/scenarios/S03/main.py) задаёт восемь сетевых сканов на горизонте 1280 с. GDS размещает 25-секундные экспозиции по видимости и возможностям приводов. BADARY, KALYAZIN и HART15M имеют собственные приводы и отдельные приёмники. Направления четырёх источников взяты из фиксированных строк ICRF3 S/X; проект хранит имена, координаты и контрольную сумму исходной таблицы. [Каталог IERS](https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt).
 
-Скопируйте папку S03 целиком. В [world.py](../../../../tutorials/scenarios/S03/world.py) задан основной мир, в [main.py](../../../../tutorials/scenarios/S03/main.py) — порядок вычислений. [Варианты входов](../../../../tutorials/scenarios/S03/variants.py) позволяют создать другую постановку.
+Для одного расчёта скопируйте [world.py](../../../../tutorials/scenarios/S03/world.py) с параметрами мира и [main.py](../../../../tutorials/scenarios/S03/main.py) с порядком вычислений.
+
+Для поиска L1 добавьте [variants.py](../../../../tutorials/scenarios/S03/variants.py). Скрипт меняет длительность скана в секундах и ищет минимум формальной ошибки UT1. Из папки проекта выполните `python -I variants.py --ephemeris /path/to/linux_p1550p2650.440t --directory study`. В `study` откройте таблицу `results.csv` и график `results.png`.
 
 Для расчёта восьми сканов из корня репозитория выполните
 

@@ -371,9 +371,11 @@ def recording_cycles(definition, *, rounds, first_deadline_s, cycle_s=20.):
     # У обоих бортов одна возможность связи после записи и один срок доставки.
     # Только GDS назначает порядок и моменты контактов с общей станцией.
     first_contact = definition["transfers"][0]
-    first_contact["deadline_s"] = first_deadline_s
-    definition["transfers"].append({**deepcopy(first_contact), "id":"deliver-second",
-        "connection_id":"second-link", "instrument_ids":["second-receiver"]})
+    if len(definition["transfers"]) == 1:
+        definition["transfers"].append({**deepcopy(first_contact), "id":"deliver-second",
+            "connection_id":"second-link", "instrument_ids":["second-receiver"]})
+    for contact in definition["transfers"]:
+        contact["deadline_s"] = first_deadline_s
     # Каждый новый контакт доставляет запись именно своего цикла.
     observations = tuple(definition["observations"])
     transfers = tuple(definition["transfers"])
@@ -431,3 +433,19 @@ def make_pair_experiment(*, rounds=1, first_delivery_deadline_s=77., acquisition
     for item in (*models, pair):
         project.add_item(item)
     return (MissionPlanner(project), pair)
+
+
+def set_session_horizon(project, world, horizon_s):
+    """Keep antenna, spacecraft simulation and power accounting on the same interval."""
+    world['horizon_s'] = horizon_s
+    for name in {row['input_ref'] for row in world['model_bindings']}:
+        scene = project.get_item(name).scenario
+        config = scene.config
+        if 'soap_payload' in config:
+            config['resources']['base_power_w'][-1]['end_s'] = horizon_s
+            config['soap_payload']['simulation']['interval'] = horizon_s
+            for transmitter in config.get('system_transmitters', {}).values():
+                drive = transmitter['mount']['axis_drive']
+                if drive.get('prepoint_s') == scene.horizon_s:
+                    drive['prepoint_s'] = horizon_s
+        scene.horizon_s = horizon_s

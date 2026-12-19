@@ -184,21 +184,19 @@ def test_board_to_existing_ide_three_way_conflict(tmp_path):
     assert resolved['status']=='merged',resolved
 
 
-def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_path):
+def test_paired_world_files_are_independent_and_submit_the_edited_inputs(tmp_path):
     from aps_app.adapters.web.api import check_server_input_paths
     from aps_app.workspaces.service import Workspaces
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     projects=app.state.project_service
     ws=Workspaces(projects)
-    created=projects.create('owner',scenario='S08'); project=created['project_id']
+    from tests.app.fixtures.sunshade import paired_project
+    created=paired_project(projects, 'owner')
+    project=created['project_id']
     box=ws.create(project,'work','owner',revision=created['revision'],graph_name=created['graph'])
     assert {'world.py','reference_world.py'}<=box['files'].keys()
     source=ws.read_file(project,'owner',box['id'],'reference_world.py')['text']
-    assert 'compare.py' in box['files']
-    analysis=ws.read_file(project,'owner',box['id'],'compare.py')['text']
-    assert 'def compare(' in analysis and 'read_result(' in analysis
-    assert 'output_path(' in analysis
-    assert 'simulate(' not in analysis and 'run_task(' not in analysis
+    analysis=ws.read_file(project,'owner',box['id'],'main.py')['text']
     assert 'telescope.py' in box['files']
     common=ws.read_file(project,'owner',box['id'],'telescope.py')['text']
     assert 'world.goal_series(' in common and 'polygons' in common
@@ -219,14 +217,14 @@ def test_sunshade_world_files_are_independent_and_submit_the_edited_inputs(tmp_p
     selected=re.search(r'exposure=([\d.]+) \* u.s',source);assert selected
     delta=float(selected.group(1))+0.25
     edited=source[:selected.start()]+f'exposure={delta} * u.s'+source[selected.end():]
-    change=ws.save(project,'owner',box['id'],version=box['version'],changes={'reference_world.py':edited, 'compare.py':analysis+'\n# custom metric\n'},request_key='reference-exposure')
+    change=ws.save(project,'owner',box['id'],version=box['version'],changes={'reference_world.py':edited, 'main.py':analysis+'\n# custom metric\n'},request_key='reference-exposure')
     checked=ws.validate(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],bindings={},source_guard=check_server_input_paths)
     accepted=ws.apply(project,'owner',box['id'],version=change['version'],base_revision=created['revision'],
                        graph_name=checked['entity']['name'],bindings=checked['bindings'],request_key='save-reference',source_guard=check_server_input_paths)
     assert accepted['status']=='accepted',accepted
     links=projects.read_bindings(project,'work','owner',object_name=checked['entity']['name'])['bindings']
     updated=projects.read(project,'work','owner')['project']['items']
-    assert ws.read_file(project,'owner',box['id'],'compare.py')['text'].endswith('# custom metric\n')
+    assert ws.read_file(project,'owner',box['id'],'main.py')['text'].endswith('# custom metric\n')
     assert links['world']=='screen-trial' and links['reference']!='screen-reference'
     assert updated[links['reference']]['data']['observations'][0]['duration_s']==delta
     submit=projects.submit(project,'work','owner',revision=accepted['revision'],operation='run_pipeline',
@@ -305,26 +303,44 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
 
 
 
-def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
+@pytest.mark.parametrize('paired', [False, True])
+def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
     from math import cos, radians, sin
 
     from aps_app.adapters.web.api import check_server_input_paths
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
-    initial=projects.create('owner',scenario='S08'); project=initial['project_id']
+    from tests.app.fixtures.sunshade import paired_project
+    initial=paired_project(projects, 'owner') if paired else projects.create('owner', scenario='S08')
+    project=initial['project_id']
     workspace=ws.create(project,'work','owner',revision=initial['revision'],graph_name=initial['graph'])
     text=ws.read_file(project,'owner',workspace['id'],'world.py')['text']
-    reference=ws.read_file(project,'owner',workspace['id'],'reference_world.py')['text']
     original=projects.read(project,'work','owner')['project']['items']
     tilt=[-cos(radians(15)), 0., sin(radians(15))]
-    before="panel_position_m=[-1.025, 4.0, 0.0]"
-    normal="panel_normal=[-1.0, 0.0, 0.0]"
-    assert text.count(before)==text.count(normal)==1
-    edited=text.replace(before,'panel_position_m=[-1.025, 3.5, 0.0]').replace(normal,f'panel_normal={tilt}')
-    shared=ws.read_file(project,'owner',workspace['id'],'telescope.py')['text']+'\n# Detector laboratory notebook\n'
+    if paired:
+        reference=ws.read_file(project,'owner',workspace['id'],'reference_world.py')['text']
+        before="panel_position_m=[-1.025, 4.0, 0.0]"
+        normal="panel_normal=[-1.0, 0.0, 0.0]"
+        assert text.count(before)==text.count(normal)==1
+        edited=text.replace(before,'panel_position_m=[-1.025, 3.5, 0.0]').replace(normal,f'panel_normal={tilt}')
+        shared=ws.read_file(project,'owner',workspace['id'],'telescope.py')['text']+'\n# Detector laboratory notebook\n'
+        changes={'world.py':edited,'telescope.py':shared}
+    else:
+        assert set(workspace['project_files']) == {'world.py','main.py'}
+        assert 'world.model(' in text and 'world.goal_series(' in text and 'world.use(' not in text
+        before='[-1.025, 4.0, 0.0]'
+        normal="'normal': [-1.0, 0.0, 0.0]"
+        left, position, right = text.partition(before)
+        assert position and before not in right
+        split = left.rindex(normal)
+        edited = left[:split] + left[split:].replace(normal, f"'normal': {tilt}") + '[-1.025, 3.5, 0.0]' + right
+        from pathlib import Path
+        analysis = Path('tutorials/scenarios/S08/variants.py').read_text() + '\n# My comparison metric\n'
+        assert 'def compare(' in analysis and 'read_result(' in analysis and 'output_path(' in analysis
+        changes={'world.py':edited+'\n# Detector laboratory notebook\n', 'variants.py':analysis}
     change=ws.save(project,'owner',workspace['id'],version=workspace['version'],
-                   changes={'world.py':edited,'telescope.py':shared},request_key='trial-panel')
+                   changes=changes,request_key='trial-panel')
     valid=ws.validate(project,'owner',workspace['id'],version=change['version'],base_revision=initial['revision'],bindings={},source_guard=check_server_input_paths)
     result=ws.apply(project,'owner',workspace['id'],version=change['version'],base_revision=initial['revision'],
                     graph_name=valid['entity']['name'],bindings=valid['bindings'],request_key='publish-panel',source_guard=check_server_input_paths)
@@ -340,13 +356,24 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
     panel=objects[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
     assert panel['position']==[-1.025, 3.5, 0.]
     assert panel['normal']==pytest.approx(tilt)
-    assert valid['bindings']['reference']=='screen-reference'
-    for unchanged in ('screen-reference', 'telescope-reference', 'telescope-trial'):
-        assert objects[unchanged]==original[unchanged]
     accepted=projects.read_source(project,'work','owner',object_name=valid['entity']['name'])
-    assert "model_name="+repr(name) in accepted['files']['world.py']
-    assert accepted['files']['reference_world.py']==reference
-    assert accepted['files']['telescope.py']==shared
+    assert objects['telescope-trial']==original['telescope-trial']
+    if paired:
+        assert valid['bindings']['reference']=='screen-reference'
+        for unchanged in ('screen-reference', 'telescope-reference'):
+            assert objects[unchanged]==original[unchanged]
+        assert "model_name="+repr(name) in accepted['files']['world.py']
+        assert accepted['files']['reference_world.py']==reference
+        assert accepted['files']['telescope.py']==shared
+    else:
+        assert set(valid['bindings']) == {'world'}
+        assert set(accepted['files']) == {'main.py', 'world.py'}
+        assert 'name=' + repr(name) in accepted['files']['world.py']
+        assert '# Detector laboratory notebook' in accepted['files']['world.py']
+        assert ws.read_file(project, 'owner', workspace['id'], 'variants.py')['text'] == analysis
+        submit=projects.submit(project,'work','owner',revision=result['revision'],operation='run_pipeline',
+            object_name=valid['entity']['name'],attributes={'bindings':valid['bindings']},request_key='run-screen')
+        assert submit['job_id']
     current=ws.read(project,'owner',workspace['id'])
     assert ws.validate(project,'owner',workspace['id'],version=current['version'],base_revision=result['revision'],
                        bindings={},source_guard=check_server_input_paths)['bindings']==valid['bindings']
@@ -365,10 +392,16 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path):
         source_origin=valid['entity']['name'],bindings={**valid['bindings'],'world':next_world['name']})
     assert saved['status']=='accepted',saved
     projected=projects.read_source(project,'work','owner',object_name=graph['name'])
-    assert projected['files']['telescope.py']==shared
-    assert 'world.use(' in projected['files']['world.py'] and '[-1.025, 3.25, 0.0]' in projected['files']['world.py']
-    assert f'panel_normal={tilt}' in projected['files']['world.py']
-    assert projected['files']['reference_world.py']==accepted['files']['reference_world.py']
+    assert '[-1.025, 3.25, 0.0]' in projected['files']['world.py']
+    if paired:
+        assert projected['files']['telescope.py']==shared
+        assert 'world.use(' in projected['files']['world.py']
+        assert f'panel_normal={tilt}' in projected['files']['world.py']
+        assert projected['files']['reference_world.py']==accepted['files']['reference_world.py']
+    else:
+        assert set(projected['files']) == {'main.py', 'world.py'}
+        assert f"'normal': {tilt}" in projected['files']['world.py']
+        assert '# Detector laboratory notebook' in projected['files']['world.py']
     resized=deepcopy(model);resized['name']='wider-sections';resized['provenance']['screen']['width_m']=1.75
     saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=resized,json_origin=model['name'])
     assert saved['status']=='accepted',saved

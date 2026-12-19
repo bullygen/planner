@@ -1,3 +1,4 @@
+import {useInfiniteQuery} from '@tanstack/react-query';
 import {readableName} from './presentation.ts';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -54,4 +55,11 @@ export async function uploadInput(project:string,file:Blob,filename:string,repla
   if(!response.ok)throw new ApiError(response.status,reference);
   const actual=response.headers.get('X-APS-Input-Name');
   return {filename:actual?decodeURIComponent(actual):filename,reference};
+}
+
+export function useBranchRuns(branch:Branch, allBranches=false) {
+  const project=branch.project_id;
+  return useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id, allBranches], initialPageParam:0,
+    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?by_completion=true&limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
+    getNextPageParam:(page,_,offset) => page.runs.length===20 ? offset+20 : undefined, refetchInterval:4000 });
 }

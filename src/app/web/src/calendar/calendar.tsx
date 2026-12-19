@@ -16,7 +16,7 @@ import Wrench from 'lucide-react/icons/wrench';
 import { requestId } from '../request-id.ts';
 import { Activity, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
+import { ApiError, branchUrl, projectUrl, request, useBranchRuns } from '../api.ts';
 import type { Branch, Job } from '../api.ts';
 import { budgetErrors, environmentError } from '../workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from '../workflow/submission.ts';
@@ -412,9 +412,7 @@ export default function Calendar(props: Props) {
     }
     sessionStorage.setItem(storage,id);
   }
-  const jobs = useInfiniteQuery({ queryKey: ['calendar-runs', project, branch.branch_id, allBranches], initialPageParam:0,
-    queryFn: ({pageParam}) => request<{runs:{id:string;operation:string;object_name:string;status:string;created_at?:string;branch_id:string}[]}>(branchUrl(project, branch.branch_id) + '/runs?by_completion=true&limit=20&offset=' + pageParam + '&all_branches=' + allBranches),
-    getNextPageParam:(page,_,offset) => page.runs.length===20 ? offset+20 : undefined, refetchInterval:4000 });
+  const jobs = useBranchRuns(branch, allBranches);
   type Outputs={outputs:Choice[]; benchmark_steps?:(string|null)[]; next_offset:number|null};
   const readOutputs = (id:string,offset:number) => cache.fetchQuery({
     queryKey:['calendar-output-page',project,id,offset], staleTime:60000, retry:false,

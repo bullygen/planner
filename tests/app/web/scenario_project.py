@@ -17,30 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture_api import api_session, credential
 
 
-def prepare_inputs(ws, version, revision, fixture, options, label, input_refs=None):
-    """Exercise the public preparation protocol with the installed script-worker fixture."""
-    schema={'type':'object','required':['format_id','entities','bindings'],
-            'properties':{'format_id':{'const':'aps-prepared-configurations-1.0'},'entities':{'type':'array'},
-                          'bindings':{'type':'object'}}}
-    configuration={'files':sorted(ws.state()['files']),'entrypoint':'main.py',
-        'argv':['--prepare-inputs',json.dumps(options)],'environment':{},'inputs':input_refs or {},
-        'outputs':{'project':{'path':'inputs.json','media_type':'application/json','max_bytes':2**20,'json_schema':schema}},
-        'seed':42,'network':'none','disk_bytes':32*1024**2+3*sum(v['size_bytes'] for v in (input_refs or {}).values()),'log_bytes':8192}
-    applied=ws.apply_script(version,revision,label,configuration)
-    job=ws.submit_script(applied['workspace_version'],applied['script_request'],
-        compute_budget={'cpu_count':1,'rss_bytes':512*1024**2,'wall_time_s':40,'cpu_time_s':35},
-        environment={'id':'browser-script','revision':1})
-    subprocess.run([sys.executable,'-I',Path(__file__).with_name('script_worker.py'),'--output',fixture,
-                    '--job',job.job_id,'--output-name','project'],check=True)
-    version=applied['workspace_version']
-    preview=ws.preview_preparation(version,job.revision,job.job_id,'project')
-    assert preview['status']=='ready',preview
-    adopted=ws.accept_preparation(version,preview['request_id'])
-    assert adopted['status']=='accepted',adopted
-    return adopted
-
-
-def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifest=None):
+def install_tutorial_source(args, url, remote, pid, branch, revision, manifest):
     if args.from_knowledge:
         source = args.source.resolve().relative_to(Path.cwd()).as_posix()
         fixture = args.fixture/'copy-source.json'
@@ -50,8 +27,9 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifes
     ws = remote.open_workspace(branch, revision)
     version = ws.state()['version']
     from aps_app.projects.code.project_manifest import declared_paths
-    paths = declared_paths(manifest) if manifest else ['main.py']
+    paths = declared_paths(manifest)
     files = {path:(args.source.parent/path).read_text() for path in paths}
+    assert set(files) == {'world.py','main.py'}, paths
     if args.from_knowledge:
         for path, text in files.items():
             assert ws.read_file(path)['text'] == text, path
@@ -73,8 +51,7 @@ def submit(args, root, receipt):
         for source in args.soap_tables.iterdir():
             if source.is_file() and not (target/source.name).exists():
                 os.link(source, target/source.name)
-    prepared=args.prepared_file is not None or any('prepared' in item for item in code['inputs'].values())
-    flags=(['--resume'] if receipt.exists() else []) + (['--script-environment','--offline-pool'] if prepared else [])
+    flags=['--resume'] if receipt.exists() else []
     with api_session(args.fixture, *flags) as (url, session):
         result = session.post('/api/v1/projects', json={'title':args.title}).raise_for_status().json()
         pid, revision = result['project_id'], result['revision']
@@ -90,32 +67,14 @@ def submit(args, root, receipt):
                 options['file_refs'] = {key:remote.upload_file(file, media_type=(
                     'application/octet-stream' if key=='ephemeris' else 'text/plain')).to_dict() for key,file in paths.items()}
             world_name=code['inputs']['world']['entity']
-            if prepared:
-                input_refs=options.pop('file_refs',{})
-                if args.prepared_file:
-                    input_refs['study']=remote.upload_file(args.prepared_file,media_type='application/json').to_dict()
-                if input_refs:
-                    from planner.domain import ArtifactRef,DataProduct
-                    inputs=DataProduct(name='preparation-files',format_id='project-files',
-                        artifacts={key:ArtifactRef.from_dict(value) for key,value in input_refs.items()})
-                    revision=remote.configure(branch,revision,inputs.to_dict(),request_key='preparation-files')['revision']
-                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest=manifest)
-                adopted=prepare_inputs(ws,version,revision,args.fixture,options,'prepare-world',input_refs)
-                assert {v['entity'] for v in code['inputs'].values()}<=set(adopted['objects'])
-                revision,version=adopted['revision'],adopted['workspace_version']
-            elif 'project' in manifest['sections']:
-                factory = manifest['sections']['project']['symbol'].split(':')[1]
-                project = tutorial[factory](**options)
-                objects = [item for item in project.get_items() if item.name != 'metadata']
-            else:
-                intent = tutorial['make_intent'](**options)
-                world = tutorial['make_world'](intent)
-                objects = [intent, world]
-            if not prepared:
-                assert world_name in {obj.name for obj in objects}
-                for obj in objects:
+            if args.prepared_file:
+                options['packet'] = args.prepared_file
+            project = tutorial['make_project'](**options)
+            assert project.get_item(world_name)
+            for obj in project.get_items():
+                if obj.name != 'metadata':
                     revision = remote.configure(branch,revision,obj.to_dict(),request_key='configuration-'+obj.name)['revision']
-                ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest=manifest)
+            ws, version = install_tutorial_source(args, url, remote, pid, branch, revision, manifest)
             assert ws.validate(version,revision)['scope']=='selected_function_region'
             applied = ws.apply_workflow(version,revision,graph,request_key='apply')
             accepted = remote.workflow(branch,graph,revision=applied['revision'])
@@ -125,7 +84,7 @@ def submit(args, root, receipt):
                 compute_budget={'cpu_count':1,'rss_bytes':620000000, 'wall_time_s':args.job_seconds,
                                 'cpu_time_s':args.job_seconds-2},request_key='submit')
             receipt.write_text(json.dumps(job.to_dict() | {'branch':branch,'world':world_name,'graph':graph,
-                'nodes':list(accepted['source_map']),'external_generator':prepared,'scenario':args.scenario,'workspace':ws.workspace_id}))
+                'nodes':list(accepted['source_map']),'scenario':args.scenario,'workspace':ws.workspace_id}))
             print(job.to_dict())
 
 
@@ -149,9 +108,7 @@ def compare(args, root, receipt, case):
             return json.loads((directory/ref['relative_path']).read_bytes()) if ref else entity[field]
         for step, key, field in [('check','plan','actions'),('execute','execution','executed_actions'),
                                   ('measure','measurements','records'),('estimate','estimate','metrics'),
-                                  ('auxiliary','auxiliary','records'),('auxiliary_events','auxiliary_events','metrics'),
-                                  ('check_reference','reference_plan','actions'),('execute_reference','reference_execution','executed_actions'),
-                                  ('measure_reference','reference_measurements','records'),('estimate_reference','reference_estimate','metrics')]:
+                                  ('auxiliary','auxiliary','records'),('auxiliary_events','auxiliary_events','metrics')]:
             if key not in local:
                 continue
             actual=items[steps[step]['output']['name']]
@@ -229,27 +186,16 @@ def compare(args, root, receipt, case):
             panel=native['polygons']['parameters'][1]
             assert panel==local['execution']['schedule']['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
             case['surface']={'model':telescope,'position':panel['position'],'normal':panel['normal'],'area':panel['area']}
-            front=items[steps['search']['output']['name']]['results']['front']
-            assert [(p['values'],p['objectives']) for p in front]==[
-                (p['values'],p['objectives']) for p in local['search']['results']['front']]
-            histories=[]
-            for step,key in [('execute','execution'),('execute_reference','reference_execution')]:
-                twin=items[steps[step]['output']['name']]
-                rows=materialized(twin,'telemetry')
-                assert rows == local[key]['telemetry'], step
-                for field in ('final_state', 'telemetry_units', 'metrics', 'metric_units'):
-                    assert materialized(twin,field) == local[key][field], (step,field)
-                for field in ('torque_z','rw_1','quat_z','center_of_pressure_y'):
-                    assert any(field in row for row in rows), (step, field)
-                histories.append([(row['time_s'], row['torque_z']) for row in rows if 'torque_z' in row])
-            assert histories[0]!=histories[1]
-            for step, key in [('measure', 'measurements'), ('measure_reference', 'reference_measurements')]:
-                dataset = items[steps[step]['output']['name']]
-                assert materialized(dataset, 'arrays') == local[key]['arrays'], step
-            for step, key in [('estimate', 'estimate'), ('estimate_reference', 'reference_estimate')]:
-                solution = items[steps[step]['output']['name']]
-                for field in ('inference', 'metric_units'):
-                    assert materialized(solution, field) == local[key][field], (step, field)
+            for step,key,fields in [
+                ('execute','execution',('telemetry','final_state','telemetry_units','metrics','metric_units')),
+                ('measure','measurements',('arrays',)),
+                ('estimate','estimate',('inference','metric_units')),
+            ]:
+                saved=items[steps[step]['output']['name']]
+                for field in fields:
+                    assert materialized(saved,field) == local[key][field], (step,field)
+            for field in ('torque_z','rw_1','quat_z','center_of_pressure_y'):
+                assert any(field in row for row in local['execution']['telemetry']), field
         if case['scenario']=='S07':
             import hashlib
             bench=items[steps['comparison']['output']['name']]
@@ -385,7 +331,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('phase', choices=['submit','worker','board-worker','compare','world','schedule','edit','repair-contact','delivery-refusal','network','edited-world','edit-seed','inspect-ide','edit-collection','generator-error'])
     parser.add_argument('fixture',type=Path)
-    parser.add_argument('--prepared-file',type=Path,help='Immutable input packet for a queued source preparation')
+    parser.add_argument('--prepared-file',type=Path,help='Immutable S06 input packet for S07')
     parser.add_argument('--source',type=Path)
     parser.add_argument('--title')
     parser.add_argument('--from-knowledge', action='store_true', help='Copy the packaged program through the browser before applying its graph')
@@ -486,6 +432,20 @@ def main():
                         executed=items[steps['execute']['output']['name']]['executed_actions']
                         exposure,=[a for a in executed if a['goal_id']=='receiver-scan-1']
                         assert exposure['duration_s']==duration
+            elif 'right_y_m' in case:
+                def physical_run(job):
+                    items=json.loads((runs/job/'output-project.json').read_bytes())['items']
+                    steps=items[jobs.get(job)['result_name']]['data']['steps']
+                    twin=items[steps['execute']['output']['name']]
+                    plan=twin['schedule']
+                    right=plan['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+                    commands=[(a['name'],a['start_s'],a['duration_s'],a['parameters']) for a in plan['actions']]
+                    return commands,right['position'][1],twin['metrics']['maximum_wheel_momentum_fraction']
+                original_commands,original_y,peak=physical_run(original['job_id'])
+                commands,y,edited_peak=physical_run(row['id'])
+                assert commands == original_commands and commands
+                assert (original_y,y) == (4.,case['right_y_m']) and peak != edited_peak
+                print('Пиковая доля кинетического момента до и после изменения Y',peak,edited_peak)
             elif 'as_of_s' in case:
                 def visibility_dataset(job_id):
                     items=json.loads((runs/job_id/'output-project.json').read_bytes())['items']
@@ -513,6 +473,9 @@ def main():
         compare(args,root,receipt,case)
     else:
         with api_session(args.fixture,'--resume') as (url,session):
+            if args.phase=='edited-world':
+                receipt=args.fixture/'edited-world.json'
+                receipt.write_text(json.dumps({**case,**json.loads((args.fixture/'board-job.json').read_bytes())}))
             if args.phase=='delivery-refusal':
                 receipt=args.fixture/'delivery-refusal.json'
             if args.phase=='repair-contact':

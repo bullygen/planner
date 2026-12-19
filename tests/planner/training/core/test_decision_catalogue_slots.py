@@ -66,7 +66,7 @@ def test_s07_reads_a_saved_world_whose_schema_required_scan_windows(monkeypatch)
     prepare = runpy.run_path(str(root / 'tutorials/scenarios/S07/main.py'))['prepare_new_session']
     _, physical, world = observing_system()
     physical, world = physical.clone(), world.clone()
-    physical.name, world.name = 'earth-rotation-session', 'network-world'
+    world.name = 'network-world'
     required = world.data_schema['properties']['observations']['items']['required']
     if 'window_s' not in required:
         required.append('window_s')

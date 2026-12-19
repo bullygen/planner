@@ -160,7 +160,9 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
     from math import cos, radians, sin
     from planner.world_source import shared_telescope
 
-    project = run_path('tutorials/scenarios/S08/main.py')['make_project'](right_y_m=3.5)
+    from tests.fixtures.sunshade import two_screens
+
+    project = two_screens(y=3.5)
     worlds = {'trial': 'world', 'reference': 'reference_world'}
     models = {k: project.get_item('telescope-' + k).to_dict() for k in worlds}
     scenes = {k: project.get_item('screen-' + k).to_dict() for k in worlds}

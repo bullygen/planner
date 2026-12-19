@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Два файла и скрипты экспериментов](tasks/2026-12-19-two-files/task.md) · [Проверка](tasks/2026-12-19-two-files/log.md)
+
 [Внешние методы L1–L5](tasks/2026-12-19-external-project/task.md) · [Проверка](tasks/2026-12-19-external-project/log.md)
 
 [Проекты на Python](tasks/2026-12-19-python-project/task.md) · [Проверка](tasks/2026-12-19-python-project/log.md)

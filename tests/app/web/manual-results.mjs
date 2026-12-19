@@ -4,6 +4,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {openSelection,markField,applySelection,checkPickerWidth,checkAxisLabels} from './calendar-selection.mjs';
+import {editRightSection} from './manual-arguments.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 import {readJson} from './browser-read.mjs';
 
@@ -118,8 +119,7 @@ async function inspect(){
   const openedGraph=page.locator('.canvas[aria-label="Схема вычислений"]');
   await expect(openedGraph).toBeVisible();
   const training=['S06','S07'].includes(scenario);
-  const grouped=training || scenario==='S08';
-  if(grouped)await btn(openedGraph,'Все шаги').click();
+  if(training)await btn(openedGraph,'Все шаги').click();
   for(const key of Object.keys(scene.steps))await expect(openedGraph.locator('.react-flow__node[data-id="'+key+'"]')).toBeAttached();
   if(phase==='all'||phase==='boards'){
     await btn(page,'Мир и модели').click();
@@ -135,10 +135,10 @@ async function inspect(){
     assert.ok(labels.length>=2 && labels.every(label=>label.trim()));info.worldComponents=labels;
     await capture('world');await btn(page,'Вычисления').click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
-    if(grouped){
-      await expect(flow.locator('.react-flow__node')).toHaveCount(training?7:5);
-      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:training?8:5);
-      await capture(training?'training-stages':'screen-stages');
+    if(training){
+      await expect(flow.locator('.react-flow__node')).toHaveCount(7);
+      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:8);
+      await capture('training-stages');
       await btn(flow,'Все шаги').click();
     }
     for(const key of Object.keys(scene.steps))await expect(flow.locator('.react-flow__node[data-id="'+key+'"]')).toBeVisible();
@@ -146,31 +146,70 @@ async function inspect(){
     await flow.locator('.react-flow__controls-fitview').click();
     info.workflowSteps=Object.keys(scene.steps).length;await capture('workflow');
   }
+  if(phase==='reference'){
+    assert.equal(scenario,'S08');
+    await btn(page,'Мир и модели').click();
+    if(await objects.getAttribute('aria-selected')==='true')await objects.click();
+    const {bindings}=await get(base+'/branches/'+record.branch+'/workflow-bindings',{object_name:record.graph});
+    const model=branch.project.items[bindings.world].data.model_bindings.find(b=>b.object_id==='instrument:radiometer').input_ref;
+    const configured=await editRightSection(page,model,2);
+    const {revision}=await configured.json();
+    assert.notEqual(revision,record.revision);
+    const saved=await get(base+'/branches/'+record.branch+'/workflow',{object_name:record.graph,revision});
+    assert.deepEqual(Object.keys(saved.files).sort(),['main.py','world.py']);
+    assert.notEqual(saved.bindings.world,bindings.world);
+    const queued=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/jobs'));
+    await btn(page,'Запустить').click();
+    const response=await queued;
+    assert.ok(response.ok(),await response.text());
+    assert.equal(response.request().postDataJSON().revision,revision);
+    info.job_id=(await response.json()).job_id;
+    await writeFile(join(directory,'S08-reference.json'),JSON.stringify(info),{mode:0o600});
+  }
   if(phase==='compare'){
     assert.equal(scenario,'S08');
     await btn(page,'Расписание').click();
     const panel=page.getByRole('region',{name:'Расписание',exact:true});
     await panel.getByRole('combobox',{name:/Задание ветви/}).selectOption(record.job);
     await btn(panel,'Открыть результат').click();
-    const parent=await get(base+'/jobs/'+record.job);
+    const reference=process.env.APS_REFERENCE_JOB??JSON.parse(await readFile(join(directory,'S08-reference.json'),'utf8')).job_id;
+    assert.ok(reference && reference!==record.job,'Укажите опорное задание в APS_REFERENCE_JOB');
+    const selector=page.getByLabel('Опорное задание');
+    await expect(selector).toBeVisible();
+    await expect(btn(page,'Сравнить экраны')).toBeDisabled();
+    await selector.selectOption(reference);
+    await expect(btn(page,'Сравнить экраны')).toBeEnabled();
     const submitted=page.waitForResponse(r=>r.url().endsWith('/scripts/jobs'),{timeout:20000});
     const applied=page.waitForResponse(r=>r.url().endsWith('/scripts'));
     await btn(page,'Сравнить экраны').click();
     const script=await applied, job=await submitted;
     assert.ok(script.ok() && job.ok());
     const config=script.request().postDataJSON().configuration;
-    assert.equal(config.entrypoint,'compare.py');
+    assert.match(config.entrypoint,/^variants(_[0-9]+)?[.]py$/);
+    assert.deepEqual(config.argv,['--compare-saved']);
     assert.equal(config.outputs.report.path,'report.json');
-    const aliases=['check','execute','measure','estimate','check_reference','execute_reference','measure_reference','estimate_reference','search'];
-    const refs=Object.values(config.results);
-    assert.equal(refs.length,9);
-    assert.deepEqual(refs.map(r=>r.step).sort(),aliases.map(alias=>record.stepNames[alias]).sort());
-    assert.ok(refs.every(r=>r.job_id===record.job && r.revision===parent.revision && r.variant===null));
+    assert.equal(Object.keys(config.results).length,8);
+    for(const [id,prefix] of [[record.job,''],[reference,'reference_']]){
+      const {revision,manifest}=await get(base+'/jobs/'+id+'/result');
+      const items=(await get(base+'/branches/'+record.branch,{revision})).project.items;
+      const steps=Object.entries(items[manifest.pipeline.obj].steps);
+      for(const [output,op] of Object.entries({plan:'check',execution:'simulate',measurements:'synthesize',estimate:'infer'})){
+        const matches=steps.filter(([,step])=>step.operation===op);
+        assert.equal(matches.length,1);
+        assert.deepEqual(config.results[prefix+output],{job_id:id,step:matches[0][0],revision,variant:null});
+      }
+    }
     const accepted=await script.json(), body=job.request().postDataJSON();
     assert.equal(body.version,accepted.workspace_version);
     assert.equal(body.script_request,accepted.script_request);
     info.job_id=(await job.json()).job_id;
-    await expect(page.getByRole('region',{name:'Сравнение экранов'})).toContainText('Поиск L1',{timeout:24000});
+    const report=page.getByRole('region',{name:'Сравнение экранов'});
+    await expect(report).toContainText('Центр давления, м',{timeout:24000});
+    if(!process.env.APS_REFERENCE_JOB){
+      const row=report.getByRole('row').filter({hasText:'Положение секции, м'});
+      await expect(row.getByRole('cell')).toHaveText(['-1.025, 2, 0','-1.025, 4, 0']);
+    }
+    await report.evaluate(node=>node.scrollIntoView({block:'start'}));
     await capture('comparison');
   }
   if(phase==='all'||phase==='calendar'||phase==='plots'||phase==='hover'){

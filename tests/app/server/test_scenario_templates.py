@@ -180,23 +180,24 @@ def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients, 
     owner = sessions['owner']
     library = owner.get('/api/v1/authoring-library/analysis')
     library.raise_for_status()
-    entry, = [e for e in library.json() if e['name']=='compare.py']
+    assert {e['scenario'] for e in library.json()} == set(SCENARIOS)
+    entry, = [e for e in library.json() if e['compare']]
+    assert entry['name'] == 'variants.py' and entry['scenario'] == 'S08'
     assert 'def compare(' in entry['value'] and 'read_result(' in entry['value']
     created = owner.post('/api/v1/projects', json={'scenario':'S08'}).raise_for_status().json()
     root = '/api/v1/projects/' + created['project_id'] + '/workspaces'
     box = owner.post(root, json={'branch_id':'work', 'revision':created['revision'],
                                 'graph_name':created['graph']}).raise_for_status().json()
-    stored = owner.get(root+'/'+box['id']+'/file', params={'path':entry['name']}).raise_for_status().json()
-    assert stored['text']==entry['value']
     folder = Path('tutorials/scenarios/S08')
-    for path in folder.iterdir():
-        if path.suffix not in ('.py', '.json'):
-            continue
-        actual = owner.get(root+'/'+box['id']+'/file', params={'path':path.name}).raise_for_status().json()
-        assert actual['text'].encode() == path.read_bytes(), path.name
-    # The IDE runs the extracted analysis without the tutorial's module imports.
-    script = tmp_path / 'compare.py'
-    script.write_text(stored['text'], encoding='utf-8')
+    assert set(box['project_files']) == {'main.py', 'world.py'}
+    assert 'variants.py' not in box['files']
+    for path in ('main.py', 'world.py'):
+        actual = owner.get(root+'/'+box['id']+'/file', params={'path':path}).raise_for_status().json()
+        assert actual['text'].encode() == (folder/path).read_bytes()
+    # The IDE runs the optional script on its own with two selected results.
+    assert entry['value'] == (folder/'variants.py').read_text()
+    script = tmp_path / 'variants.py'
+    script.write_text(entry['value'], encoding='utf-8')
     compare = run_path(str(script))['compare']
     plan = {'status': 'FEASIBLE', 'scenario': {'epoch_utc': '2014-08-23T08:29:43', 'horizon_s': 5},
             'actions': [dict(name='scan', goal_id='scan', kind='point', target_id='source',
@@ -225,7 +226,7 @@ def test_first_saved_board_joins_the_sketch_without_replacing_personal_code(clie
     joined = owner.post(root,json=args).raise_for_status().json()
     assert joined['id']==box['id'] and joined['version']==version+1
     assert joined['graph_name']==created['graph']
-    assert {'main.py','world.py','compare.py','sketch/world.py'} <= joined['files'].keys()
+    assert {'main.py','world.py','sketch/world.py'} <= joined['files'].keys()
     assert owner.get(url+'/file',params={'path':'sketch/world.py'}).json()['text']=='# sketch\n'
     assert owner.post(root,json=args).json()['version']==joined['version']
 
@@ -326,7 +327,9 @@ def test_distributed_sources_are_the_accepted_scenario_files():
         from aps_app.projects.code.embedded import declaration
         assert all(name.endswith('.py') for name in files)
         assert source['manifest'] == declaration(files['main.py'].decode())[3]
-        assert {name:text.encode() for name,text in source['files'].items()} == files
+        assert {name:text.encode() for name,text in source['files'].items()} == {
+            name: files[name] for name in ('world.py', 'main.py')}
+        assert set(files) == {'world.py', 'main.py', 'variants.py'}
 
 
 
@@ -369,4 +372,4 @@ def test_nine_physical_projects_are_built_from_only_the_installed_python(monkeyp
         _, data, source = scenarios.load(code)
         path = Path('tutorials/scenarios') / code / 'main.py'
         assert data['project'] == runpy.run_path(str(path))['make_project']().to_dict()
-        assert all(name.endswith('.py') for name in source['files'])
+        assert set(source['files']) == {'main.py', 'world.py'}

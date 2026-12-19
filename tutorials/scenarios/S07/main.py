@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
+from planner.client.study import world_input
 from planner.client.training_archive import TrainingArchive
 from planner.program_source import experiment
 from planner.world_source import load_world_project
@@ -52,13 +53,25 @@ def heldout_cases(archive, reference):
     return DataProduct(name='transfer-holdouts', format_id=CASES, data=cases)
 
 
+def session_model(project):
+    """Модель задана привязкой мира, её имя можно изменить на доске."""
+    try:
+        binding = world_input(project).data['model_bindings'][0]
+        session = project.get_item(binding['input_ref'])
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise PlannerError('INPUTS_REQUIRED', 'Нужен один мир с привязкой антенной сети') from error
+    if not isinstance(session, ExperimentIntent):
+        raise PlannerError('INPUTS_REQUIRED', 'Нужна модель сеанса типа ExperimentIntent')
+    return session
+
+
 def prepare_new_session(project):
     """Построить сеанс на той же сети. Метки и контрольные случаи хранят условия исходного обучения."""
-    session = project.get_item('earth-rotation-session')
+    session = session_model(project)
     session.initial_schedule = None
     for goal in session.goals.get_items():
         goal.windows = []
-    world = project.get_item('network-world')
+    world = world_input(project)
     world.data_schema = system_schema()
     for observation in world.data['observations']:
         observation.pop('window_s', None)
@@ -78,8 +91,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
         if source_root is not None:
             raise PlannerError('EXAMPLE_TRANSFER_SOURCE', 'Выберите один источник входов опыта')
         project=MissionProject.from_dict(json.loads(Path(packet).read_bytes()))
-        for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES),
-                                ('network-world', 'experiment-system-1.0')):
+        for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES)):
             product = project.get_item(name)
             if not isinstance(product, DataProduct) or product.format_id != format_id:
                 raise PlannerError('INPUTS_REQUIRED', f'В пакете нужен объект {name} формата {format_id}')
@@ -87,9 +99,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
         cases = project.get_item('transfer-holdouts')
         if not corpus.data.get('dataset_id') or corpus.data['dataset_id'] != cases.data.get('dataset_id'):
             raise PlannerError('EXAMPLE_TRANSFER_DATASET', 'Траектории и контрольные случаи должны ссылаться на один исходный набор S06')
-        session = project.get_item('earth-rotation-session')
-        if not isinstance(session, ExperimentIntent):
-            raise PlannerError('INPUTS_REQUIRED', 'В пакете нужен сеанс earth-rotation-session типа ExperimentIntent')
+        session = session_model(project)
         science = session.scenario.to_dict()['config'].get('science')
         if not isinstance(science, dict) or not isinstance(science.get('delay_model'), dict):
             raise PlannerError('INPUTS_REQUIRED', 'Для сеанса в пакете нужна модель задержек ARIADNA')
@@ -106,10 +116,10 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
     with MissionPlanner(original,artifact_store=store) as reader:
         corpus=training_examples(archive, reader.materialize(dataset))
         holdouts=heldout_cases(archive, reader.materialize(bench))
-    physical=original.get_item('earth-rotation-session').clone()
+    physical=session_model(original).clone()
     if file_refs is not None and file_refs!=physical.scenario.to_dict()['config']['science']['delay_model']['file_refs']:
         raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Нужны те же версии файлов астрометрии, что и при разметке')
-    world=original.get_item('network-world').clone()
+    world=world_input(original).clone()
     project=MissionProject(name='return-conditioned-sessions')
     for item in (physical,world,corpus,holdouts):
         project.add_item(item)
@@ -155,7 +165,7 @@ def next_population(rows):
 def stage_inputs(store,name,project_root,source_name):
     source=ProjectStore(project_root)
     inputs=make_project(source_root=project_root,source_project=source_name)
-    refs=inputs.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']['file_refs']
+    refs=session_model(inputs).scenario.to_dict()['config']['science']['delay_model']['file_refs']
     for raw in refs.values():
         ref=ArtifactRef.from_dict(raw)
         store.put_artifact_file(name,source.artifact_path(source_name,ref),role=ref.role,media_type=ref.media_type,expected_reference=ref)
@@ -168,7 +178,7 @@ def stage_bundled_inputs(store, name, ephemeris, eop):
         import ariadna_data
         eop = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
     inputs = make_project()
-    delay = inputs.get_item('earth-rotation-session').scenario.to_dict()['config']['science']['delay_model']
+    delay = session_model(inputs).scenario.to_dict()['config']['science']['delay_model']
     for key, ref in references(delay).items():
         path = {'ephemeris': ephemeris, 'eop': eop}.get(key, eop.parent / key)
         store.put_artifact_file(name, path, role=ref.role, media_type=ref.media_type, expected_reference=ref)

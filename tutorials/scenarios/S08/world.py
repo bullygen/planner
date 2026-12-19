@@ -53,20 +53,6 @@
 # Координата центра правой секции в связанной системе корпуса.
 # L1 двигает тот же центр в пределах допустимого семейства. Все прочие
 # поля, цели и окна берутся из закреплённого исходного мира.
-# Внешний цикл сравнивает бюджеты поиска. Внутренний NSGA меняет положение секции.
-# При равном выигрыше относительно опорного экрана предпочитаем меньший бюджет.
-# Грань в ЦМ задаёт ненулевую освещённую площадь и имеет нулевое плечо.
-# В этом контроле установлена одна пирамида одинаковых роторов. SOAP
-# прибавляет их массу к spacecraft.mass при чтении control_systems.
-# S=1361 W/m² на 1 а.е.; эталон — момент на тело в правой системе.
-# Численный контроль короткого шага, геометрия эталона задана на эпоху.
-# Поглощающая площадка в ЦМ вносит ещё SA/c в силу. Для пары силовые вклады складываются.
-# В конструкторе этот же вызов готовит переносимые научные входы проекта.
-# Синтетическая чувствительность, постоянный поток и отклик каналов.
-# Задать экспозиции по 4 s и запись 0,5 MB/s. Вариант ON/OFF содержит два ON и общий OFF.
-#
-# seed сохраняется в задаче. Динамика исполняется внешней SOAP только при
-# последующем вызове планирования или моделирования, а не этой фабрикой.
 
 from copy import deepcopy
 from astropy import units as u
@@ -74,18 +60,414 @@ from planner import World
 
 
 def make_world():
-    world = World.draft('screen-trial', inputs=world_inputs(), source=__file__)
+    world = World.draft('screen-trial', inputs=world_inputs())
     world.settings(
         system_id='Телескоп с двухсекционным экраном',
         epoch_utc='2014-08-23T08:29:43.000Z',
         horizon_s=88.0,
     )
-    world.use(
-        'telescope.py',
-        model_name='telescope-trial',
-        panel_position_m=[-1.025, 4.0, 0.0],
-        panel_normal=[-1.0, 0.0, 0.0],
+    recording_streams = [
+        {
+            'band': 'GP3',
+            'bits_per_sample': 2,
+            'group_fractions': [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            'representation': 'real',
+            'sample_rate_hz': 2000000.0,
+            'streams': 1,
+        },
+    ]
+    target_quaternion_wxyz = [0.9175578338658449, -0.07527136132759028, 0.20974428331627962, 0.3292858625745269]
+    world.model(
+        name='telescope-trial',
+        kind='spacecraft',
+        time_quantum_s=1.0,
+        frame='ICRF',
+        time_scale='UTC',
+        sandbox=True,
+        engines={
+            'outer': 'nsga',
+            'scheduler': 'gds',
+            'twin': 'soap',
+            'observation': 'radiometer_observation',
+            'science': 'radiometer_gls',
+        },
+        seed=42,
+        sunshade={
+            'width_m': 1.6,
+            'height_m': 2.0,
+            'right_polygon_index': 1,
+            'mass_model': 'Оптически активные секции считаются безмассовыми на фиксированной раме; масса, ЦМ и инерция корпуса заданы.',
+            'shadow_model': 'Для разнесённых секций принята свободная освещённая сторона. Затенение другими конструкциями не проверено.',
+            'thermal_qualification': 'UNKNOWN',
+        },
+        config={
+            'constraints': [
+                world.precedence(before='point-2', after='point-0'),
+                world.precedence(before='point-2', after='point-1'),
+            ],
+            'description': 'Секции оптически активны, масса и инерция рамы фиксированы. Тепловая квалификация и взаимозатенение неизвестны. Контроль --check-optics выявил расхождение знака момента и направления ускорения. Соглашения SOAP требуют независимой проверки.',
+            'eop': {'dut1_s': 0.0, 'xp_rad': 0.0, 'yp_rad': 0.0},
+            'gds': {'iterations': 30, 'repair_steps': 20, 'restarts': 1},
+            'objectives': [
+                {
+                    'direction': 'min',
+                    'metric': 'maximum_wheel_momentum_fraction',
+                    'name': 'wheel_peak',
+                    'source': 'execution',
+                    'unit': '1',
+                },
+            ],
+            'orientation': {
+                'ephemeris': 'astropy_builtin',
+                'frame': 'geometric_ICRF',
+                'max_anti_body_angle_deg': {'Earth': 80.0, 'Moon': 80.0, 'Sun': 80.0},
+                'provenance': {'shield_geometry_confirmed': False, 'synthetic': True},
+                'safety_buffer_deg': 0.05,
+                'shield_face_constraints': [],
+                'telescope_axis_body': [1.0, 0.0, 0.0],
+            },
+            'planning_metrics': {'action_kinds': ['point']},
+            'receiver_bands': {
+                'GP2': {'max_bandwidth_hz': 4000000000.0, 'rf_range_ghz': [33.0, 50.0]},
+                'GP3': {'max_bandwidth_hz': 4000000000.0, 'rf_range_ghz': [84.0, 116.0]},
+                'GP4': {'max_bandwidth_hz': 4000000000.0, 'rf_range_ghz': [211.0, 275.0]},
+                'GP5': {'max_bandwidth_hz': 4000000000.0, 'rf_range_ghz': [300.0, 373.0]},
+            },
+            'resources': {
+                'base_power_w': [{'end_s': 88.0, 'start_s': 0.0, 'value': 700.0}],
+                'battery': {
+                    'bus_voltage_v': 28.0,
+                    'capacity_ah': 70.0,
+                    'charge_efficiency': 0.95,
+                    'critical_ah': 10.0,
+                    'discharge_efficiency': 0.95,
+                    'initial_charge_ah': 60.0,
+                    'reserve_ah': 20.0,
+                },
+                'cryocooler_available': True,
+                'cryogenic_receiver_groups': ['GP4', 'GP5'],
+                'formatter': {
+                    'component_counts_by_mode': {},
+                    'component_unit_power_w': {'ADC': 5.0, 'FPGA': 80.0, 'SSD': 11.0, 'processor_power': 40.0},
+                    'idle_power_w': 40.0,
+                    'receiver_groups': ['GP2', 'GP3', 'GP4', 'GP5'],
+                },
+                'initial_propellant_kg': 100.0,
+                'integration_step_s': 5.0,
+                'propellant_reserve_kg': 10.0,
+                'provenance': {'flight_validated': False, 'kind': 'synthetic_fixture'},
+                'solar_array': {
+                    'area_m2': 8.17,
+                    'bus_efficiency': 1.0,
+                    'degradation_fraction': 0.3,
+                    'efficiency_bol': 0.268,
+                    'flight_value_confirmed': False,
+                    'illumination_model': 'sun_tracking_unshadowed',
+                    'solar_irradiance_w_m2': 1361.0,
+                    'source': 'explicit_tutorial_inputs',
+                },
+                'storage': {
+                    'capacity_bytes': [52800000000000.0] * 7,
+                    'capacity_unit': 'decimal_TB',
+                    'initial_used_bytes': [0.0] * 7,
+                    'mapping': {'GP2': [0], 'GP3': [1, 2], 'GP4': [3, 4], 'GP5': [5, 6]},
+                    'mapping_status': 'unconfirmed_scenario_input',
+                },
+                'thermal': {
+                    'electrical_heat_fraction': 1.0,
+                    'emissivity': 0.8,
+                    'external_heat_w': 100.0,
+                    'heat_capacity_j_k': 200000.0,
+                    'initial_temperature_k': 290.0,
+                    'max_step_s': 10.0,
+                    'max_temperature_k': 330.0,
+                    'min_temperature_k': 200.0,
+                    'radiator_area_m2': 5.0,
+                    'sink_temperature_k': 3.0,
+                    'tolerance_k': 1e-06,
+                },
+            },
+            'science': {
+                'radiometer': {
+                    'data_location': 'acquired',
+                    'line_spectrum': {
+                        'amplitude_parameter': 'amplitude',
+                        'band': 'GP3',
+                        'center_parameter': 'center',
+                        'edges_hz': world.frequency_edges(first=99999500000.0 * u.Hz, spacing=31250.0 * u.Hz, count=33),
+                        'fit': {
+                            'flux_scale_jy': 10.0,
+                            'initial_center_hz': 100000000000.0,
+                            'initial_sigma_hz': 120000.0,
+                            'sigma_bounds_hz': [20000.0, 350000.0],
+                        },
+                        'frequency_frame': 'receiver',
+                        'response': world.channel_response(channels=32, weights=[0.25, 0.5, 0.25]),
+                        'sigma_parameter': 'sigma',
+                        'slope_parameters': {
+                            'reference-direction': 'reference_slope',
+                            'synthetic-point': 'source_slope',
+                        },
+                        'target_id': 'synthetic-point',
+                    },
+                    'measurement_assumptions': 'unresolved_gaussian_line; linear_continuum; rectangular_channels; independent_thermal_noise',
+                    'noise': {
+                        'source_ref': 'declared-independent-thermal-noise',
+                        'type': 'independent',
+                    },
+                    'on_off_pairs': [
+                        {'band': 'GP3', 'off_goal': 'point-2', 'on_goal': 'point-0'},
+                        {'band': 'GP3', 'off_goal': 'point-2', 'on_goal': 'point-1'},
+                    ],
+                    'parameter_registry': world.calibration(
+                        name='tutorial-radiometer',
+                        status='not_calibrated',
+                        fidelity='parameter_only',
+                        scope='structural',
+                        values={
+                            'sefd': 1000.0 * u.Jy,
+                            'bandwidth': 1000000.0 * u.Hz,
+                            'polarizations': 1,
+                            'efficiency': 1.0,
+                            'flux': 5.0 * u.Jy,
+                            'reference_flux': 2.0 * u.Jy,
+                            'amplitude': 40.0 * u.Jy,
+                            'center': 100000062500.0 * u.Hz,
+                            'sigma': 75000.0 * u.Hz,
+                            'source_slope': 2.0 * u.Jy,
+                            'reference_slope': -1.0 * u.Jy,
+                        },
+                        assumptions=['Учебная постоянная характеристика, не измерение аппаратуры'],
+                    ),
+                    'rank_rtol': 1e-12,
+                    'receivers': {
+                        'GP3': {
+                            'bandwidth': 'bandwidth',
+                            'efficiency': 'efficiency',
+                            'polarizations': 'polarizations',
+                            'sefd': 'sefd',
+                        },
+                    },
+                    'sources': [
+                        {
+                            'band': 'GP3',
+                            'flux_parameter': 'flux',
+                            'target_id': 'synthetic-point',
+                        },
+                        {
+                            'band': 'GP3',
+                            'flux_parameter': 'reference_flux',
+                            'target_id': 'reference-direction',
+                        },
+                    ],
+                },
+            },
+            'soap_payload': {
+                'attitude_modes': {},
+                'control_systems': {
+                    'control_order': {'first': 'r', 'second': '0'},
+                    'reaction_wheels': {
+                        'count': 4,
+                        'parameters': [
+                            {
+                                'acc_speed': 1.0,
+                                'angles': [30.0, -90.0],
+                                'dump_speed': 100.0,
+                                'inertia': [0.013, 0.013, 0.02388],
+                                'initial_speed': [0.0, 0.0, 0.0, 0.0],
+                                'location': [0.0, 0.0, 0.0],
+                                'mass': 5.0,
+                                'pyramid_apex': 'X',
+                                'speed_limit': 6280.0,
+                            },
+                        ],
+                    },
+                },
+                'filenames': {
+                    'egm_path': 'EGM2008.dat',
+                    'eop_path': 'eop.txt',
+                    'eph_path': 'de440.bsp',
+                    'gm_path': 'gm_de440.tpc',
+                    'igrf_path': '2015_2020_2025_igrf.dat',
+                    'tls_path': 'naif0012.tls',
+                },
+                'forces': {
+                    'gravity_force': True,
+                    'gravity_torque': True,
+                    'magnetic_torque': False,
+                    'outer_gravity': True,
+                    'solar_pressure_force': True,
+                    'solar_pressure_torque': True,
+                },
+                'geometry': {
+                    'polygons': {
+                        'count': 4,
+                        'parameters': [
+                            {
+                                'normal': [-1.0, 0.0, 0.0],
+                                'position': [-1.025, -2.0, 0.0],
+                                'reflectivity': 0.8656,
+                                'specularity': 0.134,
+                            },
+                            {
+                                'normal': [-1.0, 0.0, 0.0],
+                                'position': [-1.025, 4.0, 0.0],
+                                'reflectivity': 0.8656,
+                                'specularity': 0.134,
+                            },
+                            {
+                                'area': 5.2,
+                                'normal': [0.0, 0.0, 1.0],
+                                'position': [0.0, 0.0, 1.265],
+                                'reflectivity': 0.8656,
+                                'specularity': 0.134,
+                            },
+                            {
+                                'area': 21.7,
+                                'normal': [-1.0, 0.0, 0.0],
+                                'position': [0.0, 0.0, 2.931],
+                                'reflectivity': 0.8656,
+                                'specularity': 0.134,
+                            },
+                        ],
+                    },
+                    'solar_panels': {
+                        'count': 2,
+                        'parameters': [
+                            {
+                                'area': 14.86,
+                                'normal': [-1.0, 0.0, 0.0],
+                                'position': [0.0, -4.89, 0.0],
+                                'rai': 1,
+                                'reflectivity': 0.09,
+                                'specularity': 1.0,
+                            },
+                            {
+                                'area': 14.86,
+                                'normal': [-1.0, 0.0, 0.0],
+                                'position': [0.0, 4.89, 0.0],
+                                'rai': 1,
+                                'reflectivity': 0.09,
+                                'specularity': 1.0,
+                            },
+                        ],
+                    },
+                },
+                'simulation': {
+                    'input_statistics': False,
+                    'interval': 88.0,
+                    'output_step': 1.0,
+                    'start_time': '2014-08-23T08:29:43.000',
+                    'step': 0.5,
+                },
+                'spacecraft': {
+                    'angular_velocity': [0.0, 0.0, 0.0],
+                    'inertia_tensor': [15560.0, 17560.0, 20560.0],
+                    'mass': 3236.0,
+                    'quaternion': [
+                        0.9168372605005372,
+                        -0.07572877287349274,
+                        0.20957956765639965,
+                        0.3312868780043996,
+                    ],
+                    'state_vector': [-81992.508, 284161.026, -51280.062, -0.412511, 0.287488, 0.34501],
+                },
+            },
+            'soap_timeout_s': 15.0,
+            'sources': [
+                {
+                    'dec_rad': -0.44945709279687773,
+                    'enabled': True,
+                    'frame': 'ICRF',
+                    'mode': 'point',
+                    'priority': 1.0,
+                    'provenance': {'synthetic': True},
+                    'ra_rad': 0.6891133684226054,
+                    'scientific_value': 1.0,
+                    'source_id': 'synthetic-point',
+                    'urgency': 0.0,
+                },
+                {
+                    'dec_rad': -0.44945709279687773,
+                    'enabled': True,
+                    'frame': 'ICRF',
+                    'mode': 'point',
+                    'priority': 1.0,
+                    'provenance': {'synthetic': True},
+                    'ra_rad': 0.6934766915525912,
+                    'scientific_value': 1.0,
+                    'source_id': 'reference-direction',
+                    'urgency': 0.0,
+                },
+            ],
+            'system_instruments': {
+                'radiometer': {
+                    'mount': {'position_m': [0.0, 0.0, 0.0], 'quaternion_wxyz': [1.0, 0.0, 0.0, 0.0]},
+                    'observation_contract': {
+                        'instrument': {
+                            'additional_power_w': 0.0,
+                            'bands': ['GP3'],
+                            'exclusive_resources': ['radiometer'],
+                            'name': 'GP3',
+                            'provenance': {'source': 'tutorial'},
+                            'recording_streams': deepcopy(recording_streams),
+                        },
+                        'partial_science_allowed': False,
+                        'pointing_tolerance_rad': 0.0001,
+                        'roll_rad': 0.0,
+                    },
+                    'title': 'Спектральный радиометр GP3',
+                },
+            },
+            'transition': {
+                'angular_rate_tolerance_rad_s': 1e-05,
+                'idle_hold_parameters': {'additional_power_w': 0.0},
+                'max_native_evaluations': 12,
+                'routine_parameters': {'additional_power_w': 0.0},
+            },
+            'wheel_momentum_limits_nms': [149.9664, 149.9664, 149.9664, 149.9664],
+        },
+    )
+    world.goal_series(
+        kind='point',
         exposure=4.0 * u.s,
+        resources=['spacecraft'],
+        priority=1.0,
+        optional=False,
+        parameters={
+            'bands': ['GP3'],
+            'partial_science_allowed': False,
+            'pointing_tolerance_rad': 0.0001,
+            'produces_observations': True,
+            'recording_streams': deepcopy(recording_streams),
+            'scientific_value': 1.0,
+            'soap': {'kind': 'stop'},
+            'urgency': 0.0,
+        },
+        goals=[
+            {
+                'name': 'point-0',
+                'target_id': 'synthetic-point',
+                'parameters': {'target_quaternion_wxyz': deepcopy(target_quaternion_wxyz)},
+            },
+            {
+                'name': 'point-1',
+                'target_id': 'synthetic-point',
+                'parameters': {'target_quaternion_wxyz': deepcopy(target_quaternion_wxyz)},
+            },
+            {
+                'name': 'point-2',
+                'target_id': 'reference-direction',
+                'parameters': {
+                    'target_quaternion_wxyz': [
+                        0.9168372605005372,
+                        -0.07572877287349274,
+                        0.20957956765639965,
+                        0.3312868780043996,
+                    ],
+                },
+            },
+        ],
     )
     world.place()
     world.place(
@@ -177,11 +559,7 @@ def world_inputs():
                         'instrument_inputs': 'receiver-frame line and linear continua, synthetic thermal noise',
                         'production_configuration': False,
                         'purpose': 'sunshade_geometry',
-                        'screen': {
-                            'base_source_sha256': '8354c6dcb3a59adb8f09fa130b969606a6e050e7abf377691c9c08b9adc96f14',
-                            'generator': 'trial_geometry',
-                            'source_sha256': '90b284e10b33845fdf46c669f5ffc43dd0609957c401c74b29b5167565881d38',
-                        },
+                        'screen': {},
                     },
                 },
                 'scenario': {

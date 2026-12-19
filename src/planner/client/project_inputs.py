@@ -214,6 +214,7 @@ def run_local_experiment(inputs, calculate, argv=None):
 
     parser = argparse.ArgumentParser(description='Выполнить расчёт на локальной установке planner')
     parser.add_argument('--data-root', type=Path, help='Сохранить входы и результаты в новом проекте')
+    parser.add_argument('--soap-files', type=Path, help='Каталог Files с таблицами SOAP')
     parser.add_argument('--ephemeris', type=Path, help='Файл эфемериды JPL из постановки')
     parser.add_argument('--eop', type=Path, help='Таблица C04 и каталог остальных таблиц ARIADNA')
     parser.add_argument('--input', type=Path, action='append', default=[], help='Другой файл, указанный в мире')
@@ -227,7 +228,16 @@ def run_local_experiment(inputs, calculate, argv=None):
         sources.extend([options.eop, *(options.eop.parent / name for name in CATALOGUES)])
         if options.ephemeris:
             sources.append(options.ephemeris)
-    required = {ref.sha256: ref for ref in artifact_references(inputs.to_dict())}
+    from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, pin_inputs, requires_soap
+    snapshot = inputs.to_dict()
+    tables = options.soap_files
+    if requires_soap(snapshot) and tables is None:
+        tables = catalogue_root(options.data_root) / 'Files'
+        if not tables.is_dir():
+            tables = catalogue_root() / 'Files'
+    if tables is not None and not tables.is_dir():
+        parser.error('Укажите --soap-files с каталогом Files установленного SOAP')
+    required = {ref.sha256: ref for ref in artifact_references(snapshot)}
     from planner.storage.local_project_store import file_digest
     supplied = {file_digest(path): path for path in sources}
     if missing := required.keys() - supplied.keys():
@@ -236,6 +246,8 @@ def run_local_experiment(inputs, calculate, argv=None):
     with TemporaryDirectory() as temporary:
         store = ProjectStore(options.data_root or temporary)
         project = store.create('experiment-' + uuid4().hex)
+        if tables is not None:
+            pin_inputs(store, project.name, directory=tables)
         for key, ref in required.items():
             store.put_artifact_file(project.name, supplied[key], role=ref.role,
                                     media_type=ref.media_type, expected_reference=ref)
@@ -244,8 +256,9 @@ def run_local_experiment(inputs, calculate, argv=None):
         directory.mkdir()
         with MissionPlanner(project, artifact_store=store, run_directory=directory) as planner:
             result = calculate(planner, project)
-            if hasattr(result, 'payload_refs'):
-                result = planner.materialize(result)
+            def materialize(item):
+                return planner.materialize(item) if getattr(item, 'payload_refs', None) else item
+            result = tuple(map(materialize, result)) if isinstance(result, tuple) else materialize(result)
         if options.data_root:
             store.save(project.name, project)
             print(store.project_path(project.name))

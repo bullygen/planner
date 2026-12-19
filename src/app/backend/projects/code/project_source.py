@@ -418,6 +418,14 @@ def generate_calculation(entity, bindings):
         call = cst.Call(cst.Attribute(cst.Name('planner'), cst.Name(operation)), args)
         lines.append(f'    {result} = ' + cst.Module([]).code_for_node(call))
         names[identity] = result
+    # Return the checked plan, its execution and downstream products together.
+    # Other workflows keep the final operation as their single return value.
+    for index, (before, after) in enumerate(zip(ordered, ordered[1:])):
+        step = desired['steps'][after]
+        if (desired['steps'][before]['operation'] == 'check' and step['operation'] == 'simulate'
+                and step['obj'] == '@' + before):
+            result = ', '.join(names[key] for key in ordered[index:])
+            break
     lines.append('    return ' + result)
     return desired, desc, '\n'.join(lines) + population.emit(desired)
 
