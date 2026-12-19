@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 
-export type EdgePanel = 'palette' | 'inspector' | 'run' | 'execution' | 'agent';
-const labels: Record<EdgePanel, string> = { palette: 'Объекты', inspector: 'Настройки', run: 'Запуск', execution: 'Выполнение', agent: 'Агент' };
+export type EdgePanel = 'palette' | 'inspector' | 'run' | 'execution' | 'agent' | 'git';
+const labels: Record<EdgePanel, string> = { palette: 'Объекты', inspector: 'Настройки', run: 'Запуск', execution: 'Выполнение', git: 'Git и ветви', agent: 'Агент' };
 const paths: Record<EdgePanel, string> = {
   palette: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   inspector: 'M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6',
+  git: 'M6 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M6 15a3 3 0 1 1 0 6a3 3 0 1 1 0-6M18 3a3 3 0 1 1 0 6a3 3 0 1 1 0-6M6 9v6M18 9v1a3 3 0 0 1-3 3h-5a4 4 0 0 0-4 3',
   agent: 'M3 4h18v12H11l-5 4v-4H3zM7 8h10M7 12h6',
   run: 'M7 3l14 9-14 9z', execution: 'M3 4h18v16H3zM7 8l3 4-3 4M13 16h5',
 };
 type Preferences = Record<EdgePanel, { size: number; pinned: boolean }>;
 const defaults: Preferences = { palette: { size: 640, pinned: false }, inspector: { size: 520, pinned: false },
-  run: { size: 520, pinned: false }, execution: { size: 320, pinned: false }, agent: { size: 450, pinned: false } };
+  run: { size: 520, pinned: false }, execution: { size: 320, pinned: false }, git: { size: 440, pinned: false }, agent: { size: 450, pinned: false } };
 
 export default function EdgePanels({ active, visited, onChange, panels, canvas, status, storageKey }:
   { active: EdgePanel | null; visited: EdgePanel[]; onChange: (panel: EdgePanel | null) => void;

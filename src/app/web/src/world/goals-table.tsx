@@ -14,12 +14,12 @@ import { editWorldRow, filterGoals, goalRows, sourceRows } from './goals.ts';
 import ContractForm from '../forms/contract-forms.tsx';
 import SourceCollection from '../workspace/source-collection.tsx';
 
-export default function GoalsTable({ entity, close, actions, labelFor=actions?.labelFor ?? readableName }: {
-  entity: Entity; close?: () => void; actions?: WorldActions; labelFor?:WorldActions['labelFor'] }) {
+export default function GoalsTable({ entity, close, actions, progress, labelFor=actions?.labelFor ?? readableName }: {
+  entity: Entity; progress?:React.ReactNode; close?: () => void; actions?: WorldActions; labelFor?:WorldActions['labelFor'] }) {
   const [generating,setGenerating]=useState(false);
   const [query, setQuery] = useState(''), [kind, setKind] = useState(''), [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'goals' | 'sources'>('goals');
+  const [tab, setTab] = useState<'goals' | 'sources' | 'progress'>('goals');
   const [sourceQuery, setSourceQuery] = useState(''), [sourceId, setSourceId] = useState<string | null>(null);
   const [targetFilter, setTargetFilter] = useState<string | null>(null);
   const rows = useMemo(() => goalRows(entity), [entity]);
@@ -60,7 +60,10 @@ export default function GoalsTable({ entity, close, actions, labelFor=actions?.l
     <nav className="board-modes" role="tablist" aria-label="Программа и каталог">
       <MenuButton icon={ListChecks} label="Задания" role="tab" aria-selected={tab === 'goals'} aria-pressed={tab === 'goals'} onClick={() => { setTab('goals'); setPage(0); }}/>
       <MenuButton icon={Telescope} label="Источники" role="tab" aria-selected={tab === 'sources'} aria-pressed={tab === 'sources'} onClick={() => { setTab('sources'); setPage(0); }}/>
+      {progress && <MenuButton icon={ListChecks} label="Исполнение" role="tab" aria-selected={tab==='progress'}
+        aria-pressed={tab==='progress'} onClick={()=>setTab('progress')}/>}
     </nav>
+    {tab==='progress' && progress ? progress : <>
     <div className="goals-toolbar">{tab === 'goals' ? <><label>Поиск целей<input value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} /></label>
       <label>Вид цели<select value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}><option value="">Все виды</option>
         {[...new Set(rows.map(row => row.kind))].map(value => <option key={value}>{value}</option>)}</select></label>
@@ -111,6 +114,6 @@ export default function GoalsTable({ entity, close, actions, labelFor=actions?.l
     <footer>
       <button disabled={current === 0} onClick={() => setPage(current - 1)}>Предыдущие 50</button>
       <span aria-live="polite">Страница {current + 1} из {pages}</span>
-      <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Следующие 50</button></footer>
+      <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Следующие 50</button></footer></>}
   </section>;
 }

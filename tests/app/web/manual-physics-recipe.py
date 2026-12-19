@@ -5,10 +5,9 @@ import json
 from pathlib import Path
 import sys
 
-sources={'S01':'11','S02':'13','S03':'14','S04':'16','S05':'09','S06':'18','S07':'19','S08':'17','S09':'15'}
 collection=sys.argv[1]
 case=collection.split('-',1)[0]
-text=next(Path('tutorials/scenarios').glob(sources[case]+'_*.py')).read_text()
+text=(Path('tutorials/scenarios')/case/'main.py').read_text()
 fn=next(node for node in ast.parse(text).body if getattr(node,'name',None)=='run_experiment')
 lines=text.splitlines(); nodes={}; ports={}; steps=[]
 for statement in fn.body:

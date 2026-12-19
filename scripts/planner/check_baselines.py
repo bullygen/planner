@@ -22,7 +22,7 @@ TUTORIALS = {
     'l3': 'mechanics/01_mujoco_example.py',
     'l4': 'antenna/16_external_spectrum.py',
     'training': 'antenna/15_external_ppo.py',
-    'workflow': 'scenarios/12_science_workflow.py',
+    'workflow': 'workflows/10_science_workflow.py',
     'soap': 'spacecraft/soap/03_run_propagation.py',
     'ariadna': 'astrometry/02_eop_example.py',
 }

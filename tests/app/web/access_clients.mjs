@@ -74,7 +74,7 @@ try {
   await button(card,'История проекта').click();
   await member.getByLabel('Ветвь проекта').selectOption('access-check');
   await member.getByText('Снимок конфигурации',{exact:true}).click();
-  const visible=JSON.parse(await member.locator('details[open] pre').first().innerText());
+  const visible=JSON.parse(await member.locator('.project-history pre').first().innerText());
   assert.deepEqual(visible,{items:{receiver:{data:{duration_s:25}}}});
   console.log('File window and board followed the live grant; the original draft was restored at the original scope');
 } finally {

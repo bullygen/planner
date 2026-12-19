@@ -11,6 +11,8 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from scripts.checks.tutorials import SCENARIOS, entries, project_issues
+
 ROOT = Path(__file__).resolve().parents[2]
 SECTIONS = {'planner', 'app', 'agents'}
 ROOT_FILES = {'README.md'}
@@ -23,7 +25,8 @@ BOOK_SECTIONS = {
 BOOK_FILES = {'planner': {'README.md', 'TUTORIALS.md'}, 'app': {'README.md', 'PROGRESS.md'}}
 SUBJECTS = {'antenna': 'Наземные антенны', 'spacecraft': 'Космический аппарат',
             'astrometry': 'Астрометрия и каталоги', 'optimization': 'Оптимизация и ограничения',
-            'scenarios': 'Сценарии нескольких предметных областей', 'training': 'Обучение',
+            'scenarios': 'Проекты наблюдений S01–S09',
+            'workflows': 'Сценарии нескольких предметных областей', 'training': 'Обучение',
             'mechanics': 'Механика и внешние цифровые двойники'}
 INDEX_START = '<!-- tutorials: generated:start -->'
 INDEX_END = '<!-- tutorials: generated:end -->'
@@ -59,25 +62,25 @@ TITLES = {
     'optimization/07_external_optimizer.py': 'Внешний оптимизатор SciPy через стандартный L1 API',
     'optimization/08_external_scheduler.py': 'Замена L2 алгоритмом назначения SciPy и ремонт расписания',
     'optimization/09_antenna_study.py': 'Серия опытов на трёх антеннах и поиск L1 с метрикой из скрипта',
-    'scenarios/01_user_blocks.py': 'Свой блок и явные области анализа одного исполнения',
-    'scenarios/02_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
-    'scenarios/03_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
-    'scenarios/04_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
-    'scenarios/05_windowed_execution.py': 'Собственная программа окон и перенос физического состояния',
-    'scenarios/06_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
-    'scenarios/07_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
-    'scenarios/08_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
-    'scenarios/09_system_downlink.py': 'Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети',
-    'scenarios/10_multistation_delivery.py': 'Две станции: общий пункт сборки и независимые получатели',
-    'scenarios/11_svlbi_image_example.py': 'Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением',
-    'scenarios/12_science_workflow.py': 'Конструктор и повторные pipeline через номинальный L4',
-    'scenarios/13_single_dish_program.py': 'Спектральная линия, общий опорный скан и две разгрузки аппарата',
-    'scenarios/14_ground_eop_session.py': 'Три станции, четыре источника ICRF3 и оценка параметров вращения Земли',
-    'scenarios/15_space_space_visibility.py': 'Совместные межбортовые видности и поток источника',
-    'scenarios/16_solar_monitor.py': 'Два солнечных радиометра и доставка событий',
-    'scenarios/17_sunshade_geometry.py': 'Две формы экрана, момент солнечного давления и нагрузка маховиков',
-    'scenarios/18_graph_schedule.py': 'Графовый Transformer и GDS на отдельных семействах сеансов РСДБ',
-    'scenarios/19_decision_transformer.py': 'Перенос внешнего Decision Transformer между программами наблюдений',
+    'workflows/01_user_blocks.py': 'Свой блок и явные области анализа одного исполнения',
+    'workflows/02_svlbi_orbit_window.py': 'Орбита и поиск окон наблюдения',
+    'workflows/03_svlbi_service_chain.py': 'Сканы, обслуживание и калибровки КРСДБ',
+    'workflows/04_svlbi_calibrator_selection.py': 'Выбор калибратора из каталога',
+    'workflows/05_windowed_execution.py': 'Собственная программа окон и перенос физического состояния',
+    'workflows/06_orbit_window_workflow.py': 'Создание задачи по орбитальному окну',
+    'workflows/07_svlbi_receiver_modes.py': 'Подготовка вариантов приёмников и записи',
+    'workflows/08_svlbi_geometry.py': 'Геометрическое покрытие и диаграмма РСДБ',
+    'scenarios/S05/main.py': 'Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети',
+    'workflows/09_multistation_delivery.py': 'Две станции: общий пункт сборки и независимые получатели',
+    'scenarios/S01/main.py': 'Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением',
+    'workflows/10_science_workflow.py': 'Конструктор и повторные pipeline через номинальный L4',
+    'scenarios/S02/main.py': 'Спектральная линия, общий опорный скан и две разгрузки аппарата',
+    'scenarios/S03/main.py': 'Три станции, четыре источника ICRF3 и оценка параметров вращения Земли',
+    'scenarios/S09/main.py': 'Совместные межбортовые видности и поток источника',
+    'scenarios/S04/main.py': 'Два солнечных радиометра и доставка событий',
+    'scenarios/S08/main.py': 'Две формы экрана, момент солнечного давления и нагрузка маховиков',
+    'scenarios/S06/main.py': 'Графовый Transformer и GDS на отдельных семействах сеансов РСДБ',
+    'scenarios/S07/main.py': 'Перенос внешнего Decision Transformer между программами наблюдений',
     'spacecraft/01_spacecraft_catalogue.py': 'Каталог наблюдений космического телескопа',
     'spacecraft/02_spacecraft_scan_and_slew.py': 'Сканирование и перенаведение аппарата',
     'spacecraft/03_spacecraft_target_event.py': 'Добавление внеплановой цели',
@@ -109,13 +112,15 @@ def tutorial_issues(root=ROOT):
     """Нумерация локальна папке; учебный файл не загружает соседние примеры."""
     files = sorted(path for path in (root / 'tutorials').rglob('*.py') if path.name != '__init__.py')
     names = {path.name for path in files}
-    folders, errors = {}, []
+    folders, errors = {}, project_issues(root)
     for path in files:
         relative = path.relative_to(root / 'tutorials')
-        match = re.fullmatch(r'(\d{2})_.+\.py', path.name)
-        folders.setdefault(path.parent, []).append(int(match.group(1)) if match else 0)
-        if not match:
-            errors.append(f'У примера нужен номер внутри папки: {relative}')
+        project = relative.parts[1] if relative.parts[0] == 'scenarios' and len(relative.parts) > 2 else None
+        if not project:
+            match = re.fullmatch(r'(\d{2})_.+\.py', path.name)
+            folders.setdefault(path.parent, []).append(int(match.group(1)) if match else 0)
+            if not match:
+                errors.append(f'У примера нужен номер внутри папки: {relative}')
         try:
             tree = ast.parse(path.read_text(), filename=str(path))
         except SyntaxError as error:
@@ -124,16 +129,26 @@ def tutorial_issues(root=ROOT):
         for script in re.findall(r'\btutorials/[\w./-]+\.py\b', ast.get_docstring(tree) or ''):
             if script != path.relative_to(root).as_posix():
                 errors.append(f'Исправьте путь запуска в {relative}. Указан {script}')
+        forbidden = {'tutorials', 'runpy', 'aps_app', 'scripts'} | SCENARIOS
+        local_modules = {f'str(Path(__file__).with_name({module.name!r}))'
+                         for module in path.parent.glob('*.py') if module != path} if project else set()
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                if node.level or node.module == 'runpy' or (node.module or '').split('.')[0] == 'tutorials':
-                    errors.append(f'Пример должен быть самостоятельным, без импорта другого туториала: {relative}:{node.lineno}')
+                if (project and node.module == 'runpy' and not node.level and
+                        all(alias.name == 'run_path' and not alias.asname for alias in node.names)):
+                    continue
+                if node.level or (node.module or '').split('.')[0] in forbidden:
+                    errors.append(f'Пример должен быть самостоятельным, без импорта другого примера или приложения: {relative}:{node.lineno}')
             elif isinstance(node, ast.Import):
-                if any(alias.name.split('.')[0] in {'tutorials', 'runpy'} for alias in node.names):
-                    errors.append(f'Пример должен быть самостоятельным, без загрузки другого туториала: {relative}:{node.lineno}')
+                if any(alias.name.split('.')[0] in forbidden for alias in node.names):
+                    errors.append(f'Пример должен быть самостоятельным, без загрузки другого примера или приложения: {relative}:{node.lineno}')
+            elif isinstance(node, ast.Call) and getattr(node.func, 'id', '') == 'run_path':
+                if not node.args or ast.unparse(node.args[0]) not in local_modules:
+                    errors.append(f'Загружайте только файлы из папки проекта: {relative}:{node.lineno}')
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 mentioned = set(re.findall(r'(?<![\w.-])\d{2}_[\w-]+\.py(?![\w.-])', node.value))
                 peers = (mentioned & names) - {path.name}
+                peers.update(set(re.findall(r'\b(S0[1-9])/', node.value)) - {project})
                 if peers:
                     errors.append(f'Задайте необходимые входы в самом примере {relative}; ссылки на другие файлы: {", ".join(sorted(peers))}')
     for folder, numbers in folders.items():
@@ -180,34 +195,37 @@ def tutorial_index(root=ROOT):
         '[наблюдения, калибровки и окна аппарата](L2_scheduler/spacecraft/observations.md),',
         '[доставка и возраст данных](L4_science/data_transport/delivery.md).', '']
     default_intro = '\n'.join(lines)
-    lines = ['Нумерация начинается с 01 отдельно в каждой папке, включая вложенные.',
-             'Каждый файл содержит собственную постановку опыта и не загружает другие туториалы.', '']
+    lines = ['В проектах S01–S09 запускайте main.py из полной папки проекта.',
+             'В остальных разделах каждый пронумерованный файл можно запускать отдельно.', '']
+    lessons = entries(root)
     seen = set()
     for group, label in SUBJECTS.items():
         base = root / 'tutorials' / group
-        files = sorted((path for path in base.rglob('*.py') if path.name != '__init__.py'),
+        files = sorted((path for path in lessons if path.is_relative_to(base)),
                        key=lambda path: (path.parent != base, str(path.parent), path.name))
         if not files:
             continue
         lines += ['## ' + label, '']
         previous_folder = None
         for path in files:
-            if path.parent != previous_folder:
+            folder = base if group == 'scenarios' else path.parent
+            if folder != previous_folder:
                 if previous_folder is not None:
                     lines.append('')
-                if path.parent != base:
+                if folder != base:
                     relative_folder = path.parent.relative_to(root / 'tutorials').as_posix()
                     lines += ['### ' + ('SoapAdapter' if relative_folder == 'spacecraft/soap' else relative_folder),
                               '', '`' + relative_folder + '`', '']
                 lines += ['| Пример | Аргументы командной строки |', '| --- | --- |']
-                previous_folder = path.parent
+                previous_folder = folder
             seen.add(path)
             tree = ast.parse(path.read_text())
             tutorial_key = path.relative_to(root / 'tutorials').as_posix()
             if tutorial_key not in TITLES:
                 raise ValueError('Добавьте понятное название примера: ' + str(path.relative_to(root)))
             title = TITLES[tutorial_key]
-            title = path.name.split('_', 1)[0] + '. ' + title.replace('|', '/')
+            number = path.parent.name if group == 'scenarios' else path.name.split('_', 1)[0]
+            title = number + '. ' + title.replace('|', '/')
             arguments = []
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument':
@@ -216,9 +234,15 @@ def tutorial_index(root=ROOT):
             options = ', '.join('`' + value + '`' for value in list(dict.fromkeys(arguments))[:4]) or 'См. функции в файле'
             if len(set(arguments)) > 4:
                 options += ', другие — в файле'
-            lines.append(f'| [{title}]({os.path.relpath(path, docs)}) | '+options+' |')
+            links = [f'[{title}]({os.path.relpath(path, docs)})']
+            if group == 'scenarios':
+                for module in ('world.py', 'reference_world.py'):
+                    world = path.with_name(module)
+                    if world.is_file():
+                        links.append(f'[{module}]({os.path.relpath(world, docs)})')
+            lines.append('| ' + ' · '.join(links) + ' | ' + options + ' |')
         lines.append('')
-    unclassified = {p for p in (root / 'tutorials').rglob('*.py') if p.name != '__init__.py'} - seen
+    unclassified = lessons - seen
     if unclassified:
         raise ValueError('Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
     lines += ['Указатель обновляется командой `python scripts/planner/check_documentation.py --update-tutorials`.', '']
@@ -307,7 +331,7 @@ def check(root=ROOT, *, book=None):
     if errors:
         raise ValueError('\n'.join(errors))
     return {'book': book or 'all', 'documents': len(chapters),
-            'tutorials': len(list((root / 'tutorials').rglob('*.py'))) if book in (None, 'planner') else 0}
+            'tutorials': len(entries(root)) if book in (None, 'planner') else 0}
 
 
 def math_format_errors(text):

@@ -16,6 +16,23 @@ DESTINATION = ROOT / 'src/app/backend/reference_data'
 LINKS = re.compile(r'\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)')
 
 
+def project_digest(files):
+    """Pin paths as well as contents, including the editable world and project declaration."""
+    hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()}
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def project_paths(directory):
+    if directory.is_symlink():
+        raise RuntimeError('Reference project cannot be a symlink: ' + str(directory))
+    paths = sorted(path for path in directory.iterdir() if path.suffix in {'.py', '.json'})
+    if not {'main.py', 'world.py', 'aps-project.json'} <= {path.name for path in paths}:
+        raise RuntimeError('Incomplete tutorial project: ' + str(directory))
+    if any(path.is_symlink() or not path.is_file() for path in paths):
+        raise RuntimeError('Expected regular project files: ' + str(directory))
+    return paths
+
+
 def source_files():
     paths = [ROOT / 'README.md', ROOT / 'LICENSE', ROOT / 'tutorials/README.md']
     docs = ROOT / 'docs'
@@ -32,6 +49,8 @@ def source_files():
         if path.is_file():
             paths.append(path)
     paths.extend((ROOT / 'tutorials').rglob('*.py'))
+    for directory in (ROOT / 'tutorials/scenarios').glob('S[0-9][0-9]'):
+        paths.extend(project_paths(directory))
     provider=ROOT/'external/learning/decision_transformer'
     paths.extend(provider/name for name in ('aps_decision_transformer.py','pyproject.toml','requirements-extra.lock'))
     return sorted(set(paths))
@@ -48,6 +67,8 @@ def resolve_link(source, uri, known):
         target += 'README.md'
     if target not in known and target + '/README.md' in known:
         target += '/README.md'
+    if target not in known and target + '/main.py' in known:
+        target += '/main.py'
     if target in known or target.startswith('src/planner/') and target.endswith('.py') and '..' not in target.split('/'):
         return {'kind': 'reference', 'id': target, 'fragment': unquote(parsed.fragment)}
     return {'kind': 'unavailable', 'id': target, 'fragment': unquote(parsed.fragment)}
@@ -56,7 +77,7 @@ def resolve_link(source, uri, known):
 def build():
     files = source_files()
     known = {path.relative_to(ROOT).as_posix() for path in files}
-    records, payloads = [], {}
+    records, payloads, projects = [], {}, {}
     for path in files:
         if path.is_symlink():
             raise RuntimeError('Reference sources cannot be symlinks: ' + str(path))
@@ -68,6 +89,9 @@ def build():
         checksum = hashlib.sha256(raw).hexdigest()
         tutorial = identifier.startswith('tutorials/') and path.suffix == '.py'
         provider = identifier.startswith('external/')
+        parent = path.parent.relative_to(ROOT).as_posix()
+        if re.fullmatch(r'tutorials/scenarios/S[0-9]{2}', parent):
+            projects.setdefault(parent, {})[path.name] = raw
         if path.suffix == '.py':
             tree = ast.parse(content, filename=identifier)
             description = ast.get_docstring(tree, clean=False) or path.stem
@@ -77,7 +101,10 @@ def build():
         else:
             title = next((line.lstrip('# ').strip() for line in content.splitlines() if line.startswith('# ')), path.stem)
             description, imports = '', []
-        records.append({'id': identifier, 'title': title, 'kind': 'provider_source' if provider else 'tutorial' if tutorial else 'markdown',
+        kind = 'provider_source' if provider else 'tutorial' if tutorial else 'markdown'
+        if parent in projects and path.suffix == '.json':
+            kind, title = 'tutorial_data', path.name
+        records.append({'id': identifier, 'title': title, 'kind': kind,
             'book': 'tutorials' if identifier.startswith('tutorials/') else 'planner' if provider or identifier.startswith('docs/planner/') else 'app',
             'sha256': checksum, 'size_bytes': len(raw), 'description': description, 'imports': imports,
             'payload': checksum + '.txt', 'links': {match.group(1): resolve_link(identifier, match.group(1), known)
@@ -91,6 +118,8 @@ def build():
         'source_commit': commit,
         'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'LICENSE', 'docs', ':(exclude)docs/agents',
             'tutorials','external/learning/decision_transformer'], cwd=ROOT)) if checkout else None,
+        'projects': {folder: {'files': sorted(group), 'digest': project_digest(group)}
+                     for folder, group in projects.items()},
         'entries': records, 'excluded': ['temporary work notes', 'research archives and external scientific input files'],
         'tutorial_execution': 'not_run_by_packaging'}
     manifest['digest'] = hashlib.sha256(json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

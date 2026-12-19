@@ -470,7 +470,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
             source_document = None
             try:
-                library_files = {}
+                library_files = getattr(publication, 'library_files', {})
                 original_input = None
                 if library_profile is not None:
                     from aps_app.projects.inputs.authoring_library import profile_inputs
@@ -901,15 +901,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 source.update(job=job_id, step=step, revision=submission['revision'])
                 streams = channels(project, publications, job_id, selected, plan, participants=calendar in ('map', 'orbit', 'series'))
                 world = None
-                if calendar in ('window', 'map', 'orbit') or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
-                    stamp = plan.scenario.provenance.get('system_program', {})
-                    name = stamp.get('system_name')
-                    if name:
-                        # Branch inputs belong to the job's immutable revision; the published view can contain outputs only.
-                        revision = self._revision(connection,project_id,submission['revision'])
-                        item = self._snapshot(project_id,revision).get_item(name)
-                        if isinstance(item, DataProduct) and digest(item.data) == stamp.get('system_hash'):
-                            world = item.data
+                from aps_app.projects.results.observations import pinned_world, report
+                if calendar in ('window', 'map', 'orbit', 'catalogue') or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
+                    world = pinned_world(self, connection, project_id, submission['revision'], plan)
+                if calendar == 'catalogue':
+                    return report(self.store, project_id, plan, source, world, streams)
                 if calendar in ('map','orbit'):
                     from aps_app.projects.calendar.spatial import spatial_view
                     return spatial_view(plan, source,

@@ -1,3 +1,4 @@
+import {PopulationRun} from '../../forms/l1-run.tsx';
 import {useEffect, useRef, useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ApiError,request,uploadInput} from '../../api.ts';
@@ -78,8 +79,8 @@ export async function configuration(base:string,workspace:Workspace,path:string)
   throw Error('Проверьте '+path+'. Нужен объект JSON.');
 }
 
-export function useRuns({base,workspace,project,path,source,blocked,chosen,bytes,refresh,lock}:{
-  base:string;workspace:Workspace;project:string;path:string;source?:string;blocked:boolean;
+export function useRuns({base,workspace,project,branch,path,source,blocked,chosen,bytes,refresh,lock}:{
+  base:string;workspace:Workspace;project:string;branch:string;path:string;source?:string;blocked:boolean;
   chosen:Record<string,Input>;bytes:number;refresh:()=>Promise<void>;lock:(value:boolean)=>void;
 }){
   const [pane,show]=useState<'result'|'jobs'|'local'|null>(null);
@@ -149,6 +150,9 @@ export function useRuns({base,workspace,project,path,source,blocked,chosen,bytes
   const current=history.data?.jobs.find(row=>row.id===id);
   const toggle=(choice:'result'|'jobs'|'local')=>show(pane===choice?null:choice);
   const actions=<>
+    {path.endsWith('.py') && source?.includes('L1_SEARCH') && workspace.graph_name &&
+      <PopulationRun project={project} branch={branch} revision={workspace.base_revision} name={workspace.graph_name}
+        disabled={blocked||!!pending.current} text={source} settings={async()=>(await configuration(base,workspace,'run.json')).graph??{}}/>}
     <Tool icon={PanelsTopLeft} label="Запустить расчёт" disabled={blocked||!!pending.current||!workspace.graph_name} onClick={()=>void run(false)}/>
     <Tool icon={Server} label={manifest?'Запустить по script.json':'Выполнить скрипт на сервере'} shortcut="Ctrl+Shift+Enter"
       disabled={blocked||!!pending.current||!script} onClick={()=>void run(true)}/>

@@ -1,4 +1,6 @@
 """Saved scenarios are editable private revisions with the actual tutorial graph and inputs."""
+from pathlib import Path
+
 import pytest
 
 from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS
@@ -125,10 +127,10 @@ def assert_prepared_job(owner, created, branch, source):
 def test_packaged_generator_rejects_changed_source_and_indirect_model(clients, monkeypatch, legacy):
     from planner.errors import PlannerError
 
-    from aps_app.projects.code import physical_sources
     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
     if legacy:
-        monkeypatch.setattr(physical_sources, 'canonical_program', lambda source, *args, **kwargs: source)
+        from tests.app.fixtures.legacy import use_legacy_s02
+        use_legacy_s02(monkeypatch)
     app, sessions = clients
     owner = sessions['owner']
     created = owner.post('/api/v1/projects', json={'scenario': 'S02'}).json()
@@ -191,6 +193,12 @@ def test_analysis_library_offers_the_same_script_as_a_prepared_project(clients, 
                                 'graph_name':created['graph']}).raise_for_status().json()
     stored = owner.get(root+'/'+box['id']+'/file', params={'path':entry['name']}).raise_for_status().json()
     assert stored['text']==entry['value']
+    folder = Path('tutorials/scenarios/S08')
+    for path in folder.iterdir():
+        if path.suffix not in ('.py', '.json'):
+            continue
+        actual = owner.get(root+'/'+box['id']+'/file', params={'path':path.name}).raise_for_status().json()
+        assert actual['text'].encode() == path.read_bytes(), path.name
     # The IDE runs the extracted analysis without the tutorial's module imports.
     script = tmp_path / 'compare.py'
     script.write_text(stored['text'], encoding='utf-8')
@@ -278,6 +286,9 @@ def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
     data = snapshot['variants'][scenario] if scenario in VARIANTS else snapshot['project']
     project = MissionProject.from_dict(data)
     initial = board.draft_inputs(project)
+    if scenario in VARIANTS:
+        # Component variants have different worlds but reuse the base program.
+        source = board.board_program(source['entity'], source['bindings'], read_input=initial).document()
     first = board.canonical_program(source, initial)
     files = first['files']
     worlds = first['manifest']['physical_worlds']
@@ -309,3 +320,22 @@ def test_fresh_world_rebuild_and_board_roundtrip(scenario, tmp_path):
         assert regenerated['files'][path] == files[path]
         assert again.files[path] == files[path]
         assert files[path].endswith(blank.files[path])
+
+
+def test_distributed_sources_are_the_accepted_scenario_files():
+    from scripts.app.build_reference import project_digest
+    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.code import physical_sources
+    from planner.domain import MissionProject
+    import json
+    for scenario in SCENARIOS:
+        _, snapshot, source = load(scenario)
+        path = Path('tutorials/scenarios') / scenario
+        assert 'world.py' in source['files']
+        files = {file.name:file.read_bytes() for file in path.iterdir() if file.suffix in ('.py','.json')}
+        assert project_digest(files) == snapshot['source_sha256'], scenario
+        assert source['manifest'] == json.loads(files.pop('aps-project.json'))
+        assert {name:text.encode() for name,text in source['files'].items()} == files
+        project = MissionProject.from_dict(snapshot['project'])
+        canonical = physical_sources.canonical_program(source, physical_sources.draft_inputs(project))
+        assert canonical['files'] == source['files']

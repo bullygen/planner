@@ -22,7 +22,7 @@ def prepare_inputs(ws, version, revision, fixture, options, label, input_refs=No
     schema={'type':'object','required':['format_id','entities','bindings'],
             'properties':{'format_id':{'const':'aps-prepared-configurations-1.0'},'entities':{'type':'array'},
                           'bindings':{'type':'object'}}}
-    configuration={'files':['main.py','aps-project.json'],'entrypoint':'main.py',
+    configuration={'files':sorted(ws.state()['files']),'entrypoint':'main.py',
         'argv':['--prepare-inputs',json.dumps(options)],'environment':{},'inputs':input_refs or {},
         'outputs':{'project':{'path':'inputs.json','media_type':'application/json','max_bytes':2**20,'json_schema':schema}},
         'seed':42,'network':'none','disk_bytes':32*1024**2+3*sum(v['size_bytes'] for v in (input_refs or {}).values()),'log_bytes':8192}
@@ -49,19 +49,27 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, *, manifes
                         url, fixture, 'copy-source'], check=True)
     ws = remote.open_workspace(branch, revision)
     version = ws.state()['version']
-    if args.from_knowledge:
-        assert ws.read_file('main.py')['text'] == args.source.read_text()
+    descriptor = args.source.with_name('aps-project.json')
+    if descriptor.is_file():
+        from aps_app.projects.code.project_manifest import declared_paths
+        files = {path:(args.source.parent/path).read_text() for path in declared_paths(json.loads(descriptor.read_bytes()))}
+        files['aps-project.json'] = descriptor.read_text()
     else:
         files = {'main.py': args.source.read_text()}
         if manifest is not None:
             files['aps-project.json'] = json.dumps(manifest, ensure_ascii=False)
+    if args.from_knowledge:
+        for path, text in files.items():
+            assert ws.read_file(path)['text'] == text, path
+    else:
         version = ws.save_files(version, files, request_key='code')['version']
     return ws, version
 
 
 def submit(args, root, receipt):
     tutorial = runpy.run_path(str(args.source))
-    manifest = tutorial['PROJECT_CODE']
+    descriptor = args.source.with_name('aps-project.json')
+    manifest = json.loads(descriptor.read_bytes()) if descriptor.is_file() else tutorial['PROJECT_CODE']
     code = manifest['sections']['program']
     graph = code['graph_name']
     branch = 'observations'

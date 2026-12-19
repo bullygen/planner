@@ -472,7 +472,7 @@ $$
 
 ## Самостоятельный расчёт изображения с помощью SOAP и ARIADNA
 
-[Фабрика примера](../../../../tutorials/scenarios/11_svlbi_image_example.py)
+[Фабрика примера](../../../../tutorials/scenarios/S01/main.py)
 создаёт один десятисекундный скан и выбирает одну из явно заданных станций,
 видящую учебный источник на всём интервале. Орбита исполняется настоящим
 SOAP. Скан окружён запасом телеметрии для узлов ARIADNA; траектория не
@@ -492,7 +492,7 @@ from runpy import run_path
 from planner import MissionPlanner
 from planner.domain import MissionProject
 
-make_intent = run_path('tutorials/scenarios/11_svlbi_image_example.py')['make_intent']
+make_intent = run_path('tutorials/scenarios/S01/main.py')['make_intent']
 intent = make_intent('build/aps/projects/model-inputs/models/ariadna/linux_p1550p2650.440t', scan_count=1)
 project = MissionProject(name='space-ground-image')
 project.add_item(intent)
@@ -514,7 +514,7 @@ print('Восстановленная карта, Ян/пиксель:', image.i
 
 # То же исполнение L3 используется повторно: меняется только научный профиль.
 geometry_from_execution = run_path(
-    'tutorials/scenarios/08_svlbi_geometry.py')['geometry_from_execution']
+    'tutorials/workflows/08_svlbi_geometry.py')['geometry_from_execution']
 geometry_data, beam = geometry_from_execution(planner, execution,
     geometry=intent.scenario.config['science']['geometry'])
 assert geometry_data.fidelity == 'geometry_only'

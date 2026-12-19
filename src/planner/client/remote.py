@@ -401,6 +401,15 @@ class RemotePlanner:
         return self.submit(branch_id, revision, operation, pipeline_name, attributes=attributes,
                            request_key=request_key, environment=environment)
 
+    def population(self, branch_id, revision, pipeline_name, *, variables, metrics, initial, generations=1,
+                   execution_kind='worker', compute_budget=None, environment=None):
+        """Create an external L1 controller. Submission starts when its async iterator is consumed."""
+        from planner.client.population import Population
+        _outside_job()
+        return Population(self, branch_id, revision, pipeline_name, variables=variables, metrics=metrics,
+                          initial=initial, generations=generations, execution_kind=execution_kind,
+                          compute_budget=compute_budget, environment=environment)
+
     def environments(self):
         return self._request('GET', '/environments')['environments']
 

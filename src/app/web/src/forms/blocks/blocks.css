@@ -1,0 +1,19 @@
+.block-settings {
+  display: grid;
+  gap: .55rem;
+  padding-block: .75rem;
+  border-block: 1px solid #ccd9e2;
+  min-width: 0;
+}
+.block-settings :is(fieldset, details, label, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.block-settings textarea {width: 100%; font: 12px/1.5 monospace;}
+.block-settings small {display: block; color: #435d70;}
+.block-settings label {display:grid; gap:.3rem;}
+.block-settings h3 {margin:0;}
+.block-settings [role=alert] {color: #a1381c;}
+.block-settings [data-argument] fieldset {border:0; margin:0; padding:0;}
+.block-settings [data-argument] button {font-size:.85em; padding:.3em .6em;}

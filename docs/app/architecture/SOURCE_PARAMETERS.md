@@ -8,7 +8,9 @@
 
 Панель «Параметры генератора» доступна, когда автор связал поля с Python-литералами. После правки выполните задание подготовки и примите его результат. Вычисляемые выражения меняйте в IDE.
 
-В самостоятельном туториале S02 `radiometer_sefd("receiver_setup")` из `planner.program_source` связывает поле SEFD с параметром `sefd` в Jy. Для названия прибора служит `instrument_title`, для экспозиций по имени — `observation_times`. Передайте их в `parameters` функции `project_program`. [Самостоятельная программа S02](../../../tutorials/scenarios/13_single_dish_program.py).
+В [мире S02](../../../tutorials/scenarios/S02/world.py) задайте SEFD прямо в `world.calibration`. [Описание проекта](../../../tutorials/scenarios/S02/aps-project.json) связывает этот мир с [программой](../../../tutorials/scenarios/S02/main.py).
+
+Для своего однофайлового генератора используйте описатели `planner.program_source`. Вызов `radiometer_sefd("receiver_setup")` связывает поле SEFD с параметром `sefd` в Jy. Для названия прибора служит `instrument_title`, для экспозиций по имени — `observation_times`. Передайте их в `parameters` функции `project_program`.
 
 Для собственного поля добавьте запись в `parameters` файла `aps-project.json`. Имя `width` связывает запись с комментарием в функции. Переменную Python можно переименовать.
 

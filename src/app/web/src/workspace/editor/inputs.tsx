@@ -6,7 +6,7 @@ import {Download,Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2,
 import {request,projectUrl} from '../../api.ts';
 import {distinctTitles,fileChoices,readableName,stepLabel} from '../../presentation.ts';
 import {Tool} from './actions.tsx';
-import {datedTitle,inputAlias,inputCall,runDate,runInput,runName,validInputName,type Run,type Input,type Output,type Manual} from './analysis.ts';
+import {datedTitle,inputAlias,inputCall,outputName,runDate,runInput,runName,validInputName,type Run,type Input,type Output,type Manual} from './analysis.ts';
 import './inputs.css';
 
 type Page={next_offset:number|null};
@@ -74,7 +74,7 @@ function Source({kind,icon:Icon,input,title,detail,picker,download}:{
         }}/>
       <Tool icon={Check} label="Добавить вход" disabled={invalid||unavailable} onClick={()=>bind(custom,false)}/>
       <Tool icon={X} label="Отмена" onClick={()=>edit(null)}/>
-      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Укажите имя входа, например опыт1, или путь внутри проекта'}</small>}
+      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Укажите имя входа, например расписание, или путь внутри проекта'}</small>}
     </div>}
   </div>;
 }
@@ -87,7 +87,7 @@ function RunRow({project,base,run,picker}:{project:string;base:string;run:Run;pi
       new URLSearchParams({job_id:run.job_id,offset:String(pageParam)})),
     getNextPageParam:page=>page.next_offset,
   });
-  const choices=distinctTitles(outputs.data?.pages.flatMap(page=>page.outputs)??[],'Результат');
+  const choices=distinctTitles(outputs.data?.pages.flatMap(page=>page.outputs.map(o=>({...o,title:stepLabel(outputName(o))})))??[],'Результат');
   const label=datedTitle(run.title,run.created_at);
   return <div className="ide-data-run" data-run-id={run.job_id}>
     <button className="ide-data-toggle" type="button" aria-expanded={open} title={label} onClick={()=>toggle(!open)}>
@@ -97,10 +97,11 @@ function RunRow({project,base,run,picker}:{project:string;base:string;run:Run;pi
     {open && <div className="ide-data-outputs">
       {outputs.isPending && <p>Загрузка…</p>}
       {outputs.isSuccess && !choices.length && <p>У расчёта нет данных для скрипта</p>}
-      {choices.map(output=>{
-        const title=stepLabel(output.title);
+      {choices.flatMap(choice=>choice.has_catalogue ? [choice,{...choice,catalogue:true,
+        title:'Исполнение · '+choice.title,description:'Каталог, задания и сеансы'}] : [choice]).map(output=>{
+        const title=output.title;
         const input=runInput(run,{...output,title});
-        return <Source key={JSON.stringify([output.step,output.variant])} kind="output" title={title}
+        return <Source key={JSON.stringify([output.step,output.variant,output.catalogue])} kind="output" title={title}
           icon={input.binary?File:output.description==='JSON'?FileJson2:ListTree}
           detail={[output.description,output.size_bytes!=null && size(output.size_bytes)].filter(Boolean).join(' · ')}
           input={input} picker={picker}/>;

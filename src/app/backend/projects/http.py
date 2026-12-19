@@ -299,6 +299,12 @@ def install_routes(app, service, authorize, json_body, check_paths):
         return service.read_job(project_id,job_id,authorize(request,capability='read')['user_id'],calendar=layer,
                                 step=step,variant=variant,cursor_s=time_s,start_s=start_s,end_s=end_s,resource_id=resource_id)
 
+    @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/catalogue')
+    def calendar_catalogue(project_id: str, job_id: str, request: Request,
+                           step: str | None = None, variant: str | None = None):
+        return service.read_job(project_id, job_id, authorize(request, capability='read')['user_id'],
+                                calendar='catalogue', step=step, variant=variant)
+
     @app.get('/api/v1/projects/{project_id}/jobs/{job_id}/calendar/solver')
     def calendar_solver(project_id: str, job_id: str, request: Request, step: str | None = None, variant: str | None = None,
                         section: Literal['rules','network','both']='both', constraint_goal: str | None = None):

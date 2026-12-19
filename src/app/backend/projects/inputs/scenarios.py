@@ -5,22 +5,23 @@ import json
 from functools import lru_cache
 from importlib.resources import files
 
-from aps_app.projects.code.embedded import declaration
+from aps_app.projects.code.embedded import check
+from aps_app.projects.code.project_manifest import MANIFEST, manifest
 from aps_app.projects.code.project_source import parse
 from aps_app.adapters.reference.book import ReferenceBook
 from planner.domain import ArtifactRef, MissionProject, PipelineDefinition
 from planner.errors import PlannerError
 
 SCENARIOS = {
-    'S01': ('Космическая РСДБ космос–Земля', '11_svlbi_image_example.py'),
-    'S02': ('Одиночный космический телескоп', '13_single_dish_program.py'),
-    'S03': ('Наземная РСДБ и ПВЗ', '14_ground_eop_session.py'),
-    'S04': ('Солнечный мониторинг', '16_solar_monitor.py'),
-    'S05': ('Группировка аппаратов', '09_system_downlink.py'),
-    'S06': ('Графовый Transformer', '18_graph_schedule.py'),
-    'S07': ('Перенос Decision Transformer', '19_decision_transformer.py'),
-    'S08': ('Форма солнечного экрана', '17_sunshade_geometry.py'),
-    'S09': ('РСДБ космос–космос', '15_space_space_visibility.py'),
+    'S01': ('Космическая РСДБ космос–Земля', 'S01/main.py'),
+    'S02': ('Одиночный космический телескоп', 'S02/main.py'),
+    'S03': ('Наземная РСДБ и ПВЗ', 'S03/main.py'),
+    'S04': ('Солнечный мониторинг', 'S04/main.py'),
+    'S05': ('Группировка аппаратов', 'S05/main.py'),
+    'S06': ('Графовый Transformer', 'S06/main.py'),
+    'S07': ('Перенос Decision Transformer', 'S07/main.py'),
+    'S08': ('Форма солнечного экрана', 'S08/main.py'),
+    'S09': ('РСДБ космос–космос', 'S09/main.py'),
 }
 
 
@@ -44,12 +45,30 @@ def load(key):
     snapshot = json.loads(gzip.decompress(raw))
     source_id = 'tutorials/scenarios/' + filename
     book = ReferenceBook()
-    source = book.content(source_id)
-    if book.entries[source_id]['sha256'] != snapshot['source_sha256']:
+    entry = book.read(source_id)
+    if entry.get('project_digest') != snapshot['source_sha256']:
         raise PlannerError('SOURCE_INTEGRITY', 'Обновите снимок входов после изменения программы', scenario=key)
-    description = declaration(source)[3]
-    program = parse(description, {'main.py': source}).document()
-    return title, snapshot, program
+    sources = book.project_files(entry)
+    declaration = sources.pop(MANIFEST)
+    description = manifest(declaration)
+    check(description, sources)
+    program = parse(description, sources).document()
+    if program['files'] != sources or not description.get('physical_worlds'):
+        raise PlannerError('SOURCE_INTEGRITY', 'Сверьте состав папки проекта с aps-project.json', scenario=key)
+    from aps_app.projects.code.physical_sources import verify_worlds
+    verify_worlds(description, sources, program['bindings'], MissionProject.from_dict(snapshot['project']))
+    return title, snapshot, program | {'manifest_text': declaration}
+
+
+def initial_inputs(description):
+    """Match a copied project declaration against the installed public scenarios without executing Python."""
+    book = ReferenceBook()
+    for key in SCENARIOS:
+        identifier = 'tutorials/scenarios/' + key + '/' + MANIFEST
+        if identifier in book.entries and manifest(book.content(identifier)) == description:
+            _, snapshot, _ = load(key)
+            return MissionProject.from_dict(snapshot['project']), snapshot['files']
+    return None
 
 
 def input_files(root, snapshot):

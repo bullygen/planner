@@ -21,7 +21,7 @@
 
 ## Посмотреть конкретные величины
 
-Углы и исполненные сканы доступны в [телеметрии антенной сети](../../../tutorials/antenna/04_telemetry_inspector.py). [Графики](../../../tutorials/antenna/12_antenna_plots.py) используют сохранённые результаты. Выберите критерии, ресурсы и каналы. Задайте поля и JSON Schema в блокноте, затем сохраните `DataProduct` через `configure`. [Пример отчёта](../../../tutorials/antenna/13_antenna_report.py), [пример КРСДБ](../../../tutorials/scenarios/11_svlbi_image_example.py).
+Углы и исполненные сканы доступны в [телеметрии антенной сети](../../../tutorials/antenna/04_telemetry_inspector.py). [Графики](../../../tutorials/antenna/12_antenna_plots.py) используют сохранённые результаты. Выберите критерии, ресурсы и каналы. Задайте поля и JSON Schema в блокноте, затем сохраните `DataProduct` через `configure`. [Пример отчёта](../../../tutorials/antenna/13_antenna_report.py), [пример КРСДБ](../../../tutorials/scenarios/S01/main.py).
 
 Вычислительные затраты читаются отдельно общей операцией
 `planner.run_task(result, task='evaluation_measurements')`: ответ содержит

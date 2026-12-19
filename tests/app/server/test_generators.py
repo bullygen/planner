@@ -118,7 +118,7 @@ def test_overlapping_fields_inside_the_same_generator_remain_invalid():
 def test_embedded_generator_invalidation_follows_preparation_code():
     from pathlib import Path
     from aps_app.projects.code.embedded import declaration,replace
-    source=(Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py').read_text()
+    source=(Path(__file__).resolve().parents[3]/'tests/app/fixtures/legacy/S08.py').read_text()
     original=declaration(source)[3]
     first=signature(original,{'main.py':source},'screen')
     changed=deepcopy(original)

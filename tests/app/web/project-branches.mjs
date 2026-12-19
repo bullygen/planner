@@ -28,11 +28,12 @@ try {
   await button('Открыть проект').click();
   await expect(page.locator('.world-node-component').first()).toBeVisible();
   const current = page.locator('.branch-title');
+  const git=page.getByRole('tab',{name:'Git и ветви',exact:true});
   await button('IDE').click();
   await expect(page.locator('.source-view')).toBeVisible();
   const result = {
     branch: (await current.innerText()).includes('work') ? 'work' : 'main',
-    history: await page.getByRole('button', { name: /^Git и ветви/ }).count(),
+    history: await git.count(),
     extra: await page.locator('.ide-extra:visible').count()
   };
   assert.deepEqual(result, {branch: 'work', history: 1, extra: 0});
@@ -48,24 +49,29 @@ try {
       const y = (await current.boundingBox()).y;
       top ??= y;
       assert.ok(Math.abs(y - top) <= 1, section + ' ' + y + ' vs ' + top);
-      await current.click();
+      const bar=page.getByRole('tablist',{name:'Панели рабочей области'});
+      await expect(bar.getByRole('tab',{name:'Агент'})).toBeVisible();
+      await expect(bar.getByRole('tab',{name:'Git и ветви'})).toBeVisible();
+      await git.click();
+      await expect(page.getByRole('tabpanel',{name:'Git и ветви'})).toBeVisible();
       await expect(page.getByRole('combobox', {name:'Ветвь проекта'})).toHaveValue('work');
       await expect(page.getByLabel('Состояние проекта')).toHaveValue(project.revision);
-      await button('Закрыть историю').click();
+      await button('Скрыть панель: Git и ветви').click();
     }
-    console.log('Высота кнопки ветвей', viewport.width, top);
+    console.log('Положение имени ветви', viewport.width, top);
   }
-  await current.click();
+  await git.click();
   await button('История Git в IDE').click();
   await expect(page.getByLabel('Сохранение в Git', {exact:true})).toBeVisible();
-  await current.click();
-  await page.getByText('Форк в мой проект', {exact:true}).click();
+  await git.click();
+  await button('Форк в мой проект').click();
   await page.getByLabel('Название копии').fill('Личный S02');
   await button('Создать независимый проект').click();
   await expect(page.locator('.project-switch')).toContainText('Личный S02');
   await expect(current).toContainText('work');
   await expect(button('Запустить')).toBeEnabled();
-  await current.click();
+  await git.click();
+  await button('Новая ветвь').click();
   await page.getByLabel('Имя новой ветви').fill('test-version');
   await button('Создать ветвь из этого состояния').click();
   await expect(current).toContainText('test-version');

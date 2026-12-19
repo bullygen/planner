@@ -1,6 +1,8 @@
 # Примеры для самостоятельной сборки опыта
 
-Каждый туториал запускается отдельно. Девять полных программ используют предметные операции planner и общие учебные настройки приборов. Укажите пути к научным таблицам. В примерах с флагом `--run` этот флаг включает расчёт.
+Скопируйте целиком нужную папку из `tutorials/scenarios`. Для запуска нужны установленный planner, зависимости выбранных моделей и внешние научные данные. Откройте скопированную папку и выполните `python -I main.py --help`. Укажите пути к файлам, которые запрашивает программа. В примерах с флагом `--run` этот флаг включает расчёт.
+
+В `main.py` задаются операции и порядок расчёта. В `world.py` можно менять приборы, задания наблюдений и параметры моделей. Для некоторых вариантов запуска `main.py` собирает входы через `variants.py`. Храните рядом с ними `world_inputs.json`, `aps-project.json` и остальные файлы проекта. В S08 для сравнения экранов задан второй мир в `reference_world.py`. Для запуска S07 с комплектной выборкой укажите `--data-root` и `--ephemeris`. Чтобы взять свою выборку из S06, передайте `--data-root`, `--source-root` и `--source-project` с именем сохранённого проекта S06.
 
 Параметры учебной сети меняйте в `build_antenna_input`. Функция `planner.presets.antenna.network_scan_program` переводит долготу, широту и высоту в геоцентрические координаты станций и задаёт поочерёдные сканы целей. Для космического телескопа задайте начальное состояние и геометрию в `soap_configuration`, баланс питания в `resource_inputs`, время и приёмники в `build_spacecraft_input`. Функция `planner.presets.spacecraft.pointing_program` вычисляет общее направление и разворачивает аппарат на источник в модели этого опыта.
 
@@ -8,8 +10,8 @@
 
 <!-- tutorials: generated:start -->
 
-Нумерация начинается с 01 отдельно в каждой папке, включая вложенные.
-Каждый файл содержит собственную постановку опыта и не загружает другие туториалы.
+В проектах S01–S09 запускайте main.py из полной папки проекта.
+В остальных разделах каждый пронумерованный файл можно запускать отдельно.
 
 ## Наземные антенны
 
@@ -90,29 +92,34 @@
 | [08. Замена L2 алгоритмом назначения SciPy и ремонт расписания](../../tutorials/optimization/08_external_scheduler.py) | См. функции в файле |
 | [09. Серия опытов на трёх антеннах и поиск L1 с метрикой из скрипта](../../tutorials/optimization/09_antenna_study.py) | `--output`, `--algorithm`, `--metric`, `--limit`, другие — в файле |
 
+## Проекты наблюдений S01–S09
+
+| Пример | Аргументы командной строки |
+| --- | --- |
+| [S01. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/S01/main.py) · [world.py](../../tutorials/scenarios/S01/world.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
+| [S02. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/S02/main.py) · [world.py](../../tutorials/scenarios/S02/world.py) | `--output`, `--stages`, `--short` |
+| [S03. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/S03/main.py) · [world.py](../../tutorials/scenarios/S03/world.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
+| [S04. Два солнечных радиометра и доставка событий](../../tutorials/scenarios/S04/main.py) · [world.py](../../tutorials/scenarios/S04/world.py) | `--rounds`, `--output` |
+| [S05. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/S05/main.py) · [world.py](../../tutorials/scenarios/S05/world.py) | `--run`, `--two-spacecraft`, `--rounds`, `--stages` |
+| [S06. Графовый Transformer и GDS на отдельных семействах сеансов РСДБ](../../tutorials/scenarios/S06/main.py) · [world.py](../../tutorials/scenarios/S06/world.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
+| [S07. Перенос внешнего Decision Transformer между программами наблюдений](../../tutorials/scenarios/S07/main.py) · [world.py](../../tutorials/scenarios/S07/world.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
+| [S08. Две формы экрана, момент солнечного давления и нагрузка маховиков](../../tutorials/scenarios/S08/main.py) · [world.py](../../tutorials/scenarios/S08/world.py) · [reference_world.py](../../tutorials/scenarios/S08/reference_world.py) | `--right-y-m`, `--short`, `--check-optics`, `--wheel-dumps`, другие — в файле |
+| [S09. Совместные межбортовые видности и поток источника](../../tutorials/scenarios/S09/main.py) · [world.py](../../tutorials/scenarios/S09/world.py) | `--ephemeris`, `--eop`, `--rounds`, `--output`, другие — в файле |
+
 ## Сценарии нескольких предметных областей
 
 | Пример | Аргументы командной строки |
 | --- | --- |
-| [01. Свой блок и явные области анализа одного исполнения](../../tutorials/scenarios/01_user_blocks.py) | `--output` |
-| [02. Орбита и поиск окон наблюдения](../../tutorials/scenarios/02_svlbi_orbit_window.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
-| [03. Сканы, обслуживание и калибровки КРСДБ](../../tutorials/scenarios/03_svlbi_service_chain.py) | `--output`, `--intent` |
-| [04. Выбор калибратора из каталога](../../tutorials/scenarios/04_svlbi_calibrator_selection.py) | `--output`, `--intent` |
-| [05. Собственная программа окон и перенос физического состояния](../../tutorials/scenarios/05_windowed_execution.py) | `--output` |
-| [06. Создание задачи по орбитальному окну](../../tutorials/scenarios/06_orbit_window_workflow.py) | `--data-root`, `--project`, `--orbit`, `--search-start-utc`, другие — в файле |
-| [07. Подготовка вариантов приёмников и записи](../../tutorials/scenarios/07_svlbi_receiver_modes.py) | `--output` |
-| [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/scenarios/08_svlbi_geometry.py) | `--execution`, `--source-id`, `--output` |
-| [09. Общий опыт: наблюдение на борту, доставка и научный скан приёмной сети](../../tutorials/scenarios/09_system_downlink.py) | `--run`, `--two-spacecraft`, `--rounds`, `--stages` |
-| [10. Две станции: общий пункт сборки и независимые получатели](../../tutorials/scenarios/10_multistation_delivery.py) | `--run`, `--separate-receivers` |
-| [11. Серия РСДБ космос–Земля с GDS, SOAP, ARIADNA и изображением](../../tutorials/scenarios/11_svlbi_image_example.py) | `--ephemeris`, `--eop`, `--output`, `--run`, другие — в файле |
-| [12. Конструктор и повторные pipeline через номинальный L4](../../tutorials/scenarios/12_science_workflow.py) | `--output` |
-| [13. Спектральная линия, общий опорный скан и две разгрузки аппарата](../../tutorials/scenarios/13_single_dish_program.py) | `--output`, `--stages`, `--short` |
-| [14. Три станции, четыре источника ICRF3 и оценка параметров вращения Земли](../../tutorials/scenarios/14_ground_eop_session.py) | `--ephemeris`, `--eop`, `--scans`, `--output`, другие — в файле |
-| [15. Совместные межбортовые видности и поток источника](../../tutorials/scenarios/15_space_space_visibility.py) | `--ephemeris`, `--eop`, `--rounds`, `--output`, другие — в файле |
-| [16. Два солнечных радиометра и доставка событий](../../tutorials/scenarios/16_solar_monitor.py) | `--rounds`, `--output` |
-| [17. Две формы экрана, момент солнечного давления и нагрузка маховиков](../../tutorials/scenarios/17_sunshade_geometry.py) | `--right-y-m`, `--short`, `--check-optics`, `--wheel-dumps`, другие — в файле |
-| [18. Графовый Transformer и GDS на отдельных семействах сеансов РСДБ](../../tutorials/scenarios/18_graph_schedule.py) | `--data-root`, `--project`, `--ephemeris`, `--eop`, другие — в файле |
-| [19. Перенос внешнего Decision Transformer между программами наблюдений](../../tutorials/scenarios/19_decision_transformer.py) | `--data-root`, `--project`, `--source-root`, `--source-project`, другие — в файле |
+| [01. Свой блок и явные области анализа одного исполнения](../../tutorials/workflows/01_user_blocks.py) | `--output` |
+| [02. Орбита и поиск окон наблюдения](../../tutorials/workflows/02_svlbi_orbit_window.py) | `--orbit`, `--target`, `--search-start-utc`, `--search-end-utc`, другие — в файле |
+| [03. Сканы, обслуживание и калибровки КРСДБ](../../tutorials/workflows/03_svlbi_service_chain.py) | `--output`, `--intent` |
+| [04. Выбор калибратора из каталога](../../tutorials/workflows/04_svlbi_calibrator_selection.py) | `--output`, `--intent` |
+| [05. Собственная программа окон и перенос физического состояния](../../tutorials/workflows/05_windowed_execution.py) | `--output` |
+| [06. Создание задачи по орбитальному окну](../../tutorials/workflows/06_orbit_window_workflow.py) | `--data-root`, `--project`, `--orbit`, `--search-start-utc`, другие — в файле |
+| [07. Подготовка вариантов приёмников и записи](../../tutorials/workflows/07_svlbi_receiver_modes.py) | `--output` |
+| [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/workflows/08_svlbi_geometry.py) | `--execution`, `--source-id`, `--output` |
+| [09. Две станции: общий пункт сборки и независимые получатели](../../tutorials/workflows/09_multistation_delivery.py) | `--run`, `--separate-receivers` |
+| [10. Конструктор и повторные pipeline через номинальный L4](../../tutorials/workflows/10_science_workflow.py) | `--output` |
 
 ## Обучение
 

@@ -13,7 +13,7 @@ def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_
     planner = MissionPlanner(store.create('geometry'), artifact_store=store, run_directory=tmp_path/'run')
     source = geometry_execution()
     before = source.to_dict()
-    example = runpy.run_path('tutorials/scenarios/08_svlbi_geometry.py')['geometry_from_execution']
+    example = runpy.run_path('tutorials/workflows/08_svlbi_geometry.py')['geometry_from_execution']
     dataset, result = example(planner, source, geometry=source.schedule.scenario.config['science']['geometry'])
     assert source.to_dict() == before
     assert result.fidelity == dataset.fidelity == 'geometry_only'

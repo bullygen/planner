@@ -45,6 +45,7 @@ def test_project_program_does_not_evaluate_expressions():
 def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
     from planner.domain import EngineProfile, PipelineDefinition
     from aps_app.projects.code.physical_sources import board_program
+    from aps_app.projects.code.project_manifest import declared_paths, manifest
     graph = PipelineDefinition(name='board', profile=EngineProfile(name='selected'), steps={
         'program': {'operation':'prepare','obj':'@world','attributes':{},'after':[]},
         'plan': {'operation':'schedule','obj':'@program','attributes':{},'after':['program']}}).to_dict()
@@ -63,13 +64,15 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     from aps_app.projects.code import project_source
     from pathlib import Path
     from aps_app.projects.code.physical_sources import board_program
+    from aps_app.projects.code.project_manifest import declared_paths, manifest
     from aps_app.projects.inputs.scenarios import SCENARIOS
     from planner.domain import MissionProject
 
     root = Path(__file__).resolve().parents[3]
     for scenario, (_, filename) in SCENARIOS.items():
-        text = (root / 'tutorials/scenarios' / filename).read_text()
-        source = parse(declaration(text)[3], {'main.py': text})
+        folder = (root / 'tutorials/scenarios' / filename).parent
+        description = manifest((folder / 'aps-project.json').read_text())
+        source = parse(description, {name:(folder/name).read_text() for name in declared_paths(description)})
         with gzip.open(root / 'src/app/backend/projects/scenario_inputs' / (scenario + '.json.gz')) as stream:
             snapshot = json.load(stream)['project']
         with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:

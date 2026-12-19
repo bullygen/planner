@@ -14,10 +14,13 @@ import platform
 import shutil
 import subprocess
 import sys
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from scripts.checks.tutorials import entries
 
 
 def command(*args):
@@ -85,7 +88,7 @@ def main():
         "files": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                   for path in files if path.relative_to(ROOT).parts[0] in {"src", "tests", "tutorials", "scripts"}
                   or path.name in {"pyproject.toml", "setup.py", "AGENTS.md"}},
-        "tutorials": [str(path.relative_to(ROOT)) for path in selected if path.relative_to(ROOT).parts[0] == "tutorials"],
+        "tutorials": sorted(str(path.relative_to(ROOT)) for path in entries(ROOT)),
         "untracked_goal_files": {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
                                  for path in (ROOT / "docs/agents/goal").glob("*.md")},
         "limits": {"memory_bytes": 1024**3, "swap_bytes": 0, "cpus": 1, "tasks": 128, "seconds": 60},

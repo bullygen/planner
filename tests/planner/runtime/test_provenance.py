@@ -203,7 +203,8 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
     twin = one.registry.get("twin", "soap")
     before = twin.provenance_inputs()
     assert twin._simulator is None
-    simulator = twin.simulator  # Создаёт только пустой history каталог; native не запускается.
+    simulator = twin.simulator
+    assert simulator.list_runs() == ()
     assert simulator.data_root.parent == (tmp_path / "one/projects/one/models/soap").resolve()
     assert not simulator.root.is_relative_to(simulator.data_root)
     assert twin.provenance_inputs() == before
@@ -212,9 +213,16 @@ def test_soap_context_stable_after_lazy_creation_and_rebound_between_projects(tm
     assert second.data_root.parent == (tmp_path / "two/projects/two/models/soap").resolve()
     assert second.root == simulator.root
     assert twin.simulator is simulator
+    # SoapAdapter создаёт историю при первой операции. Структурная проверка не запускает native.
+    from importlib.resources import files
+    validation = simulator.validate(files("soap_adapter") / "examples/spectrr_short.json", native=False)
+    assert validation.ok
+    assert second.list_runs() == ()
     one.close()
     two.close()
-    assert not (simulator.data_root/"Files").exists() and simulator.history_dir.is_dir()
+    assert not (simulator.data_root/"Files").exists()
+    assert [row["run_id"] for row in simulator.list_runs()] == [validation.run_id]
+    assert second.list_runs() == ()
 
 
 def test_replay_version_gate_before_clone_and_empty_journal_roundtrip(tmp_path, isolated_soap):

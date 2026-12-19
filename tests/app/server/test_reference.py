@@ -102,3 +102,92 @@ def test_project_source_names_apply_only_to_links_in_the_book(tmp_path):
     index.write_text('[Глава](../guide/missing.md)\n')
     with pytest.raises(ValueError, match='отсутствует'):
         check(tmp_path, book='app')
+
+
+def test_multifile_project_bundles_json_and_checks_every_file(tmp_path, monkeypatch):
+    from scripts.app import build_reference as builder
+
+    root = tmp_path / 'sources'
+    directory = root / 'tutorials/scenarios/S02'
+    directory.mkdir(parents=True)
+    for filename in ['README.md', 'LICENSE', 'tutorials/README.md']:
+        (root / filename).write_text('Test\n')
+    provider = root / 'external/learning/decision_transformer'
+    provider.mkdir(parents=True)
+    for filename in ['aps_decision_transformer.py', 'pyproject.toml', 'requirements-extra.lock']:
+        (provider / filename).write_text('')
+    files = {'main.py': b'raise RuntimeError("never run")\n', 'world.py': b'# world\n',
+             'world_inputs.json': b'{"a":1}', 'aps-project.json': b'{"physical_worlds":{"world":"world"}}'}
+    for name, content in files.items():
+        (directory / name).write_bytes(content)
+    monkeypatch.setattr(builder, 'ROOT', root)
+    monkeypatch.setattr(builder, 'DESTINATION', tmp_path / 'reference')
+    builder.build()
+    book = ReferenceBook(builder.DESTINATION)
+    folder = 'tutorials/scenarios/S02/'
+    assert set(files) <= {key.removeprefix(folder) for key in book.entries}
+    record = book.read(folder + 'world.py')
+    assert set(record['project_files']) == set(files)
+    assert record['project_entry_file'] == 'main.py'
+    assert record['project_digest'] == builder.project_digest(files)
+    assert builder.project_digest(files | {'world.py': b'# changed'}) != record['project_digest']
+    assert builder.project_digest(files | {'extra.py': b''}) != record['project_digest']
+    assert book.project_files(record) == {name: raw.decode() for name, raw in files.items()}
+    row = book.entries[folder + 'world_inputs.json']
+    (book.root / row['payload']).write_bytes(b'changed')
+    with pytest.raises(PlannerError, match='REFERENCE_INTEGRITY'):
+        damaged = ReferenceBook(builder.DESTINATION)
+        damaged.project_files(damaged.read(folder + 'main.py'))
+
+
+def test_project_archive_and_private_copy_are_complete_and_do_not_overwrite(clients):
+    import io
+    import zipfile
+    _, users = clients
+    owner = users['owner']
+    created = owner.post('/api/v1/projects', json={'title': 'Reference copy'}).raise_for_status().json()
+    base = '/api/v1/projects/' + created['project_id']
+    owner.post(base + '/branches', json={'revision': created['revision'], 'branch_id': 'work'}).raise_for_status()
+    root = base + '/workspaces'
+    box = owner.post(root, json={'branch_id':'work', 'revision':created['revision'], 'graph_name':''}).raise_for_status().json()
+    workspace = root + '/' + box['id']
+    folder = Path('tutorials/scenarios/S02')
+    identifier = (folder / 'world.py').as_posix()
+    row = owner.get(base + '/reference/document', params={'id':identifier}).raise_for_status().json()
+    params = {'id':identifier, 'snapshot':row['snapshot'], 'project':True}
+    url = base + '/reference/download'
+    assert users['stranger'].get(url, params=params).status_code == 404
+    assert owner.get(url, params=params | {'snapshot':'old'}).status_code == 409
+    download = owner.get(url, params=params).raise_for_status()
+    assert download.headers['content-type'] == 'application/zip'
+    assert download.headers['x-content-sha256'] == hashlib.sha256(download.content).hexdigest()
+    files = {path.name: path.read_bytes() for path in folder.iterdir() if path.suffix in ('.py','.json')}
+    with zipfile.ZipFile(io.BytesIO(download.content)) as archive:
+        assert {name:archive.read(name) for name in archive.namelist()} == {'S02/'+name: data for name,data in files.items()}
+
+    def copy(key, version, directory='', user=owner):
+        return user.post(workspace+'/tutorial', json={'identifier':identifier,'snapshot':row['snapshot'],
+                         'directory':directory,'version':version}, headers={'Idempotency-Key':key})
+    assert copy('other', 1, user=users['stranger']).status_code == 404
+    saved = copy('first', 1).raise_for_status().json()
+    assert saved['version'] == 2 and copy('first', 1).json() == saved
+    assert set(owner.get(workspace).json()['files']) == set(files)
+    for name, data in files.items():
+        assert owner.get(workspace+'/file', params={'path':name}).json()['text'].encode() == data
+    assert copy('stale', 1).status_code == 409
+    assert copy('unsafe', 2, '..').status_code == 400
+    owner.post(workspace+'/files', json={'version':2,'changes':{'copy/world.py':'# local'}},
+               headers={'Idempotency-Key':'own'}).raise_for_status()
+    assert copy('conflict', 3, 'copy').status_code != 200
+    assert owner.get(workspace+'/file', params={'path':'copy/world.py'}).json()['text'] == '# local'
+    assert 'copy/main.py' not in owner.get(workspace).json()['files']
+    assert copy('alt', 3, 'example').raise_for_status().json()['version'] == 4
+    assert all('example/'+path in owner.get(workspace).json()['files'] for path in files)
+    validation = {'version':4, 'base_revision':created['revision'], 'bindings':{}}
+    checked = owner.post(workspace+'/validate', json=validation)
+    assert checked.status_code == 200, checked.text
+    applied = owner.post(workspace+'/apply', json=validation | {'graph_name':''},
+                         headers={'Idempotency-Key':'apply'})
+    assert applied.status_code == 200, applied.text
+    objects = owner.get(base+'/branches/work').json()['project']['items']
+    assert {'spacecraft-demo','radiometer-world','spectral-line'} <= set(objects)

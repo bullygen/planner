@@ -1,3 +1,4 @@
+import {blockTitle} from '../forms/blocks/fields.ts';
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request, type Entity} from '../api.ts';
@@ -25,16 +26,16 @@ const names:Record<string,string>={name:'Название',id:'Имя объек
   updates:'Число обновлений',family:'Семейство сеансов',desired_return:'Целевая награда',contrast_return:'Награда для сравнения'};
 export const fieldTitle=(key:string)=>names[key]??key;
 const hidden=new Set(['type','provenance','payload_refs','artifacts','data_schema','format_id','schema','isactive','parameter_registry_binding']);
-const label=(key:string)=>names[key]??readableName(key.replaceAll('_',' '),'Параметр');
+const label=(key:string)=>Object.hasOwn(names,key)?names[key]:blockTitle(key);
 
-export function FieldValue({field,value,onChange,disabled=false,path='',readOnlyFields}:
-  {field:string;value:any;onChange:(v:any)=>void;disabled?:boolean;path?:string;readOnlyFields?:string[]}) {
-  const [expanded,setExpanded]=useState(false);
+export function FieldValue({field,value,onChange,disabled=false,path='',readOnlyFields,initialOpen=false}:
+  {field:string;value:any;onChange:(v:any)=>void;disabled?:boolean;path?:string;readOnlyFields?:string[];initialOpen?:boolean}) {
+  const [expanded,setExpanded]=useState(initialOpen);
   if(value?.type==='ArtifactRef')return <p>{field}, файл из библиотеки</p>;
   if(value!==null && typeof value==='object'){
     const rows=Object.entries(value).filter(([key])=>!technicalField(key) && !hidden.has(key));
     if(!rows.length)return null;
-    return <details className="physical-values" onToggle={e=>setExpanded(e.currentTarget.open)}><summary>{field}</summary>{expanded && rows.map(([key,item])=>
+    return <details className="physical-values" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}><summary>{field}</summary>{expanded && rows.map(([key,item])=>
       <FieldValue key={key} field={Array.isArray(value)?String(Number(key)+1):label(key)} value={item} path={path+'/'+key}
         disabled={disabled || readOnlyFields?.includes(key)} onChange={next=>{const copy=Array.isArray(value)?[...value]:{...value};copy[key]=next;onChange(copy);}}/>)}</details>;
   }

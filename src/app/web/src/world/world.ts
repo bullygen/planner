@@ -1,3 +1,5 @@
+import {workflowNames} from '../forms/blocks/fields.ts';
+export {modelSections} from '../forms/blocks/fields.ts';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
@@ -277,14 +279,14 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     // A Python ordering edge alone cannot make another telescope its participant.
     if(aliases.length<Object.keys(bindings).length){
       const linked=new Set(aliases);
-      const children=new Map<string,string[]>();
+      // Include both directions of data flow. A model may use a dataset built
+      // from another input, and that dataset can also feed a benchmark.
+      const adjacent=new Map(graph.nodes.map(node=>[node.id,[] as string[]]));
       for(const edge of graph.edges)if(edge.id.startsWith('data:')){
-        const list=children.get(edge.source) ?? [];
-        list.push(edge.target);children.set(edge.source,list);
+        adjacent.get(edge.source)!.push(edge.target);
+        adjacent.get(edge.target)!.push(edge.source);
       }
-      for(const id of linked)for(const child of children.get(id) ?? [])linked.add(child);
-      const inputs=graph.edges.filter(e=>e.id.startsWith('data:') && linked.has(e.target)).map(e=>e.source);
-      for(const input of inputs)linked.add(input);
+      for(const id of linked)for(const related of adjacent.get(id) ?? [])linked.add(related);
       graph.nodes=graph.nodes.filter(n=>linked.has(n.id));
       graph.edges=graph.edges.filter(e=>linked.has(e.source) && linked.has(e.target));
     }
@@ -365,8 +367,8 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
       if(stage==='measurements')edges.push({id:'profile-step:'+node.id,source:detector?.node ?? profileId,sourceHandle:detector?'measurement':'profile-out',
         target:remap(node.id),targetHandle:'profile-in',className:'world-edge-measurement',deletable:false});
       nodes.push({ ...node, id: remap(node.id), type: 'world', position: positions[remap(node.id)] ?? { x: 1320 + offsetX + (columns[column]+lane) * 280, y: 20 + row * 140 },
-        data: { kind: step ? 'operation' : 'input', ref: node.id, reversePorts:reverse, profilePort:stage==='measurements', label: step ? `${level} ${step.operation}`.trim() : node.id,
-          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : labelFor(bindings[node.id])), description: task ?? (step ? stepLabel(node.id) : node.id) } });
+        data: { kind: step ? 'operation' : 'input', ref: node.id, reversePorts:reverse, profilePort:stage==='measurements', label: step ? workflowNames[String(task ?? step.operation)] ?? step.operation : node.id,
+          subtitle: trainingModule ? 'Внешнее обучение, '+trainingModule : provider ? ((stage==='measurements'?'Модель измерений':(scienceProfile?.estimate?.title ?? 'Оценивание'))+', '+provider) : task === 'bind_experiment_system' ? 'Привязать приборы и цели' : task === 'compile_experiment_system' ? 'Подготовить программу целей' : task ?? (step ? 'Операция MSB' : labelFor(bindings[node.id])), description: step ? [level,step.operation,stepLabel(node.id)].filter(Boolean).join(' ') : node.id } });
     }
     edges.push(...graph.edges.map(edge => ({ ...edge, id: 'calculation:' + edge.id, source: remap(edge.source), target: remap(edge.target),
       sourceHandle: 'data-out', targetHandle: 'data-in', className: 'world-edge-data' })));

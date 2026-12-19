@@ -147,6 +147,21 @@ def test_calendar_file_uses_the_authorized_full_result_and_creates_a_revision(cl
     page = owner.get(url+'?limit=1')
     assert page.status_code == 200, page.text
     first, = page.json()['actions']
+    import base64
+    from aps_app.scripts.results import browser_inputs, resolve
+    response = owner.get(url+'/catalogue')
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert first['session_number'] == 1 and first['request_id'] == report['sessions'][0]['request_id']
+    assert len(report['sessions']) == 2 and len(report['sources']) == 4
+    assert report['summary']['executed_sessions'] is None
+    assert users['stranger'].get(url+'/catalogue').status_code == 404
+    spec = {'catalog':dict(job_id=job,revision=revision,step=None,variant=None,catalogue=True)}
+    service = app.state.project_service
+    local = browser_inputs(service, root['project_id'], revision, {}, spec)
+    assert json.loads(base64.b64decode(local['catalog']['bytes'])) == report
+    refs, _ = resolve(service, root['project_id'], spec, {}, revision)
+    assert json.loads(service.store.read_artifact(root['project_id'], refs['catalog'])) == report
     compared = owner.get(url+'/compare', params={'other_job':job})
     assert compared.status_code == 200, compared.text
     assert compared.json()['unchanged'] == 2
@@ -361,3 +376,29 @@ def test_calendar_impact_for_a_physically_checked_program_and_repeated_scan():
     assert any(row['id']==first.name for row in report['group'])
     trial=next(t for t in report['starts'] if t['start_s']==first.start_s)
     assert first.name in trial['forecast']['risk']
+
+
+def test_request_progress_uses_all_native_goals_and_exact_execution_keys():
+    from aps_app.projects.results.observations import catalogue
+    from tests.fixtures.antenna import demo_intent
+    intent = demo_intent(scan_count=3)
+    intent.scenario.provenance['system_program'] = {'observation_goals': {
+        'visit': ['scan-0', 'scan-1'], 'missed': ['scan-2']}}
+    world = {'observations': [{'id':'visit','target_id':'star'}, {'id':'missed','target_id':'star'}],
+             'components':[{'id':'star','title':'Vega','roles':['target'],'kind':'source'}],
+             'model_bindings':[{'component_id':'star','object_id':'source:source-0','input_ref':'model'}]}
+    a, b = action('scan-0'), action('scan-1')
+    a.target_id, b.target_id, a.start_s = 'source-0', 'source-1', 10.
+    a.duration_s = b.duration_s = 25.
+    plan = NS(scenario=intent.scenario, goals=intent.goals, actions=[b,a])
+    data = catalogue(plan, world, [a, dict(vars(b), start_s=21.)])
+    assert [row['goal_id'] for row in data['sessions']] == ['scan-0','scan-1']
+    assert [row['executed'] for row in data['sessions']] == [True,False]
+    visit, missed = data['requests']
+    assert (visit['id'],visit['status'],visit['executed_s']) == ('visit','partial',25.)
+    assert missed['status'] == 'unscheduled'
+    assert data['sources'][0]['title'] == 'Vega'
+    assert 'ra_rad' in data['sources'][0]['models'][0]
+    assert data['summary']['completed_requests'] == 0
+    assert catalogue(plan, world, [a,b])['summary']['completed_requests'] == 1
+    assert catalogue(plan, world, None)['summary']['completed_requests'] is None

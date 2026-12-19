@@ -31,6 +31,7 @@ import SlotForm, { BlockMembers } from './calendar-slots.tsx';
 import {activityStyle,actionTitles,basisLabels,type DriveInterval} from './calendar-lanes.ts';
 import {SlotOrigin,StartComparison,PlanDifference} from './calendar-solver.tsx';
 import type {SolverOrigin} from './calendar-solver.tsx';
+import ObservationReport from '../world/catalogue/observation-report.tsx';
 import BenchmarkResult from '../workflow/benchmark-result.tsx';
 
 type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInterval[]; solver_origin:SolverOrigin; time_axis:AxisTicks; clock_ticks_s:number[]; clock_ticks_utc:string[]; source: { plan: string; revision: string; plan_fingerprint: string }; epoch_utc: string;
@@ -40,7 +41,7 @@ type Plan = { resource_labels?:Record<string,string>; drive_intervals?:DriveInte
     physical_checks?:number;last_candidate_violation_count?:number;
     last_candidate_violations?:{code:string;message:string;activity_ids?:string[];observed?:unknown}[]}; recalculate?:{step:string;operation:string;name:string;job:string}[]; entry_states:{action_id:string;station_id?:string;time_s?:number;entry_state:unknown}[];
   violations: { code: string; message: string; activity_ids: string[] }[]; violation_count: number; repair_receipt?: unknown };
-type Props = { project: string; branch: Branch; user: string; spatial:boolean; editable: boolean; budget: Budget | null;
+type Props = { progress?:boolean; project: string; branch: Branch; user: string; spatial:boolean; editable: boolean; budget: Budget | null;
   openResult: (job:string)=>void;
   environment: EnvironmentChoice; solverField?: RJSFSchema | boolean; schedulers?: Record<string,{solver_methods?:string[];local_window?:boolean;global_repair?:boolean}>; options?: RunOptions; onRevision: () => void };
 type Mode = 'save' | 'check' | 'repair' | 'evaluate';
@@ -253,10 +254,6 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         }}/>)}
     <Activity mode={props.spatial?'hidden':'visible'}>
     <div className="calendar-summary">
-    <p className="calendar-key">
-      {[...new Set([...actions.flatMap(a=>a.activities?.map(part=>part.mode) ?? [a.kind]), ...(plan.drive_intervals ?? []).map(p=>p.mode)])].map(mode=>
-        <span className="action-kind" key={mode} style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
-      {!!Object.keys(draft.edits).length && <span className="draft">Черновик</span>}</p>
     <p><strong>{planStatus(plan.status)}</strong>　{plan.epoch_utc} ({plan.time_scale})</p>
     <SlotOrigin origin={plan.solver_origin} titles={titles} draft={Object.keys(draft.edits).length>0}/>
     <div className="calendar-options"><details><summary>Источник плана</summary><p>{readableName(plan.source.plan,'Расписание')}</p></details>
@@ -395,7 +392,7 @@ export default function Calendar(props: Props) {
   const { project, branch, user } = props, root = projectUrl(project);
   const storage = JSON.stringify(['aps-calendar-source', user, project, branch.branch_id]);
   const cache=useQueryClient();
-  const [job,setJob]=useState('');
+  const [job,setJob]=useState(()=>props.progress ? sessionStorage.getItem(storage)??'' : '');
   const [mode,setMode]=useState<'manual'|'auto'>('auto');
   const [editing,setEditing]=useState(false);
   const [lookup,setLookup]=useState(true);
@@ -424,7 +421,7 @@ export default function Calendar(props: Props) {
     queryFn:()=>request<Outputs>(root+'/jobs/'+id+'/calendar/outputs?offset='+offset)
   });
   const history=jobs.data?.pages.flatMap(page=>page.runs) ?? [];
-  const automatic=lookup && followCalendar(mode,editing) && !allBranches && jobs.isFetchedAfterMount && !jobs.error;
+  const automatic=lookup && !(props.progress && job) && followCalendar(mode,editing) && !allBranches && jobs.isFetchedAfterMount && !jobs.error;
   const latest=useQuery({
     queryKey:['latest-calendar',project,branch.branch_id,history.filter(row=>row.status==='COMPLETE').map(row=>row.id)],
     enabled:automatic,
@@ -480,8 +477,8 @@ export default function Calendar(props: Props) {
   const choiceTitle=(row:Choice,list:Choice[])=>row.variant!==undefined
     ? 'Вариант '+(list.indexOf(row)+1)+(row.available===false?' (план недоступен)':'')
     : (stageLabels[row.operation ?? row.step ?? ''] ?? stepLabel(row.step ?? row.name,'Расписание'));
-  return <div className="calendar-pane" role="region" aria-labelledby="calendar-title">
-    <header><h2 id="calendar-title">{props.spatial?'Карта и орбита':'Расписание'}</h2></header>
+  return <div className="calendar-pane" role="region" aria-labelledby={props.progress?'progress-title':'calendar-title'}>
+    <header><h2 id={props.progress?'progress-title':'calendar-title'}>{props.progress?'Исполнение по опубликованному расписанию':props.spatial?'Карта и орбита':'Расписание'}</h2></header>
     <div className="calendar-controls"><label>{allBranches ? 'Задание проекта' : 'Задание ветви'}<select value={job} onChange={e=>openJob(e.target.value)}>
       <option value="">Выберите задание</option>{job && !runs.some(r=>r.id===job) && <option value={job}>Открытое задание</option>}
       {runs.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
@@ -498,7 +495,7 @@ export default function Calendar(props: Props) {
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
           {choiceTitle(row,choices)}</option>)}</select></label>}
       {outputs.hasNextPage && <MenuButton icon={ListPlus} label="Ещё варианты" onClick={()=>void outputs.fetchNextPage()}/>}
-      {chosen && !props.spatial && <button aria-pressed={comparison} onClick={()=>setComparison(!comparison)}>Сравнить планы</button>}
+      {chosen && !props.progress && !props.spatial && <button aria-pressed={comparison} onClick={()=>setComparison(!comparison)}>Сравнить планы</button>}
     </div>
     {chosen && comparison && !props.spatial && <section className="plan-comparison" aria-label="Сравнение расписаний">
       <div className="calendar-controls">
@@ -520,7 +517,11 @@ export default function Calendar(props: Props) {
     {state.data?.error != null && <pre role="alert">{shownJson(state.data.error)}</pre>}
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
-    {chosen && !state.error && !outputs.error && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} onEditing={setEditing} />}
-    {!props.spatial && outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
+    {props.progress && !job && !jobs.isFetching && !latest.isFetching && <p>Выберите завершённый расчёт с расписанием.</p>}
+    {props.progress && chosen && !state.error && !outputs.error &&
+      <ObservationReport key={job+':'+choiceKey(chosen)} url={root+'/jobs/'+job+'/calendar/catalogue?'+
+        new URLSearchParams({...(chosen.step?{step:chosen.step}:{}),...(chosen.variant?{variant:chosen.variant}:{})})}/>}
+    {!props.progress && chosen && !state.error && !outputs.error && <Editor key={job+':'+choiceKey(chosen)} props={props} job={job} step={chosen.step} variant={chosen.variant} onJob={openJob} onEditing={setEditing} />}
+    {!props.progress && !props.spatial && outputs.data?.pages[0]?.benchmark_steps?.map(step=><BenchmarkResult key={job+':'+step} jobUrl={root+'/jobs/'+job} step={step}/>)}
   </div>;
 }

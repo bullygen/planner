@@ -19,7 +19,7 @@ def test_composed_workflow_uses_one_boundary_for_all_three_runs(tmp_path):
                           for task in (*SYSTEM_TASKS, *SCIENCE_TASKS)))
             self.add_interceptor(OperationBoundary(self, OperationCatalogue(contracts)))
 
-    tutorial = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/12_science_workflow.py'
+    tutorial = Path(__file__).resolve().parents[3] / 'tutorials/workflows/10_science_workflow.py'
     example = runpy.run_path(str(tutorial))['run_example']
     example.__globals__['MissionPlanner'] = ValidatedPlanner
     result = example(tmp_path)

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
+from aps_app.projects.code import population
 from aps_app.projects.code.embedded import module, replace
 from aps_app.projects.code.managed import comments, expression, literal, orphaned_comments, patch_literal, source_hash
 from aps_app.projects.code.project_manifest import (
@@ -273,6 +274,7 @@ def parse(value, files, *, graph_name=None):
         entity = PipelineDefinition(name=name, profile=profile, steps=definitions, **program.get('graph_metadata', {})).to_dict()
     except Exception:
         fail('Проекция не соответствует PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
+    population.project(mod, entity)
     opaque = [{'path': path, 'start': [1, 0], 'end': [start, 0]},
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
     opaque.extend({'path': item, 'start': [1, 0], 'end': [len(selected[item].splitlines()) + 1, 0]} for item in paths if item != path)
@@ -301,7 +303,20 @@ def sequence(steps):
     return ordered
 
 
-def _expression(value, names):
+def _expression(value, names, original=None):
+    """Retain the author's layout and comments, including references in containers."""
+    if isinstance(original, cst.Dict) and isinstance(value, dict):
+        if {literal(item.key) for item in original.elements} == value.keys():
+            return original.with_changes(elements=[
+                item.with_changes(value=_expression(value[literal(item.key)], names, item.value))
+                for item in original.elements])
+    if isinstance(original, cst.List) and isinstance(value, list) and len(value) == len(original.elements):
+        return original.with_changes(elements=[
+            item.with_changes(value=_expression(next_value, names, item.value))
+            for item, next_value in zip(original.elements, value)])
+    if original is not None and not isinstance(original, (cst.Dict, cst.List, cst.Name)):
+        if not (isinstance(value, (dict, list)) or isinstance(value, str) and value.startswith('@')):
+            return patch_literal(original, value)
     if isinstance(value, str) and value.startswith('@@'): return expression(value[1:])
     if isinstance(value, str) and value.startswith('@'):
         if value[1:] not in names: fail('Ссылка не имеет имени Python', '1296_SOURCE_REFERENCE_UNSUPPORTED')
@@ -311,11 +326,24 @@ def _expression(value, names):
     return expression(value)
 
 
+def _canonical_graph(entity):
+    """Compare MSB's equivalent flat/nested parameters in the parser's representation."""
+    graph = PipelineDefinition.from_dict(entity).to_dict()
+    for key, step in graph['steps'].items():
+        after = step.get('after', [])
+        graph['steps'][key] = {
+            'operation': step['operation'], 'attributes': arguments(step),
+            'after': [after] if isinstance(after, str) else after,
+            **({'obj': step['obj']} if 'obj' in step else {}),
+        }
+    return graph
+
+
 def generate_calculation(entity, bindings):
     """Emit editable planner calls for a board-authored sequential program."""
     from planner.program_source import project_program
 
-    desired = PipelineDefinition.from_dict(entity).to_dict()
+    desired = _canonical_graph(entity)
     ordered = sequence(desired['steps'])
     if not ordered:
         fail('Добавьте операцию в граф')
@@ -323,6 +351,7 @@ def generate_calculation(entity, bindings):
     program = desc['sections']['program']
     program['profile'] = desired['profile']
     program['graph_metadata'] = {key: desired[key] for key in ('isactive', 'provenance', 'payload_refs') if key in desired}
+    program['graph_metadata']['provenance'] = population.metadata(desired)
     names = {alias: identifier(alias) for alias in bindings}
     lines = ['def run_experiment(planner, project):']
     for alias, name in bindings.items():
@@ -347,7 +376,7 @@ def generate_calculation(entity, bindings):
         lines.extend([f'    # aps:node {identity}', f'    {result} = ' + cst.Module([]).code_for_node(call)])
         names[identity] = result
     lines.extend(['    # aps:end calculation', '    return ' + result])
-    return desired, desc, '\n'.join(lines)
+    return desired, desc, '\n'.join(lines) + population.emit(desired)
 
 
 def rebind(parsed, bindings):
@@ -403,7 +432,7 @@ def patch(value, files, entity, *, bindings=None):
 def patch_parsed(parsed, entity, *, bindings=None):
     if bindings is not None and parsed.bindings != bindings:
         parsed = rebind(parsed, bindings)
-    try: desired = PipelineDefinition.from_dict(entity).to_dict()
+    try: desired = _canonical_graph(entity)
     except Exception: fail('Нужна корректная PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
     if digest(desired) == digest(parsed.entity): return parsed
     ordered = sequence(desired['steps'])
@@ -461,7 +490,7 @@ def patch_parsed(parsed, entity, *, bindings=None):
                     args.append(argument if prior['obj'] == definition.get('obj') else argument.with_changes(value=obj))
                 elif key in params:
                     if digest(previous_params[key]) != digest(params[key]):
-                        argument = argument.with_changes(value=_expression(params[key], names))
+                        argument = argument.with_changes(value=_expression(params[key], names, argument.value))
                     args.append(argument)
             for key in params:
                 if key not in previous_params:
@@ -488,16 +517,18 @@ def patch_parsed(parsed, entity, *, bindings=None):
         def leave_FunctionDef(self, old, updated):
             return updated.with_changes(body=updated.body.with_changes(body=(*original[:start], *replacement, *original[stop + 1:]))) if old is parsed.function else updated
     changed_files = {**parsed.files, parsed.path: parsed.modules[parsed.path].visit(Replace()).code}
+    changed_files[parsed.path] = population.revise(changed_files[parsed.path], parsed.entity, desired)
     changed_manifest = deepcopy(parsed.manifest)
     program = changed_manifest['sections']['program']
     program['graph_name'] = desired['name']
     if desired['profile'] != parsed.entity['profile']:
         program['profile'] = desired['profile']
     for key in ('isactive', 'provenance', 'payload_refs'):
-        if desired.get(key) != parsed.entity.get(key):
+        if key == 'provenance':
+            if population.metadata(desired) != population.metadata(parsed.entity):
+                program.setdefault('graph_metadata', {})[key] = population.metadata(desired)
+        elif desired.get(key) != parsed.entity.get(key):
             program.setdefault('graph_metadata', {})[key] = desired[key]
     result = finish(changed_manifest, changed_files)
-    for step in desired['steps'].values():
-        if isinstance(step.get('after'), str): step['after'] = [step['after']]
     if result.entity != desired: fail('Правка изменила смысл проекции', '1298_SOURCE_ROUNDTRIP')
     return result

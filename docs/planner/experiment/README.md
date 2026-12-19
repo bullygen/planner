@@ -75,8 +75,9 @@ assert generated[0]['duration_s'] == 20.0
 Их [открытая программа](../../../tutorials/antenna/19_instruments.py) отдельно
 задаёт размещения, L2/L3 носителя, модели измерений и обработку L4.
 
-В [самостоятельном примере](../../../tutorials/scenarios/09_system_downlink.py)
-состав системы записан обычными данными:
+В [проекте S05](../../../tutorials/scenarios/S05/main.py) откройте
+[world.py](../../../tutorials/scenarios/S05/world.py). Вызовы в `make_world()`
+заполняют разделы общего входа.
 
 | Раздел входа | Что задаётся физически |
 | --- | --- |
@@ -103,14 +104,14 @@ result = planner.evaluate(program, repair_limit=0)
 и подготовьте его заново: иначе вход и его физические связи расходятся.
 Альтернативный путь — самостоятельно создать `ExperimentIntent` и его цели.
 
-Пример запуска из корня репозитория:
+Скопируйте всю папку `tutorials/scenarios/S05`. Выполните в ней команду
 
 ```sh
-python tutorials/scenarios/09_system_downlink.py --run --two-spacecraft
+python -I main.py --run --two-spacecraft
 ```
 
 Это проверяет два аппарата с разными состояниями и общим получателем.
-[Два наземных пункта](../../../tutorials/scenarios/10_multistation_delivery.py)
+[Два наземных пункта](../../../tutorials/workflows/09_multistation_delivery.py)
 показывают отдельно общий пункт сборки и независимых получателей.
 Само присутствие объектов в проекте не создаёт физической связи между ними.
 
@@ -122,7 +123,7 @@ python tutorials/scenarios/09_system_downlink.py --run --two-spacecraft
 не предписаны типом эксперимента. Калибровка и подготовка связываются
 с наблюдением только по указанным вами ссылкам.
 
-[Общий оконный планировщик](../../../tutorials/scenarios/05_windowed_execution.py)
+[Общий оконный планировщик](../../../tutorials/workflows/05_windowed_execution.py)
 принимает список `session_windows`. В каждом окне перечислены цели и шаг L2.
 Он переносит проверенный префикс и заново учитывает физическое состояние;
 заряд батареи и момент маховиков между окнами не сбрасываются.

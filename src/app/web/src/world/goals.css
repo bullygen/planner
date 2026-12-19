@@ -19,3 +19,9 @@
 .curve-points button { min-width:2.2rem; }
 .curve-points [aria-pressed=true],.curve-actions button:nth-child(3) { background:#126657; color:white; border-color:#126657; }
 .curve-points [aria-pressed=true]:hover,.curve-actions button:nth-child(3):hover:not(:disabled) { background:#0b5044; }
+.goals-dialog .calendar-pane { min-height:0; flex:1; padding-inline:0; }
+.observation-report { display:flex; flex-direction:column; min-height:240px; flex:1; gap:.45rem; }
+.observation-report p { font-size:.88rem; margin:.2rem 0; color:#405969; }
+.progress-summary { display:flex; flex-wrap:wrap; gap:.6rem 1.6rem; padding:.7rem; background:var(--panel); border-bottom:1px solid var(--line); }
+.progress-summary strong { color:var(--accent); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.observation-report td { font-variant-numeric:tabular-nums; vertical-align:top; }

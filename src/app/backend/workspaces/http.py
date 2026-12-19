@@ -105,6 +105,8 @@ def install_routes(app, projects, authorize, json_body, check_paths):
         return service.git_revision(project_id, authorize(request, capability='read')['user_id'], workspace_id, commit)
 
     register_edit('files', service.save, 'changes', optional=('message',), statuses=saved)
+    register_edit('tutorial', service.copy_tutorial, 'identifier', 'snapshot', 'directory',
+                  book=app.state.reference_book, statuses=saved)
 
     @app.post(prefix + '/{workspace_id}/validate')
     async def validate(project_id: str, workspace_id: str, request: Request):

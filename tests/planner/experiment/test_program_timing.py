@@ -156,7 +156,7 @@ def test_selected_time_never_widens_a_native_models_window():
 def test_transmission_time_is_shared_by_the_sender_and_receiver():
     from runpy import run_path
     from planner.plugins.experiment.composition import revise_program_times
-    planner,original=run_path('tutorials/scenarios/09_system_downlink.py')['make_experiment']()
+    planner,original=run_path('tutorials/scenarios/S05/main.py')['make_experiment']()
     baseline=compile_system_program(planner,bind_system(planner,original))
     request=original.data['transfers'][0];duration=baseline.goals.get(request['id']).duration_s
     assert not baseline.goals.get(request['id']).windows
@@ -215,7 +215,7 @@ def test_native_preparation_precedes_a_shared_scan_in_the_coordinator():
 
 def test_full_product_delivery_rules_out_exposures_ending_after_its_deadline():
     from runpy import run_path
-    planner, world = run_path('tutorials/scenarios/09_system_downlink.py')['make_experiment']()
+    planner, world = run_path('tutorials/scenarios/S05/main.py')['make_experiment']()
     program = compile_system_program(planner, bind_system(planner, world))
     result = planner.schedule(program)
     request, = world.data['transfers']

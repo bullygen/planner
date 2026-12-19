@@ -6,7 +6,7 @@ import {analysis,validInputName,type Input} from './analysis.ts';
 type Reply={output:string;files?:{name:string;blob:Blob}[];report?:string;preview?:string;error?:string};
 type Run=Reply & {path:string;running:boolean};
 const assets=new Map<string,Promise<ArrayBuffer>>();
-function asset(name:string){
+export function asset(name:string){
   if(!assets.has(name))assets.set(name,fetch('/workbench/'+name).then(response=>{
     if(!response.ok)throw Error('Не удалось загрузить Python. Проверьте установку APS.');
     return response.arrayBuffer();

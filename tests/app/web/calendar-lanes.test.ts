@@ -99,3 +99,10 @@ test('drag snaps the start to the L2 grid and keeps the optimized exposure unles
   assert.deepEqual(dragInterval(slot,60,88.8,5),{start_s:60,duration_s:30});
   assert.deepEqual(dragInterval(slot,60,60.1,5),{start_s:60,duration_s:5});
 });
+
+test('observation tooltip identifies the request, source and position across pages',()=>{
+  const scan={...slot('scan','point','rx',20,10),target:'s',target_label:'Vega',goal:'native',request_id:'Q-2',session_number:101};
+  const activity=calendarLanes([scan],{},false).bars[0].activity;
+  assert.match(activity.target,/Сеанс 101.*Q-2.*Vega/);
+  assert.doesNotMatch(calendarLanes([scan],{scan:{start_s:5,duration_s:10}},false).bars[0].activity.target,/Сеанс 101/);
+});

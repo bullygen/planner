@@ -12,7 +12,7 @@ from planner.world_source import render_world, read_world_source
 
 @pytest.fixture
 def dish():
-    return run_path('tutorials/scenarios/13_single_dish_program.py')['make_project']()
+    return run_path('tutorials/scenarios/S02/main.py')['make_project']()
 
 
 def execute_world(folder, code, inputs):
@@ -161,7 +161,7 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
     from math import cos, radians, sin
     from planner.world_source import shared_telescope
 
-    project = run_path('tutorials/scenarios/17_sunshade_geometry.py')['make_project'](right_y_m=3.5)
+    project = run_path('tutorials/scenarios/S08/main.py')['make_project'](right_y_m=3.5)
     worlds = {'trial': 'world', 'reference': 'reference_world'}
     models = {k: project.get_item('telescope-' + k).to_dict() for k in worlds}
     scenes = {k: project.get_item('screen-' + k).to_dict() for k in worlds}
@@ -243,7 +243,7 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
 def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
     import ast
 
-    project = run_path('tutorials/scenarios/09_system_downlink.py')['make_project']()
+    project = run_path('tutorials/scenarios/S05/main.py')['make_project']()
     world = project.get_item('two-spacecraft').to_dict()
     bindings = world['data']['model_bindings']
     models = {row['input_ref']: project.get_item(row['input_ref']).to_dict() for row in bindings}

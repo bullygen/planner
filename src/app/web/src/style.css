@@ -124,7 +124,7 @@ small, .subtle { display: block; color: #50565a; font-size: .875rem; }
 .window-panel { position: absolute; z-index: 20; display: flex; flex-direction: column; background: #fff; border: 1px solid #89939c; overflow: hidden; }
 .window-panel[hidden] { display: none; }
 .window-panel-palette { left: 46px; top: 0; bottom: 0; width: min(var(--window-size), calc(100% - 46px)); }
-.window-panel-inspector, .window-panel-run, .window-panel-agent { right: 0; top: 0; bottom: 0; width: min(var(--window-size), calc(100% - 46px)); }
+.window-panel-inspector, .window-panel-run, .window-panel-git, .window-panel-agent { right: 0; top: 0; bottom: 0; width: min(var(--window-size), calc(100% - 46px)); }
 .window-panel-execution { left: 46px; right: 0; bottom: 0; height: min(var(--window-size), calc(100% - 40px)); }
 .workbench-windows[data-pinned=true][data-side=left] { grid-template-columns: 46px var(--window-size) minmax(0, 1fr); }
 .workbench-windows[data-pinned=true][data-side=left] .window-editor { grid-column: 3; }
@@ -138,7 +138,7 @@ small, .subtle { display: block; color: #50565a; font-size: .875rem; }
 .window-content { flex: 1; min-height: 0; overflow: auto; }
 .window-resizer { position: absolute; z-index: 25; background: transparent; touch-action: none; }
 .window-resizer-palette { right: 0; top: 40px; bottom: 0; width: 6px; cursor: ew-resize; }
-.window-resizer-inspector, .window-resizer-run, .window-resizer-agent { left: 0; top: 40px; bottom: 0; width: 6px; cursor: ew-resize; }
+.window-resizer-inspector, .window-resizer-run, .window-resizer-git, .window-resizer-agent { left: 0; top: 40px; bottom: 0; width: 6px; cursor: ew-resize; }
 .window-resizer-execution { top: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; }
 .window-resizer:hover, .window-resizer:focus-visible { background: var(--accent); outline: 0; }
 .window-content .run-settings { max-height: none; padding: .7rem .85rem; border: 0; }
@@ -299,15 +299,23 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 .work-header nav button,.project-switch button,.branch-title { display:inline-flex; align-items:center; gap:6px; }
 .work-header nav button,.work-header .project-switch button { background:transparent; color:#405165; border:1px solid transparent; border-radius:5px; }
 .work-header nav button[aria-pressed=true] { color:#145b91; background:#deedfa; border-color:#c3d9ee; }
-.branch-title { flex:none; white-space:nowrap; border-radius:5px; background:white; border-color:#cdd6df; color:#2d4d69; }
+.branch-title { flex:none; white-space:nowrap; padding-inline:6px; color:#2d4d69; }
 .branch-title b { max-width:14ch; overflow:hidden; text-overflow:ellipsis; }
-.branch-dialog { width:min(900px,92vw); max-height:88dvh; padding:0; border:1px solid #94a8b8; border-radius:8px; }
-.branch-dialog::backdrop { background:#14395540; }
-.branch-dialog .project-history { padding:0 22px 22px; }
-.branch-dialog header { position:sticky; top:0; background:white; z-index:1; }
-.branch-dialog h1 { margin:.6em 0; font-size:1.2rem; overflow-wrap:anywhere; }
-.git-context { display:flex; gap:12px; align-items:center; background:#edf5f9; padding:10px; }
-.git-context button { flex:none; background:white; }
+.window-panel-git .project-history { padding:.65rem 1rem; }
+.git-row { display:flex; flex-wrap:wrap; align-items:end; gap:.3rem; margin:.6rem 0; }
+.git-row label { flex:1 1 12rem; min-width:0; margin:0; }
+.git-tools { display:flex; flex-wrap:wrap; gap:.25rem; padding:.35rem 0; border-block:1px solid #d5dfe6; margin-bottom:.75rem; }
+.git-tools .menu-command[aria-pressed=true], .git-row .menu-command[aria-pressed=true] { color:#154669; background:#deecf6; }
+.git-tools .menu-command { font-size:.92rem; }
+.window-panel-git .git-tools { gap:.45rem; }
+.window-panel-git h3 { margin:.6rem 0; font-size:1rem; color:#274b66; }
+.window-panel-git form { flex-wrap:wrap; gap:.4rem; }
+.window-panel-git form label { min-width:10rem; }
+.window-panel-git form button { margin-bottom:.45rem; }
+.project-visibility { padding:1rem 1.25rem; margin:.6rem 0 1.4rem; background:#f4f8fb; border-inline-start:3px solid #236794; }
+.project-visibility h2 { margin:0; }
+.project-visibility .menu-command:first-of-type { background:#185786; color:white; }
+.project-visibility .menu-command:first-of-type:hover { background:#103f64; }
 .work-header .project-switch { flex-direction:row-reverse; }
 .ide-workbench .work-header { background:#fff; flex-wrap:nowrap; border-color:#d6dfe8; }
 .ide-workbench .work-header nav { gap:.25rem; }
@@ -351,11 +359,15 @@ details { padding: .6rem 0; } summary { cursor: pointer; }
 :is(.calendar-pane > header + .calendar-controls,.goals-toolbar) :is(select,input,button) { min-height:34px; }
 .calendar-controls input[type=number] { width: 7.5rem; }
 
-.calendar-pane .calendar-key { display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; margin:.4rem 0; font-size:.85rem; }
-.calendar-summary { display:flow-root; container-type:inline-size; }
-@container (min-width: 46rem) {
-  .calendar-summary .calendar-key { float:right; max-width:38%; margin-left:1rem; padding-left:1rem; border-left:1px solid var(--line); }
-}
+.calendar-legends { position:absolute; top:0; right:0; }
+.calendar-key { position:absolute; width:100%; height:0; overflow:auto; overflow-wrap:anywhere; overscroll-behavior:contain; border-left:1px solid #d5dfe6; font-size:.86rem; }
+.calendar-key:empty { display:none; }
+.calendar-key :is(button,span) { display:block; width:100%; padding:3px 6px; border:none; background:none; text-align:left; overflow-wrap:anywhere; }
+.calendar-key button { display:flex; align-items:baseline; gap:.4rem; }
+.calendar-key button[aria-pressed=false] { text-decoration:line-through; color:#657481; }
+.calendar-key button:focus-visible { outline-offset:-2px; }
+.calendar-key button i { flex:none; width:1rem; height:3px; transform:translateY(-.22rem); }
+.calendar-summary { display:flow-root; }
 .calendar-key span::before { content:""; display:inline-block; width:.85rem; height:.65rem; margin-right:.35rem; border:1px solid #748e9a; background:#c8e6ee; }
 .calendar-key .draft::before { background:repeating-linear-gradient(120deg,#ffe5b3,#ffe5b3 3px,#fff3d9 3px,#fff3d9 6px); }
 #calendar-gestures { flex:1 1 24rem; font-size:.87rem; color:#385363; }

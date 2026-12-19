@@ -32,7 +32,7 @@ result = planner.optimize(intent, variables=variables, population=4, generations
 
 `configure_receiver_mode(intent, goal_ids, mode)` меняет явно выбранные цели.
 Он не добавляет обслуживание и не выбирает калибровку за пользователя.
-[Самостоятельный пример](../../../../tutorials/scenarios/07_svlbi_receiver_modes.py)
+[Самостоятельный пример](../../../../tutorials/workflows/07_svlbi_receiver_modes.py)
 показывает два согласованных режима и переменную общего поиска.
 
 Укажите полосы, потоки записи, дополнительную мощность и происхождение параметров режима. Задайте длительность и мощность обслуживания отдельно. Скорость записи зависит от частоты отсчётов, разрядности и числа потоков. Для её расчёта радиочастоты недостаточно. [Единицы и расчёт накопителей](../../L3_simulator/spacecraft/storage.md).
@@ -42,7 +42,7 @@ result = planner.optimize(intent, variables=variables, population=4, generations
 `allocate_windows(intent, windows)` принимает явные окна с `window_id`,
 `start_s`, `end_s`, `quantum_s`, `goal_ids`. Он не ограничивает опыт двумя-тремя
 сутками и не группирует цели по скрытым пачкам. Неделимые действия задавайте
-обычными фиксированными блоками. [Общий оконный пример](../../../../tutorials/scenarios/05_windowed_execution.py)
+обычными фиксированными блоками. [Общий оконный пример](../../../../tutorials/workflows/05_windowed_execution.py)
 показывает полный пересчёт физического состояния между окнами.
 
 ## Прочитать найденный вариант

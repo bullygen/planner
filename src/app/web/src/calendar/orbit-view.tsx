@@ -36,7 +36,8 @@ export default function OrbitView({tracks,time,onTime,trackId,onTrack}:{tracks:T
         const picked=w.scene.pick(e.position);if(typeof picked?.id?.time_s==='number')cb.current(picked.id.time_s);
       },C.ScreenSpaceEventType.LEFT_CLICK);
       void C.TileMapServiceImageryProvider.fromUrl(folder+'Assets/Textures/NaturalEarthII').then(provider=>{
-        if(alive){w.imageryLayers.addImageryProvider(provider);w.scene.requestRender();}
+        if(alive){const earth=w.imageryLayers.addImageryProvider(provider);
+          earth.contrast=1.2;earth.saturation=1.25;w.scene.requestRender();}
       }).catch(e=>{if(alive)setError(String(e));});
       setReady(true);
     }).catch(e=>{if(alive)setError(String(e));});

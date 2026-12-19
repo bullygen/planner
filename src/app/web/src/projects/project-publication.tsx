@@ -45,7 +45,7 @@ export function SnapshotSource({ url }: { url: string }) {
   </details>;
 }
 
-export function PublicationSettings({ project, revision }: { project: string; revision: string }) {
+export function PublicationSettings({ project, revision, direct }: { project: string; revision: string; direct?: boolean }) {
   const queries = useQueryClient(), root = projectUrl(project) + '/visibility';
   const state = useQuery({ queryKey: ['visibility', project], queryFn: () => request<Visibility>(root) });
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -59,17 +59,17 @@ export function PublicationSettings({ project, revision }: { project: string; re
     } catch (reason) { setError(String(reason)); await state.refetch(); } finally { setBusy(false); }
   }
   if (state.error) return <p role="alert">{String(state.error)}</p>;
-  return <section aria-label="Публикация проекта" data-revision={state.data?.revision}><h3>Публикация проекта</h3>
-    <p>{state.data?.revision ? (state.data.revision === revision ? 'Выбранный снимок опубликован' : 'Опубликован другой снимок') : 'Приватный проект'}</p>
-    <p>Пользователи этой установки APS смогут открыть выбранный снимок и код вычислений.</p>
-    <MenuButton icon={Globe} label="Опубликовать выбранный снимок" disabled={!state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}/>
+  return <section aria-label="Публикация проекта" data-revision={state.data?.revision}>{!direct && <h3>Публикация проекта</h3>}
+    <p role="status">{!state.data ? 'Проверяем доступ…' : state.data.revision ? (state.data.revision === revision ? 'Выбранный снимок опубликован' : 'Опубликован другой снимок') : 'Приватный проект'}</p>
+    <p>Пользователи этой установки APS смогут открыть и скопировать выбранный снимок и код вычислений. Следующие правки останутся в ветви.</p>
+    <MenuButton icon={Globe} label={direct ? state.data?.revision ? 'Обновить публикацию' : 'Сделать проект публичным' : 'Опубликовать выбранный снимок'} disabled={!revision || !state.data || busy || state.data.revision === revision} onClick={() => void change(revision)}/>
     {state.data?.revision && <MenuButton icon={Lock} label="Снять публикацию" disabled={busy} onClick={() => void change(null)}/>}
     {error && <p role="alert">{error}</p>}
   </section>;
 }
 
 export type Published = { id: string; title: string; revision: string };
-export function ForkForm({ project, revision, user, onCopy }: { project: string; revision: string; user: string; onCopy: (id: string, branch: string) => void }) {
+export function ForkForm({ project, revision, user, onCopy, expanded }: { expanded?: boolean; project: string; revision: string; user: string; onCopy: (id: string, branch: string) => void }) {
   const slot = ['aps-copy', user, project, revision].join('/');
   const [title, setTitle] = useState(() => restoredTitle(slot)), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const queries = useQueryClient();
@@ -84,10 +84,11 @@ export function ForkForm({ project, revision, user, onCopy }: { project: string;
       onCopy(result.project_id, opened.branch_id);
     } catch (reason) { setError(String(reason)); } finally { setBusy(false); }
   }
-  return <details><summary>Форк в мой проект</summary><p>Копию сможете открыть вы и приглашённые участники. Вы станете владельцем.</p>
+  const form = <><p>Копию сможете открыть вы и приглашённые участники. Вы станете владельцем.</p>
     <form onSubmit={e => { e.preventDefault(); void submit(); }}><label>Название копии<input required maxLength={256} value={title}
       disabled={busy} onChange={e => setTitle(e.target.value)} /></label><MenuButton icon={GitFork} label="Создать независимый проект" disabled={busy}/></form>
-    {error && <p role="alert">{error}</p>}</details>;
+    {error && <p role="alert">{error}</p>}</>;
+  return expanded ? form : <details><summary>Форк в мой проект</summary>{form}</details>;
 }
 export function PublicCatalogue({ search, onOpen }: { search: string; onOpen: (project: Published) => void }) {
   const listing = useInfiniteQuery({ queryKey: ['public-projects', search], initialPageParam: '', refetchOnMount: 'always',

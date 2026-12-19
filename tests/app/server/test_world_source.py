@@ -118,7 +118,8 @@ def test_existing_workspace_adds_physics_without_losing_private_code(tmp_path,mo
     ws=Workspaces(projects)
     with monkeypatch.context() as legacy:
         legacy.setattr(physical_sources,'attach',lambda source,*args,**kwargs:source)
-        legacy.setattr(physical_sources,'canonical_program',lambda source,*args,**kwargs:source)
+        from tests.app.fixtures.legacy import use_legacy_s02
+        use_legacy_s02(legacy)
         created=projects.create('owner',scenario='S02')
         project=created['project_id']
         options=dict(revision=created['revision'],graph_name=created['graph'])
@@ -613,9 +614,20 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
     assert accepted['status']=='accepted',accepted
     source=projects.read_source(project,branch,'owner',object_name=graph['name'])
     assert 'INPUT_VERSIONS' not in source['files']['main.py']
-    for path,text in source['files'].items():
-        (tmp_path/path).write_text(text)
-    restored=run_path(str(tmp_path/'main.py'))['make_project']()
+    # Export the whole project as the IDE does. The manifest travels separately from source['files'].
+    import io
+    import json
+    import zipfile
+    from aps_app.workspaces.service import Workspaces
+    workspaces = Workspaces(projects)
+    workspace = workspaces.create(project, branch, 'owner', revision=accepted['revision'], graph_name=graph['name'])
+    exported = tmp_path / 'rebound'
+    with zipfile.ZipFile(io.BytesIO(workspaces.export(project, 'owner', workspace['id']))) as archive:
+        assert json.loads(archive.read('aps-project.json')) == source['manifest']
+        for path, text in source['files'].items():
+            assert archive.read(path).decode() == text
+        archive.extractall(exported)
+    restored = run_path(str(exported / 'main.py'))['make_project']()
     actual=projects.read(project,branch,'owner')['project']['items'][training['name']]
     assert digest(restored.get_item(training['name']).to_dict())==digest(actual)
 

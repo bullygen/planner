@@ -167,6 +167,7 @@ try {
     await expect(localOutput).toContainText('42',{timeout:14000});
     expect(starts).toEqual([]);
   }
+  const boundNames=async()=> (await page.locator('.ide-data-link code').allTextContents()).map(call=>JSON.parse(call.slice('read_result('.length,-1)));
   if(!compute||stage==='analysis'){
     await button('Создать скрипт анализа').click();
     await expect(editor).toHaveAttribute('aria-label','analysis.py');
@@ -175,9 +176,14 @@ try {
       for(let i=0;i<2;++i){
         const run=page.locator('.ide-data-run').nth(i);
         await run.locator('.ide-data-toggle').click();
-        await run.getByRole('button',{name:'Вставить в скрипт',exact:true}).first().click();
-        await expect(editor).toContainText('read_result("опыт'+(i+1)+'")');
+        const output=i===0 ? run.locator('.ide-data-output').filter({hasText:'Каталог, задания и сеансы'}).first()
+          : run.locator('.ide-data-output').filter({hasNotText:'Каталог, задания и сеансы'}).first();
+        await output.getByRole('button',{name:'Вставить в скрипт',exact:true}).click();
         await expect(page.locator('.ide-data-link')).toHaveCount(i+1);
+        const names=await boundNames();
+        expect(new Set(names).size).toBe(i+1);
+        expect(names[i]).not.toMatch(/^опыт\d+$/);
+        await expect(editor).toContainText('read_result("'+names[i]+'")');
       }
       await tree('main.py').click();
       await expect(page.locator('.ide-data-link')).toHaveCount(0);
@@ -196,8 +202,8 @@ try {
       await tree('analysis.py').click();
       await expect(page.locator('.ide-data-link')).toHaveCount(2);
       await localRun.click();
-      await expect(localOutput).toContainText('опыт1',{timeout:14000});
-      await expect(localOutput).toContainText('опыт2');
+      await expect(localOutput).toContainText((await boundNames())[0],{timeout:14000});
+      await expect(localOutput).toContainText((await boundNames())[1]);
       expect(starts).toEqual([]);
       await expect(button('Выполнить скрипт на сервере')).toBeEnabled();
       const queued=posted('/scripts/jobs');
@@ -215,22 +221,22 @@ try {
       await expect(page.locator('.ide-data-link')).toHaveCount(2);
       for(let i=0;i<2;i++){
         await localRun.click();
-        await expect(localOutput).toContainText('опыт2',{timeout:14000});
+        await expect(localOutput).toContainText((await boundNames())[1],{timeout:14000});
       }
       expect(downloads).toHaveLength(1);
-      expect(await localOutput.locator('pre').last().textContent()).toContain('\n  "опыт1"');
+      expect(await localOutput.locator('pre').last().textContent()).toContain('\n  "'+(await boundNames())[0]+'"');
       expect(starts).toEqual([]);
       if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY)
         await page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,'ide-local.png')});
       await button('Вывод').click();
     }
-    await expect(page.locator('.analysis-report')).toContainText('опыт1',{timeout:15000});
-    await expect(page.locator('.analysis-report')).toContainText('опыт2');
+    await expect(page.locator('.analysis-report')).toContainText((await boundNames())[0],{timeout:15000});
+    await expect(page.locator('.analysis-report')).toContainText((await boundNames())[1]);
     await expect(page.locator('.hosted-ide')).not.toContainText('Invalid Date');
     const link=page.getByRole('link',{name:'Скачать report'});
     await expect(link).toBeVisible();
     await expect(editor).toHaveAttribute('aria-label','analysis.py');
-    await expect(editor).toContainText('read_result("опыт2")');
+    await expect(editor).toContainText('read_result("'+(await boundNames())[1]+'")');
     await expect(page.locator('.ide-data-link')).toHaveCount(2);
     if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY){
       const capture=name=>page.screenshot({path:resolve(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY,name)});
@@ -242,7 +248,9 @@ try {
     }
     const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
     const saved=JSON.parse(await readFile(await (await download).path(),'utf8'));
-    expect(Object.keys(saved)).toEqual(['опыт1','опыт2']);
+    const names=await boundNames();
+    expect(Object.keys(saved).sort()).toEqual([...names].sort());
+    expect(saved[names.find(key=>key.startsWith('каталог_'))].requests).toBeGreaterThan(0);
     await tree('analysis.py').press('F2');
     const renamed=page.getByLabel('Имя файла',{exact:true});
     await renamed.fill('scripts/compare.py');await renamed.press('Enter');
@@ -256,6 +264,30 @@ try {
   }
   if(!compute||stage==='analysis'||stage==='report'){
     await button('Конструктор').click();
+    if(compute){
+      await button('Цели').click();
+      const response=page.waitForResponse(r=>r.url().includes('/calendar/catalogue'));
+      await page.getByRole('tab',{name:'Исполнение',exact:true}).click();
+      const report=await (await response).json();
+      const region=page.getByRole('region',{name:'Исполнение каталога'});
+      await expect(region).toContainText('Выполнено заданий');
+      for(const [width,height] of [[1366,768],[1920,1080]]){
+        await page.setViewportSize({width,height});
+        await region.getByRole('button',{name:'Сеансы',exact:true}).click();
+        await expect(region.locator('tbody tr')).toHaveCount(Math.min(50,report.sessions.length));
+        if(report.sessions.length){
+          await expect(region.locator('tbody tr').first()).toContainText(report.sessions[0].request_id);
+        } else {
+          expect(report.summary.scheduled_requests).toBe(0);
+          expect(report.requests.length).toBeGreaterThan(0);
+          await region.getByRole('button',{name:'Задания',exact:true}).click();
+          await expect(region.locator('tbody tr').filter({hasText:'Вне плана'})).toHaveCount(report.requests.length);
+        }
+        await region.getByRole('button',{name:'Источники',exact:true}).click();
+        await expect(region.locator('tbody tr')).toHaveCount(Math.min(50,report.sources.length));
+      }
+      console.log('S02',report.source.job,report.source.revision,report.summary);
+    }
     await page.setViewportSize({width:1920,height:1080});
     await button('IDE').click();
     if(process.env.APS_PREVIEW_SCREENSHOT_DIRECTORY){

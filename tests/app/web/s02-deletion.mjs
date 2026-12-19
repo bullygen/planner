@@ -13,9 +13,9 @@ export async function checkDeletion(page, job) {
   await expect(button(data,'Удалить безвозвратно')).toBeVisible();
   await button(data,'Отмена').click();
   await expect(button(data,'Удалить результат')).toBeVisible();
-  await page.getByRole('button',{name:/^Git и ветви/}).click();
-  const dialog=page.getByRole('dialog',{name:'Git и ветви'});
-  await dialog.getByText('Результаты ветви',{exact:true}).click();
+  await page.getByRole('tab',{name:'Git и ветви'}).click();
+  const dialog=page.getByRole('tabpanel',{name:'Git и ветви'});
+  await button(dialog,'Результаты ветви').click();
   const row=dialog.locator('[data-run="'+job+'"]');
   await button(row,'Удалить результат').click();
   const deletion=page.waitForResponse(r=>r.request().method()==='DELETE' &&
@@ -29,7 +29,7 @@ export async function checkDeletion(page, job) {
   assert.equal((await readJson(page,root+'/branches/work/runs')).runs.some(item=>item.id===job),false);
   assert.equal((await page.request.get(new URL(path,response.url()).href)).status(),404);
   await expect(row).toHaveCount(0);
-  await button(dialog,'Закрыть историю').click();
+  await button(dialog,'Скрыть панель: Git и ветви').click();
   await expect(data).toHaveCount(0);
   await button(page,'Конструктор').click();
   await button(page,'Расписание').click();

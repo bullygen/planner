@@ -23,6 +23,8 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     end = horizon if end_s is None else end_s
     if not finite(start) or not finite(end) or start >= end or not 1 <= limit <= 100 or offset < 0:
         raise PlannerError('PAGE_INVALID', 'Нужен конечный интервал и страница до 100 действий')
+    from aps_app.projects.results.observations import request_goals, sessions
+    visits = {a.name: (n, rid) for n, rid, a in sessions(plan, request_goals(plan))}
     roles = ActivityProjection(plan, world, executed)
     locked = calendar_locked_actions(plan)
     rows = []
@@ -41,7 +43,8 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
         if matched <= offset or len(rows) == limit:
             continue
         goal = plan.goals.items.get(action.goal_id)
-        rows.append(dict(id=action.name, goal=action.goal_id, target=action.target_id, kind=action.kind,
+        number, request = visits.get(action.name, (None, None))
+        rows.append(dict(id=action.name, request_id=request, session_number=number, goal=action.goal_id, target=action.target_id, kind=action.kind,
                          start_s=action.start_s, duration_s=action.duration_s, resources=action.resources,
                          activities=roles.project(action), target_label=roles.targets.get(action.target_id,action.target_id),
                          block_id=action.block_id,

@@ -70,11 +70,11 @@ try{
     await writeFile(path.join(path.dirname(fixture),'collection-preparation.json'),JSON.stringify(receipt));
   }else if(view==='copy-source'){
     await button(page,'Документация').click();
-    await page.getByLabel('Поиск по справке').fill(path.basename(source));
+    await page.getByLabel('Поиск по справке').fill(source);
     await page.locator('.reference-navigation').getByRole('button').filter({hasText:source}).click();
-    await expect(page.getByLabel('Путь копии в рабочей области')).toHaveValue('main.py');
+    await expect(page.getByLabel('Папка проекта в IDE')).toHaveValue('');
     await button(page,'Копировать в IDE').click();
-    await expect(page.locator('.reference-toolbar [role=status]')).toContainText('В IDE сохранён файл main.py.');
+    await expect(page.locator('.reference-toolbar [role=status]')).toContainText('В IDE сохранён проект '+scenario);
     if(errors.length)throw Error(errors.join('\n'));
   }else if(view==='inspect-ide'){
     await button(page,'Вычисления').click();
@@ -152,7 +152,7 @@ try{
           await button(flow,'Обучение').click();
           if(scenario==='S07')await flow.getByLabel('Шаг этапа').selectOption('adapt');
           await page.getByText('Настройки обучения',{exact:true}).click();
-          const count=page.getByLabel(scenario==='S06'?'Предел шагов обучения':'Число обновлений',{exact:true});
+          const count=page.getByRole('spinbutton',{name:scenario==='S06'?'Предел шагов обучения':'Число обновлений',exact:true});
           const initial=scenario==='S06'?48:16;
           await expect(count).toHaveValue(String(initial));
           await count.fill(String(initial+1));

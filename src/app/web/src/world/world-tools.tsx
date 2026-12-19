@@ -1,6 +1,7 @@
+import ExperimentFields from '../forms/experiment-fields.tsx';
 import { useState } from 'react';
 import WorldFiles from './world-files.tsx';
-import ExperimentFields from '../forms/experiment-fields.tsx';
+import {ConnectedFields} from '../forms/blocks/model-fields.tsx';
 import type {ApplyPhysical} from './world-source.tsx';
 import ContractForm from '../forms/contract-forms.tsx';
 import type { DomainContext } from '../forms/domain-fields.tsx';
@@ -15,7 +16,7 @@ import TwinConnectionHelp from './twin-connection-view.tsx';
 import PreparedOrigin from '../forms/prepared-origin.tsx';
 import SourceCollection from '../workspace/source-collection.tsx';
 
-export type WorldActions = { world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
+export type WorldActions = { previewModel:(input:Entity|undefined)=>void; world: World | null; selection: WorldSelection | null; context?: DomainContext; editable: boolean;privatePreview?:boolean;
   labelFor:(name:unknown,fallback?:string)=>string;
   openGoals: () => void;
   dirty: boolean; start: () => void; open: (entity: Entity) => void; update: (world: World) => void; applyPhysical: ApplyPhysical; select: (selection: WorldSelection) => void;
@@ -171,6 +172,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
         {profile.model?.provider_label && <><dt>{profile.model.provider_label}</dt><dd>{profile.provider ?? 'Не задан'}</dd></>}
         <dt>Оценивание, infer</dt><dd>{profile.science ?? 'Не задано'}</dd></dl>
       {profile.estimate?.description && <p>{profile.estimate.description}</p>}
+      <ConnectedFields actions={actions} input={profile.input}/>
       <WorldFiles actions={actions} owner={profile.input.name}/>
       <button disabled={!actions.editable} onClick={()=>profile.input===world ? actions.select({section:'system',id:'world'}) : actions.copyModel(profile.input)}>{profile.input===world ? 'Настройки совместной модели' : 'Изменить параметры модели'}</button>
     </section>;
@@ -184,6 +186,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
       {bound && <p>Физический вход «{actions.labelFor(bound.input.name,'Модель')}»</p>}
       {bound?.model?.science && <p>Обработка «{readableName(bound.model.science,'Модель обработки')}»</p>}
       {editor && <ReceiverSettings key={JSON.stringify([selection.id,context.revision,editor.parameters])} actions={actions} editor={editor}/>}
+      {bound && <ConnectedFields actions={actions} input={bound.input} objectId={'instrument:'+bound.id}/>}
       <p>Измерения использует отдельная операция «Получить измерения выбранного прибора». История движения носителя сохраняется общей.</p>
       <button disabled={!actions.editable || !bound?.input} onClick={() => bound && actions.copyModel(bound.input)}>Изменить параметры прибора</button>
     </section>;
@@ -196,6 +199,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
         <p>Предел по азимуту, {station.max_az_speed_deg_s} °/с</p><p>Предел по высоте, {station.max_el_speed_deg_s} °/с</p>
         <p>Успокоение, {station.settle_s} с</p>
       </section>)}
+      <ConnectedFields actions={actions} input={input}/>
       <p>Скорости во время движения доступны в календаре завершённого задания.</p>
       <button disabled={!actions.editable || !input} onClick={()=>input && actions.copyModel(input)}>Изменить параметры модели</button>
     </section>;
@@ -209,9 +213,9 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
         ? 'Учебный пример SOAP. Результаты не подтверждают готовность к полёту и не заменяют годовую программу наблюдений.'
         : description}</p>}
       <SurfaceInspector key={selection.id} model={model}/>
-      {model?.type==='ExperimentIntent' && <details><summary>Численные параметры модели</summary>
-        <ExperimentFields data={model} disabled onChange={()=>{}}/>
-      </details>}
+      {model?.type==='ExperimentIntent' && !world.data.model_bindings?.some(row=>row.input_ref===model.name)
+        ? <details><summary>Численные параметры модели</summary><ExperimentFields data={model} disabled onChange={()=>{}}/></details>
+        : <ConnectedFields actions={actions} input={model}/>}
       <WorldFiles actions={actions} owner={selection.id}/>
       <PreparedOrigin context={context} name={selection.id} />
       <button disabled={!actions.editable || !model} onClick={() => actions.copyModel(model as Entity)}>Изменить модель</button>
@@ -231,9 +235,11 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   const descriptor = context.forms['part:experiment_system:' + section];
   const update = (next: Record<string, unknown>) => { const changed = structuredClone(world); changed.data[section][index] = next; actions.update(changed); };
   const bindingIndex = selection.section === 'component' ? (world.data.model_bindings ?? []).findIndex(item => item.component_id === value.id) : -1;
+  const binding=selection.section==='binding'?value:world.data.model_bindings?.[bindingIndex];
   const modelForm = selection.section==='component' ? modelFormFor(value) : undefined;
   const mounted = selection.section === 'mount' && world.data.components.find(c=>c.id===value.instrument_id);
   return <section className="panel-content"><h2>{mounted ? 'Крепление '+readableName(mounted.title,'прибора') : readableName(value.title??descriptor.title,'Объект')}</h2>
+    {binding && <ConnectedFields actions={actions} input={context.project.items?.[binding.input_ref]} objectId={binding.object_id}/>}
     {modelForm && context.forms[modelForm] && <button disabled={!actions.editable} onClick={()=>actions.prepareModel(value)}>Подготовить вход модели для «{value.title}»</button>}
     {selection.section === 'connection' && <>
       <p>Передача записанных экспозиций от {world.data.components.find(c=>c.id===value.transmitter_id)?.title ?? value.transmitter_id} к {world.data.components.find(c=>c.id===value.receiver_id)?.title ?? value.receiver_id}.</p>

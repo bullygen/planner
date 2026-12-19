@@ -8,7 +8,7 @@ import runpy
 import pytest
 
 
-TUTORIAL = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/17_sunshade_geometry.py'
+TUTORIAL = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S08/main.py'
 
 
 def test_right_section_can_rotate_independently():

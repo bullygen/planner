@@ -89,9 +89,9 @@ try {
     }
     await expect(more).toHaveCount(0);
     assert.equal(new Set(await matches.locator('small').allTextContents()).size, count);
-    await search.fill('09_system_downlink.py');
+    await search.fill('S05/main.py');
     await expect(matches).not.toHaveCount(count);
-    await expect(matches.filter({hasText: 'tutorials/scenarios/09_system_downlink.py'})).toHaveCount(1);
+    await expect(matches.filter({hasText: 'tutorials/scenarios/S05/main.py'})).toHaveCount(1);
     await search.fill('');
     await cycles.click();
     await expect(reader.getByRole('heading', { name: 'Запись, контакт и подтверждение доставки' })).toBeInViewport();
@@ -145,10 +145,42 @@ try {
     await copy.click();
     await expect(page.getByText('Файл уже сохранён в IDE под именем study.py.', { exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(output, 'r08.png') });
+    await search.fill('S02/main.py');
+    await matches.filter({hasText:'tutorials/scenarios/S02/main.py'}).click();
+    const file = reader.getByLabel('Файл проекта');
+    await expect(file).toHaveValue('main.py');
+    await file.selectOption('world.py');
+    await expect(page.getByTestId('reference-code')).toHaveText(await readFile('tutorials/scenarios/S02/world.py','utf8'));
+    const archive = page.waitForEvent('download');
+    await follow('Скачать проект');
+    assert.equal((await archive).suggestedFilename(), 'S02.zip');
+    await reader.getByLabel('Папка проекта в IDE').fill('examples/S02');
+    const stored = page.waitForResponse(response => response.url().endsWith('/tutorial'));
+    await copy.click();
+    await expect(reader.getByRole('status')).toContainText('В IDE сохранён проект S02');
+    const workspace = (await stored).url().replace(/\/tutorial$/, '');
+    const state = await (await context.request.get(workspace)).json();
+    const sources = await Array.fromAsync(glob('tutorials/scenarios/S02/*.{py,json}'));
+    assert.deepEqual(Object.keys(state.files).filter(f => f.startsWith('examples/')).sort(),
+      sources.map(f => 'examples/S02/'+path.basename(f)).sort());
+    await expect(reader.getByRole('button', {name:'Открыть как проект'})).toBeVisible();
+    const opened = page.waitForResponse(response => response.url().endsWith('/api/v1/projects') &&
+      response.request().method() === 'POST');
+    await reader.getByRole('button', {name:'Открыть как проект'}).click();
+    const scenario = await (await opened).json();
+    assert.equal(scenario.world, 'radiometer-world');
+    assert.equal(scenario.graph, 'spectral-line');
+    assert.equal(scenario.branch_id, 'work');
+    await expect(page.getByRole('button', {name:'Вычисления',exact:true})).toBeVisible();
+    await page.getByRole('button', {name:'Документация',exact:true}).click();
+    await search.fill('S02/main.py');
+    await matches.filter({hasText:'tutorials/scenarios/S02/main.py'}).click();
+    await expect(file).toHaveValue('main.py');
     await page.getByLabel('Поиск по справке').fill('MissionPlanner');
     await expect(page.getByText(/В руководствах и исходниках:/)).toBeVisible();
     const projects = await (await context.request.get(url + '/api/v1/projects')).json();
-    const project = projects.find(value => value.title === 'Library reference').id;
+    const project = scenario.project_id;
+    assert.ok(projects.some(value => value.id === project && value.title.startsWith('S02. ')));
     const index = await (await context.request.get(url + '/api/v1/projects/' + project + '/reference?book_name=tutorials&limit=200')).json();
     const expected = await Array.fromAsync(glob('tutorials/**/*.py'));
     const published = index.entries.filter(value => value.kind === 'tutorial').map(value => value.id);

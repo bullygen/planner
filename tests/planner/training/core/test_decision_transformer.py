@@ -30,7 +30,7 @@ def test_missing_training_input_names_the_required_packet_object(tmp_path):
 
     packet = tmp_path / 'partial.json'
     packet.write_text(json.dumps(MissionProject(name='partial').to_dict()))
-    source = Path(__file__).resolve().parents[4] / 'tutorials/scenarios/19_decision_transformer.py'
+    source = Path(__file__).resolve().parents[4] / 'tutorials/scenarios/S07/main.py'
     prepare = runpy.run_path(str(source))['make_project']
     with pytest.raises(PlannerError, match='training-trajectories') as error:
         prepare(packet=packet, file_refs={})

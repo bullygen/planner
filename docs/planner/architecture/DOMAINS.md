@@ -8,7 +8,7 @@
 | Орбита, ориентация и маховики аппарата | [Одна команда SOAP](../../../tutorials/spacecraft/soap/04_run_single_action.py) |
 | Энергия, запись и радиометрия прибора | [Короткая экспозиция](../../../tutorials/spacecraft/15_radiometer_example.py) |
 | Время, каталоги и задержки | [Полная ARIADNA](../../../tutorials/astrometry/02_eop_example.py) |
-| Передача данных между объектами | [Доставка](../../../tutorials/scenarios/09_system_downlink.py) |
+| Передача данных между объектами | [Доставка](../../../tutorials/scenarios/S05/main.py) |
 | Механика другого прибора | [MuJoCo через внешний L3](../../../tutorials/mechanics/01_mujoco_example.py) |
 
 Общий решатель находится в `plugins/scheduler/optimization`, условия движения КА — в `plugins/scheduler/spacecraft`, двойник — в `plugins/twin/spacecraft`. `plugins/experiment` задаёт состав без привязки к типу опыта.

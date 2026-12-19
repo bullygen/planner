@@ -1,0 +1,19 @@
+# Объекты и действия на досках
+
+Исходный main f0c15c3. 19 декабря через local_check на установленном build/checks/app/venv/bin/python (Python 3.12) прочитаны все девять шаблонов методом aps_app.projects.inputs.scenarios.load, сопоставлены каталог MissionPlanner и схемы catalogue_snapshot. Повторный разбор полных программ через projects/code/physical_sources.py:board_program по снимку каждого опыта вернул равные entity и bindings во всех девяти случаях. Только generate_calculation для этого непригоден, он создаёт одну функцию без make_project. Это статическая проверка, без исполнения физики и браузера.
+
+| Опыт | Число действий и меток исходника | Параметры, указанные в Python |
+|---|---:|---|
+| S01–S03 | 6 каждый | simulate и synthesize задают seed |
+| S04 | 8 | Также прибор, его вход и seed в synthesize_instrument, get в inspect |
+| S05 | 5 | seed для исполнения и получения данных |
+| S06 | 15 | restarts, physical_checks, per_plan, move_slots, seed, max_rollouts, per_instance, diagnostic_every, workers, enabled, max_pairs_per_instance. В train, benchmark, propose вложенный configuration, ссылки на выборку и обученную модель |
+| S07 | 11 | Три train с module, training_data, parameters, начальная модель у adapt ссылается на pretrain. propose получает model_entry и sandbox. compare_decision_policies получает scratch и adapted |
+| S08 | 13 | Два расчёта с собственными seed. optimize_experiment_system наследует настройки мира |
+| S09 | 6 | seed исполнения и измерений |
+
+Во всех 76 шагах ссылка obj и порядок после предшественника отделены от аргументов. Технический task выбирает контракт. У prepare, schedule, check, infer, generate_training_instances и repair в использующих их программах параметры часто пусты. Например, S06 выбирает выборку по входу families, не задаёт sampling_mix. В поставленном каталоге operation_defaults пуст, в проверенных свойствах операций нет schema.default. Предлагать только объявленные значения и явную настройку, не выдумывать числа за модель. Большинство полей обучения, проверки, моделирования и сравнения не имеют title. У train из S06 даже нет configuration в properties.
+
+- world/world-board.tsx:WorldBoard → workbench.tsx:selectWorld → world/world-tools.tsx:WorldInspector. На компоненте видна структура без вложенного входа. На модели численные поля ExperimentFields отключены, копию можно создать отдельной кнопкой в палитре. У S02 в scenario.config 17 ключей, включая soap_payload, у S03 16, включая stations. FieldValue в authoring-library.tsx скрывает некоторые значения и пустые объекты. Через model_bindings можно показать привязанный вход прямо в инспекторе. Сохранение физической модели должно пользоваться applyPhysical, правами ветви и существующим обновлением ссылок. Ссылочные файлы обслуживает WorldFiles.
+- PipelineInspector при выборе операции использует form_schemas (backend/projects/catalogue/forms.py) и JSON. У входа типа input на доске мира нет ветви инспектора. placeOperation при добавлении кнопкой передаёт false вторым параметром select, в отличие от перетаскивания. Согласовано с исполнителем L1, что он монтирует отдельный редактор L1 рядом с TrainingInputs. Общая схема, подписи и преобразование шагов относятся к п. 6.
+- workflow/graph.ts:workflowOverview объединяет узлы только для представления, полная projection обращается к шагам, вложенным ссылкам и after. Составной этап не принимает участия в генерации Python. projects/code/project_source.py:parse, patch_parsed задают строгую последовательность after, но допускают произвольные обратные ссылки к уже выраженным результатам. tests/app/server/test_project_source.py меняет лишь seed одного шага всех сценариев. Отдельная проверка нужна для составных этапов, отличия данных от порядка, сохранения многострочного словаря и параметров без attributes. Пользовательский Python вне размеченных участков остаётся самостоятельным текстом.

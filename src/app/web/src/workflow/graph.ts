@@ -1,3 +1,4 @@
+export {stepFields} from '../forms/blocks/fields.ts';
 import { operationFor, outputPort, portMatch, type ConnectionContext } from './typed-graph.ts';
 import type { Edge, Node } from '@xyflow/react';
 import type { Entity } from '../api.ts';

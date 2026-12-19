@@ -3,7 +3,7 @@ import {distinctTitles, readableName} from '../presentation.ts';
 // Intervals are half-open. Adjacent actions may share a lane, intersecting drafts need separate lanes.
 type Interval = {start_s:number;duration_s:number};
 export type LaneAction = Interval & {id:string;resources:string[];kind:string;activities?:Activity[];target_label?:string;
-  target:string|null;goal:string;start_utc:string;locked:boolean;block_id?:string|null};
+  request_id?:string|null;session_number?:number|null;target:string|null;goal:string;start_utc:string;locked:boolean;block_id?:string|null};
 export type PickedActivity = Interval & {parent:string; actor:string; mode:string; basis:string; target:string; derived:boolean};
 type Bar = {key:string;activity:PickedActivity;action?:LaneAction;start:number;duration:number;motion:boolean;draft:boolean;y:number};
 type Row = {actor:string;bars:Bar[];drive:boolean;contact?:string};
@@ -48,7 +48,11 @@ export function calendarLanes(actions:LaneAction[], edits:Record<string,Interval
   for (const action of actions) {
     const {id,resources}=action, edit=edits[id], {start_s,duration_s}=edit ?? action;
     if (edit && start_s===action.start_s && duration_s===action.duration_s) unchanged.add(id);
-    const target=readableName(action.target_label ?? action.target ?? action.goal,'Цель');
+    const label=readableName(action.target_label ?? action.target ?? action.goal,'Цель');
+    const target=action.request_id ? [
+      !edit && action.session_number ? 'Сеанс '+action.session_number : '',
+      'задание '+action.request_id, 'источник '+label,
+    ].filter(Boolean).join(', ') : label;
     const parts=action.activities ?? (resources.length ? resources : ['Без ресурса'])
       .map(actor=>({actor,mode:action.kind,role:'resource',basis:'plan'}));
     for (const [i,{actor,mode,basis,role}] of parts.entries())

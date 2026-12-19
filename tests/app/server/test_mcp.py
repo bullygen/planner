@@ -214,9 +214,9 @@ def test_script_declaration_cannot_fall_back_to_http_or_process_execution(endpoi
     assert app.state.workspaces.runs(project['project_id'], app.state.auth.resolve_user('owner')['user_id'], workspace['id'])['jobs'] == []
 
 
-def test_copy_project_tutorial_recovers_declaration_without_separate_manifest(endpoint):
+def test_copy_project_tutorial_includes_the_approved_world_and_manifest(endpoint):
     _, client, project, token = endpoint
-    ref = call(client, token, 'read_document', identifier='tutorials/scenarios/09_system_downlink.py')
+    ref = call(client, token, 'read_document', identifier='tutorials/scenarios/S05/main.py')
     call(client, token, 'fork_project', revision=project['revision'], branch_id='copy-program', request_key='fork')
     ws = call(client, token, 'open_workspace', branch_id='copy-program', revision=project['revision'])
     saved = call(client, token, 'copy_tutorial', workspace_id=ws['id'], version=ws['version'],
@@ -224,6 +224,11 @@ def test_copy_project_tutorial_recovers_declaration_without_separate_manifest(en
     assert saved['status'] == 'saved'
     manifest = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='aps-project.json')
     assert 'shared-receiver-program' in str(manifest)
+    assert saved['execution_status'] == 'NOT_EXECUTED'
+    world = call(client, token, 'read_workspace_file', workspace_id=ws['id'], path='world.py')
+    assert 'def make_world()' in world['content']
+    assert json.loads(call(client, token, 'read_workspace_file', workspace_id=ws['id'],
+                           path='world_inputs.json')['content'])['world_name'] == 'two-spacecraft'
 
 
 def test_operator_guide_inputs_and_immutable_scope(endpoint):

@@ -23,7 +23,7 @@ def check_fixture(name, code):
         namespace['planner'].close()
         return
     if name == 'observation':
-        example = run_path('tutorials/scenarios/13_single_dish_program.py')
+        example = run_path('tutorials/scenarios/S02/main.py')
         namespace = {'intent': example['make_intent']()}
         exec(code, namespace)
         assert namespace['program'].name == 'observing-program'
@@ -142,6 +142,11 @@ def check_script(name, compiled):
             mesh.write_bytes(b'# vtk DataFile Version 2.0\nMesh\nASCII\nDATASET POLYDATA\nPOINTS 0 float\n')
             exec(compiled, {})  # noqa: S102
             assert json.loads(Path('outputs/report').read_bytes()) == {'Размер сетки в байтах': mesh.stat().st_size}
+    elif name == 'observation_progress':
+        inputs = {'наблюдения': {'sources': [
+            dict(id='A', requests=2, completed=1, executed_s=30.),
+            dict(id='B', requests=0, completed=0, executed_s=0.)]}}
+        check_report(compiled, inputs, [['A', 2, 1, 30.], ['B', 0, 0, 0.]], declared_output=True)
     elif name == 'durations':
         inputs = {'опыт1': {'actions': [{'duration_s': 3}, {'duration_s': 5}]},
                   'опыт2': {'schedule': {'actions': [{'duration_s': 20}]}}}
@@ -161,9 +166,13 @@ def check_script(name, compiled):
         raise ValueError(name)
 
 
-def check_report(compiled, inputs, expected):
+def check_report(compiled, inputs, expected, *, declared_output=False):
     with TemporaryDirectory() as root, chdir(root), patch.dict(os.environ, APS_SCRIPT_CONTEXT='context.json'):
-        context = {'inputs': {}, 'input_refs': {}, 'results': {}}
+        context = {'inputs': {}, 'input_refs': {}, 'results': {}, 'outputs': {}}
+        report = Path('report.json')
+        if declared_output:
+            report = Path('outputs') / report
+            context['outputs']['report'] = str(report)
         for name, value in inputs.items():
             raw = json.dumps(value).encode()
             Path(name).write_bytes(raw)
@@ -173,4 +182,4 @@ def check_report(compiled, inputs, expected):
             context['results'][name] = {'payloads': {}}
         Path('context.json').write_text(json.dumps(context))
         exec(compiled, {})  # noqa: S102
-        assert json.loads(Path('report.json').read_bytes()) == expected
+        assert json.loads(report.read_bytes()) == expected

@@ -87,12 +87,12 @@ def install_routes(app, projects, authorize, json_body):
 
     @app.get('/api/v1/projects/{project_id}/branches/{branch_id}/passport-fields')
     def passport_fields(project_id: str, branch_id: str, request: Request, revision: str, object_name: str):
-        from planner.authoring import PARAMETER_REGISTRY_FORMAT, spacecraft_parameter_fields
-
         actor = authorize(request, capability='read')['user_id']
         return passport_fields_for(project_id, branch_id, actor, revision, object_name)
 
     def passport_fields_for(project_id, branch_id, actor, revision, object_name):
+        from planner.authoring import PARAMETER_REGISTRY_FORMAT, spacecraft_parameter_fields
+
         entity = readable_item(project_id, branch_id, actor, revision, object_name)
         if entity.get('format_id') != PARAMETER_REGISTRY_FORMAT:
             raise PlannerError('DATA_FORMAT_MISMATCH', 'Выберите паспорт параметров')

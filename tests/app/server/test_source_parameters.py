@@ -131,11 +131,11 @@ def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
     from pathlib import Path
     from aps_app.projects.code.embedded import declaration, replace
 
-    program = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'
+    program = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/legacy/S02.py'
     source = program.read_text()
     description = declaration(source)[3]
     _, fields = parse(description, {'main.py': source})
-    bundle = program.parents[2] / 'src/app/backend/projects/scenario_inputs/S02.json.gz'
+    bundle = program.parents[4] / 'src/app/backend/projects/scenario_inputs/S02.json.gz'
     with gzip.open(bundle) as stream:
         products = json.load(stream)['project']['items']
     model, world = products['spacecraft-demo'], products['radiometer-world']

@@ -1,15 +1,28 @@
+import {workflowNames} from '../../forms/blocks/fields.ts';
 import {pythonLanguage} from '@codemirror/lang-python';
 
 export type Run = {can_delete?:boolean;job_id:string; revision:string; title:string; created_at:string};
-export type Output = {step:string|null; variant:string|null; title:string; description:string; size_bytes?:number};
+export type Output = {has_catalogue?:boolean;catalogue?:boolean;step:string|null; variant:string|null; title:string; description:string; size_bytes?:number};
 export type Manual = {manual_schedule:string; revision:string; title:string};
-export type Input = {label:string; binary?:boolean; bytes:number; source:
-  Pick<Run,'job_id'|'revision'> & Pick<Output,'step'|'variant'> |
+export type Input = {label:string; suggestedName?:string; binary?:boolean; bytes:number; source:
+  Pick<Run,'job_id'|'revision'> & Pick<Output,'step'|'variant'|'catalogue'> |
   Pick<Manual,'manual_schedule'|'revision'> | {filename:string;sha256:string}};
+
+function slug(text:string) {
+  return text.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,'_').replace(/^_+|_+$/g,'');
+}
+
+export function outputName(output:Output) {
+  const operation=output.step && Object.hasOwn(workflowNames,output.step) ? workflowNames[output.step] : null;
+  return operation && output.title===output.step ? operation : output.title;
+}
 
 export function runInput(run:Run, output:Output):Input {
   const {job_id,revision}=run, {step,variant}=output;
-  return {source:{job_id,revision,step,variant}, bytes:output.size_bytes??0, binary:output.description==='Файл',
+  const stage=slug(outputName(output)), key=slug(step ?? '');
+  const stamp=run.created_at.slice(0,19).replace(/\D/g,'').replace(/^(\d{8})/,'$1_');
+  const suggestedName=[output.catalogue?'каталог':'',stage, key===stage || stage.endsWith('_'+key)?'':key, slug(variant ?? ''),stamp,slug(job_id).slice(-6)].filter(Boolean).join('_');
+  return {source:{job_id,revision,step,variant,...(output.catalogue?{catalogue:true}:{})},suggestedName, bytes:output.size_bytes??0, binary:output.description==='Файл',
     label:datedTitle(run.title,run.created_at)+' · '+output.title};
 }
 
@@ -17,14 +30,18 @@ function sameSource(a:Input['source'], b:Input['source']) {
   if ('filename' in a) return 'filename' in b && a.filename===b.filename && a.sha256===b.sha256;
   if (!('revision' in b) || a.revision!==b.revision) return false;
   if ('manual_schedule' in a) return 'manual_schedule' in b && a.manual_schedule===b.manual_schedule;
-  return 'job_id' in b && a.job_id===b.job_id && a.step===b.step && a.variant===b.variant;
+  return 'job_id' in b && a.job_id===b.job_id && a.step===b.step && a.variant===b.variant && !!a.catalogue===!!b.catalogue;
 }
 
 export function inputAlias(selected:Record<string,Input>,input:Input) {
   for (const [name,value] of Object.entries(selected)) if (sameSource(value.source,input.source)) return name;
-  let number=1;
-  while (Object.hasOwn(selected,'опыт'+number)) number++;
-  return 'опыт'+number;
+  const raw=input.suggestedName || slug(input.label) || 'данные';
+  // Keep the run suffix and reserve space for a disambiguator within the path byte limit.
+  const chars=Array.from(raw);
+  const base=chars.length>56 ? chars.slice(0,26).join('')+'_'+chars.slice(-29).join('') : raw;
+  let name=base;
+  for(let n=2;!validInputName(name)||Object.hasOwn(selected,name);n++)name=base+'_'+n;
+  return name;
 }
 
 export function validInputName(name:string) {
@@ -109,6 +126,8 @@ export function template(lines:string[]){
     'def summary(value):',
     '    if not isinstance(value, dict):',
     '        return value[:10] if isinstance(value, list) else value',
+    '    if "sessions" in value and "requests" in value and "summary" in value:',
+    '        return value["summary"]',
     '    plan = value.get("schedule", value)',
     '    if isinstance(plan, dict) and "actions" in plan:',
     '        return {"Статус": plan.get("status"), "Действий": len(plan["actions"]),',

@@ -224,7 +224,7 @@ async function inspect(){
       const box=await hover.boundingBox(), area=await fig.boundingBox();
       info.hover={width,text,box,area};
       assert.match(text,/Ведение антенной/);
-      assert.match(text,/Цель наземного скана, Действие подтверждено L3, [0-9:]+, 1 с/);
+      assert.match(text,/Сеанс \d+, задание ground-scan, источник Цель наземного скана, Действие подтверждено L3, [0-9:]+, 1 с/);
       assert.ok(box.x>=area.x-1 && box.x+box.width<=area.x+area.width+1,'Подсказка выходит за границы расписания');
       await fig.click({position:point});
       await expect(panel.getByRole('status',{name:'Выбранная операция'})).toContainText(/Ведение антенной.*7–8 с/);
@@ -247,8 +247,9 @@ async function inspect(){
       });
       assert.equal(published.status,'FEASIBLE');
       assert.equal(published.solver_origin.engine,'system_gds');
-      const status=await panel.locator('.calendar-key + p strong').innerText();
-      const displayed=[selected,status,origin,...labels,...plotText].join('\n');
+      const status=await panel.locator('.calendar-summary > p:first-child > strong').innerText();
+      const displayed=published.actions.reduce((text,a)=>a.request_id
+        ?text.replaceAll('задание '+a.request_id+',',''):text,[selected,status,origin,...labels,...plotText].join('\n'));
       assert.doesNotMatch(displayed,/\b(?:workflow|system_gds|FEASIBLE|lock|slew|dump|scan|stop|asc-gds)\b/);
       if(record.graph==='workflow')assert.match(selected,/^Расчёт \(/);
       assert.equal(status,'План допустим');
@@ -337,7 +338,7 @@ async function inspect(){
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers'&&t.y.some(Number.isFinite)).map(t=>t.yaxis)).size),{timeout:18000}).toBe(chosen.length);
     await expect.poll(()=>fig.evaluate((el,count)=>Array.from({length:count},(_,i)=>
       el.data.filter(trace=>trace.mode==='lines+markers'&&trace.yaxis==='y'+(i+2)).length),chosen.length),{timeout:18000}).toEqual(groupCounts);
-    if(groupCounts.some(n=>n>1))expect(await fig.evaluate(el=>el._fullLayout.legend.orientation)).toBe('v');
+    if(groupCounts.some(n=>n>1))await expect(panel.locator('.calendar-key button').first()).toBeVisible();
     const headings=await fig.evaluate(el=>(el.layout.annotations??[]).map(a=>a.text.replace(/<br\s*\/?>/gi,' ')));
     for(const label of labels)assert.ok(headings.some(heading=>heading.includes(label)),label);
     const drawn=await fig.evaluate(el=>el.data.filter(t=>t.mode==='lines+markers').flatMap(t=>t.y.filter(Number.isFinite)));

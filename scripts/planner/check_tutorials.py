@@ -18,10 +18,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-IMAGE = 'tutorials/scenarios/11_svlbi_image_example.py'
-GEOMETRY = 'tutorials/scenarios/08_svlbi_geometry.py'
-GRAPH = 'tutorials/scenarios/18_graph_schedule.py'
-DECISION = 'tutorials/scenarios/19_decision_transformer.py'
+sys.path.insert(0, str(ROOT))
+from scripts.checks.tutorials import entries, project_entry, project_files, project_issues
+
+IMAGE = 'tutorials/scenarios/S01/main.py'
+GEOMETRY = 'tutorials/workflows/08_svlbi_geometry.py'
+GRAPH = 'tutorials/scenarios/S06/main.py'
+DECISION = 'tutorials/scenarios/S07/main.py'
 ALMA = 'tutorials/astrometry/01_alma_flux_snapshot.py'
 INPUT_FLAGS = {'--ephemeris', '--eop', '--catalogue-file', '--orbit', '--benchmark-config',
                '--project-bundle', '--icrf3', '--intent', '--dataset'}
@@ -33,10 +36,43 @@ def checksum(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def input_files(row):
+def project_hashes(folder):
+    return {str(name): checksum(folder / name) for name in project_files(folder)}
+
+
+def source_record(source):
+    record = {'source_sha256': checksum(source)}
+    if project_entry(source.relative_to(ROOT / 'tutorials')):
+        record['project_files'] = project_hashes(source.parent)
+    return record
+
+
+def source_unchanged(row):
+    try:
+        record = source_record(ROOT / row['file'])
+    except (OSError, ValueError):
+        return False
+    return all(row.get(key) == value for key, value in record.items())
+
+
+def execute(python, row, work, cwd, environment):
+    source = ROOT / row['file']
+    if 'project_files' not in row:
+        return subprocess.run([python, '-I', str(source), *row['args']], cwd=cwd, env=environment, check=False)
+    with tempfile.TemporaryDirectory(prefix='tutorial-', dir=work) as directory:
+        copy = Path(directory) / source.parent.name
+        shutil.copytree(source.parent, copy, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo'))
+        if project_hashes(copy) != row['project_files']:
+            raise ValueError(f'Tutorial copy differs from plan: {copy.name}')
+        return subprocess.run([python, '-I', str(copy / source.name), *row['args']],
+                              cwd=work, env=environment, check=False)
+
+
+def input_files(row, work):
     flags = INPUT_FLAGS | {'--execution'} if row['file'] == GEOMETRY else INPUT_FLAGS
     options = row['args']
-    return {str(Path(value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
+    directory = work if 'project_files' in row else ROOT
+    return {str((directory / value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
 
 
 def learning_project(row, cwd):
@@ -52,22 +88,38 @@ def learning_project(row, cwd):
     return (cwd / opts[opts.index(root) + 1] / 'projects' / project).resolve()
 
 
+def matches_plan(work, row, observed):
+    if any(observed.get(key) != value for key, value in row.items()) or not source_unchanged(row):
+        return False
+    inputs = observed.get('inputs', {})
+    try:
+        return all(name in inputs and checksum(Path(name)) == inputs[name]['sha256']
+                   for name in input_files(row, work))
+    except OSError:
+        return False
+
+
 def success(work, index, row):
     receipt = work / f'result-{index:03d}.json'
     if not receipt.is_file():
         return False
     result = json.loads(receipt.read_bytes())
-    return (result['exit_code'] == 0 and not row['nominal_only']
-            and all(result.get(key) == value for key, value in row.items())
-            and checksum(ROOT / row['file']) == row['source_sha256'])
+    return result['exit_code'] == 0 and not row['nominal_only'] and matches_plan(work, row, result)
 
 
 def ready(work, rows, row, cwd):
+    if row['file'] == GEOMETRY:
+        return any(success(work, i, producer) for i, producer in enumerate(rows) if producer['file'] == IMAGE)
     if row['file'] != DECISION:
         return True
     source = learning_project(row, cwd)
     return all(success(work, i, producer) for i, producer in enumerate(rows)
                if producer['file'] == GRAPH and learning_project(producer, cwd) == source)
+
+
+def dependency_error(row):
+    required = 'S06' if row['file'] == DECISION else IMAGE
+    return f"{row['file']}: требуется успешный результат {required}"
 
 
 def checkpoints(project):
@@ -77,7 +129,7 @@ def checkpoints(project):
 
 def batch(specification, work, indices):
     rows = specification['tutorials']
-    cwd = work if specification.get('private_runtime') else ROOT
+    cwd = work if specification.get('private_runtime') or any('project_files' in row for row in rows) else ROOT
     failed = False
     for index in sorted(set(indices or range(len(rows)))):
         row = rows[index]
@@ -86,7 +138,7 @@ def batch(specification, work, indices):
             failed |= not success(work, index, row)
             continue
         if not ready(work, rows, row, cwd):
-            print(f"{row['file']}: требуется успешный результат S06", file=sys.stderr)
+            print(dependency_error(row), file=sys.stderr)
             failed = True
             continue
         command = [sys.executable, ROOT / 'scripts/local_check.py', '--tutorial', '--',
@@ -152,6 +204,9 @@ def main():
             paths['{eop}'] = str(eop.resolve(strict=True))
         if args.replace_root:
             paths[args.replace_root] = str(work)
+        problems = project_issues(ROOT)
+        if problems:
+            parser.error('\n'.join(problems))
         rows = []
         for item in commands:
             source = ROOT / item['file']
@@ -161,15 +216,14 @@ def main():
                 options = [value.replace(token, path) for value in options]
             if item['file'] == GEOMETRY:
                 options[options.index('--execution') + 1] = str(work / 'inputs/svlbi-execution.json')
-            rows.append({'file': item['file'], 'args': options, 'source_sha256': checksum(source),
+            rows.append({'file': item['file'], 'args': options, **source_record(source),
                          'nominal_only': '--nominal' in options})
         # Geometry consumes a newly generated execution; no old numerical result
         # from an earlier verification run is accepted as this run's input.
         image_row, = [row for row in rows if row['file'] == IMAGE]
         rows.remove(image_row)
         rows.insert(next(index for index, row in enumerate(rows) if row['file'] == GEOMETRY), image_row)
-        actual = {str(path.relative_to(ROOT)) for path in (ROOT / 'tutorials').rglob('*.py')
-                  if path.name != '__init__.py'}
+        actual = {str(path.relative_to(ROOT)) for path in entries(ROOT)}
         assert {row['file'] for row in rows} == actual and len(rows) == len(actual)
         work.mkdir(parents=True, exist_ok=True)
         fixed_inputs = {}
@@ -177,7 +231,7 @@ def main():
         if standard:
             for row in rows:
                 if row['file'] != GEOMETRY:
-                    for name in sorted(input_files(row)):
+                    for name in sorted(input_files(row, work)):
                         if name not in fixed_inputs:
                             fixed_inputs[name] = checksum(Path(name))
             (work / 'out').mkdir(exist_ok=True)
@@ -199,7 +253,7 @@ def main():
     specification = json.loads(plan.read_text())
     if args.mode == 'report':
         rows = specification['tutorials']
-        current = {str(path.relative_to(ROOT)) for path in (ROOT/'tutorials').rglob('*.py') if path.name!='__init__.py'}
+        current = {str(path.relative_to(ROOT)) for path in entries(ROOT)}
         expected = [row['file'] for row in rows]
         missing, failed, nominal, changed = [], [], [], []
         passed = 0
@@ -210,8 +264,7 @@ def main():
                 missing.append(name)
                 continue
             observed = json.loads(path.read_bytes())
-            if (name not in current or checksum(ROOT/name) != row['source_sha256'] or
-                    any(observed.get(key) != row[key] for key in ('file', 'args', 'source_sha256', 'nominal_only'))):
+            if name not in current or not matches_plan(work, row, observed):
                 changed.append(name)
             elif observed['exit_code'] != 0:
                 failed.append(name)
@@ -219,7 +272,7 @@ def main():
                 nominal.append(name)
             else:
                 passed += 1
-        coverage = len(expected)==len(current) and set(expected)==current
+        coverage = len(expected) == len(current) and set(expected) == current and not project_issues(ROOT)
         report = {'total':len(current), 'observed':len(rows)-len(missing), 'passed':passed, 'failed':failed,
                   'missing':missing, 'nominal_only':nominal, 'changed':changed, 'current_source_coverage':coverage,
                   'status':'PASS' if coverage and passed==len(current) else 'INCOMPLETE'}
@@ -238,22 +291,23 @@ def main():
     receipt = work / f'result-{index:03d}.json'
     if receipt.exists():
         raise SystemExit('Refusing to replace an executed tutorial receipt')
-    assert checksum(ROOT / row['file']) == row['source_sha256'], 'Tutorial source changed after planning'
+    if not source_unchanged(row):
+        raise SystemExit('Tutorial source changed after planning')
     environment = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
-    cwd = ROOT
+    cwd = work if 'project_files' in row else ROOT
     if specification.get('private_runtime'):
         cwd = work
         environment['MISSION_PLANNER_DATA'] = str(work / specification.get('runtime_directory', 'runtime-data'))
         environment.setdefault('MISSION_PLANNER_SOAP_ROOT', str(ROOT / 'external/spacecraft/soap_runtime'))
     if not ready(work, rows, row, cwd):
-        raise SystemExit('Для S07 требуется успешный результат S06')
+        raise SystemExit(dependency_error(row))
     python = specification['python']
     location = subprocess.check_output([python, '-I', '-c',
         ('import planner, sys; from pathlib import Path; '
         'assert Path(planner.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()); '
         'print(planner.__file__)')], env=environment, text=True).strip()
     inputs = {}
-    for name in sorted(input_files(row)):
+    for name in sorted(input_files(row, work)):
         path = Path(name)
         inputs[name] = {'sha256': checksum(path), 'size_bytes': path.stat().st_size}
         if name in specification.get('input_hashes', {}) and inputs[name]['sha256'] != specification['input_hashes'][name]:
@@ -264,12 +318,12 @@ def main():
         if inputs[derived['file']]['sha256'] != derived['sha256']:
             raise ValueError('Geometry input differs from the execution published by the imaging tutorial')
     started = time.monotonic()
-    result = subprocess.run([python, '-I', str(ROOT / row['file']), *row['args']], cwd=cwd, env=environment, check=False)
+    result = execute(python, row, work, cwd, environment)
     completed = {**row, 'python': python, 'package': location, 'inputs': inputs,
                  'exit_code': result.returncode, 'seconds': time.monotonic() - started,
                  'scientific_acceptance': False}
     if result.returncode == 0 and row['file'] == IMAGE:
-        output = Path(row['args'][row['args'].index('--output') + 1]).with_suffix('.result.json')
+        output = (cwd / row['args'][row['args'].index('--output') + 1]).with_suffix('.result.json')
         value = json.loads(output.read_text())
         assert value['twin']['success']
         destination = work / 'inputs/svlbi-execution.json'

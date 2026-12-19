@@ -21,6 +21,7 @@ import 'katex/dist/katex.min.css';
 import { ApiError, projectUrl, request } from '../api.ts';
 import type { Catalogue } from '../api.ts';
 import type { ArticleTarget, Branch } from '../api.ts';
+import type { CreatedScenario } from '../projects/scenario-picker.tsx';
 import { ReferenceNavigation, ReferenceReader } from './reference.tsx';
 import type { ReferenceTarget } from './reference.tsx';
 import ArticleHistory from './article-history.tsx';
@@ -49,7 +50,8 @@ const roleGroups: Record<string, string> = { inspection: groups[0], configuratio
 const syncNames: Record<string, string> = { NOT_CONFIGURED: 'Remote не подключён', PENDING: 'Ожидает синхронизации',
   SYNCED: 'Синхронизировано с Git', ERROR: 'Ошибка синхронизации — текст сохранён локально', CONFLICT: 'Внешняя ветвь изменилась' };
 
-export default function Knowledge({ project, branch, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
+export default function Knowledge({ project, branch, onOpenScenario, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
+  onOpenScenario: (project: CreatedScenario) => void;
   project: string; branch: Branch; graph: WorkingGraph; catalogue: Catalogue; user: string; initialSubject?: string; onAdd: (operation: string) => void; onContext: (selection: Record<string, unknown>) => void; target: ArticleTarget | null; onCloseTarget: () => void;
 }) {
   const base = projectUrl(project);
@@ -264,7 +266,7 @@ export default function Knowledge({ project, branch, graph, catalogue, user, ini
           {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
         </> : <p role="status">Чтение сохранённой статьи…</p>}
     </section>}
-    {!target && reference && <ReferenceReader project={project} branch={branch}
+    {!target && reference && <ReferenceReader onOpenScenario={onOpenScenario} project={project} branch={branch}
       graph={branch.project.items?.[graph.definition.name]?.type==='PipelineDefinition' ? graph.definition.name : ''}
       target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
     {!target && contextOpen && !reference && <Suspense fallback={<p>Загрузка контекста проекта…</p>}><ProjectContextView

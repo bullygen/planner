@@ -4,6 +4,7 @@ import FileCode from 'lucide-react/icons/file-code';
 import Files from 'lucide-react/icons/files';
 import Download from 'lucide-react/icons/download';
 import Copy from 'lucide-react/icons/copy';
+import type { CreatedScenario } from '../projects/scenario-picker.tsx';
 import ManualTree from './manual-tree.tsx';
 import { requestId } from '../request-id.ts';
 import { useEffect, useRef, useState } from 'react';
@@ -18,7 +19,7 @@ import { ApiError, projectUrl, request, type Branch } from '../api.ts';
 export type ReferenceTarget = { id: string; fragment?: string };
 type ReferenceEntry = { id: string; title: string; kind: string; book: string; sha256: string; size_bytes: number };
 type ReferenceLink = { kind: 'reference' | 'external' | 'unavailable'; id?: string; fragment?: string; href?: string };
-type ReferenceDocument = ReferenceEntry & { content: string; project_entry_file?: string; description: string; imports: string[];
+type ReferenceDocument = ReferenceEntry & { content: string; project_entry_file?: string; project_root?: string; project_files?: string[]; description: string; imports: string[];
   snapshot: string; source_commit: string | null; planner_version: string; execution_status: string; links: Record<string, ReferenceLink> };
 
 export function ReferenceNavigation({ project, query, current, onSelect }: {
@@ -50,7 +51,8 @@ export function ReferenceNavigation({ project, query, current, onSelect }: {
 function TutorialCopy({project, branch, graph, tutorial}: {
   project:string; branch:Branch; graph:string; tutorial:ReferenceDocument;
 }) {
-  const [path, setPath] = useState(tutorial.project_entry_file ?? tutorial.id);
+  const scenario = tutorial.project_root?.split('/').at(-1);
+  const [path, setPath] = useState(scenario ? graph ? scenario : '' : tutorial.project_entry_file ?? tutorial.id);
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
   async function copy() {
     if (busy) return;
@@ -61,7 +63,11 @@ function TutorialCopy({project, branch, graph, tutorial}: {
         branch_id:branch.branch_id, revision:branch.revision, graph_name:graph,
       });
       const workspace = base+'/'+ws.id;
-      if (Object.hasOwn(ws.files, path) && !(ws.empty_program && path === tutorial.project_entry_file)) {
+      if (scenario) {
+        await request(workspace+'/tutorial', {version:ws.version, directory:path, identifier:tutorial.id,
+          snapshot:tutorial.snapshot}, requestId());
+        setMessage('В IDE сохранён проект '+scenario+(path ? ' в папке '+path : ' в корне рабочей области')+'.');
+      } else if (Object.hasOwn(ws.files, path) && !(ws.empty_program && path === tutorial.project_entry_file)) {
         const saved = await request<{sha256:string}>(workspace+'/file?'+new URLSearchParams({path, revision:ws.head_commit}));
         if (saved.sha256 !== tutorial.sha256) throw Error('В рабочей области уже есть файл с этим именем. Выберите другое имя копии.');
         setMessage('Файл уже сохранён в IDE под именем '+path+'.');
@@ -71,14 +77,17 @@ function TutorialCopy({project, branch, graph, tutorial}: {
         setMessage('В IDE сохранён файл '+path+'.');
       }
     } catch (reason) {
-      setError(reason instanceof ApiError && reason.status===409
+      if (reason instanceof ApiError && reason.body.code === '1655_WORKSPACE_PATH_EXISTS')
+        setError('В этой папке уже есть файлы с другими правками. Выберите другую папку.');
+      else setError(reason instanceof ApiError && reason.status===409
         ? 'Рабочая область изменилась. Повторите копирование.' : String(reason));
     } finally { setBusy(false); }
   }
   return <div className="reference-toolbar">
-    <label>Путь копии в рабочей области<input value={path} disabled={busy}
+    <label>{scenario ? 'Папка проекта в IDE' : 'Путь копии в рабочей области'}<input value={path} disabled={busy}
+      placeholder={scenario ? 'Корень рабочей области' : undefined}
       onChange={e=>{setPath(e.target.value); setMessage(''); setError('');}} /></label>
-    <button disabled={busy || !path.trim()} onClick={()=>void copy()} title="Копировать в IDE"><Copy aria-hidden="true"/>Копировать в IDE</button>
+    <button disabled={busy || (!scenario && !path.trim())} onClick={()=>void copy()} title="Копировать в IDE"><Copy aria-hidden="true"/>Копировать в IDE</button>
     {message && <span role="status">{message}</span>}{error && <span role="alert">{error}</span>}
   </div>;
 }
@@ -90,7 +99,31 @@ function referenceLink(links: ReferenceDocument['links'], href: string) {
   catch { return undefined; }
 }
 
-export function ReferenceReader({ project, branch, graph, target, onSelect, onClose }: {
+function TutorialProject({ tutorial, onSelect, onOpen }: {
+  tutorial: ReferenceDocument; onSelect: (target: ReferenceTarget) => void; onOpen: (project: CreatedScenario) => void;
+}) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function create() {
+    setBusy(true); setError('');
+    try {
+      const scenario = tutorial.project_root?.split('/').at(-1);
+      onOpen(await request<CreatedScenario>('/api/v1/projects', {scenario}));
+    } catch (reason) { setError(String(reason)); }
+    finally { setBusy(false); }
+  }
+  return <div className="reference-toolbar">
+    <label>Файл проекта<select value={tutorial.id.split('/').at(-1)} disabled={busy}
+      onChange={event => onSelect({id:tutorial.project_root+'/'+event.target.value})}>
+      {tutorial.project_files?.map(name => <option key={name}>{name}</option>)}
+    </select></label>
+    <button disabled={busy} onClick={() => void create()} title="Создать личную копию со входными данными">
+      <Files aria-hidden="true"/>Открыть как проект</button>
+    {error && <span role="alert">{error}</span>}
+  </div>;
+}
+
+export function ReferenceReader({ project, branch, graph, target, onSelect, onClose, onOpenScenario }: {
+  onOpenScenario: (project: CreatedScenario) => void;
   project: string; branch:Branch; graph:string; target: ReferenceTarget; onSelect: (target: ReferenceTarget) => void; onClose: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
@@ -112,7 +145,9 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
   const download = projectUrl(project) + '/reference/download?id=' + encodeURIComponent(value.id) + '&snapshot=' + value.snapshot;
   return <section className="knowledge-article reference-reader" ref={root} aria-label="Руководство библиотеки">
     <div className="reference-toolbar"><button onClick={onClose} title="К статьям проекта"><Files aria-hidden="true"/>К статьям проекта</button>
-      <a href={download} title="Скачать исходник"><Download aria-hidden="true"/>Скачать исходник</a></div>
+      <a href={download} title="Скачать исходник"><Download aria-hidden="true"/>Скачать исходник</a>
+      {value.project_root && <a href={download+'&project=true'} title="Скачать проект целиком в ZIP">
+        <Download aria-hidden="true"/>Скачать проект</a>}</div>
     <p className="subtle">{value.id}</p>
     {value.kind === 'markdown' ? <div className="markdown-preview"><Markdown skipHtml
       remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[[rehypeSlug, { prefix: 'reference-' }], [rehypeKatex, { output: 'mathml' }]]}
@@ -126,10 +161,11 @@ export function ReferenceReader({ project, branch, graph, target, onSelect, onCl
         return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
       } }}>{value.content}</Markdown></div> : <>
       <h1>{value.title}</h1>
-      {value.kind === 'tutorial' && <>{branch.access.capabilities.includes('edit') && branch.access.read_paths.includes('') &&
-        <TutorialCopy key={JSON.stringify([project, branch.branch_id, value.id, value.snapshot])} project={project} branch={branch} graph={graph} tutorial={value}/>}
-        <details><summary>Зависимости, указанные в исходнике</summary><p>{value.imports.join(', ')}</p>
-          <p>Наличие пакетов, внешних данных и научная готовность проверяются для выбранного окружения запуска.</p></details></>}
+      {value.project_root && <TutorialProject tutorial={value} onSelect={onSelect} onOpen={onOpenScenario}/>}
+      {(value.kind === 'tutorial' || value.project_root) && <>{branch.access.capabilities.includes('edit') && branch.access.read_paths.includes('') &&
+        <TutorialCopy key={JSON.stringify([project, branch.branch_id, value.project_root ?? value.id, value.snapshot])} project={project} branch={branch} graph={graph} tutorial={value}/>}
+        {value.kind === 'tutorial' && <details><summary>Зависимости, указанные в исходнике</summary><p>{value.imports.join(', ')}</p>
+          <p>Наличие пакетов, внешних данных и научная готовность проверяются для выбранного окружения запуска.</p></details>}</>}
       <pre className="reference-code" data-testid="reference-code"><code>{value.content}</code></pre>
     </>}
 

@@ -1,12 +1,11 @@
 """Refresh the nine distributable input snapshots using the canonical tutorial preparation functions.
 
 Run in the scientific environment with a completed S06 tutorial at --data-root.
-S07 uses only the training trajectories and held-out cases prepared by tutorial 19.
+S07 uses only the training trajectories and held-out cases prepared for S07.
 No mission, solver or training is submitted by this script.
 """
 import argparse
 import gzip
-import hashlib
 import runpy
 import sys
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.checks.build import app_source
+from scripts.app.build_reference import project_digest, project_paths
 from planner.domain.jobs import artifact_references
 from planner.storage.local_project_store import ProjectStore, json_bytes
 
@@ -49,7 +49,8 @@ def main():
         selected = {name: ref for name, ref in refs.items() if ref['sha256'] in required}
         if required != {ref['sha256'] for ref in selected.values()}:
             raise ValueError(f'{key}: вход ссылается на объект вне поставки')
-        bundle = {'project': data, 'source_sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'files': selected}
+        sources = {item.name: item.read_bytes() for item in project_paths(path.parent)}
+        bundle = {'project': data, 'source_sha256': project_digest(sources), 'files': selected}
         for variant, (_, parameters) in VARIANTS.items():
             if variant.partition('-')[0] != key:
                 continue

@@ -224,6 +224,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     from aps_app.projects.http import install_routes
     install_routes(app, project_service, authorize, json_body,
                    partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
+    from aps_app.adapters.reference.http import install_routes as install_reference_routes
+    install_reference_routes(app, project_service, authorize)
     from aps_app.workspaces.http import install_routes as install_workspace_routes
     install_workspace_routes(app, project_service, authorize, json_body,
         partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
@@ -231,8 +233,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     install_document_routes(app, project_service, authorize, json_body)
     from aps_app.projects.catalogue.http import install_routes as install_catalogue_routes
     install_catalogue_routes(app, project_service, authorize, json_body)
-    from aps_app.adapters.reference.http import install_routes as install_reference_routes
-    install_reference_routes(app, project_service, authorize)
     from aps_app.projects.results.context import install_routes as install_context_routes
     install_context_routes(app, project_service, authorize)
     from aps_app.adapters.mcp.server import install as install_mcp

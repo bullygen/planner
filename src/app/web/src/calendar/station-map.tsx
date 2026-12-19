@@ -3,10 +3,44 @@ import {useEffect,useRef,useState} from 'react';
 import {Map as GeoMap,Marker,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import landUrl from 'world-atlas/land-110m.json?url';
+import landUrl from 'world-atlas/land-50m.json?url';
 import {feature} from 'topojson-client';
 import type {Topology,GeometryCollection} from 'topojson-specification';
-import type {FeatureCollection,MultiPolygon,Polygon} from 'geojson';
+import type {FeatureCollection,MultiPolygon,Polygon,Position} from 'geojson';
+
+// The atlas joins the two map edges into a single coastline on a sphere.
+// MapLibre projects flat GeoJSON. Split at the atlas's exact ±180° vertices.
+function landPolygons([outer,...holes]:Position[][]):Position[][][]{
+  const seam=outer.flatMap(([lon],i)=>Math.abs(lon)===180 && i<outer.length-1 ? [i] : []);
+  if(!seam.length)return [[outer,...holes]];
+  const pieces:Position[][][]=[];
+  for(const [index,start] of seam.entries()){
+    const end=seam[(index+1)%seam.length];
+    const arc=start<end ? outer.slice(start+1,end) : [...outer.slice(start+1,-1),...outer.slice(0,end)];
+    if(!arc.length)continue;
+    const west=180*Math.sign(arc[0][0]),east=180*Math.sign(arc[arc.length-1][0]);
+    const first=[west,outer[start][1]];
+    const ring=[first,...arc,[east,outer[end][1]]];
+    // Antarctica encloses a pole. Close along the bottom of Web Mercator.
+    if(west!==east)ring.push([east,-85.051129],[0,-85.051129],[west,-85.051129]);
+    ring.push(first);
+    pieces.push([ring]);
+  }
+  for(const hole of holes){
+    // Retain inland water on the same side as its containing coastline.
+    const [lon,lat]=hole[0];
+    const part=pieces.find(([ring])=>{
+      let inside=false;
+      for(let i=1;i<ring.length;i++){
+        const [x,y]=ring[i-1],[u,v]=ring[i];
+        if((y>lat)!==(v>lat) && lon<x+(u-x)*(lat-y)/(v-y))inside=!inside;
+      }
+      return inside;
+    });
+    part?.push(hole);
+  }
+  return pieces;
+}
 
 export type Station={id:string;name:string;lat_deg:number;lon_deg:number;height_m:number;active:string[];active_count:number};
 export type Geography={stations:Station[];zones:FeatureCollection<Polygon|MultiPolygon>;time_s:number;epoch_utc:string;
@@ -26,16 +60,18 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
       const resp=await fetch(landUrl,{signal:abort.signal});if(!resp.ok)throw Error('Не удалось прочитать контуры суши');
       const atlas=await resp.json() as Topology<{land:GeometryCollection}>;
       if(!alive)return;
+      const land=feature(atlas,atlas.objects.land) as FeatureCollection<MultiPolygon>;
+      for(const row of land.features)row.geometry.coordinates=row.geometry.coordinates.flatMap(landPolygons);
       const geo=latest.current.data;
       const style:StyleSpecification={version:8,sources:{
-        land:{type:'geojson',data:feature(atlas,atlas.objects.land)},
+        land:{type:'geojson',data:land},
         zones:{type:'geojson',data:geo.zones}},
-        layers:[{id:'water',type:'background',paint:{'background-color':'#d7ebf2'}},
-          {id:'continents',type:'fill',source:'land',paint:{'fill-color':'#edf0df'}},
+        layers:[{id:'water',type:'background',paint:{'background-color':'#387498'}},
+          {id:'continents',type:'fill',source:'land',paint:{'fill-color':'#e2dfb6','fill-outline-color':'#38645d'}},
           {id:'zones',type:'fill',source:'zones',paint:{'fill-color':'#d7a450','fill-opacity':.38}},
           {id:'borders',type:'line',source:'zones',paint:{'line-color':'#8e6327','line-width':1.5}}]};
       const map=new GeoMap({container:host.current!,style,center:[0,20],zoom:0.6,attributionControl:false,
-        renderWorldCopies:false,canvasContextAttributes:{antialias:false}});
+        renderWorldCopies:false,canvasContextAttributes:{antialias:true}});
       engine.current=map;
       map.on('error',e=>{if(alive)setError(e.error.message);});
       map.once('load',()=>{if(alive)setReady(true);});

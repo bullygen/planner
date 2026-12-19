@@ -267,9 +267,15 @@ def build_server(app, *, check_paths, access):
     @tool(write=True)
     async def copy_tutorial(ctx: Context, workspace_id: str, version: int, identifier: str,
                             snapshot: str, request_key: str, path: str | None = None) -> dict[str, Any]:
-        """Copy the exact public tutorial into a private editable file. Do not execute it."""
+        """Copy a tutorial without execution. For a project, path denotes a destination directory."""
         who = await principal(ctx, 'edit')
         document = await run_in_threadpool(book.read, identifier, snapshot=snapshot)
+        if document.get('project_root'):
+            result = await run_in_threadpool(app.state.workspaces.copy_tutorial,
+                who['project_id'], who['user_id'], workspace_id, version=version, book=book,
+                identifier=identifier, snapshot=snapshot, directory=path or '', request_key=request_key)
+            return result | {'origin': {'id':identifier, 'snapshot':snapshot, 'sha256':document['project_digest']},
+                             'execution_status':'NOT_EXECUTED'}
         if document['kind'] != 'tutorial':
             raise PlannerError('INPUT_INVALID', 'Выберите открытый Python-туториал')
         if path is None:

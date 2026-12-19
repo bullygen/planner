@@ -56,14 +56,16 @@ def choices(project, publications, result, operation):
             continue
         _, value = recorded_output(project, publications, result, operation=operation, step=step)
         title = label(step, f'Шаг {i}') if step else _TITLES.get(operation, 'Результат')
-        yield dict(step=step, variant=None, title=title, description=_description(value))
+        kind = value.get('type') if isinstance(value, dict) else type(value).__name__
+        yield dict(step=step, variant=None, title=title, description=_description(value),
+                   has_catalogue=kind in ('ScheduleCandidate','PlanEvaluation'))
         for n, (key, point) in enumerate(optimization_plans(value), 1):
             if point['schedule'] not in publications:
                 continue
             units = point.get('objective_units', {})
             metrics = ', '.join(f"{label(k, 'Критерий')} {v} {label(units.get(k), '')}".strip()
                                 for k, v in point.get('objectives', {}).items() if type(v) in (float, int))
-            yield dict(step=step, variant=key, title=f'{title}, вариант {n}', description=metrics)
+            yield dict(step=step, variant=key, has_catalogue=True, title=f'{title}, вариант {n}', description=metrics)
 
 
 def _payloads(value):
@@ -197,12 +199,26 @@ def resolve(projects, project, selected, inputs, base_revision, *, inline=False)
                     raise PlannerError('SCRIPT_INPUT_FORBIDDEN', 'Заново выберите правку расписания из текущей ветви')
                 refs[name], origins[name] = _freeze(projects.store, project, {'manual_schedule': manual[key].to_dict()}, spec.copy(), inline)
                 continue
-            if (set(spec) - {'job_id', 'revision', 'step', 'variant'}
+            if (set(spec) - {'job_id', 'revision', 'step', 'variant', 'catalogue'}
+                    or type(spec.get('catalogue', False)) is not bool
                     or any(not isinstance(spec.get(key), str) or not spec[key] for key in ('job_id', 'revision'))
                     or any(spec.get(key) is not None and not isinstance(spec[key], str) for key in ('step', 'variant'))):
                 raise PlannerError('SCRIPT_INPUT_INVALID', 'Укажите имя входа и выберите сохранённый результат')
             args = _output(projects, project, connection, spec['job_id'], spec['revision'])
-            refs[name], origin = freeze_result(projects.store, *args, step=spec.get('step'), variant=spec.get('variant'), inline=inline)
+            if spec.get('catalogue'):
+                from aps_app.projects.calendar.series import channels
+                from aps_app.projects.results.observations import pinned_world, report
+                from planner.domain.jobs.run_outputs import recorded_output, resolve_plan
+                snapshot, index, result, operation = args
+                owner, value = recorded_output(snapshot, index, result, operation=operation, step=spec.get('step'))
+                plan, source, _ = resolve_plan(snapshot, index, owner, value, spec.get('variant'))
+                source.update(job=spec['job_id'], step=spec.get('step'), revision=spec['revision'])
+                world = pinned_world(projects, connection, project, spec['revision'], plan)
+                streams = channels(snapshot, index, spec['job_id'], value, plan)
+                data = report(projects.store, project, plan, source, world, streams)
+                refs[name], origin = _freeze(projects.store, project, data, source.copy(), inline)
+            else:
+                refs[name], origin = freeze_result(projects.store, *args, step=spec.get('step'), variant=spec.get('variant'), inline=inline)
             origins[name] = {**spec, **origin}
     return {**inputs, **refs}, origins
 

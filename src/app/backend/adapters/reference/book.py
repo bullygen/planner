@@ -75,16 +75,34 @@ class ReferenceBook:
             raise PlannerError('REFERENCE_NOT_FOUND', 'Страница не входит в поставку')
         content = self.content(identifier)
         entry_file = None
-        if row['kind'] == 'tutorial':
+        folder = identifier.rpartition('/')[0]
+        group = self.manifest.get('projects', {}).get(folder)
+        project = {}
+        if group:
+            entry_file = 'main.py'
+            project = {'project_root': folder, 'project_files': group['files'], 'project_digest': group['digest']}
+        elif row['kind'] == 'tutorial':
             from aps_app.projects.code.embedded import declaration
             from aps_app.projects.code.project_source import symbol
             found = declaration(content)
             if found:
                 entry_file = symbol(found[3]['entrypoint'])[0]
-        return self._public(row) | {'content': content, 'project_entry_file': entry_file, 'description': row['description'],
+        return self._public(row) | project | {'content': content, 'project_entry_file': entry_file, 'description': row['description'],
             'imports': row['imports'], 'links': row['links'], 'snapshot': self.manifest['digest'],
             'source_commit': self.manifest['source_commit'], 'execution_status': 'NOT_EXECUTED',
             'planner_version': metadata.version('asc-mission-planner')}
+
+    def project_files(self, record):
+        """Read a complete tutorial from the same verified book as the selected page."""
+        root = record.get('project_root')
+        if not root:
+            raise PlannerError('INPUT_INVALID', 'Выберите файл проекта сценария')
+        sources = {}
+        for name in record['project_files']:
+            if not name or PurePosixPath(name).name != name or name in ('.', '..') or '\\' in name:
+                raise PlannerError('REFERENCE_INTEGRITY', 'Некорректное имя файла проекта')
+            sources[name] = self.content(root + '/' + name)
+        return sources
 
     def installed_source(self, identifier):
         parts = PurePosixPath(identifier).parts

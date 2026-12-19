@@ -1,3 +1,4 @@
+import {PublicationAccess} from './project-history.tsx';
 import {MenuButton} from '../menu-button.tsx';
 import Folders from 'lucide-react/icons/folders';
 import RefreshCw from 'lucide-react/icons/refresh-cw';
@@ -87,6 +88,7 @@ export default function ProjectMembers({ project, title, onBack }: { project: st
     void queries.invalidateQueries({ queryKey: ['member-candidates', project] });
   }
   return <main className="projects project-members"><header><h1>{title}, Доступ</h1><MenuButton icon={Folders} label="К проектам" onClick={onBack}/></header>
+    <PublicationAccess project={project}/>
     {roster.error || candidates.error ? <p role="alert">{String(roster.error ?? candidates.error)}</p> : <>
       <h2>Участники проекта</h2>
       <ul>{roster.data?.pages.flatMap(p => p.users).map(row => <li key={row.id}>{accountName(row)}, {roleNames[row.policy.role]}

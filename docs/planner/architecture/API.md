@@ -44,7 +44,7 @@ world.observe(target, with_instrument=receiver, exposure=4 * u.s, name="exposure
 program = world.build()
 ```
 
-Передайте результат `planner.prepare(program)` в `schedule`. Подготовка связывает мир с моделями. По исполнению `synthesize` строит измерения, а `infer` оценивает параметры. [Программа радиометра](../../../tutorials/scenarios/13_single_dish_program.py)
+Передайте результат `planner.prepare(program)` в `schedule`. Подготовка связывает мир с моделями. По исполнению `synthesize` строит измерения, а `infer` оценивает параметры. [Программа радиометра](../../../tutorials/scenarios/S02/main.py)
 
 ## Изменить мир из конструктора в Python
 
@@ -72,7 +72,7 @@ world.component(
 
 В S08 `world.use` подключает общий файл `telescope.py`. Каждый мир передаёт координаты, нормаль секции и экспозицию.
 
-В [уроке S08](../../../tutorials/scenarios/17_sunshade_geometry.py) аргумент `analysis='compare'` в `project_program` указывает функцию анализа. Поместите импорты внутрь функции. Каждый именованный параметр принимает один результат в виде словаря. Верните отчёт в формате JSON. При создании проекта из урока APS переносит функцию в `compare.py` и добавляет чтение результатов и запись отчёта. [Запуск из приложения](../../app/guide/code.md#где-изменить-физику-опыта)
+В [проекте S08](../../../tutorials/scenarios/S08/main.py) раздел `sections.analysis` файла `aps-project.json` указывает на функцию [compare.py:compare](../../../tutorials/scenarios/S08/compare.py). Каждый именованный параметр принимает один результат в виде словаря. Функция сверяет два исполнения с их планами и возвращает отчёт. При запуске анализа в APS этот же файл читает результаты через `read_result` и записывает отчёт в формате JSON. [Запуск из приложения](../../app/guide/code.md#где-изменить-физику-опыта)
 
 Если несколько компонентов используют одну модель, задайте её имя один раз в `world.bind`. Слева укажите компонент на доске, справа — объект модели.
 
@@ -126,7 +126,7 @@ updated = remote.upload_file("second.vtk", filename=name, replace=original)
 
 ## Связать операции и подключить другую модель
 
-В `planner.pipeline` MSB передаёт результат шага следующему шагу. Задайте операции, зависимости, входы и бюджет. Для сохранения и очереди используйте `PipelineDefinition` и `run_pipeline`. [Повторные научные расчёты](../../../tutorials/scenarios/12_science_workflow.py)
+В `planner.pipeline` MSB передаёт результат шага следующему шагу. Задайте операции, зависимости, входы и бюджет. Для сохранения и очереди используйте `PipelineDefinition` и `run_pipeline`. [Повторные научные расчёты](../../../tutorials/workflows/10_science_workflow.py)
 
 В `planner.workflow` функция `validate_pipeline(planner, definition, bindings=inputs)` проверяет схему. Функция `pipeline_operation(planner.operation_catalogue, definition.steps)` выбирает очередь по операциям. Для проверки прав получите контракт заявки и шагов через `request_operations`.
 

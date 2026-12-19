@@ -100,9 +100,36 @@ def _loads_worlds(functions, paths, versions):
     if len(decorators) == 1 and matches(decorators[0]):
         return True
     match functions:
-        case [ast.FunctionDef(body=[ast.Return(value=ast.Call() as call)])]:
+        case [ast.FunctionDef(body=[*prefix, ast.Return(value=ast.Call() as call)]) as fn]:
+            if prefix:
+                match prefix:
+                    case [ast.If(test=test, body=[ast.Return()], orelse=[])] if not fn.decorator_list:
+                        if not _explicit_options(test, fn.args):
+                            return False
+                    case _:
+                        return False
             return isinstance(call.func, ast.Name) and call.func.id == "load_world_project" and matches(call, versions)
     return False
+
+
+def _explicit_options(test, args):
+    """Prove that make_project() skips the optional CLI variant, without running Python."""
+    positional = [*args.posonlyargs, *args.args]
+    if len(positional) != len(args.defaults):
+        return False
+    empty = {arg.arg for arg in (args.vararg, args.kwarg) if arg}
+    none = {arg.arg for arg, default in zip(positional + args.kwonlyargs, args.defaults + args.kw_defaults)
+            if isinstance(default, ast.Constant) and default.value is None}
+    conditions = test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) else [test]
+    for node in conditions:
+        match node:
+            case ast.Name(id=name) if name in empty:
+                continue
+            case ast.Compare(left=ast.Name(id=name), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]) if name in none:
+                continue
+            case _:
+                return False
+    return True
 
 
 def draft_inputs(snapshot):
@@ -601,7 +628,9 @@ def board_program(entity, bindings, *, read_input=None, input_files=None, partia
 
 
 def canonical_program(source, get):
-    """Expand a packaged tutorial into editable project files."""
+    """Preserve ready-to-run folders and expand legacy single-file programs."""
+    if source["manifest"].get("physical_worlds"):
+        return source
     parsed = parse(source["manifest"], source["files"])
     desc, files = parsed.manifest, dict(parsed.files)
     if not _add_worlds(desc, files, parsed.bindings, cache(get)):
@@ -609,7 +638,8 @@ def canonical_program(source, get):
     program = desc["sections"]["program"]
     path, function = symbol(program["symbol"])
     # The program itself, including comments and free analysis inside it, remains verbatim.
-    body = parsed.modules[path].code_for_node(parsed.function).strip("\n")
+    from aps_app.projects.code.population import emit
+    body = parsed.modules[path].code_for_node(parsed.function).strip("\n") + emit(parsed.entity)
     desc["sections"] = {k: v for k, v in desc["sections"].items() if k in ("project", "program", "analysis")}
     analysis = desc["sections"].get("analysis")
     if analysis:

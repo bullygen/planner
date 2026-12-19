@@ -59,7 +59,7 @@ function wrapText(text:string, width:number, context:CanvasRenderingContext2D) {
   return lines;
 }
 
-function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number, hidden:Set<string>) {
+function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:number, hidden:Set<string>, muted:Set<string>) {
   const traceResources=new Map<number,string>();
   const {rows,bars,resourceRows,choices}=calendarLanes(p.actions,p.edits,!!p.density.length,hidden,p.resourceLabels,p.driveIntervals);
   const resourceLabel=(id:string)=>readableName(p.resourceLabels[id] ?? id,'Ресурс');
@@ -71,9 +71,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const clockLabels=p.clockUtc.map(timeLabel);
   const hasClock=clockLabels.length>1 && new Set(clockLabels).size===clockLabels.length;
   const laneHeight = Math.max(86,32*resourceRows,Math.min(460,resourceRows*46)) + (rows.length-resourceRows)*32;
-  const legend = curves.some(curve=>curve.groups.length>1);
-  const legendBeside = legend && figureWidth >= 700;
-  const leftMargin=figureWidth<550 ? 72 : 160, rightMargin=legendBeside ? 170 : 24;
+  const leftMargin=figureWidth<550 ? 72 : 160;
+  const rightMargin=Math.max(108,Math.min(230,Math.round(figureWidth*.21)));
   const ctx=document.createElement('canvas').getContext('2d')!;
   const family=getComputedStyle(document.documentElement).fontFamily;
   ctx.font='13px '+family;
@@ -84,14 +83,12 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
   const heights=[laneHeight,...curves.map(()=>121)];
   const gaps=headings.map((lines,i)=>42+Math.max(0,lines.length-1)*18+(i===0?toolbarHeight:0));
   const innerHeight=heights.reduce((sum,n)=>sum+n,0)+gaps.reduce((sum,n)=>sum+n,0);
-  const bottomMargin=legend && !legendBeside ? 152 : 36;
-  const channelLegend={orientation:'v',x:legendBeside?1.02:0,y:legendBeside?1:0,xanchor:'left',
-    yanchor:legendBeside?'top':'bottom',yref:legendBeside?'paper':'container',maxheight:legendBeside?1:110,font:{size:11}} as const;
+  const bottomMargin=36;
   const layout:Partial<Layout> = {
     width:figureWidth, height:innerHeight+bottomMargin+40, margin:{l:leftMargin,r:rightMargin,b:bottomMargin,t:40,pad:0},
     barmode:'overlay', bargap:.18, dragmode:'pan', hovermode:'closest', hoverdistance:14,
     font:{family,size:12,color:'#202427'}, paper_bgcolor:'#fff', plot_bgcolor:'#fcfcfc',
-    showlegend:legend, legend:channelLegend,
+    showlegend:false,
     shapes, annotations, uirevision:p.address+':'+p.step+':'+p.variant,
   };
   const axes=layout as Partial<Layout> & Record<string,unknown>;
@@ -201,16 +198,18 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
       hovertemplate:'Действий в интервале: %{text}<extra></extra>'});
   }
   const colors=new Map<string,string>();
-  const seen=new Set<string>();
+  const channels=curves.map(({field})=>({field,items:[] as {key:string;label:string;color:string}[]}));
   curves.forEach((curve,i)=>{
     const suffix=String(i+2);
     // Retain the subplot even when a recorded interval contains no samples.
     const groups=curve.groups.length ? curve.groups : [{label:'Нет отсчётов',points:[]}];
-    for(const group of groups){
+    for(const [index,group] of groups.entries()){
       const color=colors.get(group.label) ?? palette[colors.size%palette.length];colors.set(group.label,color);
-      const name=escape(cleanField(group.label));
+      const label=cleanField(group.label),name=escape(label);
+      const key=JSON.stringify([curve.field.id,group.resource_id,group.label,index]);
+      if(curve.groups.length)channels[i].items.push({key,label,color});
       if(group.resource_id)traceResources.set(data.length,group.resource_id);
-      data.push({type:'scatter',mode:'lines+markers',name,legendgroup:name,showlegend:legend && !seen.has(name),
+      data.push({type:'scatter',mode:'lines+markers',name,visible:!muted.has(key),showlegend:false,
         xaxis:('x'+suffix) as 'x',yaxis:('y'+suffix) as 'y',
         x:group.points.map(point=>point[0]),y:group.points.map(point=>point[1]),
         line:{color,width:p.station && p.station===group.resource_id?4:2.5,shape:curve.field.line_shape ?? 'linear',simplify:false},marker:{color,size:5},connectgaps:false,
@@ -221,7 +220,6 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
           return name+'<br>'+String(t).replace('.',',')+' с, '+escape(value ?? String(v))+' '+escape(curve.field.unit ?? '');
         }),
         hovertemplate:'%{text}<extra></extra>'});
-      seen.add(name);
     }
   });
   if(p.cursor!==null){
@@ -234,7 +232,8 @@ function makeFigure(p:Props, curves:Curve[], figureWidth:number, toolbarHeight:n
         line:{width:1,color:'#ab641b',dash:'dot'}});
     }
   }
-  return {data,layout,editable,traceResources,bars,choices};
+  const modes=[...new Set(bars.map(r=>r.activity.mode))];
+  return {data,layout,editable,traceResources,bars,choices,modes,channels,rightMargin};
 }
 
 type Engine = Awaited<ReturnType<typeof plotEngine>>;
@@ -253,7 +252,9 @@ function Figure({props,curves,toolbar,children}:{props:Props;curves:Curve[];tool
     try { return new Set(JSON.parse(sessionStorage.getItem(storage) ?? '[]')); }
     catch { return new Set(); }
   });
-  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight,hidden),[width,toolsHeight,hidden,props.address,props.step,props.variant,props.actions,props.driveIntervals,props.resourceLabels,props.edits,props.density,props.selected,props.editable,
+  const [muted,setMuted]=useState<Set<string>>(new Set());
+  const legends=useRef<HTMLDivElement>(null);
+  const scene=useMemo(()=>makeFigure(props,curves,width,toolsHeight,hidden,muted),[width,toolsHeight,hidden,muted,props.address,props.step,props.variant,props.actions,props.driveIntervals,props.resourceLabels,props.edits,props.density,props.selected,props.editable,
     props.range[0],props.range[1],props.ticks,props.clockTicks,props.clockUtc,props.station,props.zone,props.cursor,props.horizon,curves]);
   const latest=useRef({props,scene});latest.current={props,scene};
   const applied=useRef<typeof scene|null>(null), rendering=useRef(false);
@@ -302,6 +303,13 @@ function Figure({props,curves,toolbar,children}:{props:Props;curves:Curve[];tool
       const yAxis=el._fullLayout.yaxis;
       if(toolsRef.current && typeof yAxis?._offset==='number' && typeof yAxis._length==='number')
         toolsRef.current.style.setProperty('--after-schedule',(yAxis._offset+yAxis._length+6)+'px');
+      // Plotly can change the margins to accommodate long tick labels.
+      // Anchor every key to the final axis after drawing and zooming.
+      Array.from(legends.current?.children ?? []).forEach((node,i)=>{
+        const axis=el._fullLayout?.['yaxis'+(i ? i+1 : '')];
+        if(typeof axis?._offset==='number' && typeof axis._length==='number')
+          Object.assign((node as HTMLElement).style,{top:axis._offset+'px',height:axis._length+'px'});
+      });
       const axes=Object.entries(el._fullLayout).filter(([key,a])=>/^xaxis\d*$/.test(key)&&a.range);
       el.dataset.timeRanges=JSON.stringify(axes.map(([,a])=>a.range));
         for(const path of el.querySelectorAll<SVGElement>('.shapelayer path[data-index]')){
@@ -407,7 +415,23 @@ function Figure({props,curves,toolbar,children}:{props:Props;curves:Curve[];tool
       else if(event.key==='ArrowLeft')props.onWindow([a-w/4,b-w/4]);
       else return;
       event.preventDefault();
-    }}/><div ref={toolsRef} className={'below-schedule'+(curves.length?' between-tracks':'')}>
+    }}/>
+    <div ref={legends} className="calendar-legends" style={{width:scene.rightMargin-9}}>
+      <div className="calendar-key" role="group" aria-label="Обозначения действий">
+        {scene.modes.map(mode=><span className="action-kind" key={mode}
+          style={{'--action-color':activityStyle(mode).color} as import('react').CSSProperties}>{activityStyle(mode).label}</span>)}
+        {!!Object.keys(props.edits).length && <span className="draft">Черновик</span>}
+      </div>
+      {scene.channels.map(({field,items})=><div className="calendar-key" key={field.id} role="group"
+        aria-label={'Каналы графика «'+cleanField(field.label)+'»'}>
+        {items.map(({key,label,color})=><button key={key} aria-pressed={!muted.has(key)} onClick={()=>setMuted(previous=>{
+          const next=new Set(previous);
+          if(next.has(key))next.delete(key);else next.add(key);
+          return next;
+        })}><i style={{background:color}}/>{label}</button>)}
+      </div>)}
+    </div>
+    <div ref={toolsRef} className={'below-schedule'+(curves.length?' between-tracks':'')}>
       <div className="calendar-data-controls">
         <MenuButton icon={Rows3} label="Дорожки" aria-expanded={pickingLanes} onClick={()=>setPickingLanes(!pickingLanes)}/>
         {toolbar}

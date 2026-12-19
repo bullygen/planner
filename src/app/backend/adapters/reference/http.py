@@ -1,5 +1,8 @@
 """Reference data stays outside public static assets and requires project access."""
 
+import hashlib
+import io
+import zipfile
 from pathlib import PurePosixPath
 from urllib.parse import quote
 
@@ -31,9 +34,20 @@ def install_routes(app, projects, authorize):
         return book.read(id, snapshot=snapshot)
 
     @app.get('/api/v1/projects/{project_id}/reference/download')
-    def download(project_id: str, request: Request, id: str, snapshot: str | None = None):
+    def download(project_id: str, request: Request, id: str, snapshot: str | None = None, project: bool = False):
         access(project_id, request)
         row = book.read(id, snapshot=snapshot)
+        if project:
+            sources = book.project_files(row)
+            name = PurePosixPath(row['project_root']).name
+            output = io.BytesIO()
+            with zipfile.ZipFile(output, 'w') as archive:
+                for path, text in sources.items():
+                    archive.writestr(zipfile.ZipInfo(name + '/' + path), text.encode('utf-8'), zipfile.ZIP_DEFLATED)
+            data = output.getvalue()
+            return Response(data, media_type='application/zip', headers={
+                'Content-Disposition': "attachment; filename*=UTF-8''" + quote(name + '.zip'),
+                'X-Content-SHA256': hashlib.sha256(data).hexdigest()})
         return Response(row['content'].encode('utf-8'), media_type='text/plain; charset=utf-8', headers={
             'Content-Disposition': "attachment; filename*=UTF-8''" + quote(PurePosixPath(id).name),
             'X-Content-SHA256': row['sha256']})

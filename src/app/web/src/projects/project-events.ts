@@ -29,7 +29,9 @@ export function useProjectEvents(project: string) {
     const source = new EventSource(projectUrl(project) + '/events/stream');
     let timer: ReturnType<typeof setTimeout> | undefined;
     let accessChanged = false;
-    const refresh = (checkAccess = false) => {
+    let refreshHistory = false;
+    const refresh = (checkAccess = false, history = true) => {
+      refreshHistory ||= history;
       accessChanged ||= checkAccess;
       if (timer !== undefined) return;
       timer = setTimeout(() => {
@@ -40,9 +42,11 @@ export function useProjectEvents(project: string) {
           void queries.invalidateQueries({ queryKey: ['project-inputs', project] });
         }
         for (const key of ['branch', 'docs', 'job', 'result', 'reference-search', 'reference-document', 'project-runs', 'project-run-context', 'workflow-source',
-          'history-branches', 'project-history', 'history-snapshot', 'history-diff', 'history-runs', 'history-job', 'reviews', 'review', 'visibility']) {
+          'history-runs', 'history-job',
+          ...(refreshHistory ? ['history-branches', 'project-history', 'history-snapshot', 'history-diff', 'reviews', 'review', 'visibility'] : [])]) {
           void queries.invalidateQueries({ queryKey: [key, project] });
         }
+        refreshHistory = false;
       }, 80);
     };
     source.onopen = () => { setConnected(true); refresh(true); };
@@ -52,10 +56,12 @@ export function useProjectEvents(project: string) {
     const refreshData = () => refresh();
     source.onmessage = refreshData;
     source.addEventListener('job.changed', event => {
+      // Progress changes the run, not the revision or its immutable diff.
+      refresh(false, false);
       const row = JSON.parse(event.data);
       if (row.payload?.status === 'DELETED') refreshRemoved(queries,project,row.run_id);
     });
-    for (const name of ['project.created', 'branch.created', 'revision.changed', 'graph.changed', 'job.changed', 'docs.saved', 'docs.sync', 'review.changed', 'visibility.changed']) {
+    for (const name of ['project.created', 'branch.created', 'revision.changed', 'graph.changed', 'docs.saved', 'docs.sync', 'review.changed', 'visibility.changed']) {
       source.addEventListener(name, refreshData);
     }
     return () => { source.close(); if (timer !== undefined) clearTimeout(timer); };

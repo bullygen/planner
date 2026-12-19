@@ -108,7 +108,7 @@ def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_bas
     from aps_app.projects.code.embedded import declaration
     from planner.client.project_inputs import write_prepared_inputs
 
-    tutorial = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/13_single_dish_program.py'
+    tutorial = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/legacy/S02.py'
     source_text = tutorial.read_text()
     description = declaration(source_text)[3]
     original = runpy.run_path(str(tutorial))['make_project']()

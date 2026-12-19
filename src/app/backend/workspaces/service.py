@@ -164,7 +164,10 @@ class Workspaces(SourceMerges, PreparedInputs):
             elif source.get('format_id') == 'aps-project-source-2.0':
                 source = physical_sources.attach(source, lambda name: snapshot.get_item(name).to_dict(),
                                 prepared=json.loads(original['prepared_refs']))
-                files = {**source['files'], 'aps-project.json': wire(source['manifest'])}
+                declaration = source.get('manifest_text')
+                if declaration is None or json.loads(declaration) != source['manifest']:
+                    declaration = wire(source['manifest'])
+                files = {**source['files'], 'aps-project.json': declaration}
                 from aps_app.projects.code.embedded import replace
                 from aps_app.projects.code.project_source import symbol
                 entry = symbol(source['manifest']['entrypoint'])[0]
@@ -398,6 +401,29 @@ class Workspaces(SourceMerges, PreparedInputs):
         payload = {'kind':'save','version':version,'changes':changes, **({'message':message} if message is not None else {})}
         return self._save_files(project,actor,workspace,version,request_key,payload,lambda *_:changes,message)
 
+    def copy_tutorial(self, project, actor, workspace, *, book, identifier, snapshot, directory, version, request_key):
+        """Install the verified project as one versioned edit, without replacing personal changes."""
+        if not isinstance(identifier, str) or not isinstance(snapshot, str) or not isinstance(directory, str):
+            raise PlannerError('INPUT_INVALID', 'Укажите проект из справки, снимок и каталог назначения')
+        prefix = file_path(directory) + '/' if directory else ''
+        payload = {'kind':'copy_tutorial', 'version':version, 'identifier':identifier,
+                   'snapshot':snapshot, 'directory':directory}
+
+        def prepare(connection, row, repository):
+            document = book.read(identifier, snapshot=snapshot)
+            sources = book.project_files(document)
+            changes = {file_path(prefix + path): text for path, text in sources.items()}
+            head = row['head_commit']
+            previous = repository.files(head)
+            for path in previous.keys() & changes.keys():
+                text = repository.content(head, path)
+                if text == changes[path] or (path == 'main.py' and text == EMPTY_PROGRAM and not row['graph_name']):
+                    continue
+                raise PlannerError('WORKSPACE_PATH_EXISTS', 'Сохраните проект в другой папке', path=path)
+            return changes
+
+        return self._save_files(project, actor, workspace, version, request_key, payload, prepare, 'Проект из документации')
+
     def _save_files(self, project, actor, workspace, version, request_key, payload, prepare, message):
 
         def save_files(connection, row, record):
@@ -463,6 +489,20 @@ class Workspaces(SourceMerges, PreparedInputs):
         reference = self.projects.store.put_artifact(project, text.encode(), role='workspace-source', media_type='text/x-python')
         return {**context, 'path': 'workflow.py', 'source_hash': source_hash(text), 'source_ref': reference.to_dict()}
 
+    @staticmethod
+    def _physical_updates(parsed, snapshot, description):
+        # Only a blank branch can inherit the installed inputs. Never replace a user's model.
+        if all(item.name == 'metadata' for item in snapshot.get_items()):
+            from aps_app.projects.inputs.scenarios import initial_inputs
+            seed = initial_inputs(description)
+            if seed is not None:
+                project, files = seed
+                parsed, changes = physical_sources.updates(parsed, project)
+                originals = {item.name: item.to_dict() for item in project.get_items() if item.name != 'metadata'}
+                return parsed, originals | changes, files
+        parsed, changes = physical_sources.updates(parsed, snapshot)
+        return parsed, changes, {}
+
     def validate(self, project, actor, workspace, *, version, base_revision, bindings, source_guard):
         with self.database.transaction() as connection:
             row = self._access(connection, project, actor, workspace)
@@ -472,9 +512,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             parsed = self.projection(row)
             with MissionPlanner(snapshot, plugins=self.projects.plugins, artifact_store=self.projects.store) as planner:
                 if hasattr(parsed, 'manifest') and parsed.manifest.get('physical_worlds'):
-                    from aps_app.projects.code.physical_sources import updates, configure_inputs
-                    parsed, inputs = updates(parsed, snapshot)
-                    configure_inputs(planner, inputs)
+                    parsed, inputs, _ = self._physical_updates(parsed, snapshot, parsed.manifest)
+                    physical_sources.configure_inputs(planner, inputs)
                 effective_bindings = parsed.bindings if hasattr(parsed, 'bindings') else bindings
                 if hasattr(parsed, 'bindings') and bindings and bindings != effective_bindings:
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
@@ -513,12 +552,11 @@ class Workspaces(SourceMerges, PreparedInputs):
                     parsed = parse_project(original_manifest, parsed.files, graph_name=graph_name)
                 declared = parsed.bindings
                 original = parsed.files
-                inputs = {}
+                inputs, library_files = {}, {}
                 if parsed.manifest.get('physical_worlds'):
-                    from aps_app.projects.code.physical_sources import updates
                     with self.database.transaction() as connection:
                         snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,base_revision))
-                    parsed, inputs = updates(parsed,snapshot)
+                    parsed, inputs, library_files = self._physical_updates(parsed, snapshot, original_manifest)
                 if bindings and bindings not in (declared,parsed.bindings):
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
                 entry = symbol(parsed.manifest['entrypoint'])[0]
@@ -533,7 +571,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             except PlannerError as error:
                 return {'invalid': error.code, 'code_commit': row['head_commit']}
             return {'text': parsed.text, 'context': self.code_context(project, row, parsed),
-                    'source_project': {'manifest': parsed.manifest, 'files': parsed.files}, 'bindings': parsed.bindings, 'physical_inputs':inputs, 'graph_name':parsed.entity['name']}
+                    'source_project': {'manifest': parsed.manifest, 'files': parsed.files}, 'bindings': parsed.bindings,
+                    'physical_inputs': inputs, 'library_files': library_files, 'graph_name': parsed.entity['name']}
         record, row = self._request(project, actor, workspace, request_key, payload, prepare=prepare)
         if record['response']:
             return json.loads(record['response'])
@@ -544,6 +583,7 @@ class Workspaces(SourceMerges, PreparedInputs):
         graph_name=prepared.get('graph_name',graph_name)
         hook = WorkspacePublication(self, project, actor, workspace, version, record, prepared['context'], graph_name)
         hook.physical_inputs = prepared.get('physical_inputs', {})
+        hook.library_files = prepared.get('library_files', {})
         response = self.projects.configure(project, row['branch_id'], actor, base_revision=base_revision,
             entity={'name': graph_name}, source_text=prepared['text'], code_edit=True, bindings=prepared.get('bindings', bindings),
             source_guard=source_guard, publication=hook, source_project=prepared.get('source_project'), source_origin=row['graph_name'] or None)

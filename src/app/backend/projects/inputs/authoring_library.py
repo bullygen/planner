@@ -39,18 +39,15 @@ def _collection(key):
 @lru_cache(maxsize=len(PROFILE_IDS) + 1)
 def profiles(collection):
     if collection == "analysis":
-        from aps_app.adapters.reference.book import ReferenceBook
-        from aps_app.projects.code.embedded import declaration
-        from aps_app.projects.code.project_source import analysis_script, symbol
+        from aps_app.projects.code.project_source import symbol
 
-        book = ReferenceBook()
         scripts = []
-        for title, filename in SCENARIOS.values():
-            mod, _, _, desc = declaration(book.content("tutorials/scenarios/" + filename))
-            if section := desc["sections"].get("analysis"):
-                _, name = symbol(section["symbol"])
-                scripts.append({"kind": "analysis", "name": name + ".py", "label": title,
-                                "value": analysis_script(mod, name)})
+        for key in SCENARIOS:
+            title, _, program = load(key)
+            if section := program['manifest']['sections'].get('analysis'):
+                path, _ = symbol(section['symbol'])
+                scripts.append({'kind': 'analysis', 'name': path, 'label': title,
+                                'value': program['files'][path]})
         return scripts
     items, _, program = _collection(collection)
     from planner.world_source import goal_model

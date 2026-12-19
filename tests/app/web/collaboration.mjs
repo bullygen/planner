@@ -7,7 +7,7 @@ const project = JSON.parse(await readFile(path.join(directory, 'project.json'), 
 const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
 const errors = [];
 async function login(name) {
-  const page = await browser.newPage({ viewport: { width: 1400, height: 950 } });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   page.setDefaultTimeout(8000);
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url + '/workbench/');
@@ -61,6 +61,7 @@ try {
   await expect(editor.getByLabel('Состояние проекта')).toHaveValue(project.visible);
   await expect(editor.getByText(project.visible, {exact:true})).toHaveCount(0);
   await editor.screenshot({ path: path.join(directory, 'visible-history.png') });
+  await button(editor,'Новая ветвь').click();
   await editor.getByLabel('Имя новой ветви').fill('receiver-work');
   await button(editor, 'Создать ветвь из этого состояния').click();
   const root = url + '/api/v1/projects/' + project.project_id;
@@ -118,11 +119,9 @@ try {
   await expect(button(owner, 'Изменить права route-other')).toHaveCount(0);
   await expect.poll(async () => (await editor.request.get(root + '/revisions/' + project.visible + '/history')).status()).toBe(404);
   if (process.env.APS_CHECK_PUBLICATION === '1') {
-    await button(owner, 'К проектам').click();
-    await button(owner, 'История проекта').click();
-    await owner.getByLabel('Ветвь проекта').selectOption('laboratory');
-    await owner.getByLabel('Состояние проекта').selectOption(project.visible);
-    await button(owner, 'Опубликовать выбранный снимок').click();
+    await owner.getByLabel('Ветвь для публикации').selectOption('laboratory');
+    await owner.getByLabel('Снимок для публикации').selectOption(project.visible);
+    await button(owner, 'Сделать проект публичным').click();
     await expect(owner.getByRole('region', { name: 'Публикация проекта' })).toHaveAttribute('data-revision', project.visible);
     await editor.goto(url + '/workbench/');
     await button(editor, 'Публичные').click();

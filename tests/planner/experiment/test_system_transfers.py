@@ -21,12 +21,12 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_reso
 
 
 def example():
-    path = Path(__file__).resolve().parents[3] / "tutorials/scenarios/09_system_downlink.py"
+    path = Path(__file__).resolve().parents[3] / "tutorials/scenarios/S05/main.py"
     return run_path(str(path))["make_experiment"]()
 
 
 def test_station_routes_select_explicit_logical_receiver_of_each_transfer():
-    path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/10_multistation_delivery.py'
+    path = Path(__file__).resolve().parents[3] / 'tutorials/workflows/09_multistation_delivery.py'
     planner, system = run_path(str(path))['make_experiment']()
     program = compile_system_program(planner, bind_system(planner, system))
     links = transfer_program(program.scenario)
@@ -172,7 +172,7 @@ def test_delivery_means_whole_requested_product_at_the_right_receiver_by_deadlin
 
 def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
     from planner.plugins.experiment.design.programs import model_programs
-    source = Path(__file__).resolve().parents[3]/'tutorials/scenarios/09_system_downlink.py'
+    source = Path(__file__).resolve().parents[3]/'tutorials/scenarios/S05/main.py'
     project = run_path(str(source))['make_project']()
     from planner import MissionPlanner
     with MissionPlanner(project) as planner:

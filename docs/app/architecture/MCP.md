@@ -76,7 +76,7 @@ Codex Desktop использует путь `/mcp/desktop/`, разовый се
 | Перепланировать | Через `get_run` запросите `calendar="outputs"`, затем `calendar="window"` с нужным шагом и вариантом. Используйте `schedule_slots`, `preview_schedule`, `export_schedule` и `save_schedule`. Проверку или ремонт отправьте отдельным заданием |
 | Провести анализ | `list_script_inputs` показывает расчёты и ручные правки. Повторите вызов с `job_id`, чтобы выбрать шаг и вариант. Для локального чтения используйте `read_analysis_inputs`. Для серверного запуска — `apply_script`, `submit_script`, `get_workspace_run`, `read_script_output` |
 | Передать результаты | `fork_project` создаёт ветвь. `copy_project` создаёт отдельную копию. `propose_revision`, `list_reviews`, `review_changes` обслуживают предложения владельцу |
-| Работать со справкой | `search_docs`, `read_document`, `copy_tutorial`. Для статей проекта укажите `source="project"`. Для записи и истории используйте `save_project_article`, `article_history`, `read_article_draft` |
+| Работать со справкой | `search_docs`, `read_document`, `copy_tutorial`. Для S01–S09 `copy_tutorial` сохраняет весь проект. В `path` укажите папку или опустите аргумент для копирования в корень. Для отдельных уроков `path` задаёт имя файла. Для статей проекта укажите `source="project"`. Для записи и истории используйте `save_project_article`, `article_history`, `read_article_draft` |
 
 ## Сохранение и повтор
 

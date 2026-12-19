@@ -225,7 +225,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const loading=catalogue.isLoading||!!catalogue.error;
   const disabled=busy||!editable||!!pending;
   const source=showBoard?proposal![path]:changes[path]??file.data?.text;
-  const runs=useRuns({base,workspace,project,path,source:disabled||loading?undefined:source,
+  const runs=useRuns({base,workspace,project,branch:branch.branch_id,path,source:disabled||loading?undefined:source,
     blocked:disabled||loading||dirty||stale||!branch.access.capabilities.includes('run'),
     chosen:selected,bytes:links[path]?.bytes??0,refresh,lock:setBusy});
   function bind(chosen:Record<string,Input>,bytes:number){

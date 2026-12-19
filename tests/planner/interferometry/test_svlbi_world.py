@@ -10,7 +10,7 @@ from planner.domain import MissionProject
 
 
 def test_world_controls_scan_and_requires_both_feeds(tmp_path):
-    example = runpy.run_path(str(Path('tutorials/scenarios/11_svlbi_image_example.py')))
+    example = runpy.run_path(str(Path('tutorials/scenarios/S01/main.py')))
     # Only binding and preparation run here; no external ephemeris is consumed.
     ephemeris, eop = tmp_path/'ephemeris', tmp_path/'eop'
     ephemeris.touch()
@@ -52,7 +52,7 @@ def test_joint_ground_drive_rejects_unreachable_scan_and_records_signed_rates(tm
     ephemeris.touch()
     eop=tmp_path/'test.eop'
     eop.touch()
-    sample=runpy.run_path(str(Path('tutorials/scenarios/11_svlbi_image_example.py')))
+    sample=runpy.run_path(str(Path('tutorials/scenarios/S01/main.py')))
     intent=sample['make_intent'](ephemeris,eop,scan_count=1)
     goal=next(g for g in intent.goals.get_items() if g.kind=='science_scan')
     # The source leaves scan placement to GDS. This fixed plan tests the drive from its park position.

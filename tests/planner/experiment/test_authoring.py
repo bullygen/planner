@@ -94,7 +94,7 @@ def test_mounted_radiometer_edits_sefd_and_assigns_separate_reference_exposures(
     from runpy import run_path
     from planner import World
 
-    source = run_path(str(Path('tutorials/scenarios/13_single_dish_program.py')))['make_intent'](wheel_dumps=False)
+    source = run_path(str(Path('tutorials/scenarios/S02/main.py')))['make_intent'](wheel_dumps=False)
     world = World('comparison', title='Сравнение опор', model=source)
     receiver = world.mount('radiometer', on=world.spacecraft())
     receiver.sefd = 2 * u.kJy

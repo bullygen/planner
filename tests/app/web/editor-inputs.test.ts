@@ -10,13 +10,13 @@ const manual = {label:'Правка',source:{manual_schedule:'Правка',revi
 test('a repeated insertion reuses the same alias only for the same pinned source',()=>{
   const selected={опыт1:file, сдвиг:manual};
   assert.equal(inputs.inputAlias(selected, {...file,label:'other'}),'опыт1');
-  assert.equal(inputs.inputAlias(selected, {...file,source:{...file.source,sha256:'changed'}}),'опыт2');
+  assert.equal(inputs.inputAlias(selected, {...file,source:{...file.source,sha256:'changed'}}),'data_fits');
   assert.equal(inputs.inputAlias(selected, manual),'сдвиг');
-  assert.equal(inputs.inputAlias(selected, {...manual,source:{...manual.source,revision:'new'}}),'опыт2');
+  assert.equal(inputs.inputAlias(selected, {...manual,source:{...manual.source,revision:'new'}}),'правка');
   const first=inputs.runInput(run,step);
   const next=inputs.runInput(run,{...step,variant:'/front/0'});
-  assert.equal(inputs.inputAlias({опыт1:first},next),'опыт2');
-  assert.equal(inputs.inputAlias({опыт1:first},inputs.runInput({...run,job_id:'b'},step)),'опыт2');
+  assert.match(inputs.inputAlias({опыт1:first},next),/front_0/);
+  assert.match(inputs.inputAlias({опыт1:first},inputs.runInput({...run,job_id:'b'},step)),/_b$/);
   assert.equal(inputs.inputAlias({опыт1:first},inputs.runInput(run,step)),'опыт1');
 });
 
@@ -110,4 +110,36 @@ test('a direct report remains available next to a figure, without treating input
   }
   const read="Path('report.json').read_text()\nopen('report.json', 'r')\nfig.savefig('plot.png')";
   assert.deepEqual(Object.keys(inputs.analysis('example.py',{},0,read).outputs),['plot.png']);
+});
+
+test('unbound results already preview distinct readable calls by run, stage and decision',()=>{
+  const alias=(item:inputs.Input)=>inputs.inputAlias({},item);
+  const items=[inputs.runInput(run,step),inputs.runInput(run,{...step,step:'other'}),
+    inputs.runInput(run,{...step,variant:'/front/1'}),inputs.runInput({...run,job_id:'b'},step)];
+  const names=items.map(alias);
+  assert.equal(new Set(names).size,items.length);
+  assert.match(names[0],/оптимизация/iu);
+  assert.ok(names.every(inputs.validInputName));
+  const long=alias(inputs.runInput(run,{...step,title:'🌍'.repeat(100)+' / '+ 'Имя'.repeat(100)}));
+  assert.ok(inputs.validInputName(long));
+  assert.equal(inputs.inputAlias({[names[0]]:items[1]},items[0]),names[0]+'_2');
+});
+
+test('the catalogue of a plan remains a separate frozen input in either insertion order',()=>{
+  const plan=inputs.runInput(run,step);
+  const catalogue=inputs.runInput(run,{...step,catalogue:true});
+  assert.notEqual(inputs.inputAlias({},plan),inputs.inputAlias({},catalogue));
+  assert.notEqual(inputs.inputAlias({data:plan},catalogue),'data');
+  assert.notEqual(inputs.inputAlias({data:catalogue},plan),'data');
+  const config=inputs.analysis('data.py',{plan,catalogue},0);
+  assert.deepEqual(config.results.catalogue,{...plan.source,catalogue:true});
+});
+
+test('the name in the displayed report still identifies the run and its operation',async()=>{
+  const {shownJson}=await import('../../../src/app/ide_extension/presentation.cjs');
+  const input=inputs.runInput({...run,job_id:'07b7212fba8a4c46aa726850db131ac2'},
+    {...step,step:'check',title:'check',description:'Допустимое расписание',catalogue:true});
+  const name=inputs.inputAlias({},input);
+  assert.deepEqual(Object.keys(JSON.parse(shownJson({[name]:123}))),[name]);
+  assert.match(name,/проверка/);
 });

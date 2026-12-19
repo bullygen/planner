@@ -216,12 +216,18 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
     return <ProviderFields key={id} {...{ descriptor, data, disabled, onChange, onSubmit, submitLabel, tagName, readOnlyFields }} />;
   }
   if (!validator) return <p role="status">Для этой схемы пока нет формы. Используйте JSON; сохранение проверяет сервер.</p>;
+  // Keep the installed validation schema intact. Dynamic providers and precompiled
+  // forms use the same display names for training parameters.
+  const trainingLabels=id.startsWith('engine:training:')?Object.fromEntries(
+    Object.entries(descriptor.schema.properties??{}).filter(([key,rule])=>
+      typeof rule==='object' && !rule.title && fieldTitle(key)!==key)
+      .map(([key])=>[key,{'ui:title':fieldTitle(key)}])):{};
   return <FormBoundary key={id}><div className="contract-form">
     {context && id==='input:spacecraft_model' && <PassportFields {...{context,data,onChange,disabled}}/>}
     <Form tagName={tagName} idPrefix={idPrefix ?? id.replace(/[^a-zA-Z0-9]/g, '_')} schema={prepared!.schema} validator={validator}
     formData={data} disabled={disabled} templates={{ButtonTemplates, OptionalDataControlsTemplate,
       ...(['input:spacecraft_model','input:antenna_model','input:antennaarray'].includes(id) ? {ObjectFieldTemplate:PhysicalObject} : {})}} widgets={{ quantity: UnitWidget, domainEnum: EnumWidget }} fields={{ SchemaField: DomainSchemaField, fixed: () => null, json: JsonField, engineParameters: EngineParametersField }}
-    formContext={{ ...context, rootData: rootData ?? data, rootPath: rootPath ?? [], updateRoot: onRootChange ?? onChange, readOnlyFields }} uiSchema={{ 'ui:globalOptions': { enableOptionalDataFieldForType: ['object', 'array'] } }}
+    formContext={{ ...context, rootData: rootData ?? data, rootPath: rootPath ?? [], updateRoot: onRootChange ?? onChange, readOnlyFields }} uiSchema={{ ...trainingLabels, 'ui:globalOptions': { enableOptionalDataFieldForType: ['object', 'array'] } }}
     experimental_defaultFormStateBehavior={{ arrayMinItems: { populate: 'never' }, emptyObjectFields: 'skipDefaults', constAsDefaults: 'never' }}
     onChange={event => onChange(event.formData ?? {})} onSubmit={event => onSubmit?.(event.formData ?? {})}>
     {onSubmit ? <button type={tagName==='div'?'button':'submit'} disabled={disabled} onClick={tagName==='div' ? ()=>onSubmit(data) : undefined}>{submitLabel ?? 'Сохранить конфигурацию'}</button> : <span />}

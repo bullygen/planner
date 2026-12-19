@@ -141,14 +141,23 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
         patch(parsed.manifest, parsed.files, desired)
 
 
-@pytest.mark.parametrize('filename', [filename for _, filename in SCENARIOS.values()], ids=list(SCENARIOS))
-def test_tutorial_source_board_source_roundtrip(filename):
-    from aps_app.projects.code.embedded import check, declaration
+def _scenario_sources(scenario):
+    from aps_app.projects.code.project_manifest import manifest, declared_paths
 
-    source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios' / filename).read_text()
-    description = declaration(source)[3]
+    root = Path('tutorials/scenarios') / scenario
+    description = manifest((root / 'aps-project.json').read_text())
+    return description, {path:(root / path).read_text() for path in declared_paths(description)}
+
+
+@pytest.mark.parametrize('scenario', list(SCENARIOS))
+def test_tutorial_source_board_source_roundtrip(scenario):
+    from aps_app.projects.code.embedded import check
+
+    description, files = _scenario_sources(scenario)
+    source = files['main.py']
     # Меняем открытый аргумент программы и читаем его на доске.
-    original = parse(description, {'main.py': source.replace('planner.simulate(checked, seed=42)', 'planner.simulate(checked, seed=17)')})
+    files['main.py'] = source.replace('planner.simulate(checked, seed=42)', 'planner.simulate(checked, seed=17)')
+    original = parse(description, files)
     assert original.entity['steps']['execute']['attributes']['seed'] == 17
     reverse = deepcopy(original.entity)
     reverse['name'] += '_v2'
@@ -156,19 +165,19 @@ def test_tutorial_source_board_source_roundtrip(filename):
     bound = {**original.bindings, 'world': original.bindings['world'] + '_v2'}
     changed = patch(original.manifest, original.files, reverse, bindings=bound)
     check(changed.manifest, changed.files)
-    restored = parse(declaration(changed.text)[3], {'main.py': changed.text})
+    restored = parse(changed.manifest, changed.files)
     assert restored.entity == reverse and restored.bindings == bound
     assert list(restored.source_map) == list(original.source_map)
-    assert source.split('PROJECT_CODE =')[0] == restored.text.split('PROJECT_CODE =')[0]
+    assert source.split('def run_experiment(')[0] == restored.text.split('def run_experiment(')[0]
+    assert all(restored.files[name] == text for name,text in files.items() if name != 'main.py')
 
 
-def test_changed_transmitter_drive_survives_copy_and_native_compilation():
+def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path):
     import runpy
-    from aps_app.projects.code.embedded import declaration
-    from aps_app.projects.code.preparation.input_versions import export, verify
+    from aps_app.projects.code.physical_sources import refresh, verify_worlds
     from planner import MissionPlanner
 
-    path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/09_system_downlink.py'
+    path = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S05/main.py'
     example = runpy.run_path(str(path))
     project = example['make_project']()
     world = project.get_item('two-spacecraft').clone()
@@ -181,15 +190,12 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation():
     world.name = 'changed-world'
     project.add_item(craft)
     project.add_item(world)
-    description = example['PROJECT_CODE']
-    before = parse(description, {'main.py':path.read_text()})
-    bindings = {'world':world.name}
-    files = export(description, before.files, before.bindings, bindings, lambda name:project.get_item(name).to_dict())
-    changed = patch(description, files, before.entity, bindings=bindings)
-    restored = {'__name__':'copied_tutorial'}
-    exec(changed.text, restored)
-    reopened = restored['make_project']()
-    verify(declaration(changed.text)[3], changed.files, reopened)
+    before = parse(*_scenario_sources('S05'))
+    changed = refresh(before, before.bindings, {'world':world.name}, lambda name:project.get_item(name).to_dict())
+    for name,text in changed.files.items():
+        (tmp_path / name).write_text(text)
+    reopened = runpy.run_path(str(tmp_path / 'main.py'))['make_project']()
+    verify_worlds(changed.manifest, changed.files, changed.bindings, reopened)
     with MissionPlanner(reopened) as planner:
         bound = planner.run_task(reopened.get_item(changed.bindings['world']), task='bind_experiment_system')
         intent = planner.run_task(bound, task='compile_experiment_system')
@@ -202,7 +208,7 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     from aps_app.projects.code.preparation import parameters
     from aps_app.projects.code.physical_sources import attach
     from aps_app.projects.code.embedded import declaration
-    path=Path(__file__).resolve().parents[3]/'tutorials/scenarios/17_sunshade_geometry.py'
+    path=Path(__file__).resolve().parents[3]/'tests/app/fixtures/legacy/S08.py'
     source=path.read_text()
     bindings={'world':'screen-trial','telescope':'telescope-trial','reference':'screen-reference',
               'reference_telescope':'telescope-reference'}
@@ -234,7 +240,10 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     import json
     from aps_app.projects.code.embedded import declaration, replace
 
-    source = (Path(__file__).resolve().parents[3] / 'tutorials/scenarios/11_svlbi_image_example.py').read_text()
+    # A legacy, embedded declaration must still round-trip independently of key order.
+    current = _scenario_sources('S01')[1]['main.py']
+    source = ("PROJECT_CODE = project_program('svlbi-image', inputs='space-ground-array', "
+              "region='interferometry')\nINPUT_VERSIONS = {}\n" + current)
     manifest = declaration(source)[3]
     parsed = parse(manifest, {'main.py': source})
     graph = deepcopy(parsed.entity)
@@ -247,3 +256,51 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     sidecar = json.loads(json.dumps(result.manifest, sort_keys=True))
     sidecar['sections']['program']['graph_name'] = 'image-editor'
     assert replace(expected, sidecar) == expected.replace("'image-board'", "'image-editor'", 1)
+
+
+@pytest.mark.parametrize('code', list(SCENARIOS))
+def test_every_scenario_preserves_all_calls_references_and_parameters(code):
+    """The stage overview is presentation only, all its individual calls must survive."""
+    from aps_app.projects.code.physical_sources import board_program
+    from aps_app.projects.inputs.scenarios import load
+    from planner.workflow import arguments
+
+    _, snapshot, source = load(code)
+    items = snapshot['project']['items']
+    original = source['entity']
+    graph = deepcopy(original)
+    # Board operations can use the flat MSB spelling, including a scalar predecessor.
+    for step in graph['steps'].values():
+        step.update(step.pop('attributes'))
+        if step['after']:
+            step['after'] = step['after'][0]
+    generated = board_program(graph, source['bindings'], read_input=items.__getitem__)
+    restored = parse(generated.manifest, generated.files)
+    assert restored.entity == original
+    assert restored.bindings == source['bindings']
+    assert list(restored.source_map) == list(source['source_map'])
+    changed = deepcopy(graph)
+    for step in changed['steps'].values():
+        if 'seed' in step:
+            step['seed'] += 1
+        if 'configuration' in step and 'inference' in step['configuration']:
+            step['configuration']['inference']['beam_width'] = 3
+        if 'parameters' in step and 'updates' in step['parameters']:
+            step['parameters']['updates'] += 1
+    reverse = patch(source['manifest'], source['files'], changed)
+    for name, step in parse(reverse.manifest, reverse.files).entity['steps'].items():
+        assert arguments(step) == arguments(changed['steps'][name])
+        assert step['obj'] == original['steps'][name]['obj']
+        assert step['after'] == original['steps'][name]['after']
+
+
+def test_nested_training_edit_keeps_multiline_layout_and_inline_comment():
+    from aps_app.projects.inputs.scenarios import load
+
+    _, _, source = load('S06')
+    text = source['files']['main.py'].replace("'max_training_steps': 48,", "'max_training_steps': 48,  # бюджет")
+    parsed = parse(source['manifest'], {**source['files'], 'main.py': text})
+    changed = deepcopy(parsed.entity)
+    changed['steps']['train']['attributes']['configuration']['max_training_steps'] = 31
+    repaired = patch(parsed.manifest, parsed.files, changed)
+    assert repaired.text == text.replace("'max_training_steps': 48,", "'max_training_steps': 31,")
