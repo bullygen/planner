@@ -1,5 +1,7 @@
 """Read executable planner calls and generator options without importing user Python."""
 
+import ast
+
 import libcst as cst
 
 from aps_app.projects.code.managed import orphaned_comments, expression, literal, parse_module, patch_literal
@@ -96,10 +98,50 @@ def declaration(text):
     return found[0] if found else None
 
 
+def _instruments(text):
+    """Follow literal world.use calls in make_world, without importing the instrument."""
+    from planner.plugins.experiment.world.templates import filename
+
+    if not text or 'use' not in text:
+        return
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return  # The world reader reports incomplete drafts at validation.
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name != 'make_world':
+            continue
+        for stmt in fn.body:
+            call = stmt.value if isinstance(stmt, ast.Expr) else None
+            if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                    and isinstance(call.func.value, ast.Name) and call.func.value.id == 'world'
+                    and call.func.attr == 'use' and len(call.args) == 1 and isinstance(call.args[0], ast.Constant)):
+                yield filename(call.args[0].value)
+
+
 def read_manifest(paths, content):
     """Read the project declaration in main.py without importing it."""
     if 'main.py' in paths and (found := declaration(content('main.py'))):
-        return found[3]
+        description = found[3]
+        if found[2] is not None:
+            return description
+        extra = []
+        for stem in description.get('physical_worlds', {}).values():
+            path = stem + '.py'
+            if path not in paths:
+                continue
+            for name in _instruments(content(path)):
+                if name in description.get('dependencies', ()) or name in extra:
+                    continue
+                if name not in paths:
+                    raise PlannerError('WORLD_SOURCE_INVALID', f'Добавьте {name}, указанный в {path}')
+                extra.append(name)
+        if not extra:
+            return description
+        description.setdefault('dependencies', []).extend(extra)
+        for generator in description.get('generators', {}).values():
+            generator['files'].extend(name for name in extra if name not in generator['files'])
+        return manifest(description)
     return None
 
 
@@ -141,6 +183,8 @@ def replace(text, description):
         return text
     mod, line, assignment, _ = found
     if assignment is None:
+        if found[3]['sections']['program'] == description['sections']['program']:
+            return text
         return _rename_experiment(mod, line, description)
     if isinstance(assignment.value, cst.Call):
         from copy import deepcopy
@@ -177,6 +221,10 @@ def replace(text, description):
 
 def check(description, files):
     entry = symbol(description['entrypoint'])[0]
-    found = declaration(files.get(entry))
-    if not found or found[3] != description:
+    if entry == 'main.py':
+        actual = read_manifest(files, files.__getitem__)
+    else:
+        found = declaration(files.get(entry))
+        actual = found and found[3]
+    if actual != description:
         raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Сверьте функции построения проекта и run_experiment')

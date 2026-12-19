@@ -178,3 +178,24 @@ def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monk
     code['main']()
     assert set(seen) == {ref['sha256'] for ref in snapshot['files'].values()}
     assert 'graph_metadata=' not in program.text and 'profile=' not in program.text
+
+
+def test_shared_instrument_is_inferred_from_world_use_without_decorator():
+    from pathlib import Path
+    from aps_app.projects.code.embedded import read_manifest, check
+    from aps_app.projects.code.physical_sources import source_inputs
+
+    folder = Path('tutorials/scenarios/S08')
+    files = {path.name: path.read_text() for path in folder.glob('*.py')}
+    files['main.py'] = ''.join(line for line in files['main.py'].splitlines(True)
+                               if not line.startswith('@experiment('))
+    files['unrelated.py'] = 'raise RuntimeError()'
+    description = read_manifest(files, files.__getitem__)
+    assert description['dependencies'].count('telescope.py') == 1
+    assert description['generators']['screen']['files'].count('telescope.py') == 1
+    projected = parse(description, files)
+    assert 'unrelated.py' not in projected.files
+    check(description, projected.files)
+    assert replace(projected.text, description) == projected.text
+    models, _ = source_inputs(projected)
+    assert set(models) == {'screen-trial', 'screen-reference', 'telescope-trial', 'telescope-reference'}
