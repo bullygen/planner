@@ -7,13 +7,14 @@ from pathlib import Path
 
 from planner import MissionPlanner
 from planner.client.study import load_experiment, observation_results, summarize, world_input
-from planner.presets.radiometer import configure_screen, right_section
 from planner.domain import MissionProject
 from planner.errors import PlannerError
 
 
 def reference_project(trial):
     """Положение и нормаль опорной секции заданы относительно корпуса той же установки."""
+    from planner.presets.radiometer import right_section
+
     reference = MissionProject.from_dict(trial.to_dict())
     telescope = world_input(reference, component='spacecraft')
     section = right_section(telescope)
@@ -102,6 +103,7 @@ def optical_controls(program):
     from astropy.coordinates import get_body_barycentric
     from astropy.time import Time
     from scipy.spatial.transform import Rotation
+    from planner.presets.radiometer import configure_screen
 
     results={}
     for case, coefficient in [('absorber',1.),('mirror',2.),('symmetric_pair',0.),('back_face',0.)]:
@@ -181,6 +183,8 @@ def search_geometry(project, directory, populations):
 
 
 def study(program, args):
+    from planner.presets.radiometer import configure_screen
+
     trial = configure_screen(program.make_project(), right_y_m=args.right_y_m,
                              compact=args.short, wheel_dumps=args.wheel_dumps)
     reference = reference_project(trial)

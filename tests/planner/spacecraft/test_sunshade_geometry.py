@@ -58,7 +58,10 @@ def test_s08_noise_trials_keep_the_geometry_fixed():
     assert len(program['next_population'](entries)) > len(more)
 
 
-def test_compare_uses_both_executions_and_the_selected_geometry():
+def test_compare_uses_both_executions_and_the_selected_geometry(monkeypatch):
+    import sys
+    # Reading saved outputs must not import the simulation stack in the script sandbox.
+    monkeypatch.setitem(sys.modules, "planner.presets.radiometer", None)
     compare = runpy.run_path(str(TUTORIAL.with_name('variants.py')))['compare']
     inputs = {}
     peak = 'maximum_wheel_momentum_fraction'
