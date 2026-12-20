@@ -11,7 +11,7 @@ const [target,example='S02',mode]=process.argv.slice(2);
 const editOnly=mode==='edit';
 const hosted=target.startsWith('http');
 const dir=hosted?null:await mkdtemp('build/checks/l1-ide-');
-const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(snapshot==='S08'||editOnly?['--no-worker']:[])],{stdio:'inherit',detached:true});
+const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(example==='S08'||editOnly?['--no-worker']:[])],{stdio:'inherit',detached:true});
 let browser,page;
 try{
   let origin=hosted?target:null;
@@ -42,10 +42,10 @@ try{
   }
   await button('Открыть учебный пример').click();
   const creating=posted('/api/v1/projects');
-  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+snapshot+'[.]')}).click();
+  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+example+'[.]')}).click();
   const project=await (await creating).json();
   const scope='/api/v1/projects/'+project.project_id;
-  if(snapshot==='S08'){
+  if(example==='S08'){
     await button('Вычисления').click();
     await expect(page.locator('.canvas .react-flow__node:visible')).toHaveCount(7);
     const palette=page.locator('#edge-palette'), inspector=page.locator('#edge-inspector');
