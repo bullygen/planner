@@ -5,8 +5,7 @@ vision_spacecraft §27 допускает exposure/required_exposure при от
 случае не вычисляются. Антенная сеть и КРСДБ используют другие L4 engines.
 """
 
-import math
-
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
@@ -125,13 +124,13 @@ class SingleDishScienceEngine:
             raise PlannerError('SCIENCE_DATA_INVALID', 'Нужна не более чем одна запись для каждой известной цели')
         for record in records.values():
             fraction, exposure = record['science_completion'], record['exposure_s']
-            if (type(fraction) not in (int, float) or not math.isfinite(fraction) or not 0 <= fraction <= 1
-                    or type(exposure) not in (int, float) or not math.isfinite(exposure) or exposure < 0):
+            if (not finite_number(fraction) or not 0 <= fraction <= 1
+                    or not finite_number(exposure) or exposure < 0):
                 raise PlannerError('SCIENCE_DATA_INVALID', 'Нужны доля от 0 до 1 и конечная неотрицательная экспозиция')
         def component(key, *, completed=False):
             """Не подменять неизвестную научную ценность единицей или срочность нулём."""
             values = [goal.get(key) for goal in goals]
-            if any(value is not None and (type(value) not in (int, float) or not math.isfinite(value) or value < 0) for value in values):
+            if any(value is not None and (not finite_number(value) or value < 0) for value in values):
                 raise PlannerError('SCIENCE_VALUE_INVALID', 'Научные компоненты должны быть конечными и неотрицательными', component=key)
             if any(value is None for value in values):
                 return None

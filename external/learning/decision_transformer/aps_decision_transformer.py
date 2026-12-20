@@ -230,13 +230,7 @@ PARAMETERS=object_schema({'family':{'type':'string','minLength':1},'updates':{'t
     'desired_return':{'type':'number','minimum':-1,'maximum':1},'contrast_return':{'type':'number','minimum':-1,'maximum':1}},
     required=('family','updates','learning_rate','desired_return'))
 module=Module(MODULE,'L5',train,('antennaarray',),predict=predict,parameters=PARAMETERS,
-              packages=('torch','transformers','safetensors'), compatible_weight_sources=(
-                  # Fixed five-slot policy, variable slots, then numbered diagnostics.
-                  'b2420ef84779fbf2db02c2fc05cda9456d3cf54684f066eef5ed9a27fb5b8fbb',
-                  '9a318cb003e9135590fa617a0b008fe4e21b72b2d7412d8975a79397a476b47d',
-                  '62657bac17fc6fc68b40e7ad0f92a351ad13bbfc3452722b1da27c749c0cc47f',
-              ))
-
+              packages=('torch','transformers','safetensors'))
 
 
 class ComparePolicies(ScenarioTask):
@@ -255,7 +249,7 @@ class ComparePolicies(ScenarioTask):
         engine=self.planner.registry.get('training',MODULE)
         for method,key in [('scratch','scratch'),('learned','adapted')]:
             run=attributes[key]
-            run,contract,files=verified_model(self.planner,run,engine,for_prediction=True)
+            run,contract,files=verified_model(self.planner,run,engine)
             models[method]=(run,contract,files['weights'].sha256)
         scratch,adapted=models['scratch'][1],models['learned'][1]
         if ('initial_model_contract' in scratch or 'initial_model_contract' not in adapted
@@ -328,4 +322,4 @@ class ComparePolicies(ScenarioTask):
                 'graph_weights_sha256':cases['graph_weights_sha256']}))
 
 
-application_plugin=plugin(module,name='aps.decision-transformer',version='0.1.1',tasks=(ComparePolicies,))
+application_plugin=plugin(module,name='aps.decision-transformer',version='0.1.2',tasks=(ComparePolicies,))

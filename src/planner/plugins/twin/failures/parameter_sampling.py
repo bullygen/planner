@@ -5,13 +5,12 @@ sampling_override. Независимость наборов не предпол
 не склеиваются и не дополняются нулями. Физические пути объявляет плагин.
 """
 
-import math
-
 from planner.domain.data.parameter_units import prepare_parameters
 from planner.errors import PlannerError
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.units import physical_unit
 from planner.plugins.twin.failures.dispatch import selected_model, validate_faults
+from planner.ports.schema import finite_number
 
 
 def validate_distribution(configuration):
@@ -27,7 +26,7 @@ def validate_distribution(configuration):
     for parameter in parameters:
         physical_unit(parameter.get('unit'))
         if (set(parameter) != {'path', 'mean', 'unit'} or not parameter['path']
-                or type(parameter['mean']) not in (int, float) or not math.isfinite(parameter['mean'])):
+                or not finite_number(parameter['mean'])):
             raise PlannerError('PARAMETER_INVALID', 'Случайный параметр требует ровно path, конечный mean и unit')
 
 

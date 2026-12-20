@@ -6,7 +6,6 @@ reference point и допуски задаются до запуска и вхо
 """
 
 import json
-import math
 import time
 from collections import defaultdict
 
@@ -36,6 +35,7 @@ from planner.plugins.training.graph_transformer.metrics.execution_metrics import
     ExecutionAccumulator,
     execution_summary,
 )
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import atomic_json, digest
 
 HV_NAME = "benchmark:hypervolume"
@@ -118,7 +118,7 @@ def validate_configuration(configuration, definitions=None):
             for variable in variables:
                 if (not isinstance(variable, dict) or variable.get("kind") not in ("preferred_start", "duration")
                         or not isinstance(variable.get("goal_id"), str) or len(variable["bounds"]) != 2
-                        or any(type(value) not in (int, float) or not math.isfinite(value) for value in variable["bounds"])
+                        or any(not finite_number(value) for value in variable["bounds"])
                         or variable["bounds"][0] >= variable["bounds"][1]):
                     raise ValueError("variable")
         options = config["learned_outer"]
@@ -131,7 +131,7 @@ def validate_configuration(configuration, definitions=None):
         hv = config["hypervolume"]
         values = [options["exploration_fraction"], hv["absolute_tolerance"],
                   *hv["reference_point"].values(), *hv["scales"].values()]
-        if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
+        if any(not finite_number(value) for value in values):
             raise ValueError("finite")
         if hv["absolute_tolerance"] < 0 or any(value <= 0 for value in hv["scales"].values()):
             raise ValueError("tolerances")

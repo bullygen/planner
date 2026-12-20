@@ -8,6 +8,7 @@ from scipy.spatial.transform import Rotation
 
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.runtime.system.timing import request_windows
 from planner.physics.spacecraft.orientation import validate_virk_configuration
 
@@ -47,13 +48,7 @@ def transmitter_definitions(intent):
         channels.add(item["channel_id"])
         for key, positive in (("rate_bps", True), ("additional_power_w", False)):
             number = item[key]
-            if (
-                type(number) not in (int, float)
-                or not math.isfinite(number)
-                or number < 0
-                or positive
-                and number == 0
-            ):
+            if not finite_number(number) or number < 0 or positive and number == 0:
                 raise PlannerError(
                     "SYSTEM_TRANSMITTER_INVALID", "Нужны конечные скорость и мощность", field=key
                 )
@@ -62,7 +57,7 @@ def transmitter_definitions(intent):
         if (
             not isinstance(route, list)
             or len(route) != count
-            or any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in route)
+            or any(not finite_number(x) or x < 0 for x in route)
             or not math.isclose(sum(route), 1.0, abs_tol=1e-12, rel_tol=0.0)
         ):
             raise PlannerError("STORAGE_ROUTING_INVALID", "Доли чтения по группам должны давать единицу")

@@ -10,6 +10,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
 from planner.plugins.science.astrometry.flux.array_visibility import FORMAT, configuration, station_scales
 from planner.ports.runtime_budget import check_budget
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 
 
@@ -41,7 +42,7 @@ class ArrayFluxEngine:
                         for k in ('visibility_real','visibility_imag','sigma_visibility','frequency_hz','available_at_s','start_s','end_s'))
                     or r['start_s']>=r['end_s'] or r['end_s']>r['available_at_s'] or r['frequency_hz']<=0 or r['sigma_visibility']<=0 or r['available_at_s']>cfg['as_of_s']
                     or not isinstance(r.get('direction_icrf'),list) or len(r['direction_icrf'])!=3
-                    or any(type(v) not in (int,float) or not math.isfinite(v) for v in r['direction_icrf'])
+                    or any(not finite_number(v) for v in r['direction_icrf'])
                     or not math.isclose(math.hypot(*r['direction_icrf']),1.,abs_tol=1e-10,rel_tol=0) or key in seen):
                 raise PlannerError('ARRAY_VISIBILITY_DATASET','Нарушены контракт источника, базы, шума, времени или идентичности записи')
             receipts = r.get('receipts')

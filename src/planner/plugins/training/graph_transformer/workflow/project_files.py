@@ -232,6 +232,4 @@ class SaveTrainingFiles(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """Структура строится из выбранной immutable revision, без current settings."""
-        if attributes:
-            raise PlannerError('TRAINING_FILES_INVALID', 'Аргументы не требуются: используется выбранный состав')
         return self.keep(materialize_project(self.planner, obj))

@@ -51,3 +51,14 @@ class PlannerError(ValueError):
     def to_dict(self) -> dict:
         """Вернуть безопасное представление без traceback и секретов."""
         return {"code": self.code, "message": self.message, "details": self.details}
+
+
+class RemoteError(PlannerError):
+    """Transport failure or refusal from the APS queue."""
+
+    @staticmethod
+    def require_client():
+        """A worker must never wait for another job on the same queue."""
+        import os
+        if os.environ.get('MISSION_PLANNER_JOB_MARKER') or os.environ.get('APS_JOB_ID'):
+            raise RemoteError('REMOTE_NESTED_JOB', 'Внутри задания используйте локальный MissionPlanner')

@@ -12,6 +12,7 @@ from planner.domain import ScheduleCandidate, TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 from planner.physics.spacecraft.propulsion import repair_duration, stabilization_after_dump
+from planner.ports.schema import finite_number
 
 
 def configuration(intent, quantum, *, window=None):
@@ -29,7 +30,7 @@ def configuration(intent, quantum, *, window=None):
     for key, allow_zero in (("start_grid_s", True), ("duration_grid_s", False)):
         values = config.get(key)
         if (not isinstance(values, list) or not values or len(values) > 10000 or
-                any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 or
+                any(not finite_number(v) or v < 0 or
                     (not allow_zero and v == 0) or
                     abs(v / intent.scenario.time_quantum_s - round(v / intent.scenario.time_quantum_s)) > 1e-8
                     for v in values) or len(set(values)) != len(values)):
@@ -38,8 +39,7 @@ def configuration(intent, quantum, *, window=None):
     scope = intent.decisions.get("refinement_scope")
     if scope is not None:
         if (not isinstance(scope, dict) or window is None
-                or type(scope.get("full_horizon_s")) not in (int, float)
-                or not math.isfinite(scope["full_horizon_s"]) or scope["full_horizon_s"] < horizon
+                or not finite_number(scope.get("full_horizon_s")) or scope["full_horizon_s"] < horizon
                 or scope.get("window_s") != [window.start_s, window.end_s]
                 or window.end_s != horizon):
             raise PlannerError("MOMENTUM_DECISION_INVALID", "refinement_scope должен соответствовать текущему окну и полному горизонту")

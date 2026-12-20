@@ -2,6 +2,7 @@
 
 import pytest
 
+from planner.domain.simulation import SimulatorResultEnvelope
 from planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
@@ -46,7 +47,8 @@ def result():
             **{"coord_" + a: "km" for a in "xyz"},
             **{"vel_" + a: "km/s" for a in "xyz"},
         },
-        provenance={"purpose": "interface_test_only", "soap_result": {"ok": True, "status": "SUCCESS"}},
+        provenance={"purpose": "interface_test_only", "soap_result": SimulatorResultEnvelope.from_native(
+            {"ok": True, "status": "SUCCESS", "run_id": "trajectory"}, simulator="soap").to_dict()},
     )
 
 

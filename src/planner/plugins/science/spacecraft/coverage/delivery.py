@@ -1,11 +1,10 @@
 """Доступность целой записи у выбранного получателя по адресным долям FIFO."""
 
-import math
-
 from planner.errors import PlannerError
 from planner.physics.data_transport.coverage import complete_receipt_time, received_intervals
 from planner.plugins.science.spacecraft.coverage.masks import intersect
 from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK
+from planner.ports.schema import finite_number
 
 
 def _receiver(clock, requested):
@@ -110,7 +109,7 @@ def _records(execution, action, band, receiver_id):
         for row in rows:
             if (
                 any(
-                    type(row.get(key)) not in (int, float) or not math.isfinite(row[key])
+                    not finite_number(row.get(key))
                     for key in ("start_s", "end_s")
                 )
                 or row["end_s"] <= row["start_s"]
@@ -152,7 +151,7 @@ def delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None)
     не объявляется нарушенным при неизвестной альтернативе. as_of_s позволяет
     явно проверить deadline; без него сохраняется полный прогноз прихода.
     """
-    if as_of_s is not None and (type(as_of_s) not in (int, float) or not math.isfinite(as_of_s)):
+    if as_of_s is not None and (not finite_number(as_of_s)):
         raise PlannerError("DELIVERY_RECEIPT_INVALID", "Нужен конечный срок проверки")
     unknown = {
         "status": "UNKNOWN",

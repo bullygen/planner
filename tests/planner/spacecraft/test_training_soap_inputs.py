@@ -48,7 +48,7 @@ def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_
     for operation in ('validate', 'propagate'):
         result = SoapAdapter(simulator).run(SimulatorRequest(simulator='soap', operation=operation, payload=source))
         assert result.status == SimulationStatus.INPUT_INVALID and not result.ok, operation
-        assert any(issue.code == '1744_SOAP_NATIVE_1461_REACTION_WHEELS_PARAMETERS'
+        assert any(issue.code == '1219_SOAP_ERROR'
                    and issue.source_code == '1461_reaction_wheels.parameters' and field in issue.message
                    for issue in result.issues), operation
         assert source == original, operation

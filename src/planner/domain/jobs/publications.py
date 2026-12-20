@@ -6,7 +6,6 @@ without an index remain readable and can publish their next version normally.
 """
 
 from copy import deepcopy
-import re
 
 from planner.domain.data import DataProduct
 from planner.domain.models import ProjectMetadata
@@ -57,20 +56,8 @@ def _stored_index(items):
 
 
 def publication_index(project):
-    """Adopt verifiable content-addressed legacy versions without rewriting a project on read."""
-    return _index(_items(project))
-
-
-def _index(items):
-    entries = _stored_index(items)
-    for name, item in items.items():
-        if name in entries or re.fullmatch(r'.+-[0-9a-f]{20}', name) is None:
-            continue
-        serialized = item if isinstance(item, dict) else item.to_dict()
-        body = {key: value for key, value in serialized.items() if key != 'name'}
-        if digest(body)[:20] == name[-20:]:
-            entries[name] = digest(item)
-    return entries
+    """Only explicit publication records seal immutable results."""
+    return _stored_index(_items(project))
 
 
 def _is_workflow(value):
@@ -81,13 +68,13 @@ def _is_workflow(value):
 def validate_publications(project, *, previous=None, expected=None, revised_workflow=None):
     """Reject mutation, removal or unsealing of a published version at a commit boundary."""
     items = _items(project)
-    entries = _index(items)
+    entries = _stored_index(items)
     for name, fingerprint in (expected or {}).items():
         if entries.get(name) != fingerprint:
             raise PlannerError('PUBLISHED_RESULT_CHANGED', 'Нельзя менять опубликованную версию в памяти', name=name)
     if previous is not None:
         prior = _items(previous)
-        for name, fingerprint in _index(prior).items():
+        for name, fingerprint in _stored_index(prior).items():
             if entries.get(name) == fingerprint:
                 continue
             if name == revised_workflow and name in entries and all(

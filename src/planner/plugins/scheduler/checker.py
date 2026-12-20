@@ -13,13 +13,17 @@ from planner.errors import PlannerError
 from planner.domain.plans import schedule_hash
 
 
+def resolve_twin(twin, spacecraft_twin, scenario):
+    """Явный twin применим ко всем моделям, spacecraft_twin только к КА."""
+    if twin is not None and spacecraft_twin is not None and twin is not spacecraft_twin:
+        raise PlannerError('TWIN_BINDING_CONFLICT', 'Переданы разные исполнители динамики')
+    return twin if twin is not None else spacecraft_twin if scenario in ('spacecraft', 'svlbi') else None
+
+
 def check_schedule(schedule, *, dynamics=False, twin=None, spacecraft_twin=None, revalidate_block_configuration=False,
                    allow_pending_calibration=False, allow_pending_controls=False, allow_pending_auxiliary=False):
     """Проверить структуру, окна, mutex, обязательные цели и доменные ограничения."""
-    if twin is not None and spacecraft_twin is not None and twin is not spacecraft_twin:
-        raise PlannerError('TWIN_BINDING_CONFLICT', 'Переданы разные исполнители динамики')
-    selected_twin = (twin if twin is not None else spacecraft_twin
-                     if schedule.scenario.scenario in {'spacecraft', 'svlbi'} else None)
+    selected_twin = resolve_twin(twin, spacecraft_twin, schedule.scenario.scenario)
     result = schedule.clone()
     scenario = result.scenario
     errors = inspect_structure(result, revalidate_block_configuration=revalidate_block_configuration,

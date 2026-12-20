@@ -100,7 +100,7 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
     original = data.intent.to_dict(); model = data.entry.to_dict()
     # Обе первоначально выбранные ветви действительно доступны через тот же MSB.
     planner.schedule(data.intent)
-    planner.optimize(data.intent, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], generations=1, population=4)
+    planner.optimize(data.intent, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], parameters={'generations': 1, 'population': 4})
     assert data.calls == [('scheduler','learned'),('outer','learned')]
     data.calls.clear()
     revised = data.switch(planner, data.intent, name='classical-copy',
@@ -111,7 +111,7 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
     assert data.intent.to_dict() == original and planner.project.get_item(data.entry.name).to_dict() == model
     plan = planner.schedule(revised)
     assert plan.scenario.to_dict() == revised.scenario.to_dict()
-    result = planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], generations=1, population=4)
+    result = planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], parameters={'generations': 1, 'population': 4})
     chosen_scheduler = 'gds' if 'scheduler' in levels else 'learned'
     assert data.calls[0] == ('scheduler',chosen_scheduler)
     assert data.calls[1] == ('outer','nsga' if 'outer' in levels else 'learned')
@@ -153,6 +153,6 @@ def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(s
     before = data.intent.to_dict()
     revised = data.switch(data.planner, data.intent, name='bench-copy', scheduler='bench', outer='bench-search')
     data.planner.schedule(revised)
-    data.planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], generations=1, population=4)
+    data.planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], parameters={'generations': 1, 'population': 4})
     assert data.calls == [('scheduler','bench'),('outer','bench-search')]
     assert data.intent.to_dict() == before and revised.scenario.config == data.intent.scenario.config

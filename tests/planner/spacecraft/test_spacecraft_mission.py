@@ -191,10 +191,8 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
                 final_state={"quaternion_wxyz": quat, "angular_velocity_body_rad_s": [0., 0., 0.]},
                 executed_actions=plan.actions, feedback=DynamicConstraintFeedback(name="feedback"))
     replay = StateReplay()
-    forward = survey.decisions["preferred_starts_s"]
-    reverse = {goal.name: 120. + i * 720. for i, goal in enumerate(reversed(survey.goals.get_items()))}
     original = survey.to_dict()
-    result = plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay, initial_starts_s=[forward, reverse])
+    result = plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay)
     assert survey.to_dict() == original
     receipt = result.diagnostics["survey_search"]
     assert [trial['seed'] for trial in receipt['trials']] == [survey.seed, survey.seed + 1]
@@ -211,6 +209,8 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
     project.add_item(survey)
     project.add_item(empty)
     planner = MissionPlanner(project, registry=registry)
+    with pytest.raises(Exception, match="SURVEY_CONFIG_INVALID"):
+        planner.run_task(survey, restarts=1, task="plan_survey", initial_starts_s=[])
     planned = planner.run_task(survey, restarts=1, task='plan_survey')
     saved = planner.run_task(planned, survey_id='survey', start_s=0., end_s=18000., task='save_survey_block')
     assert len(saved.children) == len(rows) and saved.mode == 'EXPANDABLE'

@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.domain.plans import schedule_hash
@@ -28,7 +29,7 @@ def geometry_configuration(config):
         if not isinstance(settings, dict) or not isinstance(settings['source_id'], str) or not settings['source_id']:
             raise ValueError('source_id')
         step = settings['sample_interval_s']
-        if type(step) not in (int, float) or not math.isfinite(step) or step <= 0:
+        if not finite_number(step) or step <= 0:
             raise ValueError('sample_interval_s')
         if type(settings['max_samples']) is not int or settings['max_samples'] < 1:
             raise ValueError('max_samples')
@@ -37,7 +38,7 @@ def geometry_configuration(config):
         if (not isinstance(shape, list) or len(shape) != 2
                 or any(type(n) is not int or n < 3 or n % 2 != 1 for n in shape)
                 or type(limit) is not int or limit < 1 or math.prod(shape) > limit
-                or type(pixel) not in (int, float) or not math.isfinite(pixel) or pixel <= 0
+                or not finite_number(pixel) or pixel <= 0
                 or sum(((n - 1) * pixel / 2)**2 for n in shape) >= 1
                 or settings['beam_weighting'] != 'equal_samples'):
             raise ValueError('beam_grid/beam_weighting')

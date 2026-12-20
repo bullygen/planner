@@ -173,8 +173,6 @@ class SpacecraftObservations(ScenarioTask):
 
     def _report(self, obj, attributes):
         """Параметры HTTP query приводятся явно; чужие параметры не игнорируются."""
-        if set(attributes) - {'offset', 'limit'}:
-            raise PlannerError('OBSERVATION_PAGE_INVALID', 'Поддержаны offset и limit')
         try:
             values = {key: int(value) if isinstance(value, str) else value for key,value in attributes.items()}
         except ValueError as error:

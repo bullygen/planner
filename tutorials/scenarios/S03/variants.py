@@ -35,7 +35,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scan_cou
         item.seed = scene.seed = seed
     if scan_count is not None:
         if type(scan_count) is not int or scan_count < 1:
-            raise PlannerError('EXAMPLE_SCAN_COUNT', 'Число сканов должно быть положительным целым')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', scenario='S03')
         scans = world['observations']
         scene.horizon_s = world['horizon_s'] = world['horizon_s'] / len(scans) * scan_count
         goals = Goals(name=item.goals.name)
@@ -56,7 +56,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scan_cou
         delay = config['science']['delay_model']
         if file_refs is not None:
             if ephemeris_path is not None:
-                raise PlannerError('EXAMPLE_FILE_SOURCE', 'Укажите один комплект входов ARIADNA')
+                raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', scenario='S03')
             delay['file_refs'] = file_refs
         else:
             delay.pop('file_refs', None)

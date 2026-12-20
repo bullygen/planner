@@ -2,18 +2,16 @@
 
 import json
 import mimetypes
-import re
 from pathlib import Path
 
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator, SoapUnavailableError
-from soap_adapter import SimulatorRequest as NativeRequest
 from soap_adapter.cache import CachedSoapSimulator
 from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
 from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
 
 from planner.errors import PlannerError, error_code, error_name
-from planner.domain.simulation import simulator_request
+from planner.domain.simulation import SimulatorRequestEnvelope, simulator_request
 from planner.ports.runtime_budget import consume_simulator_call
 from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
 from planner.plugins.twin.spacecraft.soap_storage import native_tables
@@ -25,8 +23,7 @@ def soap_issue(item):
     raw = item["code"]
     name = raw
     if raw[:1].isdigit() and error_name(raw) == raw:
-        template = re.sub(r"\[[^]]+\]", "_ITEM_", raw.upper())
-        name = "SOAP_NATIVE_" + re.sub(r"[^A-Z0-9]+", "_", template).strip("_")
+        name = "SOAP_WARNING" if item["severity"] == "warning" else "SOAP_ERROR"
     code = error_code(name)
     return SimulationIssue(**{**item, "code": code, "source_code": raw if raw != code else None})
 
@@ -123,12 +120,11 @@ class SoapAdapter:
         return result
 
     def run(self, request, *, cancelled=None):
-        if isinstance(request, NativeRequest):
-            return self._call('run', request, cancelled=cancelled)
         if isinstance(request, SimulatorRequest):
             request = request.to_dict()
-        envelope = simulator_request(request)
-        return self._call('run', envelope.native_dict(), cancelled=cancelled)
+        elif isinstance(request, SimulatorRequestEnvelope) or isinstance(request, dict) and 'type' in request:
+            request = simulator_request(request).native_dict()
+        return self._call('run', request, cancelled=cancelled)
 
     def capture_result(self, result, *, store=None, project_id=None):
         """Capture the completed native call as MSB data and optional portable output files.
@@ -187,4 +183,4 @@ class SoapAdapter:
 
 def propagation_request(payload, actions, *, timeout_seconds):
     from soap_adapter.adapter import propagation_request as native_request
-    return simulator_request(native_request(payload, actions, timeout_seconds=timeout_seconds).to_dict())
+    return SimulatorRequestEnvelope.from_native(native_request(payload, actions, timeout_seconds=timeout_seconds).to_dict())

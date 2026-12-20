@@ -68,29 +68,15 @@ def _plugin_entries():
     else:
         builtin, = distribution('asc-mission-planner').entry_points.select(group=group, name=name)
         yield builtin
-    for group in ('planner.plugins', 'mission_planner.plugins'):
-        for point in sorted(entry_points(group=group), key=lambda item: (item.name, item.value)):
-            if point.name == name and point.dist and point.dist.name == 'asc-mission-planner':
-                continue
-            yield point
+    for point in sorted(entry_points(group=group), key=lambda item: (item.name, item.value)):
+        if point.name == name and point.dist and point.dist.name == 'asc-mission-planner':
+            continue
+        yield point
 
 
 def installed_plugins():
-    """Read both entry-point generations; reject conflicting provider identities."""
-    providers, seen = [], {}
-    for point in _plugin_entries():
-        provider = point.load()()
-        if not isinstance(provider, ApplicationPlugin):
-            raise PlannerError('PLUGIN_INVALID', 'Entry point должен возвращать ApplicationPlugin')
-        identity = (provider.version, point.value)
-        if provider.name in seen:
-            if seen[provider.name] != identity:
-                raise PlannerError('PLUGIN_PROVIDER_CONFLICT', 'Противоречивые объявления одного провайдера',
-                                   provider=provider.name)
-            continue
-        providers.append(provider)
-        seen[provider.name] = identity
-    return validate_plugins(providers)
+    """Validate all declarations, including name collisions, before constructing engines."""
+    return validate_plugins(point.load()() for point in _plugin_entries())
 
 
 def evaluation_input_manifest(intent, *, plugins=None):

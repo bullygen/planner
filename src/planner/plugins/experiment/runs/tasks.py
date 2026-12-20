@@ -47,8 +47,6 @@ class FreezeExperimentProtocol(ScenarioTask):
     RESULT_FORMATS = (PROTOCOL_FORMAT,)
 
     def run_missionproject(self, obj, attributes):
-        if set(attributes) != {"protocol"}:
-            raise PlannerError("EXPERIMENT_REQUEST_INVALID", "Передайте полный protocol")
         protocol = ExperimentProtocol.from_dict(attributes["protocol"])
         if protocol.to_dict()["revision"] != 1 or protocol.to_dict()["parent_protocol_hash"] is not None:
             raise PlannerError("EXPERIMENT_REVISION_INVALID", "Создание начинается с revision=1; изменения через revise_experiment_protocol")
@@ -65,8 +63,6 @@ class ReviseExperimentProtocol(ScenarioTask):
     INPUT_FORMATS: ClassVar = {"dataproduct": (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if set(attributes) != {"changes"} or not isinstance(attributes["changes"], dict) or not attributes["changes"]:
-            raise PlannerError("EXPERIMENT_REQUEST_INVALID", "Нужен непустой объект changes")
         protocol = read_protocol(self.planner.materialize(obj))
         return _freeze(self, protocol.revised(**attributes["changes"]))
 
@@ -82,9 +78,7 @@ class AnalyzeExperiment(ScenarioTask):
     INPUT_FORMATS: ClassVar = {"dataproduct": (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        names = attributes.get("run_names")
-        if set(attributes) != {"run_names"} or not isinstance(names, list) or not names or any(not isinstance(name, str) or not name for name in names):
-            raise PlannerError("EXPERIMENT_REQUEST_INVALID", "Укажите непустой список run_names")
+        names = attributes["run_names"]
         protocol = read_protocol(self.planner.materialize(obj))
         sources = []
         def records():
@@ -108,8 +102,6 @@ class ExperimentAnalysisView(ScenarioTask):
     INPUT_FORMATS: ClassVar = {"dataproduct": ("experiment-analysis-1.0",)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError("EXPERIMENT_REQUEST_INVALID", "Просмотр не принимает параметры")
         return read_analysis(self.planner.materialize(obj))
 
 
@@ -123,8 +115,6 @@ class ExportExperiment(ScenarioTask):
     INPUT_FORMATS: ClassVar = {"dataproduct": ("experiment-analysis-1.0",)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError("EXPERIMENT_REQUEST_INVALID", "Форматы экспорта закреплены в протоколе")
         report = read_analysis(self.planner.materialize(obj))
         protocol = read_protocol(self.planner.materialize(self.planner.project.get_item(report["protocol_name"])))
         if protocol.content_hash != report["protocol_hash"]:

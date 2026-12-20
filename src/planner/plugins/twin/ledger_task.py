@@ -23,8 +23,6 @@ class EvaluateResourceLedger(ScenarioTask):
 
     def run_schedulecandidate(self, obj, attributes):
         """configuration передаётся фабрике ledger доверенного twin, не исполняется как код."""
-        if set(attributes) - {"configuration"} or not isinstance(attributes.get("configuration", {}), dict):
-            raise PlannerError("RESOURCE_LEDGER_INVALID", "Нужен объект configuration")
         obj = self.planner.materialize(obj)
         twin = self.engine("twin", obj.scenario)
         factory = getattr(twin, "resource_ledger", None)

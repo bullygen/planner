@@ -5,7 +5,8 @@ import type { Branch, Entity } from '../api.ts';
 
 export type Step = { operation: string; obj?: string | null; after?: string | string[];
   attributes?: Record<string, unknown>; [key: string]: unknown };
-export type Pipeline = Entity & { type: 'PipelineDefinition'; steps: Record<string, Step> };
+export type Pipeline = Entity & { type: 'PipelineDefinition'; steps: Record<string, Step>;
+  provenance?: Record<string, unknown> & {python_return?: string|string[]|null} };
 export type Positions = Record<string, { x: number; y: number }>;
 
 // Display levels only. Dispatch and cycle validation remain in MSB.
@@ -333,6 +334,9 @@ export function graphWindow(graph: { nodes: Node[]; edges: Edge[] }, page: numbe
 export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:string) {
   const known=new Set([...Object.keys(pipeline.steps),...Object.keys(bindings)]);
   if (!known.has(id)) throw Error('Выберите блок на доске.');
+  const output=pipeline.provenance?.python_return;
+  if (output===id || Array.isArray(output) && output.includes(id))
+    throw Error('Блок возвращается из функции. Сначала измените выбор в разделе «Результат функции».');
   const steps={...pipeline.steps}, inputs={...bindings};
   const before=steps[id]?.after;
   const predecessors=typeof before==='string'?[before]:before ?? [];

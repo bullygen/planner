@@ -5,8 +5,7 @@ repair и archive остаются у OuterOptimizer; predictions туда не 
 Production требует отдельного L1 benchmark на тех же параметрах поиска.
 """
 
-import math
-
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import OuterOptimizer, validate_budgets
@@ -34,9 +33,9 @@ def validate_learned_configuration(configuration, *, require_screening=False, er
         fraction = configuration['exploration_fraction']
         tolerance = configuration.get('ood_range_tolerance', 0.)
         if (type(multiplier) is not int or not (2 if require_screening else 1) <= multiplier <= 32
-                or type(fraction) not in (int, float) or not math.isfinite(fraction) or not 0 <= fraction <= 1
+                or not finite_number(fraction) or not 0 <= fraction <= 1
                 or require_screening and fraction == 1
-                or type(tolerance) not in (int, float) or not math.isfinite(tolerance) or tolerance < 0
+                or not finite_number(tolerance) or tolerance < 0
                 or type(configuration.get('use_pareto_archive', False)) is not bool):
             raise ValueError('screening')
     except (KeyError, TypeError, ValueError, OverflowError) as error:

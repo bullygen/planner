@@ -1,6 +1,8 @@
 """Portable world sources agree with static projection, without external data sidecars."""
 
 import ast
+from hashlib import sha256
+import json
 from pathlib import Path
 from runpy import run_path
 
@@ -213,3 +215,88 @@ def test_native_project_reuses_the_model_and_only_reads_one_module(monkeypatch):
     monkeypatch.setattr('runpy.run_path', lambda path: {'make_world': lambda: sketch})
     project = source.load_world_project('main.py', 'world.py')
     assert project.get_item(model.name) is model
+
+
+@pytest.mark.parametrize('case,digest', [
+    ('S06', 'fc7d80609f6f66f33720a7e27f84f9938fcc8f050b6e67925fd1e1a5a66dd416'),
+    ('S07', 'de98a43e7b90bb3d4728590fe6cfea503bc3e51fbb6bfde4ec6dd4cd55b4e067'),
+])
+def test_embedded_training_records_match_the_complete_original_inputs(case, digest):
+    path = Path('tutorials/scenarios') / case / 'world.py'
+    inputs = source.world_inputs_from_source(path.read_text())
+    records = inputs['project_inputs']
+    encoded = json.dumps(records, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
+    assert sha256(encoded.encode()).hexdigest() == digest
+    assert run_path(str(path))['make_world']().additional == records
+    assert '**deepcopy(' in path.read_text()
+    assert "'isactive': True" not in path.read_text().split('    world.additional = ')[1]
+    physical = {key:value for key,value in inputs.items() if key != 'project_inputs'}
+    standalone = source.with_world_inputs(path.read_text(), physical)
+    assert source.with_world_inputs(standalone, inputs) == path.read_text()
+    project = source.load_world_project(path.with_name('main.py'))
+    restored = {name:project.get_item(name).to_dict() for name in records}
+    assert source.with_world_inputs(standalone, dict(physical, project_inputs=restored)) == path.read_text()
+
+
+def test_common_goal_fields_are_editable_and_their_copies_are_independent():
+    from planner.domain import ObservationGoal
+
+    minimal = "from planner import World\n\ndef make_world():\n    world = World.draft('scope')\n    return world\n"
+    rows = [ObservationGoal(name=str(i), target_id=str(i), kind='scan', duration_s=10.,
+                            resources=['station']).to_dict() for i in range(4)]
+    rows[2]['isactive'] = False
+    rows[3]['provenance'] = {'owner': 'test'}
+    inputs = dict(source.world_inputs_from_source(minimal), project_inputs={'reviews': rows})
+    code = source.with_world_inputs(minimal, inputs)
+    assert code.count("'duration_s': 10.0") == 1
+    assert source.world_inputs_from_source(code) == inputs
+    scope = {}
+    exec(code, scope)
+    copies = scope['make_world']().additional['reviews']
+    copies[0]['resources'].append('other')
+    assert copies[1:] == rows[1:]
+    code = code.replace('    world.additional =', '    # оставить заметку\n    world.additional =')
+    rows[1]['duration_s'] = 7.
+    updated = source.with_world_inputs(code, inputs)
+    assert source.world_inputs_from_source(updated) == inputs
+    assert '# оставить заметку' in updated
+    assert source.with_world_inputs(updated, inputs) == updated
+    assert updated.count("'duration_s': 10.0") == 1
+    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        source.world_inputs_from_source(code.replace('**deepcopy(', '**unknown(', 1))
+
+
+def test_physical_header_is_available_before_constructing_the_world():
+    code = "from planner import World\n\ndef make_world():\n    world = World.draft('scope', inputs={})\n    return world\n"
+    inputs = source.world_inputs_from_source(code)
+    inputs['world_metadata'] = {'object': {'type': 'Goals', 'name': 'set', 'isactive': True, 'items': {}}}
+    changed = source.with_world_inputs(code, inputs)
+    scope = {}
+    exec(changed, scope)
+    assert scope['make_world']()._world_metadata == inputs['world_metadata']
+    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        source.world_inputs_from_source(code.replace('inputs={}', "inputs={**world.defaults('Goals')}"))
+
+
+def test_editing_one_training_station_keeps_another_stations_local_changes(tmp_path):
+    code = Path('tutorials/scenarios/S06/world.py').read_text()
+    assert code.count('**deepcopy(common_station_BADARY)') == 8
+    code = code.replace('**deepcopy(common_station_BADARY),',
+                        "**deepcopy(common_station_BADARY), 'max_az_speed_deg_s': 9.5,  # местная правка\n", 1)
+    inputs = source.world_inputs_from_source(code)
+    families = inputs['project_inputs']['session-families']['config']['generation']['families']
+    stations = [row['intent']['scenario']['config']['stations'] for row in families]
+    assert stations[0][0]['max_az_speed_deg_s'] == 9.5
+    assert stations[1][0]['max_az_speed_deg_s'] == 10.
+    stations[0][1]['name'] = 'Новое название'
+    stations[1][2]['ecef_m'][0] += 5.
+    revised = source.with_world_inputs(code, inputs)
+    assert '# местная правка' in revised
+    assert revised.count('**deepcopy(common_station_KALYAZIN)') == 8
+    assert revised.count('**deepcopy(common_station_HART15M)') == 8
+    assert source.world_inputs_from_source(revised) == inputs
+    path = tmp_path / 'world.py'
+    path.write_text(revised)
+    assert run_path(str(path))['make_world']().additional == inputs['project_inputs']
+    project = source.load_world_project(tmp_path / 'main.py')
+    assert project.get_item('session-families').to_dict() == inputs['project_inputs']['session-families']

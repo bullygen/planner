@@ -9,6 +9,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.data_transport.coverage import union
+from planner.ports.schema import finite_number
 
 KINDS = ('scan_failed', 'calibrator_unavailable', 'target_unavailable')
 CALIBRATIONS = ('calibration', 'calibration_scan')
@@ -40,7 +41,7 @@ def validate_event(event):
         if set(event) != {'type', 'source_ids', 'start_s', 'end_s'}:
             raise PlannerError('OBSERVATION_FAULT_INVALID', 'Недоступность источника требует source_ids, start_s, end_s')
         _ids(event['source_ids'])
-        if (any(type(event[k]) not in (int, float) or not math.isfinite(event[k]) for k in ('start_s', 'end_s'))
+        if (any(not finite_number(event[k]) for k in ('start_s', 'end_s'))
                 or event['end_s'] <= event['start_s']):
             raise PlannerError('OBSERVATION_FAULT_INVALID', 'Нужен конечный полуоткрытый интервал положительной длины')
 

@@ -12,11 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from planner.errors import PlannerError
-
-
-class RemoteError(PlannerError):
-    """A transport or server refusal; never a successful scientific result."""
+from planner.errors import RemoteError
 
 
 def _identifier(value, *, response=False):
@@ -29,11 +25,6 @@ def _identifier(value, *, response=False):
 
 def _request_key(key):
     return uuid.uuid4().hex if key is None else key
-
-
-def _outside_job():
-    if os.environ.get('MISSION_PLANNER_JOB_MARKER') or os.environ.get('APS_JOB_ID'):
-        raise RemoteError('REMOTE_NESTED_JOB', 'Внутри bounded job используйте локальный MissionPlanner; вложенное ожидание очереди не поддерживается')
 
 
 @dataclass(frozen=True)
@@ -80,7 +71,7 @@ class JobHandle:
 
     def wait(self, timeout=60., *, poll_interval=.25):
         """Wait for completion or a state requiring intervention; timeout does not cancel."""
-        _outside_job()
+        RemoteError.require_client()
         if (type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0
                 or type(poll_interval) not in (float, int) or not math.isfinite(poll_interval) or poll_interval <= 0):
             raise RemoteError('REMOTE_INPUT_INVALID', 'Нужны конечные положительные timeout и poll_interval')
@@ -101,7 +92,7 @@ class JobHandle:
 
     def control(self, action, *, expected_version=None, request_key=None):
         if action == 'resume':
-            _outside_job()
+            RemoteError.require_client()
         version = self.status()['version'] if expected_version is None else expected_version
         try:
             return self.client._request('POST', '/jobs/' + _identifier(self.job_id) + '/control',
@@ -377,7 +368,7 @@ class RemotePlanner:
         return WorkspaceHandle(self, _identifier(value.get('id'), response=True), branch_id)
 
     def _submit_job(self, path, body, request_key):
-        _outside_job()
+        RemoteError.require_client()
         key = _request_key(request_key)
         receipt = self._request('POST', path, body=body, request_key=key)
         if 'revision' in body and receipt.get('revision') != body['revision']:
@@ -405,7 +396,7 @@ class RemotePlanner:
                    execution_kind='worker', compute_budget=None, environment=None):
         """Create an external L1 controller. Submission starts when its async iterator is consumed."""
         from planner.client.population import Population
-        _outside_job()
+        RemoteError.require_client()
         return Population(self, branch_id, revision, pipeline_name, variables=variables, metrics=metrics,
                           initial=initial, generations=generations, execution_kind=execution_kind,
                           compute_budget=compute_budget, environment=environment)

@@ -20,6 +20,7 @@ from planner.domain import (
     ScheduleCandidate,
 )
 from planner.errors import PlannerError
+from planner.ports.schema import checked_repair_limit
 from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.design.bindings import (
     bind_system,
@@ -45,9 +46,8 @@ class SystemDesignEvaluator:
     """
 
     def __init__(self, planner, bound, variables, directory, *, engine="nsga", repair_limit=3):
-        if type(repair_limit) is not int or not 0 <= repair_limit <= 100:
-            raise PlannerError("REPAIR_LIMIT_INVALID", "Бюджет исправления должен быть целым в [0,100]")
-        self.planner, self.directory, self.repair_limit = planner, Path(directory), repair_limit
+        self.repair_limit = checked_repair_limit(repair_limit)
+        self.planner, self.directory = planner, Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.bound = planner.materialize(bound)
         data = read_bound_system(self.bound, require_complete=True)

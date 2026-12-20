@@ -60,7 +60,7 @@ class SimulatorRequestEnvelope(Entity):
 
     @classmethod
     def from_native(cls, value, *, provenance=None, artifacts=None):
-        """Migrate the original six-field JSON without invoking or configuring a simulator."""
+        """Adapt the simulator request without invoking or configuring a simulator."""
         if not isinstance(value, dict) or set(value) != set(cls.NATIVE_FIELDS):
             raise PlannerError('SIMULATOR_REQUEST_INVALID', 'Нужны шесть полей simulator request 1.0')
         if value['contract_version'] != '1.0':
@@ -117,7 +117,7 @@ class SimulatorResultEnvelope(Entity):
     parent_run_id: str | None = None
     """Ссылка на исходный запуск для продолжения или повторения."""
     request_id: str | None = None
-    """Идентификатор исходного запроса; старые записи могут его не содержать."""
+    """Идентификатор исходного запроса; заполняет поставщик при наличии."""
     NATIVE_FIELDS = ('ok', 'status', 'run_id', 'release', 'commit', 'final_state', 'artifacts',
                      'issues', 'duration_seconds', 'exit_code', 'parent_run_id', 'request_id')
 
@@ -133,7 +133,7 @@ class SimulatorResultEnvelope(Entity):
 
     @classmethod
     def from_native(cls, value, *, simulator, provenance=None, artifact_refs=None, state_units=None):
-        """Restore old JSON, retaining its values; absent timing is not replaced with zero."""
+        """Adapt a native result, retaining unknown durations."""
         if (not isinstance(value, dict) or not {'ok', 'status', 'run_id'} <= set(value)
                 or set(value) - set(cls.NATIVE_FIELDS)):
             raise PlannerError('SIMULATOR_RESULT_INVALID', 'Некорректные поля результата симулятора')
@@ -159,39 +159,28 @@ class SimulatorResultEnvelope(Entity):
                     {'request_id': self.request_id} if self.request_id is not None else {})
 
 
+def _restore(value, kind, code):
+    """Stored evidence must have the declared MSB type, including after JSON transport."""
+    if isinstance(value, kind):
+        return value
+    if isinstance(value, dict) and value.get('type') == kind.__name__:
+        try:
+            return kind.from_dict(value)
+        except (TypeError, ValueError) as error:
+            raise PlannerError(code, f'Повреждён объект {kind.__name__}') from error
+    raise PlannerError(code, f'Нужен объект {kind.__name__}')
+
+
 def simulator_request(value):
-    """Read the canonical MSB format or migrate the explicit legacy native request."""
-    if isinstance(value, SimulatorRequestEnvelope):
-        value = value.to_dict()
-    if isinstance(value, dict) and value.get('type') == SimulatorRequestEnvelope.__name__:
-        try:
-            return SimulatorRequestEnvelope.from_dict(value)
-        except (TypeError, ValueError) as error:
-            raise PlannerError('SIMULATOR_REQUEST_INVALID', 'Повреждён MSB-запрос симулятора') from error
-    return SimulatorRequestEnvelope.from_native(value)
+    return _restore(value, SimulatorRequestEnvelope, '1206_SIMULATOR_REQUEST_INVALID')
 
 
-def simulator_result(value, *, simulator=None):
-    """Read canonical results and old native records without loading files or scientific code."""
-    if isinstance(value, SimulatorResultEnvelope):
-        value = value.to_dict()
-    if isinstance(value, dict) and value.get('type') == SimulatorResultEnvelope.__name__:
-        try:
-            return SimulatorResultEnvelope.from_dict(value)
-        except (TypeError, ValueError) as error:
-            raise PlannerError('SIMULATOR_RESULT_INVALID', 'Повреждён MSB-результат симулятора') from error
-    if simulator is None:
-        raise PlannerError('SIMULATOR_ID_REQUIRED', 'Для старого результата явно укажите симулятор')
-    return SimulatorResultEnvelope.from_native(value, simulator=simulator)
+def simulator_result(value):
+    return _restore(value, SimulatorResultEnvelope, '1207_SIMULATOR_RESULT_INVALID')
 
 
 def native_result_view(value, *, store=None, project_id=None):
-    """Read saved native evidence in old projects and the canonical MSB envelope.
-
-    Legacy evidence may be partial; it is preserved for the domain checker,
-    rather than upgraded into a claim of a successful simulation.
-    """
-    if isinstance(value, SimulatorResultEnvelope) or (
-            isinstance(value, dict) and value.get('type') == SimulatorResultEnvelope.__name__):
-        return simulator_result(value).native_dict(store=store, project_id=project_id, metadata_only=True)
-    return deepcopy(value) if isinstance(value, dict) else {}
+    """Read the adapter view when a simulation recorded evidence."""
+    if value is None:
+        return {}
+    return simulator_result(value).native_dict(store=store, project_id=project_id, metadata_only=True)

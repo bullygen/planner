@@ -1,12 +1,12 @@
 """MSB КРСДБ: поиск эпохи, новая задача, сравнение исполненных L2–L4 вариантов."""
 
-import math
 from typing import ClassVar
 
 import numpy as np
 
 from planner.domain import CandidateSearchResult, ExperimentIntent, OptimizationResult
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.runtime.runs.cache import EvaluationCache
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
@@ -29,12 +29,8 @@ class SearchOrbitWindows(ScenarioTask):
 
     def run_experimentintent(self, obj, attributes):
         """orbit_path относителен files проекта; длина окна равна горизонту задачи."""
-        required = ("orbit_path", "search_start_utc", "search_end_utc", "max_mean_projection_m", "search_step_s", "max_gap_s")
-        if any(key not in attributes for key in required):
-            raise PlannerError("ORBIT_SEARCH_INVALID", "Задайте файл, границы UTC, шаг, порог проекции и max_gap_s")
-        return self.keep(search_windows(self.planner.materialize(obj), self.planner.artifact_store, self.planner.project.name,
-            **{key: attributes[key] for key in required}, max_search_samples=attributes.get("max_search_samples", 1_000_000),
-            source_id=attributes.get('source_id')))
+        return self.keep(search_windows(self.planner.materialize(obj), self.planner.artifact_store,
+                                        self.planner.project.name, **attributes))
 
 
 class MaterializeOrbitWindow(ScenarioTask):
@@ -48,11 +44,8 @@ class MaterializeOrbitWindow(ScenarioTask):
 
     def run_candidatesearchresult(self, obj, attributes):
         """candidate_index и soap_step_s задаются явно; max_rows ограничивает размер OEM."""
-        if "candidate_index" not in attributes or "soap_step_s" not in attributes:
-            raise PlannerError("ORBIT_CANDIDATE_INVALID", "Укажите candidate_index и soap_step_s")
-        return self.keep(materialize_window(self.planner.materialize(obj), self.planner.artifact_store, self.planner.project.name,
-            candidate_index=attributes["candidate_index"], soap_step_s=attributes["soap_step_s"],
-            max_rows=attributes.get("max_rows", 2_000_000)))
+        return self.keep(materialize_window(self.planner.materialize(obj), self.planner.artifact_store,
+                                            self.planner.project.name, **attributes))
 
 
 class CompareOrbitWindows(ScenarioTask):
@@ -71,10 +64,9 @@ class CompareOrbitWindows(ScenarioTask):
         if self.planner.run_directory is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Сравнение требует durable run directory")
         obj = self.planner.materialize(obj)
-        indices = attributes.get("candidate_indices")
-        if (not isinstance(indices, list) or not indices or any(type(i) is not int or not 0 <= i < len(obj.candidates) for i in indices)
-                or len(indices) != len(set(indices)) or "soap_step_s" not in attributes):
-            raise PlannerError("ORBIT_CANDIDATE_INVALID", "Нужны уникальные candidate_indices и soap_step_s")
+        indices = attributes["candidate_indices"]
+        if any(type(i) is not int or i >= len(obj.candidates) for i in indices):
+            raise PlannerError("ORBIT_CANDIDATE_INVALID", "Нужны целые индексы из сохранённого списка окон")
         specs = obj.intent.scenario.config.get("objectives", [])
         if (not specs or len({s["name"] for s in specs}) != len(specs)
                 or any(s["direction"] not in {"min", "max"} for s in specs)):
@@ -99,8 +91,7 @@ class CompareOrbitWindows(ScenarioTask):
                 if entity.name not in {item.name for item in self.planner.project.get_items()}:
                     self.planner.project.add_item(entity)
             if evaluation.feasible and ((evaluation.science is None and any(s['source'] == 'science' for s in specs)) or any(
-                    type(evaluation.objectives.get(s["name"])) not in (int, float)
-                    or not math.isfinite(evaluation.objectives[s["name"]]) for s in specs)):
+                    not finite_number(evaluation.objectives.get(s["name"])) for s in specs)):
                 raise PlannerError("OBJECTIVE_UNAVAILABLE", "Допустимое окно требует конечных выбранных критериев и запрошенного L4")
             record = {"candidate_index": index, "epoch_utc": intent.scenario.epoch_utc,
                 "intent": intent.name, "evaluation": evaluation.name, "cache_key": key,

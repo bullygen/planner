@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 import gds
 
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import _function_identity
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
 from planner.domain.simulation.dynamics import checked_twin_result
@@ -208,7 +209,7 @@ class _ReplayContext:
                 raise
             decision = OracleDecision(goal.duration_s, 'TIMEOUT', diagnostic=str(error))
         if (not isinstance(decision, OracleDecision) or decision.status not in {'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'TIMEOUT'}
-                or type(decision.seconds) not in (int, float) or not math.isfinite(decision.seconds) or decision.seconds < 0):
+                or not finite_number(decision.seconds) or decision.seconds < 0):
             raise PlannerError('ORACLE_RESULT_INVALID', 'Нужен OracleDecision с конечной длительностью и явным статусом')
         answer.status = getattr(gds.DurationStatus, decision.status)
         answer.seconds, answer.diagnostic = decision.seconds, decision.diagnostic

@@ -38,7 +38,7 @@ from aps_app.projects.revisions.sharing import ProjectSharing
 from aps_app.projects.revisions.reviews import ProjectReviews, _ancestors
 from planner import MissionPlanner
 from planner.workflow import PIPELINE_OPERATIONS, request_operations
-from planner.domain import DataProduct, ArtifactRef, MissionProject, PipelineDefinition
+from planner.domain import ArtifactRef, MissionProject, PipelineDefinition
 from planner.storage.model_inputs import model_files
 from planner.errors import PlannerError
 from planner.domain.content import digest, json_bytes
@@ -499,7 +499,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
 
                 parent = program = None
                 if code_edit:
-                    parsed = storage.parse_submission(entity['name'], source_text, source_project, bindings)
+                    parsed = storage.parse_submission(entity['name'], source_text, source_project, bindings,
+                                                      original=getattr(publication, 'original_program', None))
                     entity = parsed.entity
                     if source_guard is not None:
                         source_guard(entity)
@@ -510,6 +511,8 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                         parent, hidden, program = storage.source_for_revision(self, project_id, row, project, access, origin, connection=connection)
                     if not code_edit:
                         source_document = self._graph_source(connection, project_id, project, access, parent, program, entity, bindings)
+                        if source_document['format_id'] == project_source.SOURCE_FORMAT:
+                            entity = source_document['entity']
                 elif code_edit:
                     raise PlannerError('SOURCE_ENTITY_INVALID', 'Сохраните обработку результата в форме опыта')
                 if source_document is not None and self._active_workflow(connection, row, before) not in (None, entity['name']):
@@ -528,7 +531,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if source_document and source_document['format_id'] == 'aps-project-source-2.0':
                     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
                     verify_bound_inputs(self, project_id, row, project, source_document['manifest'],
-                                        source_document['files'], source_document['bindings'], connection=connection)
+                                        source_document['files'], source_document['bindings'])
                 if source_document is not None and parent is not None:
                     storage.inherit_source(source_document, parent, hidden, base_revision, origin, bindings)
                 revised_workflow = (entity['name'] if source_document is not None
@@ -823,7 +826,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     if attributes.get('bindings') != source['bindings']:
                         raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Входы запуска должны совпадать с сохранённой программой')
                     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
-                    verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'], connection=connection)
+                    verify_bound_inputs(self, project_id, row, snapshot, source['manifest'], source['files'], source['bindings'])
                 context['workflow_source'] = {'artifact': source_ref, 'source_hash': source['source_hash'],
                                                'format_id': source['format_id']}
             job = self.jobs.enqueue(project_id, operation, object_name, attributes, actor, row['fingerprint'],

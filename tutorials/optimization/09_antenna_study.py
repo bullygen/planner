@@ -142,7 +142,7 @@ def optimize(intent, context):
     descending = config['algorithm'] == 'descending'
     if descending:
         if metric != 'settle':
-            raise PlannerError('EXAMPLE_STOP_METRIC', 'Остановка на первом успехе применима только к времени успокоения')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Остановка на первом успехе применима только к времени успокоения', field='metric')
         cases = sorted(cases, key=lambda x: x['settle_s'], reverse=True)
 
     def score(physical):
@@ -253,12 +253,12 @@ def main():
             from planner.client.script import input_path
             cases = json.loads(input_path(args.cases).read_bytes())
             if not isinstance(cases, list) or not cases or not all(isinstance(c, dict) and 'settle_s' in c for c in cases):
-                parser.error(str(PlannerError('EXAMPLE_STUDY_CASES', 'Нужен непустой список вариантов с полем settle_s')))
+                parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужен непустой список вариантов с полем settle_s', field='cases')))
         limit = NOISE_LIMIT_JY if args.limit is None else args.limit
         result = run(args.output, cases, limit=limit, algorithm=args.algorithm, metric=args.metric or METRIC)
     case = args.case
     if case is not None and not 1 <= case <= len(result['trials']):
-        parser.error(str(PlannerError('EXAMPLE_STUDY_INDEX', f"Выберите номер опыта от 1 до {len(result['trials'])}")))
+        parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', f"Выберите номер опыта от 1 до {len(result['trials'])}", field='index')))
 
     if 'APS_SCRIPT_CONTEXT' in os.environ:
         outputs = json.loads(Path(os.environ['APS_SCRIPT_CONTEXT']).read_bytes())['outputs']

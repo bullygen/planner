@@ -13,6 +13,7 @@ from pathlib import Path
 import threading
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 _LOCK = threading.RLock()
 _EPHEMERIS = None
@@ -89,7 +90,7 @@ def compute_polynomials(*, cfx_path, ephemeris_path, eop_path, orbit_path=None,
                         block_s=60., degree=5, sample_s=6., tropo=True):
     """Вызвать полный внешний compute_task_polys; никакого резервного вычислителя."""
     global _EPHEMERIS
-    if (any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
+    if (any(not finite_number(value) or value <= 0
             for value in (block_s, sample_s)) or block_s >= 86400 or type(degree) is not int or degree < 0 or type(tropo) is not bool):
         raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны положительные шаги, целая степень и явный tropo')
     try:

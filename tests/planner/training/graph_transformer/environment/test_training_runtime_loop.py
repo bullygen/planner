@@ -187,7 +187,7 @@ def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(out
     install_loop(data, monkeypatch, science=science)
     data.planner.registry.register(LearnedOuterOptimizer(data.planner))
     data.intent.scenario.profile.outer = 'learned'
-    result = data.planner.optimize(data.intent, variables=data.variables, generations=2, population=4)
+    result = data.planner.optimize(data.intent, variables=data.variables, parameters={'generations': 2, 'population': 4})
     assert result.results['screening_rounds']==1
     assert result.results['front'] and 4 <= result.results['evaluation_count'] <= 8
     assert all(row['objectives']['score'] != 999. for row in result.results['front'])

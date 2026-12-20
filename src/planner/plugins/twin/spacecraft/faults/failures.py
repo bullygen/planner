@@ -7,7 +7,6 @@
 
 from copy import deepcopy
 from itertools import pairwise
-import math
 
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage.masks import KINDS as DATA_FAULTS
@@ -20,6 +19,7 @@ from planner.plugins.twin.spacecraft.radio.links import compile_station_events
 from planner.physics.spacecraft.propulsion import DUMP_FAILURE_KIND as DUMP_FAULT, compile_events as compile_dumps
 from planner.plugins.twin.spacecraft.faults.parameter_failures import KIND as PARAMETER_FAULT
 from planner.plugins.twin.spacecraft.faults.parameter_failures import sampling_override
+from planner.ports.schema import finite_number
 
 SCHEMA = 'spacecraft-failure-models-1.0'
 SUPPORTED = ('solar_generation_low', 'battery_capacity_degraded', *DATA_FAULTS, *HARDWARE_FAULTS, STATION_FAULT, DUMP_FAULT, PARAMETER_FAULT)
@@ -46,7 +46,7 @@ def failure_catalogue():
 
 def _number(value, field):
     """Инженерное число, без bool, NaN, inf и скрытых преобразований единиц."""
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+    if not finite_number(value) or value < 0:
         raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужен конечный неотрицательный параметр', field=field)
     return value
 

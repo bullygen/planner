@@ -12,6 +12,7 @@ from planner.runtime.engines.implementation import implementation_manifest
 from planner.domain import ConstraintSpec, ObservationGoal, RoutineDefinition, TimeWindow
 from planner.domain.simulation.routines import routine_execution_context, routine_definitions_for, routine_host_profile_hash
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 from planner.storage.local_project_store import digest
 
 
@@ -46,7 +47,7 @@ def validate_parameters(schema, parameters):
     if not isinstance(parameters, dict) or not finite(parameters):
         raise PlannerError("ROUTINE_PARAMETERS_INVALID", "Параметры должны быть конечным JSON объектом")
     try:
-        Draft202012Validator.check_schema(schema)
+        check_schema(schema)
         Draft202012Validator(schema, registry=Registry(retrieve=_no_resource), format_checker=FormatChecker()).validate(parameters)
     except (SchemaError, ValidationError) as error:
         raise PlannerError("ROUTINE_PARAMETERS_INVALID", "Параметры или схема процедуры недопустимы",

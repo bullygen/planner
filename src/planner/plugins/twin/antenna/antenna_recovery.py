@@ -16,6 +16,7 @@ from planner.physics.units import physical_unit
 from planner.plugins.scheduler.antenna.antenna_events import validate_antenna_event
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 from planner.plugins.scheduler.antenna.antenna_events import repair_antenna_event
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import ROLLOUT_ERRORS, recovery_observation
 from planner.plugins.twin.antenna.antenna_recovery_metrics import changed_goal_count
@@ -43,7 +44,7 @@ def validate_configuration(scenario, registry, configuration):
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Нужны уникальные имена случаев и известные поля')
         names.add(case['name'])
         probability = case.get('probability')
-        if type(probability) not in (int, float) or not math.isfinite(probability) or not 0 <= probability <= 1:
+        if not finite_number(probability) or not 0 <= probability <= 1:
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Каждый случай требует probability в [0,1]')
         at_s, _ = validate_antenna_event(scenario, case.get('event'))
         if type(case.get('release_future_locks', False)) is not bool:
@@ -54,7 +55,7 @@ def validate_configuration(scenario, registry, configuration):
         if 'window_s' in case:
             window = case['window_s']
             if (not isinstance(window, (list, tuple)) or len(window) != 2
-                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in window)
+                    or any(not finite_number(v) for v in window)
                     or not at_s <= window[0] < window[1] <= scenario.horizon_s
                     or any(abs(v/scenario.time_quantum_s-round(v/scenario.time_quantum_s)) > 1e-8 for v in window)):
                 raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'window_s должно лежать после события, внутри горизонта и на сетке')
@@ -66,8 +67,7 @@ def validate_configuration(scenario, registry, configuration):
     for requirement in requirements:
         if (not isinstance(requirement, dict) or set(requirement) != {'metric', 'relation', 'threshold', 'unit'}
                 or not isinstance(requirement['metric'], str) or not requirement['metric']
-                or requirement['relation'] not in ('min', 'max') or type(requirement['threshold']) not in (int, float)
-                or not math.isfinite(requirement['threshold'])):
+                or requirement['relation'] not in ('min', 'max') or not finite_number(requirement['threshold'])):
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Научное условие требует metric, min/max, конечный threshold и unit')
         physical_unit(requirement['unit'])
     scheduler = registry.resolve('scheduler', scenario)

@@ -6,7 +6,7 @@ import json
 import pytest
 
 from planner.domain import MissionProject, SimulatorRequestEnvelope, SimulatorResultEnvelope
-from planner.domain.simulation import native_result_view, simulator_request, simulator_result
+from planner.domain.simulation import native_result_view, simulator_request
 from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus
 from planner.storage.local_project_store import ProjectStore
 
@@ -16,9 +16,9 @@ def request():
             'operation': 'measure', 'payload': {'unit': 's', 'value': None}, 'options': {}}
 
 
-def test_legacy_request_migrates_and_roundtrips_through_msb_without_a_simulator(tmp_path):
+def test_native_request_roundtrips_through_msb_without_a_simulator(tmp_path):
     raw = request()
-    value = simulator_request(raw)
+    value = SimulatorRequestEnvelope.from_native(raw)
     assert isinstance(value, SimulatorRequestEnvelope) and value.native_dict() == raw
     assert SimulatorRequest.from_envelope(value).to_dict() == raw
     store = ProjectStore(tmp_path)
@@ -33,15 +33,15 @@ def test_legacy_request_migrates_and_roundtrips_through_msb_without_a_simulator(
     assert changed == 'ms' and value.payload['unit'] == 's'
 
 
-def test_legacy_result_preserves_status_and_missing_measurements():
+def test_native_result_preserves_status_and_missing_measurements():
     raw = {'ok': False, 'status': 'UNKNOWN', 'run_id': 'unmeasured', 'final_state': {'value': None}}
-    value = simulator_result(raw, simulator='laboratory')
+    value = SimulatorResultEnvelope.from_native(raw, simulator='laboratory')
     assert value.duration_seconds is None and value.final_state['value'] is None
     restored = SimulatorResultEnvelope.from_dict(json.loads(json.dumps(value.to_dict())))
     assert restored.to_dict() == value.to_dict()
     assert SimulationResult.from_envelope(restored).status == SimulationStatus.UNKNOWN
-    legacy = raw | {'duration_seconds': 0.0}
-    assert simulator_result(legacy, simulator='laboratory').duration_seconds == 0.0
+    measured = raw | {'duration_seconds': 0.0}
+    assert SimulatorResultEnvelope.from_native(measured, simulator='laboratory').duration_seconds == 0.0
     # Existing values are preserved rather than guessed to mean something else.
     assert SimulationResult(ok=False, status=SimulationStatus.FAILED, run_id='new').duration_seconds is None
 
@@ -66,18 +66,18 @@ def test_result_artifact_is_resolved_from_a_portable_reference(tmp_path):
 @pytest.mark.parametrize('field,value', [('contract_version', '2.0'), ('request_id', ''),
                                         ('payload', {'not_finite': float('nan')}), ('payload', {1: 'not a JSON key'}),
                                         ('unexpected', True)])
-def test_request_rejects_incompatible_or_damaged_legacy_data(field, value):
+def test_request_rejects_incompatible_or_damaged_native_data(field, value):
     from planner.errors import PlannerError
     raw = request() | {field: value}
     with pytest.raises(PlannerError):
-        simulator_request(raw)
+        SimulatorRequestEnvelope.from_native(raw)
 
 
 @pytest.mark.parametrize('field,value', [('unexpected', True), ('contract_version', '2.0'),
                                        ('format_id', 'simulator-request-2.0')])
 def test_canonical_request_rejects_unknown_controls(field, value):
     from planner.errors import PlannerError
-    raw = simulator_request(request()).to_dict()
+    raw = SimulatorRequestEnvelope.from_native(request()).to_dict()
     raw[field] = value
     with pytest.raises(PlannerError):
         simulator_request(raw)
@@ -132,7 +132,7 @@ def test_foreign_payload_type_names_are_opaque_and_materialization_is_explicit(t
     raw = request()
     raw['payload'] = {'foreign': {'type': 'ScienceEvaluation', 'inference': {'literal': [1, 2]},
                                  'content_fields': ['inference']}}
-    value = simulator_request(raw)
+    value = SimulatorRequestEnvelope.from_native(raw)
     store = ProjectStore(tmp_path)
     project = store.create('opaque')
     stored = externalize(value, store, project.name, threshold_bytes=threshold)
@@ -154,7 +154,7 @@ def test_project_restoration_imports_no_physical_engine(tmp_path):
     import planner
     store = ProjectStore(tmp_path / 'data')
     project = store.create('without-models')
-    project.add_item(simulator_request(request()))
+    project.add_item(SimulatorRequestEnvelope.from_native(request()))
     project.add_item(SimulationResult(ok=False, status=SimulationStatus.UNKNOWN, run_id='unknown').to_envelope(simulator='laboratory'))
     from planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
     record = ParameterRecord(parameter_id='unknown_time', label='Неизвестное время', quantity='time', unit='s',
@@ -180,3 +180,13 @@ assert project.get_item('parameter-passport').data['parameters'][0]['value'] is 
 '''
     subprocess.run([sys.executable, '-I', '-c', script, str(Path(planner.__file__).parent.parent), str(store.root)],
                    cwd=tmp_path, timeout=10, check=True)
+
+
+def test_saved_evidence_requires_the_msb_envelope():
+    from planner.errors import PlannerError
+
+    assert native_result_view(None) == {}
+    with pytest.raises(PlannerError, match='SIMULATOR_RESULT_INVALID'):
+        native_result_view({'ok': True, 'status': 'SUCCESS', 'run_id': 'raw'})
+    with pytest.raises(PlannerError, match='SIMULATOR_REQUEST_INVALID'):
+        SimulatorRequest.from_envelope(request())

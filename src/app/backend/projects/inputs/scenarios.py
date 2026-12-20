@@ -5,8 +5,7 @@ import json
 from functools import lru_cache
 from importlib.resources import files
 
-from aps_app.projects.code.embedded import read_manifest
-from aps_app.projects.code.project_source import parse
+from aps_app.projects.code.project_source import read_project
 from aps_app.adapters.reference.book import ReferenceBook
 from planner.domain import ArtifactRef, MissionProject, PipelineDefinition
 from planner.errors import PlannerError
@@ -44,11 +43,10 @@ def load(key):
     book = ReferenceBook()
     entry = book.read(source_id)
     sources = {'main.py': entry['content'], 'world.py': book.content(entry['project_root'] + '/world.py')}
-    description = read_manifest(sources, sources.__getitem__)
-    if not description:
+    parsed = read_project(sources, sources.__getitem__)
+    if not parsed:
         raise PlannerError('SOURCE_INTEGRITY', 'Проверьте run_experiment в main.py', scenario=key)
-    parsed = parse(description, sources)
-    if parsed.files != sources or not description.get('physical_worlds'):
+    if parsed.files != sources or not parsed.manifest.get('physical_worlds'):
         raise PlannerError('SOURCE_INTEGRITY', 'Сверьте состав папки проекта с вызовами программы', scenario=key)
     from aps_app.projects.code.physical_sources import source_inputs
     items, selected = source_inputs(parsed)
@@ -104,50 +102,3 @@ def populate(store, project, snapshot, program, inputs):
     for item in MissionProject.from_dict(snapshot['project']).get_items():
         project.add_item(item)
     project.add_item(PipelineDefinition.from_dict(program['entity']))
-
-
-def verify_packaged_inputs(service, connection, project_id, snapshot, manifest, sources, requested):
-    """Match inputs against the installed tutorial captured when its project was created."""
-    from sqlalchemy import select
-
-    from aps_app.projects.code.preparation.generators import matches_generator
-    from aps_app.db.schema import project_forks, revisions
-    from planner.domain.content import digest
-
-    # A fork can start with user edits. Its ultimate source has a server-created
-    # initial revision, either an empty project or a particular installed tutorial.
-    while True:
-        parent = connection.execute(select(project_forks.c.source).where(
-            project_forks.c.target == project_id)).scalar_one_or_none()
-        if parent is None:
-            break
-        project_id = parent
-    initial = connection.execute(select(revisions).where(revisions.c.project_id == project_id,
-        revisions.c.parent_id.is_(None))).mappings().one()
-    original = service._snapshot(project_id, initial)
-    provenance = original.get_item('metadata').provenance
-    ref = json.loads(initial['source_refs']).get(provenance.get('scenario_graph'))
-    if provenance.get('scenario') not in SCENARIOS or ref is None:
-        raise PlannerError('SOURCE_PARAMETER_PREPARATION_REQUIRED', 'У входа нет объявленного происхождения',
-                           object_name=requested[0][0])
-    source = json.loads(service.store.read_artifact(project_id, ArtifactRef.from_dict(ref)))
-    previous = source['manifest']
-    declared = {row['entity']: row['prepared'] for row in previous['sections']['program']['inputs'].values()
-                if 'prepared' in row}
-    objects = set()
-    for name, owner in requested:
-        if declared.get(name) != owner:
-            raise PlannerError('SOURCE_GENERATOR_MISMATCH', 'В поставленной программе выбран другой выход', object_name=name)
-        objects.add(name)
-        data = original.get_item(name).to_dict().get('data', {})
-        objects.update(row['input_ref'] for row in data.get('model_bindings', []))
-    for name in sorted(objects):
-        current = snapshot.get_item(name)
-        if current is None or digest(current.to_dict()) != digest(original.get_item(name).to_dict()):
-            raise PlannerError('SOURCE_PREPARATION_STALE', 'Вход изменён после создания проекта из примера',
-                               object_name=name)
-    if sources != source['files'] or manifest != previous:
-        for identity in {owner['generator'] for _, owner in requested}:
-            if not matches_generator(manifest, sources, previous, source['files'], identity):
-                raise PlannerError('SOURCE_PREPARATION_STALE', 'Код подготовки изменён после создания проекта из примера',
-                                   generator=identity)

@@ -4,7 +4,6 @@ from typing import ClassVar
 from planner.runtime.system.inputs import describe_system_input
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
-from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
 from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system, read_bound_system
 from planner.plugins.experiment.system_search_tasks import (
@@ -12,6 +11,7 @@ from planner.plugins.experiment.system_search_tasks import (
     SelectExperimentDesign,
 )
 from planner.ports.operation import object_schema
+from planner.ports.schema import checked_repair_limit
 from planner.ports.tasks import ScenarioTask
 
 
@@ -24,8 +24,6 @@ class InspectExperimentSystem(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Просмотр использует сохранённый состав без новых параметров')
         value = read_system(self.planner.materialize(obj))
         report = system_view(value)
 
@@ -56,8 +54,6 @@ class InspectSystemInput(ScenarioTask):
     READ_ONLY = True
 
     def run_experimentintent(self, obj, attributes):
-        if set(attributes) - {'adapter'}:
-            raise PlannerError('SYSTEM_BINDING_INVALID', 'Допустим только явный выбор описателя')
         return describe_system_input(self.planner.registry.application_plugins(),
             self.planner.materialize(obj), adapter_id=attributes.get('adapter'))
 
@@ -73,8 +69,6 @@ class BindExperimentSystem(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('SYSTEM_BINDING_INVALID', 'Привязки задаются в сохраняемом составе')
         return self.keep(bind_system(self.planner, obj))
 
 
@@ -87,8 +81,6 @@ class InspectSystemBindings(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (BINDINGS_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('SYSTEM_BINDING_INVALID', 'Просмотр использует сохранённую привязку')
         value = read_bound_system(self.planner.materialize(obj))
         return {key: value[key] for key in
                 ('system_name', 'assignments', 'missing_roles', 'bindings_complete',
@@ -104,8 +96,6 @@ class CompileExperimentSystem(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (BINDINGS_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('SYSTEM_PROGRAM_INVALID', 'Программа берётся из закреплённого состава')
         return self.keep(compile_system_program(self.planner, obj))
 
 
@@ -118,11 +108,7 @@ class EvaluateExperimentSystem(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT, BINDINGS_FORMAT)}
 
     def run_dataproduct(self, obj, attributes):
-        if set(attributes) - {'repair_limit'}:
-            raise PlannerError('SYSTEM_PROGRAM_INVALID', 'Допустим только бюджет исправления расписания')
-        limit = attributes.get('repair_limit', 3)
-        if type(limit) is not int or not 0 <= limit <= 100:
-            raise PlannerError('REPAIR_LIMIT_INVALID', 'Бюджет исправления должен быть целым в [0,100]')
+        limit = checked_repair_limit(attributes.get('repair_limit', 3))
         bound = self.planner.run_task(obj, task='bind_experiment_system') if obj.format_id == SYSTEM_FORMAT else obj
         intent = self.planner.run_task(bound, task='compile_experiment_system')
         evaluation = self.planner.evaluate(intent, repair_limit=limit)

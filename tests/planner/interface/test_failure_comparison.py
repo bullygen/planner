@@ -8,7 +8,7 @@ from planner.domain import EnsembleResult, MissionProject
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.twin.failures.comparison import group
-from planner.plugins.twin.failures.comparison_task import comparison_view, FailureComparison
+from planner.plugins.twin.failures.comparison_task import comparison_view
 
 from tests.fixtures.saved_evaluations import failure_snapshot as snapshot
 from tests.fixtures.saved_evaluations import FAILURE_METRICS as SPECS
@@ -109,11 +109,12 @@ def test_public_task_matches_exact_plan_and_rejects_wrong_ensemble_without_new_o
     assert result['source']=='mc' and result['rows'][0]['science']['reference_mean']==10.
     assert project.fingerprint()==before and 'failure_comparison' not in planner.describe_operations()
     evaluation.robustness=deepcopy(mc.summary)
-    assert FailureComparison(planner).execute(evaluation,{})['status']=='recorded'
+    assert planner.run_task(evaluation, task='failure_comparison')['status']=='recorded'
     planner.project.get_item('mc').schedule_hash='other'
-    with pytest.raises(PlannerError,match='REPORT_SOURCE_MISMATCH'):
-        FailureComparison(planner).execute(evaluation,{'ensemble_name':'mc'})
-    with pytest.raises(PlannerError,match='COMPARISON_PAGE_INVALID'):
-        FailureComparison(planner).execute(evaluation,{'extra':1})
-    with pytest.raises(PlannerError,match='COMPARISON_PAGE_INVALID'):
-        FailureComparison(planner).execute(mc,{'ensemble_name':'mc'})
+    for obj, values, code in [
+        (evaluation, {'ensemble_name': 'mc'}, 'REPORT_SOURCE_MISMATCH'),
+        (evaluation, {'extra': 1}, 'COMPARISON_PAGE_INVALID'),
+        (mc, {'ensemble_name': 'mc'}, 'COMPARISON_PAGE_INVALID'),
+    ]:
+        response = planner.run_task(obj, task='failure_comparison', raise_on_error=False, **values)
+        assert not response.ok and code in response.error

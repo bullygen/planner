@@ -86,7 +86,7 @@ def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch,
     intent.scenario.config['stations'].append(dict(deepcopy(intent.scenario.config['stations'][0]), station_id='fourth'))
     choices = [['synthetic-0', 'synthetic-1', 'synthetic-2'], ['synthetic-0', 'synthetic-1', 'synthetic-2', 'fourth']]
     result = planner.optimize(intent, variables=[{'kind': 'station_subset_choice', 'goal_id': 'scan-0',
-        'type': 'int', 'bounds': [0, 1], 'choices': choices}], generations=1, population=4)
+        'type': 'int', 'bounds': [0, 1], 'choices': choices}], parameters={'generations': 1, 'population': 4})
     assert result.results['front']
     assert all(point['objectives']['station_time'] == 75. for point in result.results['front'])
     import json

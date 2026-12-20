@@ -79,8 +79,8 @@ def test_antenna_report_distinguishes_empty_scans_from_missing_action_selection(
     assert lesson['mean_scan_duration'](plan)[lesson['METRIC']] == (None, 's')
     del plan.scenario.config['planning_metrics']
     checked = check_schedule(plan)
-    with pytest.raises(PlannerError, match=r'^[0-9]{4}_EXAMPLE_SCAN_SELECTION: .*action_kinds'):
-        lesson['SummarizePlannedScans'](None).execute(checked, {})
+    with pytest.raises(PlannerError, match=r'^[0-9]{4}_EXAMPLE_ARGUMENTS_INVALID: .*action_kinds'):
+        lesson['SummarizePlannedScans'](None).run_schedulecandidate(checked, {})
 
 
 def test_lesson_programs_keep_physical_inputs_local_and_independent():

@@ -363,11 +363,6 @@ class Evaluate(PlannerOperation):
         units = objective_units(obj.scenario, script=False)
         engines = _science_engines(self.planner.registry, obj.scenario)
         _, science_engine = engines
-        if type(limit) is not int or not 0 <= limit <= 100:
-            raise PlannerError('REPAIR_LIMIT_INVALID', 'Бюджет repair должен быть целым в [0,100]')
-        if obj.scenario.config.get("robustness"):
-            from planner.runtime.fidelity import validate_assessment
-            validate_assessment(obj.scenario, self.planner.registry, obj.scenario.config["robustness"])
         plan = self.planner.check(obj) if fixed else self.planner.schedule(obj)
         execution = None
         for iteration in range(limit + 1):
@@ -421,9 +416,6 @@ class Optimize(PlannerOperation):
 
     def _optimize_experimentintent(self, obj, attributes):
         """Directory задаёт доверенный worker, а UI передаёт только budgets/variables."""
-        if obj.scenario.config.get("robustness"):
-            from planner.runtime.fidelity import validate_assessment
-            validate_assessment(obj.scenario, self.planner.registry, obj.scenario.config["robustness"])
         if self.planner.run_directory is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Optimizer требует каталог durable run")
         engine = self.engine("outer", obj.scenario)

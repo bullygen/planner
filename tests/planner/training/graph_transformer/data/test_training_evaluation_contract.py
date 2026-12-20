@@ -7,6 +7,7 @@ import pytest
 
 from dataclasses import replace
 from planner import MissionPlanner
+from planner.domain.simulation import SimulatorResultEnvelope
 from planner.domain import (
     DynamicConstraintFeedback,
     ScienceEvaluation,
@@ -366,8 +367,9 @@ def test_spacecraft_raw_outputs_keep_hash_and_optional_cas_reference(ready_evalu
     metadata.write_text(json.dumps(saved_manifest))
     result = tmp_path/'result.json'
     result.write_text('{"ok": true}')
-    execution = NS(provenance={'soap_result': {'run_id': 'fixture', 'release': 'v-fixture', 'commit': 'a'*40,
-        'artifacts': {'telemetry': str(path), 'input': str(actual_input), 'provenance': str(metadata), 'result': str(result)}}})
+    native = {'ok': True, 'status': 'SUCCESS', 'run_id': 'fixture', 'release': 'v-fixture', 'commit': 'a'*40,
+        'artifacts': {'telemetry': str(path), 'input': str(actual_input), 'provenance': str(metadata), 'result': str(result)}}
+    execution = NS(provenance={'soap_result': SimulatorResultEnvelope.from_native(native, simulator='soap').to_dict()})
     label = {'provenance': {}}
     SpacecraftTrainingDomain().retain_rollout_outputs(data.planner, execution, label, retain_raw=retain)
     item = label['provenance']['output_artifacts']['telemetry']
@@ -495,7 +497,9 @@ def test_soap_changed_input_receipt_cannot_be_used_as_label(ready_evaluation, tm
     receipt = tmp_path / 'run-provenance.json'
     receipt.write_text(json.dumps({'inputs_unchanged': damage != 'changed',
         'before': {'input_sha256': 'bad' if damage == 'hash' else file_digest(path)}}))
-    execution = NS(provenance={'soap_result': {'artifacts': {'input': str(path), 'provenance': str(receipt)}}})
+    native = {'ok': True, 'status': 'SUCCESS', 'run_id': 'fixture',
+              'artifacts': {'input': str(path), 'provenance': str(receipt)}}
+    execution = NS(provenance={'soap_result': SimulatorResultEnvelope.from_native(native, simulator='soap').to_dict()})
     with pytest.raises(PlannerError, match='PROVENANCE_INPUT_CHANGED'):
         SpacecraftTrainingDomain().retain_rollout_outputs(ready_evaluation.planner, execution, {'provenance': {}}, retain_raw=False)
     assert not ready_evaluation.calls

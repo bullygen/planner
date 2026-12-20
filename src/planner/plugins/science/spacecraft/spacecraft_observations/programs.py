@@ -9,6 +9,7 @@ import math
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.scheduler.spacecraft.program.labels import labels
+from planner.ports.schema import finite_number
 
 METRICS = ('high_priority_completion_fraction', 'mandatory_high_priority_completion_fraction',
            'missed_high_priority_goals', 'missed_mandatory_high_priority_goals')
@@ -39,7 +40,7 @@ def summarize(goals, fractions):
     ids = [g['goal_id'] for g in goals]
     if len(set(ids)) != len(ids) or set(fractions) != set(ids):
         raise PlannerError('SCIENCE_DATA_INVALID', 'Доли программы должны соответствовать всем уникальным запрошенным целям')
-    if any(type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 1 for v in fractions.values()):
+    if any(not finite_number(v) or not 0 <= v <= 1 for v in fractions.values()):
         raise PlannerError('SCIENCE_DATA_INVALID', 'Доля программы должна быть конечной в [0,1]')
     for goal in goals:
         if type(goal.get('optional')) is not bool or type(goal.get('high_priority', False)) is not bool:

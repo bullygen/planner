@@ -19,6 +19,7 @@ from planner.plugins.science.spacecraft.coverage.masks import usable_intervals
 from planner.plugins.twin.spacecraft.faults.failures import apply_failures
 from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.equipment.hardware import disabled_bands
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -32,7 +33,7 @@ def validate_event(scenario, registry, event, *, window_s, schedule=None):
     """Точное время обнаружения; все новые воздействия начинаются не раньше него."""
     if (scenario.scenario not in ('spacecraft', 'svlbi') or not isinstance(event, dict)
             or set(event) != {'at_s', 'failures'} or not isinstance(event['failures'], list) or not event['failures']
-            or type(event['at_s']) not in (int, float) or not math.isfinite(event['at_s'])
+            or not finite_number(event['at_s'])
             or not scenario.config.get('past_until_s', 0.) <= event['at_s'] <= window_s[0]):
         raise PlannerError('RECOVERY_EVENT_INVALID', 'Нужны at_s и непустой failures; событие предшествует будущему окну')
     at = event['at_s']

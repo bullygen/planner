@@ -26,7 +26,7 @@ def score(result):
 def make_variant(*, rounds):
     """Продлить или ограничить текущую кривую и заявки по числу циклов."""
     if type(rounds) is not int or rounds < 2:
-        raise PlannerError('EXAMPLE_ROUNDS_INVALID', 'Программе необходимы хотя бы два цикла')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Программе необходимы хотя бы два цикла', field='rounds', scenario='S04')
     project = load_world_project(__file__)
     world = world_input(project).data
     horizon = 82. + 20. * (rounds - 1)

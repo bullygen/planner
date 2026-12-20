@@ -540,18 +540,27 @@ def _additional(function):
         name = stmt.targets[0].id
         if name in names or name in ('world', 'deepcopy'):
             raise PlannerError('WORLD_SOURCE_INVALID', 'Задайте общие данные отдельными переменными')
-        names[name] = _literal(stmt.value)
+        names[name] = _literal(stmt.value, {})
         start -= 1
     return start, assignment.value, names
 
 
 def _literal(node, names=None):
     if isinstance(node, ast.Dict):
-        result = {}
-        for key, child in zip(node.keys, node.values):
-            if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value in result:
+        result, explicit = {}, set()
+        for index, (key, child) in enumerate(zip(node.keys, node.values)):
+            if key is None and index == 0 and names is not None and isinstance(child, ast.Call) and not child.keywords:
+                if ast.unparse(child.func) == 'world.defaults' and len(child.args) == 1:
+                    result = WorldSketch.defaults(_literal(child.args[0]))
+                else:
+                    result = _literal(child, names)
+                if not isinstance(result, dict):
+                    raise PlannerError('WORLD_SOURCE_INVALID', 'Для общих полей нужен словарь')
+                continue
+            if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value in explicit:
                 raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите разные строковые имена полей входных данных')
             result[key.value] = _literal(child, names)
+            explicit.add(key.value)
         return result
     if isinstance(node, ast.List):
         return [_literal(child, names) for child in node.elts]
@@ -589,11 +598,36 @@ def _python_value(value, indent, shared=None):
         if value is None or type(value) in (str, bool, int) or type(value) is float and math.isfinite(value):
             return repr(value)
         raise PlannerError('WORLD_SOURCE_INVALID', 'Проверьте тип и конечность значения входных данных')
-    if shared and (name := shared.get(repr(value))):
-        return f'deepcopy({name})'
+    parts = []
+    if shared is not None:
+        template = shared.get(repr(value))
+        if template:
+            name, common = template
+            if common is None:
+                return f'deepcopy({name})'
+            parts.append(f'**deepcopy({name})')
+            value = {k:v for k,v in value.items() if k not in common}
+        elif isinstance(value, dict) and 'isactive' in value and 'type' in value:
+            kind = value['type']
+            try:
+                defaults = WorldSketch.defaults(kind)
+            except PlannerError:
+                defaults = {}
+            if defaults and defaults.keys() <= value.keys():
+                parts.append(f'**world.defaults({kind!r})')
+                value = {k:v for k,v in value.items() if k not in defaults or repr(v) != repr(defaults[k])}
+                # Unpacking inserts metadata before name. Keep explicit overrides next to the named record.
+                if 'name' in value and defaults.keys() & value.keys():
+                    overrides = {k: value.pop(k) for k in defaults if k in value}
+                    fields = {}
+                    for key, item in value.items():
+                        fields[key] = item
+                        if key == 'name':
+                            fields.update(overrides)
+                    value = fields
     if isinstance(value, dict):
         left, right = '{', '}'
-        parts = [f'{key!r}: {_python_value(child, indent + 4, shared)}' for key, child in value.items()]
+        parts.extend(f'{key!r}: {_python_value(child, indent + 4, shared)}' for key, child in value.items())
     else:
         left, right = '[', ']'
         parts = [_python_value(child, indent + 4, shared) for child in value]
@@ -612,40 +646,72 @@ def _python_value(value, indent, shared=None):
 
 
 def _additional_source(data):
-    """Give repeated training data a local name and a fresh copy in each independent instance."""
+    """Factor shared settings and exact copies without coupling individual training records."""
     import keyword
 
-    def groups(item):
+    def groups(item, field='record'):
         children = item.items() if isinstance(item, dict) else enumerate(item)
         for key, child in children:
             if isinstance(child, (dict, list)):
-                if isinstance(key, int):
-                    key = child.get('name') or child.get('station_id') if isinstance(child, dict) else None
-                if isinstance(key, str):
-                    name = re.sub(r'\W+', '_', key)
-                    if name.isidentifier() and not keyword.iskeyword(name):
-                        yield name, child
-                yield from groups(child)
+                label = key if isinstance(key, str) else field
+                yield label, child
+                yield from groups(child, label)
 
-    rows = list(groups(data))
-    counts = Counter(repr(value) for _, value in rows)
-    shared, declarations = {}, {}
-    for key, value in rows:
-        signature = repr(value)
-        if len(signature) < 240 or counts[signature] < 2 or signature in shared:
-            continue
+    declarations, shared = {}, {}
+
+    def declare(label, value):
+        key = re.sub(r'\W+', '_', label)
+        if not key.isidentifier() or keyword.iskeyword(key):
+            key = 'record'
         name = key
         index = 1
         while name in ('deepcopy', 'world', 'World', 'u', 'float', '__file__') or name in declarations:
             index += 1
             name = f'{key}_{index}'
-        shared[signature] = name
         declarations[name] = value
+        return name
+
+    rows = list(groups(data))
+    shapes = {}
+    for key, item in rows:
+        if isinstance(item, dict) and len(item) >= 4:
+            kind = item.get('type')
+            label = re.sub(r'(?<!^)(?=[A-Z])', '_', kind).lower() if isinstance(kind, str) else key
+            shapes.setdefault((label, frozenset(item)), []).append(item)
+    def share(label, records):
+        if len(records) < 3:
+            return
+        first = records[0]
+        common = {k:v for k,v in first.items() if all(repr(row[k]) == repr(v) for row in records[1:])}
+        if 3 <= len(common) < len(first):
+            name = declare('common_' + label, common)
+            for record in records:
+                shared[repr(record)] = name, common
+
+    for (label, keys), records in shapes.items():
+        # A recurring physical object may keep its own coordinates and drive settings across sessions.
+        singular = label.removesuffix('s')
+        identity = singular + '_id'
+        groups_by_id = {}
+        if identity in keys:
+            for row in records:
+                if isinstance(row[identity], str):
+                    groups_by_id.setdefault(row[identity], []).append(row)
+        if groups_by_id and all(len(group) >= 3 for group in groups_by_id.values()):
+            for name, group in groups_by_id.items():
+                share(singular + '_' + name, group)
+        else:
+            share(label, records)
+    counts = Counter(repr(value) for _, value in rows)
+    for key, value in rows:
+        signature = repr(value)
+        if isinstance(value, dict) and len(value) == 1:
+            continue
+        if len(signature) >= 240 and counts[signature] >= 2 and signature not in shared:
+            shared[signature] = declare(key, value), None
     body = _python_value(data, 4, shared)
-    lines = []
-    for name, value in declarations.items():
-        if f'deepcopy({name})' in body:
-            lines.append(f'    {name} = {_python_value(value, 4)}')
+    lines = [f'    {name} = {_python_value(value, 4, {})}' for name, value in declarations.items()
+             if f'deepcopy({name})' in body]
     lines.append('    world.additional = ' + body)
     return '\n'.join(lines) + '\n'
 
@@ -664,9 +730,26 @@ def _update_literals(text, node, value, names):
         offsets.append(offsets[-1] + len(line))
     edits = []
 
+    def matches(left, right):
+        # Unpacking may move common fields. Preserve exact numeric types, including 1 vs 1.0.
+        return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
     def update_keys(part, desired, indent):
         """Add and remove whole lines in a generated dictionary without rewriting unrelated data."""
-        present = {key.value for key in part.keys}
+        present = {key.value for key in part.keys if key is not None}
+        if part.keys and part.keys[0] is None:
+            base = _literal(ast.Dict(keys=[None], values=[part.values[0]]), names)
+            if not base.keys() <= desired.keys():
+                return False
+            desired = {key: item for key, item in desired.items()
+                       if key in present or key not in base or not matches(item, base[key])}
+            if present < desired.keys():
+                last = part.values[-1]
+                end = offsets[last.end_lineno - 1] + last.end_col_offset
+                extra = ''.join(f', {key!r}: {_python_value(item, indent + 4)}'
+                                for key, item in desired.items() if key not in present)
+                edits.append((end, end, extra.encode()))
+                return True
         if present == desired.keys():
             return True
         if not part.keys or not desired or part.lineno == part.end_lineno:
@@ -676,6 +759,8 @@ def _update_literals(text, node, value, names):
             return False
         pending = []
         for key, child in zip(part.keys, part.values):
+            if key is None:
+                continue
             begin = offsets[key.lineno - 1]
             end = offsets[child.end_lineno]
             if raw[begin:begin + key.col_offset].strip() or raw[offsets[child.end_lineno - 1] + child.end_col_offset:end].strip() != b',':
@@ -694,7 +779,7 @@ def _update_literals(text, node, value, names):
     def visit(part, desired, indent):
         if isinstance(part, ast.Dict) and isinstance(desired, dict) and update_keys(part, desired, indent):
             for key, child in zip(part.keys, part.values):
-                if key.value in desired:
+                if key is not None and key.value in desired:
                     visit(child, desired[key.value], indent + 4)
             return
         if isinstance(part, ast.List) and isinstance(desired, list) and len(part.elts) == len(desired):
@@ -706,10 +791,11 @@ def _update_literals(text, node, value, names):
         if isinstance(part, (ast.List, ast.Dict)):
             notes = _notes(raw[start:end].decode())
         else:
-            if repr(_literal(part, names)) == repr(desired):
+            if matches(_literal(part, names), desired):
                 return
             notes = []
-        rendered = _python_value(desired, indent, {repr(v): k for k, v in names.items()})
+        shared = {repr(v): (k, None) for k, v in names.items()} if names is not None else None
+        rendered = _python_value(desired, indent, shared)
         if notes:
             rendered = '(\n' + ''.join(' ' * indent + s + '\n' for s in notes) + ' ' * indent + rendered + ')'
         edits.append((start, end, rendered.encode()))
@@ -764,7 +850,7 @@ def with_world_inputs(text, inputs):
             '    ' + note + '\n' for note in _notes(''.join(lines[section]))]
         text = ''.join(lines)
     if declaration is not None:
-        text = _update_literals(text, declaration, data, {})
+        text = _update_literals(text, declaration, data, None)
     elif data:
         text = _append_keyword(text, call, 'inputs=' + _python_value(data, 4))
     if 'deepcopy(' in text and 'from copy import deepcopy' not in text:

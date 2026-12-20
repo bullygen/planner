@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from copy import deepcopy
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Mapping
 from uuid import uuid4
 
 from planner.errors import PlannerError
@@ -133,23 +133,10 @@ class SimulationResult:
             artifact_refs=artifact_refs, state_units=state_units)
 
     @classmethod
-    def from_envelope(cls, value, *, simulator=None, store=None, project_id=None):
+    def from_envelope(cls, value, *, store=None, project_id=None):
         """Translate an MSB result to the native adapter interface, optionally resolving CAS files."""
         from planner.domain.simulation import simulator_result
-        fields = simulator_result(value, simulator=simulator).native_dict(store=store, project_id=project_id)
+        fields = simulator_result(value).native_dict(store=store, project_id=project_id)
         fields['status'] = SimulationStatus(fields['status'])
         fields['issues'] = tuple(SimulationIssue(**issue) for issue in fields['issues'])
         return cls(**fields)
-
-
-class SimulatorAdapter(Protocol):
-    """Публичная граница приложения: никакой физической схемы или native API."""
-
-    simulator_id: str
-
-    def ensure_ready(self, *, force_check: bool = False) -> Mapping[str, Any]: ...
-
-    def capabilities(self) -> Mapping[str, Any]: ...
-
-    def run(self, request: SimulatorRequest | Mapping[str, Any], *,
-            cancelled: Callable[[], bool] | None = None) -> SimulationResult: ...

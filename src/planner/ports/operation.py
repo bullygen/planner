@@ -9,7 +9,6 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import PurePath
 
 from jsonschema import Draft202012Validator, SchemaError
@@ -17,6 +16,7 @@ from msb_arch import Serializable
 from referencing import Registry
 
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 
 
 def portable(value):
@@ -47,12 +47,6 @@ def _finite_json(value):
     return result
 
 
-@lru_cache(maxsize=256)
-def _check_declaration(serialized):
-    """Reuse only the meta-schema check of an identical installed declaration."""
-    Draft202012Validator.check_schema(json.loads(serialized))
-
-
 def object_schema(properties=None, *, required=(), error_code=None):
     """An explicit closed parameter object; nested payload policies belong to providers."""
     return {'type': 'object', 'properties': deepcopy(properties or {}),
@@ -65,28 +59,31 @@ def declared_defaults(fields):
     return {key: rule['default'] for key, rule in fields.items() if isinstance(rule, dict) and 'default' in rule}
 
 
-def _defaults(value, schema):
-    """Apply only declared defaults; never invent missing units or measured values."""
+def _defaults(value, schema, *, task=False):
+    """Apply only declared defaults. Keep live MSB objects typed for task handlers."""
     if value is None or type(value) in (str, bool, int, float):
         return value
-    if isinstance(schema, dict):
-        if isinstance(value, list) and isinstance(schema.get('items'), dict):
-            return [_defaults(item, schema['items']) for item in value]
-        if isinstance(value, dict) and (fields := schema.get('properties')):
-            # One input may supply several fields with different defaults.
-            result = value.copy() if type(value) is dict else deepcopy(value)
-            for name, default in declared_defaults(fields).items():
-                result.setdefault(name, default)
-            for name, item in result.items():
-                result[name] = _defaults(item, fields.get(name))
-            return result
+    if task and isinstance(value, PurePath):
+        return str(value)
+    rule = schema if isinstance(schema, dict) else {}
+    if isinstance(value, (tuple, list) if task else list) and (task or 'items' in rule):
+        return [_defaults(item, rule.get('items'), task=task) for item in value]
+    fields = rule.get('properties', {})
+    if isinstance(value, dict) and (task or fields):
+        result = value.copy() if type(value) is dict else deepcopy(value)
+        for name, default in declared_defaults(fields).items():
+            result.setdefault(name, default)
+        for name, item in result.items():
+            result[name] = _defaults(item, fields.get(name), task=task)
+        return result
     return deepcopy(value)
 
 
 def _validate(value, schema, code):
     """Validate without network schema resolution or disclosure of input values."""
     try:
-        error = next(Draft202012Validator(schema, registry=Registry()).iter_errors(_finite_json(value)), None)
+        document = _finite_json(value)
+        error = next(Draft202012Validator(schema, registry=Registry()).iter_errors(document), None)
     except PlannerError:
         raise
     except Exception as error:
@@ -209,7 +206,7 @@ class OperationDescriptor:
                 raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Подсказка порта не может менять типы или форматы контракта')
         try:
             for schema in (self.parameters_schema, self.result_schema, *self.parameter_variants.values()):
-                _check_declaration(json.dumps(schema, allow_nan=False))
+                check_schema(schema)
         except SchemaError as error:
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Некорректная JSON Schema') from error
         object.__setattr__(self, 'operation', self.operation or ('run_task' if self.task is not None else self.id))
@@ -257,7 +254,7 @@ class OperationDescriptor:
         if not isinstance(attributes, dict):
             raise PlannerError('OPERATION_PARAMETERS_INVALID', 'Параметры должны быть JSON-объектом')
         schema = self.parameters_for(subject)
-        normalized = _defaults(attributes, schema)
+        normalized = _defaults(attributes, schema, task=self.task is not None)
         checked = dict(normalized)
         for name, accepts in self.runtime_parameters.items():
             if name in checked and accepts(checked[name]):

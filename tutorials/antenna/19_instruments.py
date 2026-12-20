@@ -173,7 +173,7 @@ def build_world():
 def build_goals(*, count=1, duration_s=20.):
     """Каждая заявка задаёт цель, два приёмника и длительность общей экспозиции."""
     if type(count) is not int or count < 0:
-        raise PlannerError('EXAMPLE_EXPOSURE_COUNT', 'count должен быть неотрицательным целым числом')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'count должен быть неотрицательным целым числом', field='count')
     return [{'id': 'common-exposure' if index == 0 else f'exposure-{index:05d}',
              'target_id': 'target', 'instrument_ids': ['receiver_a', 'receiver_b'],
              'duration_s': duration_s}

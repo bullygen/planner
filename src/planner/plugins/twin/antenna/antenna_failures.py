@@ -6,11 +6,11 @@
 остаётся отдельной операцией в plugins/scheduler/antenna/antenna_events.py.
 """
 
-import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
 from planner.physics.astrometry.time import antenna_event_offset
+from planner.ports.schema import finite_number
 
 SCHEMA = 'antennaarray-failure-models-1.0'
 TWIN_FAILURES = ('station_outage', 'station_degraded_slew', 'source_unavailable',
@@ -37,7 +37,7 @@ def _ids(value, known=None):
 
 def _value(value, *, positive=False):
     """Параметр уже в именованных физических единицах соответствующей модели."""
-    if type(value) not in (int, float) or not math.isfinite(value) or (value <= 0 if positive else value < 0):
+    if not finite_number(value) or (value <= 0 if positive else value < 0):
         raise PlannerError('ANTENNA_FAULT_INVALID', 'Нужен конечный неотрицательный физический параметр (строго положительный для этого предела)')
     return value
 

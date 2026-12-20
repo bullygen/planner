@@ -72,8 +72,5 @@ Extra `remote` добавляет HTTP-клиент. [RemotePlanner](../architec
 
 Установка серверной оболочки описана в [документации app](../../app/deployment/LIBRARY.md).
 
-Новый стабильный импорт: `from planner import MissionPlanner`. Внешние
-расширения объявляют `planner.plugins`. Загрузчик также читает прежнюю группу
-`mission_planner.plugins`, но старый Python-пакет с импортами `mission_planner`
-нужно пересобрать: compatibility wheel не поставляется. Сохранённые короткие
-имена MSB-типов не менялись, и открытие прежнего проекта не запускает модели.
+Импортируйте `from planner import MissionPlanner`. Объявляйте расширения
+в группе `planner.plugins`. Имя каждого провайдера должно быть уникальным.

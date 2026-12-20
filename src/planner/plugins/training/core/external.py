@@ -42,7 +42,7 @@ def _file(planner, reference, destination=None):
     return path
 
 
-def verified_model(planner, value, engine, *, complete=True, directory=None, for_prediction=False):
+def verified_model(planner, value, engine, *, complete=True, directory=None):
     """Проверить запись, контракт и все файлы до вызова загрузчика библиотеки."""
     if isinstance(value, str):
         value = planner.project.get_item(value)
@@ -52,8 +52,7 @@ def verified_model(planner, value, engine, *, complete=True, directory=None, for
         raise PlannerError('EXTERNAL_MODEL_RETIRED', 'Модель исключена из применения')
     contract = read_json(planner, by_role(value, 'external-contract'))
     if (contract.get('schema_version') != FORMAT or contract.get('module') != engine.spec.plugin_id
-            or contract.get('implementation') != engine.spec.implementation_digest and not (
-                for_prediction and complete and engine.reads_weights(contract.get('implementation')))):
+            or contract.get('implementation') != engine.spec.implementation_digest):
         raise PlannerError('EXTERNAL_MODEL_INCOMPATIBLE', 'Нужен тот же модуль и его реализация')
     if (contract.get('state') not in {'PARTIAL', 'COMPLETE'}
             or (complete and contract['state'] != 'COMPLETE')
@@ -211,17 +210,6 @@ class TrainingContext(Context):
 class FunctionTrainer(FunctionEngine):
     """Две содержательные функции train/predict; хранение и контроль задаёт ядро."""
 
-    def reads_weights(self, implementation):
-        """Only the source of a single-file provider may differ. Keep package versions and entry points."""
-        if not self.module.compatible_weight_sources:
-            return False
-        identity = self.module.implementation()
-        for source in self.module.compatible_weight_sources:
-            identity['run']['source'] = identity['predict']['source'] = source
-            if digest(identity) == implementation:
-                return True
-        return False
-
     def _bound(self, planner, source):
         if source.scenario.scenario not in self.spec.scenarios:
             raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модуль не поддерживает эту задачу')
@@ -286,7 +274,7 @@ class FunctionTrainer(FunctionEngine):
         if sandbox is not True:
             raise PlannerError('EXTERNAL_MODEL_SANDBOX_REQUIRED', 'Внешняя модель применяется с sandbox=True')
         with TemporaryDirectory(prefix='external-predict-', dir=planner.run_directory) as scratch:
-            previous = verified_model(planner, model, engine, directory=Path(scratch), for_prediction=True)
+            previous = verified_model(planner, model, engine, directory=Path(scratch))
             model, contract, _ = previous
             if source.scenario.scenario != contract['scenario']:
                 raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модель обучалась для другого сценария')

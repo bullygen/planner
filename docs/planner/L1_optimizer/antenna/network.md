@@ -183,7 +183,7 @@ project.add_item(intent)
 with TemporaryDirectory() as directory:
     planner = MissionPlanner(project, run_directory=Path(directory))
     result = planner.optimize(intent, variables=variables,
-        population=4, generations=1, mode='pareto')
+        parameters={'population': 4, 'generations': 1}, mode='pareto')
     assert result.results['feasible_count'] > 0
     assert result.results['front']
     for member in result.results['front']:

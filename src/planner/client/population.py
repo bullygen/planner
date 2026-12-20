@@ -6,7 +6,7 @@ import math
 import uuid
 from copy import deepcopy
 
-from planner.client.remote import RemoteError, _outside_job
+from planner.errors import RemoteError
 
 _STOP = {'COMPLETE', 'FAILED', 'CANCELLED', 'DELETED', 'PAUSED', 'UNKNOWN_EXTERNAL_OUTCOME'}
 
@@ -84,7 +84,7 @@ class Population:
         self._generation = 0
 
     def _submit(self, points):
-        _outside_job()
+        RemoteError.require_client()
         if self._source is None:
             self._source = self.client.workflow(self.source_branch, self.graph, revision=self.source_revision)
         graph = self._source['entity']

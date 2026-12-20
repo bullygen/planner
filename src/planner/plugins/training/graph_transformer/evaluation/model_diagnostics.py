@@ -6,7 +6,6 @@
 """
 
 import json
-import math
 import sqlite3
 from collections import defaultdict
 
@@ -17,6 +16,7 @@ from planner.errors import PlannerError
 from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, iter_records, publish_records, read_json
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 PROBABILITIES = {"p_structural_feasible": "structural_feasible", "p_simulation_success": "simulation_success"}
@@ -30,7 +30,7 @@ def diagnostic_configuration(configuration):
     if (not isinstance(quotas, dict) or set(quotas) != {"test", "ood_test"}
             or any(type(value) is not int or not 1 <= value <= 100000 for value in quotas.values())
             or not isinstance(bins, list) or len(bins) < 2
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in bins)
+            or any(not finite_number(value) for value in bins)
             or bins[0] != 0 or bins[-1] != 1 or any(a >= b for a, b in zip(bins, bins[1:]))):
         raise PlannerError("BENCHMARK_DIAGNOSTICS_INVALID", "Нужны test/OOD quotas и возрастающие calibration bins от 0 до 1")
     return {"max_episodes_per_split": dict(quotas), "calibration_bins": list(bins)}
@@ -47,7 +47,7 @@ class Calibration:
         self.squared_error = 0.
 
     def add(self, probability, observed):
-        if type(observed) is not bool or type(probability) not in (int, float) or not math.isfinite(probability) or not 0 <= probability <= 1:
+        if type(observed) is not bool or not finite_number(probability) or not 0 <= probability <= 1:
             raise PlannerError("BENCHMARK_PREDICTION_INVALID", "Нужны конечная вероятность [0,1] и измеренный bool label")
         index = min(len(self.counts) - 1, int(np.searchsorted(self.bins, probability, side="right")) - 1)
         self.counts[index] += 1

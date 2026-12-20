@@ -1,7 +1,7 @@
 """Read measured computational costs for any experiment, without prescribing its report."""
 from copy import deepcopy
-import math
 
+from planner.ports.schema import finite_number
 from planner.runtime.runs.evaluation_measurements import SCHEMA, select_measurement
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -20,7 +20,7 @@ def validate_measurement(measurement, evaluation):
             or measurement.get('request_completed') is not True):
         raise PlannerError('REPORT_SOURCE_MISMATCH', 'Измерение относится к другой версии расчёта')
     seconds = measurement.get('planning_wall_time_s')
-    if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+    if not finite_number(seconds) or seconds < 0:
         raise PlannerError('REPORT_MEASUREMENT_INVALID', 'Нужно измеренное неотрицательное время')
     for key in STAGES:
         value = measurement.get(key)

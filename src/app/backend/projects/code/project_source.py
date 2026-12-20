@@ -14,7 +14,7 @@ import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
 from aps_app.projects.code import population
-from aps_app.projects.code.embedded import module, replace
+from aps_app.projects.code.embedded import _get_item, experiment_description, module, project_header, replace
 from aps_app.projects.code.managed import comments, expression, literal, orphaned_comments, patch_literal, source_hash
 from aps_app.projects.code.project_manifest import (
     FORMAT as FORMAT, IDENTITY, declared_paths, fail, identifier,
@@ -32,16 +32,6 @@ def function(mod, name):
     matches = [node for node in mod.body if isinstance(node, cst.FunctionDef) and node.name.value == name]
     if len(matches) != 1: fail('Нужна одна объявленная функция: ' + name)
     return matches[0]
-
-
-def _get_item(node, project_name):
-    if (isinstance(node, cst.Call) and isinstance(node.func, cst.Attribute)
-            and isinstance(node.func.value, cst.Name) and node.func.value.value == project_name
-            and node.func.attr.value == 'get_item' and len(node.args) == 1
-            and not node.args[0].keyword and not node.args[0].star):
-        value = literal(node.args[0].value)
-        if isinstance(value, str) and value: return value
-    return None
 
 
 def _value(node, references):
@@ -151,6 +141,43 @@ def _step_id(variable):
     return variable
 
 
+def _return_line(fn):
+    line = fn.body.body[-1]
+    if isinstance(line, cst.SimpleStatementLine) and len(line.body) == 1 and isinstance(line.body[0], cst.Return):
+        return line
+
+
+def _outputs(fn, refs):
+    line = _return_line(fn)
+    node = line.body[0].value if line else None
+    if node is None or isinstance(node, cst.Name) and node.value == 'None':
+        return None
+
+    def reference(value):
+        if not isinstance(value, cst.Name) or value.value not in refs:
+            fail('В return укажите имя входа, результата шага или кортеж таких имён')
+        return refs[value.value]
+
+    if isinstance(node, cst.Tuple):
+        return [reference(item.value if isinstance(item, cst.Element) else item) for item in node.elements]
+    return reference(node)
+
+
+def _return_text(selection, names):
+    def name(key):
+        if not isinstance(key, str) or key not in names:
+            fail('Результат программы должен ссылаться на вход или шаг', '1253_SOURCE_BINDINGS_MISMATCH')
+        return names[key]
+
+    if selection is None:
+        return 'None'
+    if isinstance(selection, list):
+        if not selection:
+            return '()'
+        return ', '.join(map(name, selection)) + (',' if len(selection) == 1 else '')
+    return name(selection)
+
+
 def _calculation(fn, program, positions, lines):
     class Markers(cst.CSTVisitor):
         def __init__(self): self.values = []
@@ -186,11 +213,7 @@ def _calculation(fn, program, positions, lines):
         if isinstance(first, cst.Expr) and isinstance(first.value, cst.SimpleString):
             statements.pop(0)
         if statements and isinstance(single(statements[-1]), cst.Return):
-            result = single(statements.pop())
-            class Calls(cst.CSTVisitor):
-                def visit_Call(self, node):
-                    fail('Присвойте результат вызова отдельной переменной до return')
-            result.visit(Calls())
+            statements.pop()
         while statements:
             item = single(statements[0])
             if not isinstance(item, cst.Assign) or _get_item(item.value, program['project_parameter']) is None:
@@ -210,14 +233,25 @@ def _calculation(fn, program, positions, lines):
     return region, start, end, statements, node_markers
 
 
-def parse(value, files, *, graph_name=None):
-    description = manifest(value)
+def read_project(paths, content, *, graph_name=None):
+    """Project just the declared files, retaining the tree used for the declaration."""
+    from functools import cache
+    content = cache(content)
+    main, desc = project_header(paths, content)
+    if desc:
+        files = {path: content(path) for path in declared_paths(desc)}
+        return parse(desc, files, graph_name=graph_name, main=main)
+
+
+def parse(value, files, *, graph_name=None, main=None):
+    description = manifest(value) if main is None else value
     paths = declared_paths(description)
     if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
     selected = {path: text_file(files[path]) for path in paths}
     if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')
     world_paths = {name+'.py' for name in description.get('physical_worlds', {}).values()}
-    modules = {path: module(text) for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
+    modules = {path: main if path == 'main.py' and main is not None else module(text)
+               for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
     for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
         path, name = symbol(row['symbol']); function(modules[path], name)
     program = description['sections']['program']; path, name = symbol(program['symbol'])
@@ -312,6 +346,8 @@ def parse(value, files, *, graph_name=None):
         entity = PipelineDefinition(name=name, profile=profile, steps=definitions, **program.get('graph_metadata', {})).to_dict()
     except Exception:
         fail('Проекция не соответствует PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
+    if node_markers is None:
+        entity['provenance']['python_return'] = _outputs(fn, refs)
     population.project(modules.get('variants.py', mod), entity)
     opaque = [{'path': path, 'start': [1, 0], 'end': [start, 0]},
               {'path': path, 'start': [end, 0], 'end': [len(lines) + 1, 0]}]
@@ -379,13 +415,11 @@ def _canonical_graph(entity):
 
 def generate_calculation(entity, bindings):
     """Emit editable planner calls for a board-authored sequential program."""
-    from planner.program_source import project_program
-
     desired = _canonical_graph(entity)
     ordered = sequence(desired['steps'])
     if not ordered:
         fail('Добавьте операцию в граф')
-    desc = project_program(desired['name'], inputs=bindings, region='calculation')
+    desc = experiment_description(bindings, desired['name'])
     program = desc['sections']['program']
     profile = desired['profile']
     if profile != EngineProfile(name='project-source').to_dict():
@@ -426,15 +460,18 @@ def generate_calculation(entity, bindings):
             line = prefix + '\n        ' + ',\n        '.join(args) + ',\n    )'
         lines.append(line)
         names[identity] = result
-    # Return the checked plan, its execution and downstream products together.
-    # Other workflows keep the final operation as their single return value.
-    for index, (before, after) in enumerate(zip(ordered, ordered[1:])):
-        step = desired['steps'][after]
-        if (desired['steps'][before]['operation'] == 'check' and step['operation'] == 'simulate'
-                and step['obj'] == '@' + before):
-            result = ', '.join(names[key] for key in ordered[index:])
-            break
-    lines.append('    return ' + result)
+    # Only a new board without an explicit return needs an initial selection.
+    provenance = desired['provenance']
+    if 'python_return' not in provenance:
+        selection = ordered[-1]
+        for index, (before, after) in enumerate(zip(ordered, ordered[1:])):
+            step = desired['steps'][after]
+            if (desired['steps'][before]['operation'] == 'check' and step['operation'] == 'simulate'
+                    and step['obj'] == '@' + before):
+                selection = ordered[index:]
+                break
+        provenance['python_return'] = selection
+    lines.append('    return ' + _return_text(provenance['python_return'], names))
     return desired, desc, '\n'.join(lines)
 
 
@@ -503,9 +540,12 @@ def patch_parsed(parsed, entity, *, bindings=None):
     class Names(cst.CSTVisitor):
         def __init__(self): self.values = []
         def visit_Name(self, node): self.values.append(node.value)
+    old = parsed.entity['provenance']
+    edit_return = 'python_return' in old and desired['provenance'].setdefault('python_return', old['python_return']) != old['python_return']
+    line = _return_line(parsed.function) if edit_return else None
     free_names = Names()
     for node in parsed.function.body.body:
-        if all(node is not step.statement for step in parsed.steps): node.visit(free_names)
+        if node is not line and all(node is not step.statement for step in parsed.steps): node.visit(free_names)
     if any(step.variable in free_names.values for step in removed):
         fail('Удаляемый результат используется свободным кодом; сначала измените эту ссылку в IDE', '1286_SOURCE_OPAQUE_REFERENCE')
     all_names = Names(); parsed.function.visit(all_names)
@@ -580,6 +620,14 @@ def patch_parsed(parsed, entity, *, bindings=None):
     original = list(parsed.function.body.body)
     start = next(i for i, node in enumerate(original) if node is parsed.steps[0].statement)
     stop = next(i for i, node in enumerate(original) if node is parsed.steps[-1].statement)
+    if edit_return:
+        text = _return_text(desired['provenance']['python_return'], names)
+        output = cst.parse_statement('return ' + text)
+        if line is None:
+            original.append(output)
+        else:
+            keep = orphaned_comments(line.body[0], output)
+            original[-1] = line.with_changes(leading_lines=(*line.leading_lines, *keep), body=output.body)
     class Replace(cst.CSTTransformer):
         def leave_FunctionDef(self, old, updated):
             return updated.with_changes(body=updated.body.with_changes(body=(*original[:start], *replacement, *original[stop + 1:]))) if old is parsed.function else updated

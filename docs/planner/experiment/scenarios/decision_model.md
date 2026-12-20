@@ -1,6 +1,6 @@
 # S07. Перенос Decision Transformer между программами наблюдений
 
-[Программа опыта](../../../../tutorials/scenarios/S07/main.py) использует [отдельно устанавливаемый провайдер](../../../../external/learning/decision_transformer/aps_decision_transformer.py). Он вызывает класс `DecisionTransformerModel` из Hugging Face Transformers 4.49.0. Установите wheel `asc-aps-decision-transformer` в окружения библиотеки, конструктора и исполнителя. Веса и токенизатор языковой модели не загружаются. [Архитектура Chen et al.](https://arxiv.org/abs/2106.01345), [Интерфейс внешней библиотеки](https://huggingface.co/docs/transformers/v4.49.0/en/model_doc/decision_transformer).
+[Программа опыта](../../../../tutorials/scenarios/S07/main.py) использует [отдельно устанавливаемый провайдер](../../../../external/learning/decision_transformer/aps_decision_transformer.py). Он вызывает класс `DecisionTransformerModel` из Hugging Face Transformers 4.49.0. Установите wheel `asc-aps-decision-transformer==0.1.2` в окружения библиотеки, конструктора и исполнителя. Веса и токенизатор языковой модели не загружаются. [Архитектура Chen et al.](https://arxiv.org/abs/2106.01345), [Интерфейс внешней библиотеки](https://huggingface.co/docs/transformers/v4.49.0/en/model_doc/decision_transformer).
 
 `TrainingArchive` читает записи плана, исполнения и оценки из выбранного проекта S06. В Python остаются формула награды и правило отбора. Для воспроизведения готового расчёта передайте тот же пакет траекторий и контрольных сеансов.
 
@@ -18,6 +18,8 @@
 2. Функция `train` внешнего модуля делает 16 обновлений на `sweep-east`. Ветка переноса загружает эти веса и делает 16 обновлений на `paired-arcs` с новым оптимизатором. Контрольная ветка делает 32 обновления с нуля на `paired-arcs`. Общее число обновлений одинаково, число предъявлений целевого семейства различается. Формат весов — safetensors. Исходные веса получены локально. Независимый внешний checkpoint в этот опыт не входит.
 3. В контрольном мире `propose` выдаёт старты. Конструктор показывает исходное предложение, ремонт GDS, проверку, движение антенн, задержки ARIADNA и оценку Fisher. Для сравнения готовых планов S06 и S07 используют [одну функцию оценки](../../L5_training/external.md#сравните-готовые-расписания).
 4. На двух test- и двух OOD-семействах сравниваются GDS, обе внешние модели и сохранённые предложения встроенной модели S06. Внешнему предложению внутри области обучения при отказе разрешён один ремонт GDS. Для более длинной последовательности модуль явно возвращается к классическому решателю. Для сохранённого варианта S06 указывается время повторной физической проверки. Сравнивается расчётная σ(UT1) на одной постановке и seed. По отсутствующему исполнению научный результат остаётся неизвестным.
+
+В `make_world()` у входов есть общие поля. `world.defaults('Action')` восстанавливает служебные поля объекта MSB. Тип действия, длительность и ресурсы заданы в `common_action`. В каждом сохранённом плане из `transfer-holdouts` действия используют копии этого словаря. Время старта и цель можно посмотреть у конкретного действия по `start_s` и `target_id`. При подготовке нового опыта сохраняйте соответствие этих записей, исходных артефактов и меток.
 
 ## Два источника обучающих данных
 
@@ -49,7 +51,7 @@ print(comparison.metrics["adapted_minus_scratch_sigma_ut1_s"])
 
 [Подключение L5](../../L5_training/external.md), [Контрольный пример PPO](../../../../tutorials/antenna/15_external_ppo.py).
 
-Для автономной установки подготовьте venv с `asc-mission-planner[models]`, CPU-сборкой PyTorch и ARIADNA. На машине с сетью загрузите дополнительные wheel командой `python -m pip download --only-binary=:all: --no-deps -r external/learning/decision_transformer/requirements-extra.lock -d build/wheels/decision-transformer-deps`. Перенесите их вместе с wheel провайдера. В подготовленном venv выполните `python -m pip install --no-index --find-links build/wheels --find-links build/wheels/decision-transformer-deps asc-aps-decision-transformer`, затем `python -m pip check`. [Список дополнительных зависимостей](../../../../external/learning/decision_transformer/requirements-extra.lock).
+Для автономной установки подготовьте venv с `asc-mission-planner[models]`, CPU-сборкой PyTorch и ARIADNA. На машине с сетью загрузите дополнительные wheel командой `python -m pip download --only-binary=:all: --no-deps -r external/learning/decision_transformer/requirements-extra.lock -d build/wheels/decision-transformer-deps`. Перенесите их вместе с wheel провайдера. В подготовленном venv выполните `python -m pip install --no-index --find-links build/wheels --find-links build/wheels/decision-transformer-deps asc-aps-decision-transformer==0.1.2`, затем `python -m pip check`. [Список дополнительных зависимостей](../../../../external/learning/decision_transformer/requirements-extra.lock).
 
 ## Сравнение вариантов
 

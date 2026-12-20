@@ -9,7 +9,7 @@ from tests.app.server.test_project_http import clients as clients
 
 
 @pytest.mark.parametrize('scenario', SCENARIOS)
-def test_empty_branch_builds_edited_program_directly_from_python(clients, scenario, tmp_path):
+def test_empty_branch_builds_edited_program_directly_from_python(clients, scenario, tmp_path, monkeypatch):
     _, sessions = clients
     owner = sessions['owner']
     models = tmp_path / 'projects/model-inputs/models'
@@ -36,15 +36,28 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, scenar
         (tmp_path / filename).write_text(code)
     from planner.world_source import load_world_project
     local = load_world_project(path).to_dict()
+    import libcst
+    calls = []
+    original = libcst.parse_module
+    def measured(text, **kwargs):
+        if text == files['main.py']:
+            calls.append(text)
+        return original(text, **kwargs)
+    monkeypatch.setattr(libcst, 'parse_module', measured)
     saved = owner.post(url + '/files', json={'version': box['version'], 'changes': files},
                        headers={'Idempotency-Key': 'write'}).raise_for_status().json()
+    counts = [len(calls)]
+    calls.clear()
     values = {'base_revision': start['revision'], 'version': saved['version'], 'bindings': {}}
     validation = owner.post(url + '/validate', json=values)
     assert validation.is_success, validation.text
     graph = validation.json()['entity']
     assert graph['name'] == name and graph['steps']['execute']['attributes']['seed'] == 791
+    counts.append(len(calls))
+    calls.clear()
     applied = owner.post(url + '/apply', json={**values, 'graph_name': ''}, headers={'Idempotency-Key': 'apply'})
     assert applied.is_success and applied.json()['status'] == 'accepted', applied.text
+    assert [*counts, len(calls)] == [1, 1, 1]
     accepted = owner.get(branch).json()
     items = accepted['project']['items']
     assert accepted['active_workflow'] == name and items[name] == graph

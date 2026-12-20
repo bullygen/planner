@@ -28,6 +28,7 @@ from planner.plugins.twin.spacecraft.equipment.hardware import (
 from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
 from planner.plugins.twin.spacecraft.radio.downlink import transfer_flows
 from planner.plugins.twin.spacecraft.radio.downlink import transmitted_volumes
+from planner.ports.schema import finite_number
 
 AUTHORITATIVE_MODE_POWER_W = {
     ("GP2",): 640., ("GP3",): 1248., ("GP4",): 1248., ("GP5",): 1248.,
@@ -36,7 +37,7 @@ AUTHORITATIVE_MODE_POWER_W = {
 
 
 def _routing(fractions, groups):
-    if (len(fractions) != groups or any(type(x) not in (float, int) or not math.isfinite(x) or x < 0 for x in fractions)
+    if (len(fractions) != groups or any(not finite_number(x) or x < 0 for x in fractions)
             or not math.isclose(sum(fractions), 1., rel_tol=0., abs_tol=1e-12)):
         raise PlannerError("STORAGE_ROUTING_INVALID", "Конечные неотрицательные доли по группам должны давать 1")
     return np.asarray(fractions)
@@ -97,7 +98,7 @@ def recording_rates(streams, groups, *, parameter_registry=None):
             raise PlannerError("SAMPLING_INVALID", "Нужно явное real/IQ и двухбитовое квантование")
         routing = _routing(stream["group_fractions"], groups)
         fs, channels = stream["sample_rate_hz"], stream["streams"]
-        if (type(fs) not in (float, int) or not math.isfinite(fs) or fs <= 0
+        if (not finite_number(fs) or fs <= 0
                 or type(channels) is not int or channels <= 0):
             raise PlannerError("SAMPLING_INVALID", "Частота дискретизации и число потоков положительны")
         rate = nonnegative(fs * stream["bits_per_sample"] * channels * (2 if stream["representation"] == "iq" else 1) / 8, "recording_rate")
@@ -113,7 +114,7 @@ def unique_downlink_rate(channels_bps, mode):
     Для duplicate каждый канал несёт полный одинаковый поток: предел задаёт
     медленнейший. Это не объединение произвольных частично пересекающихся данных.
     """
-    if not channels_bps or any(type(x) not in (float, int) or x <= 0 or not math.isfinite(x) for x in channels_bps):
+    if not channels_bps or any(not finite_number(x) or x <= 0 for x in channels_bps):
         raise PlannerError("DOWNLINK_INVALID", "Нужны положительные пропускные способности")
     if mode == "independent":
         return nonnegative(sum(channels_bps) / 8, "downlink_rate")

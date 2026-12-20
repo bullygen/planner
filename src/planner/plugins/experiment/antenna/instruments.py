@@ -12,6 +12,7 @@ from planner.domain import ExperimentIntent, ScenarioSnapshot
 from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
+from planner.ports.schema import finite_number
 
 
 def instrument_definitions(source):
@@ -47,7 +48,7 @@ def _validate_instruments(scene, values):
             validate(contract['recorder'])
         for pair in contract['unavailable']:
             if (not isinstance(pair, list) or len(pair) != 2
-                    or any(type(value) not in (int, float) or not math.isfinite(value) for value in pair)
+                    or any(not finite_number(value) for value in pair)
                     or not 0 <= pair[0] < pair[1] <= scene.horizon_s):
                 raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Интервалы прибора задаются в пределах общего горизонта')
         model = item['measurement_model']
@@ -88,7 +89,7 @@ def selected_instruments(scene, parameters, resources, *, definitions=None):
     """Validate explicit participants without counting a carrier twice."""
     ids = parameters.get('instrument_ids')
     if 'system_instruments' not in scene.config and ids is None:
-        return {}  # Preserve saved legacy station-as-instrument programs.
+        return {}  # Станция сама служит прибором, отдельных приёмников нет.
     values = instrument_definitions(scene) if definitions is None else definitions
     if (not isinstance(ids, list) or not ids or any(not isinstance(key, str) or key not in values for key in ids)
             or len(set(ids)) != len(ids)):

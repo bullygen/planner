@@ -143,7 +143,7 @@ def test_packaged_generator_rejects_changed_source_and_indirect_model(clients):
         files = dict(source['files'])
         files['world.py'] = files['world.py'].replace('1000.0 * u.Jy', '900.0 * u.Jy')
         with pytest.raises(PlannerError, match='SOURCE_PREPARATION_STALE'):
-            verify_bound_inputs(service, project, row, snapshot, source['manifest'], files, source['bindings'], connection=connection)
+            verify_bound_inputs(service, project, row, snapshot, source['manifest'], files, source['bindings'])
 
         # A saved branch may contain a changed physical model behind an unchanged world.
         spacecraft = snapshot.get_item('spacecraft-demo')
@@ -336,10 +336,9 @@ def test_distributed_sources_are_the_accepted_scenario_files():
 
 def test_new_independent_python_files_rebuild_in_blank_workspace_without_a_catalogue(monkeypatch):
     from aps_app.projects.inputs import scenarios
-    from aps_app.projects.code.project_source import parse
+    from aps_app.projects.code.project_source import read_project
     from aps_app.workspaces.service import Workspaces
     from planner.domain import MissionProject
-    from planner.program_source import experiment_program
 
     root = Path('tutorials/scenarios/S02')
     main = """from planner import experiment
@@ -353,7 +352,7 @@ def run_experiment(planner, project):
 raise RuntimeError('Never execute workspace code')
 """
     files = {'main.py': main, 'world.py': (root/'world.py').read_text()}
-    parsed = parse(experiment_program(main), files)
+    parsed = read_project(files, files.__getitem__)
     monkeypatch.setattr(scenarios, 'load', lambda *args: pytest.fail("No catalogue needed"))
     fresh = MissionProject(name='new')
     result, objects, refs = Workspaces._physical_updates(parsed, fresh, parsed.manifest)

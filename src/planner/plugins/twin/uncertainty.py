@@ -21,6 +21,7 @@ from planner.physics.statistics.statistics import binomial_interval, gaussian_fa
 from planner.physics.units import convert_value, converted_values, physical_unit
 from planner.plugins.outer.optimization.goal_parameters import assign_path
 from planner.plugins.scheduler.checker import check_schedule
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import ROLLOUT_ERRORS, infer_sample, rollout_scope
 
@@ -107,7 +108,7 @@ def _validate_configuration(configuration):
         raise PlannerError("SCIENCE_REQUIREMENT_INVALID", "science_requirements должен быть списком условий")
     for requirement in requirements:
         if (not requirement.get("metric") or requirement.get("relation") not in ("min", "max")
-                or type(requirement.get("threshold")) not in (int, float) or not math.isfinite(requirement["threshold"])):
+                or not finite_number(requirement.get("threshold"))):
             raise PlannerError("SCIENCE_REQUIREMENT_INVALID", "Задайте metric, min/max, unit и конечный threshold")
         physical_unit(requirement.get("unit"))
     strata = configuration.get("fault_strata", [{"name": "nominal", "probability": 1., "changes": []}])
@@ -323,8 +324,8 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                             raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 observation_assessment должен вернуть словарь или None')
                                         status, seconds = assessment.get('success'), assessment.get('usable_exposure_s')
                                         physical = exposure_seconds(schedule, observation, execution.executed_actions)
-                                        if (status is not None and type(status) is not bool or type(seconds) not in (int, float)
-                                                or not math.isfinite(seconds) or seconds < 0 or seconds > physical + 1e-9):
+                                        if (status is not None and type(status) is not bool
+                                                or not finite_number(seconds) or seconds < 0 or seconds > physical + 1e-9):
                                             raise PlannerError('EXPOSURE_CONTRACT_INVALID', 'L4 должен вернуть статус и пригодную экспозицию в пределах физически исполненной')
                                         row['observation_success'] = status
                                         row['loss_exposure_fraction'] = max(0., 1-seconds/total_exposure)
@@ -349,7 +350,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                 row["science"] = science.to_dict()
                                 for requirement in configuration.get("science_requirements", []):
                                     value = science.metrics.get(requirement["metric"])
-                                    if type(value) not in (int, float) or not math.isfinite(value):
+                                    if not finite_number(value):
                                         raise PlannerError("SCIENCE_METRIC_UNAVAILABLE", "Не получена метрика условия успеха")
                                     value = convert_value(value, science.metric_units.get(requirement["metric"]),
                                                           requirement["unit"], field=requirement["metric"])

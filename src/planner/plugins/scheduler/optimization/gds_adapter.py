@@ -17,8 +17,9 @@ from planner.domain.plans import placed_action, schedule_approximation, schedule
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
-from planner.plugins.scheduler.checker import check_schedule
+from planner.plugins.scheduler.checker import check_schedule, resolve_twin
 from planner.plugins.scheduler.optimization.statistics import ProblemAudit, measured_search
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec, implementation_manifest
 
 
@@ -107,11 +108,9 @@ class GdsScheduler:
         if gds.API_VERSION != 2 or not compact_api or any(capabilities.get(key, 0) < value for key, value in required.items()):
             raise PlannerError("ENGINE_CAPABILITY_REQUIRED", "Нужен GDS 0.3.0 с API 2 и компактной оценкой",
                                required=required, available=capabilities)
-        if spacecraft_twin is not None and twin is not None and spacecraft_twin is not twin:
-            raise PlannerError('TWIN_BINDING_CONFLICT', 'Переданы разные исполнители динамики')
+        self.spacecraft_twin = resolve_twin(twin, spacecraft_twin, 'spacecraft')
         if dynamics_adapter is not None and not callable(getattr(dynamics_adapter, 'prepare', None)):
             raise PlannerError('DYNAMICS_ADAPTER_INVALID', 'Нужен адаптер с методом prepare')
-        self.spacecraft_twin = twin if twin is not None else spacecraft_twin
         self._selected_twin = twin
         self.dynamics_adapter = dynamics_adapter
         self.physical_checks = physical_checks
@@ -162,7 +161,7 @@ class GdsScheduler:
 
     def twin_for(self, scenario):
         """Старый аргумент spacecraft_twin действует только для КА."""
-        return self.spacecraft_twin if scenario.scenario in ('spacecraft', 'svlbi') else self._selected_twin
+        return resolve_twin(self._selected_twin, self.spacecraft_twin, scenario.scenario)
 
     def provenance_inputs(self):
         """Код внешнего связующего модуля участвует в происхождении оценок."""
@@ -320,7 +319,7 @@ class GdsScheduler:
             name = getattr(dynamics_context, 'resource_name', None)
             if (not callable(getattr(dynamics_context, 'install', None)) or
                     not isinstance(state, (list, tuple)) or not state or
-                    any(type(value) not in (int, float) or not math.isfinite(value) for value in state) or
+                    any(not finite_number(value) for value in state) or
                     not isinstance(name, str) or not name.strip()):
                 raise PlannerError('DYNAMICS_ADAPTER_INVALID', 'Контексту нужны install, имя ресурса и конечное initial_state')
             resource.initial_state, resource.name = list(state), name

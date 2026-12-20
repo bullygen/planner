@@ -5,20 +5,19 @@
 Запись исправных приёмников сохраняет свои явно заданные fs/nbits/routing.
 """
 
-import math
-
 from planner.errors import PlannerError
 from planner.physics.instrumentation.instrument_bands import cryogenic_groups
 from planner.physics.instrumentation.instrument_bands import declared_receiver_groups
 from planner.plugins.twin.spacecraft.radio.links import CHANNEL_FAULTS
 from planner.plugins.twin.spacecraft.radio.links import channel_bindings
+from planner.ports.schema import finite_number
 
 KINDS = ('cryocooler_failure', 'one_receiver_group_failure', 'formatter_storage_group_failure', *CHANNEL_FAULTS)
 
 
 def nonnegative(value, field):
     """Инженерные входы не принимают bool, NaN, бесконечности и строковые числа."""
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+    if not finite_number(value) or value < 0:
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Нужно конечное неотрицательное число", field=field)
     return value
 
@@ -35,7 +34,7 @@ def profile_edges(profile, horizon_s):
     """Проверить весь профиль до интегрирования, включая пересечения между узлами."""
     for item in profile:
         for key in ("start_s", "end_s"):
-            if type(item[key]) not in (float, int) or not math.isfinite(item[key]):
+            if not finite_number(item[key]):
                 raise PlannerError("PHYSICAL_INPUT_INVALID", "Границы профиля должны быть конечными")
         if item["start_s"] >= item["end_s"]:
             raise PlannerError("PHYSICAL_INPUT_INVALID", "Интервал профиля должен иметь положительную длину")
@@ -93,7 +92,7 @@ def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
         if set(event) != required:
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужны точный момент, полный профиль load_w и идентификатор отказавшего узла', required=sorted(required))
         at = event['at_s']
-        if (type(at) not in (int, float) or not math.isfinite(at) or at < 0 or
+        if (not finite_number(at) or at < 0 or
                 not prefix and not scenario.config.get('past_until_s', 0.) <= at < scenario.horizon_s):
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Момент отказа должен лежать в будущем горизонте')
         if at in times and times[at] != event['load_w']:

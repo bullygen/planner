@@ -14,6 +14,7 @@ import torch
 
 from planner.domain import DynamicConstraintFeedback, ScheduleCandidate
 from planner.errors import PlannerError, error_name
+from planner.ports.schema import finite_number
 from planner.plugins.scheduler.optimization.statistics import measured_search
 from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import by_role, read_json
@@ -326,8 +327,8 @@ def value_prediction(bundle, intent, plan, graph, *, role="l2_values", plugins=N
 def preference_score(prediction, preference, directions):
     """Только явно заданная пользователем скаляризация; веса имеют обратные единицы метрик."""
     if (not isinstance(preference, dict) or not preference or
-            any(name not in directions or directions[name] not in ("min", "max") or type(value) not in (int, float)
-                or value < 0 or not math.isfinite(value) for name, value in preference.items()) or not any(preference.values())):
+            any(name not in directions or directions[name] not in ("min", "max") or not finite_number(value)
+                or value < 0 for name, value in preference.items()) or not any(preference.values())):
         raise PlannerError("MODEL_PREFERENCE_REQUIRED", "Для выбора по value задайте положительные веса объявленных objectives")
     if any(name not in prediction["metrics"] for name in preference):
         raise PlannerError("MODEL_HEAD_UNAVAILABLE", "Модель не обучалась выбранному objective")

@@ -1,6 +1,6 @@
 """Explicit reserved intervals for a single spacecraft's calendar."""
-import math
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def validate_reserved_windows(configuration, *, horizon_s=None):
@@ -12,7 +12,7 @@ def validate_reserved_windows(configuration, *, horizon_s=None):
     for window in windows:
         if (not isinstance(window, dict) or not isinstance(window.get('window_id'), str)
                 or not window['window_id'].strip() or window['window_id'] in identifiers
-                or any(type(window.get(key)) not in (int, float) or not math.isfinite(window[key])
+                or any(not finite_number(window.get(key))
                        for key in ('start_s', 'end_s'))
                 or not 0 <= window['start_s'] < window['end_s']
                 or horizon_s is not None and window['end_s'] > horizon_s):

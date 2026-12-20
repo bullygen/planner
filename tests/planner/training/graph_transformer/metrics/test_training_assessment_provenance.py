@@ -343,7 +343,6 @@ def test_antenna_recovery_wires_recorder_with_all_physics_replaced(manifest_fact
 def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(manifest_factory, monkeypatch, tmp_path, postprocess_error):
     import json
     from contextlib import nullcontext
-    from types import SimpleNamespace
 
     from planner.plugins.training.graph_transformer.environment.adapters import (
         SpacecraftTrainingDomain,
@@ -365,13 +364,13 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
     original = LaboratoryTwin.simulate_nominal
     def simulate(self, schedule, seed=42):
         value = original(self, schedule, seed)
-        value.provenance = {'soap_result': {'run_id': 'literal-native', 'release': 'fixture', 'commit': 'b'*40,
-            'artifacts': {'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)}}}
+        from planner.ports.simulator import SimulationResult, SimulationStatus
+        native = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal-native',
+            release='fixture', commit='b'*40,
+            artifacts={'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)})
+        value.provenance = {'soap_result': native.to_envelope(simulator='soap').to_dict()}
         if postprocess_error:
-            from planner.ports.simulator import SimulationResult, SimulationStatus
-            native = value.provenance['soap_result']
-            self.last_native_result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS,
-                run_id=native['run_id'], release=native['release'], commit=native['commit'], artifacts=native['artifacts'])
+            self.last_native_result = native
             raise ValueError('postprocess fixture error')
         return value
     monkeypatch.setattr(LaboratoryTwin, 'simulate_nominal', simulate)

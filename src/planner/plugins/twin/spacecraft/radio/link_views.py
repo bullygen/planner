@@ -4,10 +4,9 @@
 не являются выбранной траекторией привода; статусы не заменяют счётчики байтов.
 """
 
-import math
-
 from planner.ports import PlotView
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 FIELDS = {
     'virk_ground_elevation_deg': ('ВИРК-М: высота КА над горизонтом станции', '°', 'ground_elevation_deg'),
@@ -72,7 +71,7 @@ def group_metadata(row, component):
 
 
 def _finite(value):
-    return type(value) in (int, float) and math.isfinite(value)
+    return finite_number(value)
 
 
 def window_records(entity):

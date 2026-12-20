@@ -1,9 +1,9 @@
 """L1 parameters and explicit alternatives shared by actions in every domain."""
 
 from copy import deepcopy
-import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -56,7 +56,7 @@ class GoalParameter:
                     value = read(goal.parameters, path)
                 except (KeyError, IndexError, TypeError) as error:
                     raise PlannerError('DECISION_INVALID', 'Путь параметра отсутствует', goal=goal.name) from error
-                if spec['kind'] == 'goal_parameter' and (type(value) not in (int, float) or not math.isfinite(value)):
+                if spec['kind'] == 'goal_parameter' and (not finite_number(value)):
                     raise PlannerError('DECISION_INVALID', 'Нужен конечный численный параметр', goal=goal.name)
             protected = {identifier for placement in intent.blocks for identifier in placement.goal_map.values()}
             if intent.initial_schedule is not None:

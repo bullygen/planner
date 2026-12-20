@@ -1,10 +1,10 @@
 """Explicit receiver/recording mode contracts shared by L1 and schedule checks."""
 
 from copy import deepcopy
-import math
 
 from planner.errors import PlannerError
 from planner.domain import Violation
+from planner.ports.schema import finite_number
 
 
 def receiver_mode(scenario, name):
@@ -30,10 +30,10 @@ def physical_mode(scenario, name, configuration_mode):
         if (not isinstance(bands, list) or not bands or any(not isinstance(b, str) for b in bands) or
                 len(set(bands)) != len(bands) or not set(bands) <= set(receivers)):
             raise ValueError('receiver groups')
-        if (any(type(mode[key]) not in (int, float) or not math.isfinite(mode[key]) or mode[key] < 0
+        if (any(not finite_number(mode[key]) or mode[key] < 0
                 for key in ('additional_power_w', 'service_power_w') if key in mode) or
-                'service_duration_s' in mode and (type(mode['service_duration_s']) not in (int, float) or
-                not math.isfinite(mode['service_duration_s']) or mode['service_duration_s'] <= 0) or
+                'service_duration_s' in mode and (not finite_number(mode['service_duration_s'])
+                or mode['service_duration_s'] <= 0) or
                 not isinstance(mode['provenance'], dict) or not mode['provenance']):
             raise ValueError('power/service/provenance')
         resources = configuration['resources']

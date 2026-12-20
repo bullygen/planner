@@ -1,5 +1,4 @@
 """One receiver-frame window: channel integration, shared reference, and joint line fit."""
-import math
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -12,6 +11,7 @@ from planner.plugins.science.label_sources import declare
 from planner.plugins.science.spacecraft import radiometer_model as model
 from planner.plugins.science.spacecraft.reduction.reference_subtraction import pair_rows
 from planner.ports.runtime_budget import check_budget
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 FORMAT = 'single-dish-channel-spectrum-1.0'
@@ -42,11 +42,10 @@ def _window(spec, scenario, bandwidth):
     receiver_width = limits.get('max_bandwidth_hz') if isinstance(limits, dict) else None
     span = edges[-1]-edges[0]
     if (not isinstance(rf, list) or len(rf) != 2
-            or any(type(v) not in (int, float) or not math.isfinite(v) for v in rf)
+            or any(not finite_number(v) for v in rf)
             or not rf[0] <= edges[0]/1e9 < edges[-1]/1e9 <= rf[1]
             or bandwidth is not None and span > bandwidth
-            or receiver_width is not None and (type(receiver_width) not in (int, float)
-                                              or not math.isfinite(receiver_width) or span > receiver_width)):
+            or receiver_width is not None and (not finite_number(receiver_width) or span > receiver_width)):
         raise PlannerError('SPECTRUM_BAND_INVALID', 'Частотное окно должно помещаться в RF-диапазон и полосу приёмника')
     fit = spec['fit']
     low, high = fit['sigma_bounds_hz']

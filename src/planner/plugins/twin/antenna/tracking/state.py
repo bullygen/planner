@@ -4,7 +4,6 @@
 оперативного перепланирования; она не изменяет цели, прошлое и future segment.
 """
 
-import math
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -17,6 +16,7 @@ from planner.physics.antenna.antenna import transition_state
 from planner.physics.antenna.antenna_motion import AxisMotion
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -28,8 +28,7 @@ def antenna_state_at(schedule, at_s, *, trajectories=None):
 """
     require_checked(schedule)
     scenario = schedule.scenario
-    if (scenario.scenario != "antennaarray" or type(at_s) not in (int, float)
-            or not math.isfinite(at_s) or not 0 <= at_s <= scenario.horizon_s):
+    if (scenario.scenario != "antennaarray" or not finite_number(at_s) or not 0 <= at_s <= scenario.horizon_s):
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Нужны antennaarray и SI-время внутри горизонта")
     if (schedule.diagnostics.get("check_level") != "dynamics"
             or schedule.diagnostics.get("antenna_trace_hash") != digest(schedule.state_trace)):
@@ -59,7 +58,7 @@ def _directions(scenario, trajectories):
 def _state_at(schedule, at_s, *, directions=None):
     """Общая кинематика отсечки по исходным профилям, без изменения их длительности."""
     scenario = schedule.scenario
-    if type(at_s) not in (int, float) or not math.isfinite(at_s) or not 0 <= at_s <= scenario.horizon_s:
+    if not finite_number(at_s) or not 0 <= at_s <= scenario.horizon_s:
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Отсечка должна быть внутри горизонта")
     checkpoint = execution_checkpoint(scenario)
     if checkpoint and at_s < checkpoint["at_s"]:

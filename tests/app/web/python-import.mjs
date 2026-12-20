@@ -123,6 +123,31 @@ try{
   const selected=fragment.match(/^\s*(\w+)\s*=/)?.[1];
   assert.ok(selected && steps.includes(selected),fragment);
   await expect(page.locator('.canvas .react-flow__node.selected[data-id="'+selected+'"]')).toHaveCount(1);
+  if(id==='S02' && process.env.APS_RETURN_CHECK==='1'){
+    const palette=page.locator('#edge-palette');
+    if(!await palette.isVisible())await page.getByRole('tab',{name:'Объекты',exact:true}).click();
+    await palette.getByText('Результат функции',{exact:true}).click({timeout:4000});
+    const result=palette.getByLabel('Форма результата');
+    const choose=async(field,value,expected)=>{
+      const saved=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/configure'));
+      if(value===null)await field.click();else await field.selectOption(value);
+      const response=await saved;
+      assert.ok(response.ok(),await response.text());
+      const accepted=await readJson(page,base+'/workflow',{object_name:graph,revision:(await response.json()).revision});
+      assert.deepEqual(accepted.entity.provenance.python_return,expected);
+      return accepted.source_text;
+    };
+    await expect(result).toHaveValue('tuple');
+    assert.match(await choose(button('Поднять результат 2'),null,['execute','check','measure','estimate']),
+      /return execute, check, measure, estimate\s*$/);
+    assert.match(await choose(result,'one','execute'),/return execute\s*$/);
+    assert.match(await choose(palette.getByLabel('Результат 1'),'estimate','estimate'),/return estimate\s*$/);
+    assert.match(await choose(result,'tuple',['estimate']),/return estimate,\s*$/);
+    await button('IDE').click();
+    await page.getByRole('treeitem',{name:'main.py',exact:true}).click();
+    await expect(editor).toContainText('return estimate,');
+    await button('Конструктор').click();
+  }
   await button('Мир и модели').click();
   await expect(page.locator('.world-canvas .react-flow__node[data-id^="component:"]').first()).toBeVisible();
   assert.deepEqual(errors,[]);

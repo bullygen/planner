@@ -162,9 +162,6 @@ class CreateAssetStudy(ScenarioTask):
     RESULT_FORMATS = (FORMAT,)
 
     def run_missionproject(self, obj, attributes):
-        required = {'study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'}
-        if not required <= set(attributes) or set(attributes) - required - {'planning'} or not isinstance(attributes['assets'], list):
-            raise PlannerError('ASSET_STUDY_INVALID', 'Передайте полное определение исследования')
         assets = []
         for row in attributes['assets']:
             self.planner.engine_context.check()
@@ -197,8 +194,6 @@ class EvaluateAssetStudy(ScenarioTask):
         return self.planner.materialize(self.keep(plan))
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('ASSET_STUDY_INVALID', 'Все входы зафиксированы в asset-study')
         self.planner.engine_context.check()
         obj = self.planner.materialize(obj)
         value, intents = read_study(obj)

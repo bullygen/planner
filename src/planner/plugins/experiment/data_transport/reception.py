@@ -4,13 +4,13 @@
 радиолинии или свидетельство физического получения пакетов.
 """
 
-import math
 from copy import deepcopy
 
 from planner.domain import DataProduct, TwinRunResult
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.trajectories import input_trajectory
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 RECEPTION_FORMAT = "receiver-admission-1.0"
@@ -49,13 +49,13 @@ def read_receiver_admission(product):
     if data.get("intervals_s"):
         required.add("receiver_beam_margin_deg")
         margin = data.get("receiver_beam_margin_deg")
-        if type(margin) not in (int, float) or not math.isfinite(margin) or not 0 <= margin <= 90:
+        if not finite_number(margin) or not 0 <= margin <= 90:
             raise PlannerError("RECEIVER_EXECUTION_REQUIRED", "Повторите сопровождение с проверкой приёмного луча")
     if set(data) != required or data["scope"] != "same_time_tracking_permission":
         raise PlannerError("RECEIVER_ADMISSION_INVALID", "Неверные поля или область допуска")
     for key in ("horizon_s", "max_gap_s", "capacity_bps"):
         value = data[key]
-        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        if not finite_number(value) or value <= 0:
             raise PlannerError(
                 "RECEIVER_ADMISSION_INVALID", "Нужен положительный конечный параметр", field=key
             )
@@ -66,7 +66,7 @@ def read_receiver_admission(product):
     if (
         not isinstance(xyz, list)
         or len(xyz) != 3
-        or any(type(x) not in (int, float) or not math.isfinite(x) for x in xyz)
+        or any(not finite_number(x) for x in xyz)
     ):
         raise PlannerError("RECEIVER_ADMISSION_INVALID", "Нужны три координаты станции в метрах")
     intervals = data["intervals_s"]
@@ -77,7 +77,7 @@ def read_receiver_admission(product):
         if (
             not isinstance(row, list)
             or len(row) != 2
-            or any(type(t) not in (int, float) or not math.isfinite(t) for t in row)
+            or any(not finite_number(t) for t in row)
             or not previous <= row[0] < row[1] <= data["horizon_s"]
         ):
             raise PlannerError(

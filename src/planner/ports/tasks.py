@@ -34,8 +34,8 @@ class ScenarioTask:
         An external entity type can be supplied explicitly in INPUT_TYPES.
         """
         from planner.domain import DOMAIN_TYPES
-        inputs = getattr(cls, 'INPUT_TYPES', tuple(kind for kind in DOMAIN_TYPES
-            if callable(getattr(cls, 'run_' + kind.__name__.lower(), None))))
+        inputs = tuple(kind for kind in getattr(cls, 'INPUT_TYPES', DOMAIN_TYPES)
+                       if callable(getattr(cls, 'run_' + kind.__name__.lower(), None)))
         formats = {kind.__name__: tuple(cls.INPUT_FORMATS[kind.__name__.lower()])
                    for kind in inputs if kind.__name__.lower() in cls.INPUT_FORMATS}
         return OperationDescriptor(id=cls.TASK, provider_id=provider_id, provider_version=provider_version,
@@ -70,16 +70,6 @@ class ScenarioTask:
 
     def __init__(self, planner):
         self.planner = planner
-
-    def execute(self, obj, attributes):
-        """Выбор только объявленного метода, без импорта имён из JSON."""
-        formats = self.INPUT_FORMATS.get(type(obj).__name__.lower(), ())
-        if formats and getattr(obj, 'format_id', None) not in formats:
-            raise PlannerError('TASK_INPUT_UNSUPPORTED', 'Шаг не поддерживает этот формат данных', task=self.TASK)
-        handler = getattr(self, 'run_' + type(obj).__name__.lower(), None)
-        if handler is None:
-            raise PlannerError('TASK_INPUT_UNSUPPORTED', 'Шаг не поддерживает этот тип входа', task=self.TASK)
-        return handler(obj, attributes)
 
     def keep(self, entity):
         """Сохранение результата через общую версионируемую границу приложения."""

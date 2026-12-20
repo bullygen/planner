@@ -315,6 +315,8 @@ try {
     assert.equal(source.source_text,source.files['main.py']);
     const actual=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py','-'],{input:JSON.stringify(source.files),encoding:'utf8'}));
     assert.deepEqual(actual.ports,bindings);
+    assert.deepEqual(actual.outputs,Array.isArray(recipe.outputs)?recipe.outputs.map(key=>names[key]):names[recipe.outputs]);
+    assert.deepEqual(current[graph].provenance.python_return,actual.outputs);
     assert.deepEqual(actual.steps,recipe.steps.map(row=>({...row,id:names[row.id],obj:names[row.obj],
       links:Object.fromEntries(Object.entries(row.links).map(([field,id])=>[field,names[id]]))})));
     assert.equal(current[graph].provenance?.l1_search,undefined);

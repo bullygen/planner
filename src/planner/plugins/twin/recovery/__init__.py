@@ -13,6 +13,7 @@ from planner.domain import DynamicConstraintFeedback
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science import degradation
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import recovery_observation
 
@@ -33,7 +34,7 @@ def validate_case(scenario, registry, case, *, schedule=None):
         raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Случай требует event, window_s и goal_ids')
     window, ids = case['window_s'], case['goal_ids']
     if (not isinstance(window, (list, tuple)) or len(window) != 2
-            or any(type(v) not in (int, float) or not math.isfinite(v) for v in window)
+            or any(not finite_number(v) for v in window)
             or not scenario.config.get('past_until_s', 0.) <= window[0] < window[1] <= scenario.horizon_s
             or any(abs(v/scenario.time_quantum_s-round(v/scenario.time_quantum_s)) > 1e-8 for v in window)
             or not isinstance(ids, list) or not ids or any(not isinstance(k, str) or not k for k in ids)
@@ -61,7 +62,7 @@ def validate_configuration(scenario, registry, configuration):
     for case in cases:
         if (not isinstance(case, dict) or set(case) != {'name', 'probability', 'event', 'window_s', 'goal_ids'}
                 or not isinstance(case['name'], str) or not case['name'] or case['name'] in names
-                or type(case['probability']) not in (int, float) or not math.isfinite(case['probability'])
+                or not finite_number(case['probability'])
                 or not 0 <= case['probability'] <= 1):
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Нужны уникальные имена cases и probability в [0,1]')
         names.add(case['name'])

@@ -87,14 +87,14 @@ def add_ground_observer(project, world, ground, mode, participants):
 def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=None, ground_mode='none'):
     """Добавить наземный телескоп или изменить число записей в существующей программе."""
     if ground_mode not in ('none', 'separate', 'shared'):
-        raise PlannerError('EXAMPLE_GROUND_MODE', 'ground_mode должен быть none, separate или shared')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'ground_mode должен быть none, separate или shared', field='ground_mode', scenario='S09')
     project = load_world_project(__file__)
     world = world_input(project).data
     config = world['joint_science']['config']
     delay = config['delay_model']
     if file_refs is not None:
         if ephemeris_path is not None:
-            raise PlannerError('EXAMPLE_FILE_SOURCE', 'Укажите один комплект входов ARIADNA')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', scenario='S09')
         delay['file_refs'] = file_refs
     elif ephemeris_path is not None:
         if eop_path is None:
@@ -112,7 +112,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=N
     if rounds is None:
         rounds = len(world['observations'])
     if type(rounds) is not int or rounds < 2:
-        raise PlannerError('EXAMPLE_ROUNDS_INVALID', 'Нужны скан калибратора и хотя бы один скан научной цели')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужны скан калибратора и хотя бы один скан научной цели', field='rounds', scenario='S09')
     set_session_horizon(project, world, (300. if ground_mode == 'shared' else 85.) * rounds)
     first, target = world['observations'][:2]
     del world['observations'][1:]

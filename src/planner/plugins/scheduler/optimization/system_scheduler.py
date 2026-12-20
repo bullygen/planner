@@ -13,6 +13,7 @@ from typing import ClassVar
 
 import gds
 
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScheduleCandidate, Violation
 from planner.domain.formula_constraints import snapshot_formulas
@@ -64,7 +65,7 @@ class PointingFailure:
         earliest = None
         if error.code == '1417_SYSTEM_POINTING_GAP':
             earliest = (error.observed or {}).get('earliest_start_s')
-            if type(earliest) not in (int, float) or not math.isfinite(earliest):
+            if not finite_number(earliest):
                 return None
         return cls(goal, participants, prefix, earliest, quantum)
 

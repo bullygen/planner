@@ -5,15 +5,14 @@
 проверка структуры и ссылок на источники не превращает пример в измерение.
 """
 
-import math
-
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import available
 from planner.plugins.science.spacecraft.coverage.masks import union
+from planner.ports.schema import finite_number
 
 
 def _finite(value):
-    return type(value) in (int, float) and math.isfinite(value)
+    return finite_number(value)
 
 
 def validate_ground_array(scenario, *, require_sensitivity=True):

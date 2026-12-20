@@ -24,12 +24,22 @@ from planner.storage.local_project_store import atomic_json, digest, file_digest
 _ORBIT_WRITE_CHUNK_ROWS = 4096
 
 
-def _grid_chunks(orbit, epoch, source_start_s, *, horizon_s, step_s, count):
-    """Небольшие порции точной сетки; границы chunk не меняют время или физику."""
+def _civil_grid(dates, offsets, civil_epoch=None):
+    """Проверяем все порции от общей эпохи, включая секунду координации между ними."""
     try:
-        civil_epoch = epoch.to_datetime()
+        civil = dates.to_datetime()
     except ValueError as error:
         raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid не поддерживает leap second') from error
+    if civil_epoch is None:
+        civil_epoch = civil[0]
+    elapsed = np.array([(t - civil_epoch).total_seconds() for t in civil])
+    if np.max(abs(elapsed - offsets)) > 2e-6:
+        raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid пересекает leap second')
+    return civil_epoch
+
+
+def _grid_chunks(orbit, epoch, civil_epoch, source_start_s, *, horizon_s, step_s, count):
+    """Небольшие порции точной сетки, границы порции не меняют время или физику."""
     previous_offset = None
     for begin in range(0, count, _ORBIT_WRITE_CHUNK_ROWS):
         offsets = np.minimum(np.arange(begin, min(begin + _ORBIT_WRITE_CHUNK_ROWS, count), dtype=float) * step_s, horizon_s)
@@ -38,14 +48,7 @@ def _grid_chunks(orbit, epoch, source_start_s, *, horizon_s, step_s, count):
             raise PlannerError('ORBIT_GRID_INVALID', 'Шаг должен превышать точность сопоставления дат SOAP (2 microseconds)')
         previous_offset = offsets[-1]
         dates = epoch + TimeDelta(offsets, format='sec')
-        try:
-            civil = dates.to_datetime()
-            elapsed = np.array([(t - civil_epoch).total_seconds() for t in civil])
-        except ValueError as error:
-            raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid не поддерживает leap second') from error
-        # Сравнение с общей эпохой ловит leap second и между двумя порциями.
-        if np.max(abs(elapsed - offsets)) > 2e-6:
-            raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid пересекает leap second')
+        _civil_grid(dates, offsets, civil_epoch)
         position, velocity = orbit.sample(source_start_s + offsets)
         dates.precision = 9
         yield dates.utc.isot, np.column_stack((position, velocity)) / 1000.
@@ -72,12 +75,7 @@ def prepare_orbit_file(orbit, directory, *, epoch_utc, horizon_s, step_s, max_ro
     epoch = utc_time(epoch_utc)
     bounds = epoch + TimeDelta([0., horizon_s], format='sec')
     bounds.precision = 9
-    try:
-        civil = bounds.to_datetime()
-    except ValueError as error:
-        raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid не поддерживает leap second') from error
-    if abs((civil[-1] - civil[0]).total_seconds() - horizon_s) > 2e-6:
-        raise PlannerError('ORBIT_TIME_SCALE_UNSUPPORTED', 'SOAP grid пересекает leap second')
+    civil_epoch = _civil_grid(bounds, [0., horizon_s])
     source_offsets = orbit.offsets(epoch_utc, [0., horizon_s])
     position, velocity = orbit.sample(source_offsets)
     for maneuver in orbit.maneuvers:
@@ -105,7 +103,8 @@ def prepare_orbit_file(orbit, directory, *, epoch_utc, horizon_s, step_s, max_ro
             data = ('\n'.join(header) + '\n').encode()
             stream.write(data)
             content_hash.update(data)
-            for labels, values in _grid_chunks(orbit, epoch, source_offsets[0], horizon_s=horizon_s, step_s=step_s, count=count):
+            for labels, values in _grid_chunks(orbit, epoch, civil_epoch, source_offsets[0],
+                                                horizon_s=horizon_s, step_s=step_s, count=count):
                 data = ''.join(' '.join([label, *(format(float(v), '.17g') for v in row)]) + '\n'
                                for label, row in zip(labels, values)).encode()
                 stream.write(data)

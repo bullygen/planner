@@ -1,6 +1,5 @@
 """Spacecraft/SVLBI: единый контракт roll для целей L1 и калибраторов L2."""
 
-import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
@@ -8,6 +7,7 @@ from planner.physics.spacecraft.orientation import roll_attitudes
 from planner.physics.spacecraft.sky_field import field_axis_body
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from planner.plugins.twin.spacecraft.spacecraft_instrument import validate_bkna_field
+from planner.ports.schema import finite_number
 
 
 def rolled_parameters(goal, axis, offset_rad):
@@ -19,7 +19,7 @@ def rolled_parameters(goal, axis, offset_rad):
     """
     params = deepcopy(goal.parameters)
     previous = params.get('roll_offset_rad', 0.)
-    if any(type(v) not in (int, float) or not math.isfinite(v) for v in (offset_rad, previous)):
+    if any(not finite_number(v) for v in (offset_rad, previous)):
         raise PlannerError('ROLL_INPUT_INVALID', 'Смещение roll должно быть конечным числом радиан')
     if params.get('soap', {}).get('kind') not in {'stop', 'scan'}:
         raise PlannerError('ROLL_INPUT_INVALID', 'Roll применим к явному удержанию или сканированию корпуса')

@@ -1,6 +1,6 @@
 """Training features spacecraft/svlbi: явные исходные значения, без surrogate physics."""
 
-import math
+from planner.ports.schema import finite_number
 
 
 def state_features(configuration):
@@ -37,10 +37,9 @@ def telemetry_features(configuration, row):
     output = {}
     if any('omega_' + axis in row for axis in 'xyz'):
         output.update({f'angular_velocity_{i}': row['omega_' + axis]
-                       for i, axis in enumerate('xyz') if type(row.get('omega_' + axis)) in (int, float)
-                       and math.isfinite(row['omega_' + axis])})
-    elif (len(inertia) == 3 and all(type(value) in (int, float) and math.isfinite(value) for value in moments)
-            and all(type(value) in (int, float) and math.isfinite(value) and value > 0 for value in inertia)):
+                       for i, axis in enumerate('xyz') if finite_number(row.get('omega_' + axis))})
+    elif (len(inertia) == 3 and all(finite_number(value) for value in moments)
+            and all(finite_number(value) and value > 0 for value in inertia)):
         output.update({f"angular_velocity_{i}": moment / diagonal for i, (moment, diagonal) in enumerate(zip(moments, inertia))})
     # Канонические каналы составного L3 и имена native SOAP принадлежат этому
     # адаптеру. Общий decoder не приписывает эти единицы телеметрии другого прибора.
@@ -52,7 +51,7 @@ def telemetry_features(configuration, row):
         if all(column in row for column in columns):
             output.update({f"{key}_{i}": row[column] for i, column in enumerate(columns)})
     wheels = [abs(value) for key, value in row.items() if key.startswith("rw_") and key[3:].isdigit()
-              and type(value) in (int, float) and math.isfinite(value)]
+              and finite_number(value)]
     if wheels:
         output["wheel_momentum_max_nms"] = max(wheels)
     return output

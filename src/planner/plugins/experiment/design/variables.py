@@ -8,6 +8,7 @@ import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 DESIGN_SCENARIO = "system-design"
 DESIGN_KEY = "system_design"
@@ -166,12 +167,12 @@ def normalize_variables(system, inputs, variables):
             if (
                 not isinstance(bounds, list)
                 or len(bounds) != 2
-                or any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds)
+                or any(not finite_number(v) for v in bounds)
                 or bounds[0] >= bounds[1]
             ):
                 _fail("Укажите конечные нижнюю и верхнюю границы")
             step = spec.get("step")
-            if step is not None and (type(step) not in (int, float) or not math.isfinite(step) or step <= 0):
+            if step is not None and (not finite_number(step) or step <= 0):
                 _fail("Шаг параметра должен быть положительным конечным числом")
             if spec["type"] == "int":
                 if any(int(v) != v for v in bounds) or step is not None and int(step) != step:

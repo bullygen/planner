@@ -32,7 +32,7 @@ def test_compatible_provider_needs_no_ui_or_http_registration():
     planner.close()
 
 
-def test_entry_point_generations_deduplicate_same_provider(monkeypatch):
+def test_single_entry_point_group(monkeypatch):
     import tomllib
     from importlib.metadata import distribution
     from pathlib import Path
@@ -61,19 +61,15 @@ def test_entry_point_generations_deduplicate_same_provider(monkeypatch):
     monkeypatch.setattr(extensions, 'entry_points', discover)
     found = extensions.installed_plugins()
     assert [item.name for item in found] == ['aps.builtin', 'test.provider']
-    assert requested == ['planner.plugins', 'mission_planner.plugins']
+    assert requested == ['planner.plugins']
 
 
-def test_conflicting_legacy_provider_is_rejected(monkeypatch):
+def test_duplicate_entry_points_are_rejected(monkeypatch):
     from types import SimpleNamespace
     from planner.runtime import extensions
-    current = ApplicationPlugin(name='test.provider', version='2.0')
-    legacy = ApplicationPlugin(name='test.provider', version='1.0')
 
-    def discover(*, group):
-        return [SimpleNamespace(name='provider', value='test_provider:plugin',
-                                load=lambda: current if group == 'planner.plugins' else legacy)]
-
-    monkeypatch.setattr(extensions, 'entry_points', discover)
-    with pytest.raises(PlannerError, match='PLUGIN_PROVIDER_CONFLICT'):
+    entry = SimpleNamespace(name='provider', value='test_provider:plugin',
+                            load=lambda: ApplicationPlugin(name='test.provider'))
+    monkeypatch.setattr(extensions, 'entry_points', lambda **kwargs: [entry, entry])
+    with pytest.raises(PlannerError, match='PLUGIN_INVALID'):
         extensions.installed_plugins()

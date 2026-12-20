@@ -13,6 +13,7 @@ from planner.physics.spacecraft.propulsion import PROPULSION_KINDS, compile_even
 from planner.physics.spacecraft.propulsion import propulsion_actions as propulsion_actions
 from planner.physics.spacecraft.propulsion import stabilization_after_dump as stabilization_after_dump
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 KINDS = PROPULSION_KINDS
@@ -38,10 +39,10 @@ def dump_and_stabilize(*, name, window=None, dump_duration_s, stabilization_dura
     if not isinstance(wheel_residual_limits_nms, (list, tuple)):
         raise PlannerError("DUMP_INVALID", "Нужен список пределов остаточного момента маховиков")
     values = [dump_duration_s, stabilization_duration_s, angular_rate_limit_rad_s, *wheel_residual_limits_nms]
-    if (not wheel_residual_limits_nms or any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in values)
+    if (not wheel_residual_limits_nms or any(not finite_number(x) or x <= 0 for x in values)
             or stabilization_duration_s < minimum):
         raise PlannerError("DUMP_INVALID", "Нужны положительные длительности/допуски и минимальное время стабилизации")
-    if any(type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in (dump_power_w, stabilization_power_w)):
+    if any(not finite_number(x) or x < 0 for x in (dump_power_w, stabilization_power_w)):
         raise PlannerError("DUMP_INVALID", "Укажите конечную неотрицательную дополнительную мощность обоих режимов")
     from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
     reference = {"target_quaternion_wxyz": deepcopy(target_quaternion_wxyz), "pointing_tolerance_rad": pointing_tolerance_rad}
@@ -99,7 +100,7 @@ def propulsion_sequence_violations(schedule, *, allow_pending=False):
             residual = p.get("max_residual_wheel_momentum_nms")
             count = schedule.scenario.config.get("soap_payload", {}).get("control_systems", {}).get("reaction_wheels", {}).get("count")
             if (not isinstance(residual, list) or len(residual) != count or
-                    any(type(x) not in (int, float) or not math.isfinite(x) or x <= 0 for x in residual)):
+                    any(not finite_number(x) or x <= 0 for x in residual)):
                 fail("0346_DUMP_RESIDUAL_INVALID", "Нужен положительный предел остаточного момента каждого маховика", action)
             link = p.get("stabilization_goal_id")
             following = by_goal.get(link) if isinstance(link, str) else None
@@ -124,7 +125,7 @@ def propulsion_sequence_violations(schedule, *, allow_pending=False):
             if (before is None or before.kind != "momentum_dump" or before.parameters.get("stabilization_goal_id") != action.goal_id
                     or p.get("soap") != {"kind": "stop"} or p.get("requires_pointing") is not True):
                 fail("0349_DUMP_STABILIZATION_LINK", "Удержание должно ссылаться на свою разгрузку и проверять наведение", action)
-            if type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0:
+            if not finite_number(rate) or rate <= 0:
                 fail("0351_DUMP_STABILIZATION_RATE", "Нужен положительный конечный допуск угловой скорости после стабилизации", action)
             if action.duration_s < minimum_stabilization:
                 fail("0348_DUMP_STABILIZATION_DURATION", "Стабилизация короче минимального времени выбранной политики", action)

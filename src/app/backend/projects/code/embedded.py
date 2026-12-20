@@ -5,13 +5,26 @@ import ast
 import libcst as cst
 
 from aps_app.projects.code.managed import orphaned_comments, expression, literal, parse_module, patch_literal
-from aps_app.projects.code.project_manifest import FORMAT, manifest, symbol
+from aps_app.projects.code.project_manifest import FORMAT, manifest
 from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
 
 
 def module(text):
     return parse_module(text_file(text))
+
+
+def _arguments(call, *, fields=False):
+    args, kwargs = [], {}
+    for arg in call.args:
+        if arg.star or arg.keyword and arg.keyword.value in kwargs:
+            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите каждый аргумент явно и один раз')
+        if arg.keyword:
+            key = arg.keyword.value
+            kwargs[key] = _parameter_fields(arg.value) if fields and key == 'parameters' else literal(arg.value)
+        else:
+            args.append(literal(arg.value))
+    return args, kwargs
 
 
 def _parameter_fields(node):
@@ -32,15 +45,7 @@ def _parameter_fields(node):
             continue
         if not isinstance(call.func, cst.Name) or call.func.value not in PARAMETER_FIELDS:
             raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Неизвестный тип редактируемого поля')
-        args, kwargs = [], {}
-        for arg in call.args:
-            if arg.star or arg.keyword and arg.keyword.value in kwargs:
-                raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите параметры поля явно')
-            value = literal(arg.value)
-            if arg.keyword:
-                kwargs[arg.keyword.value] = value
-            else:
-                args.append(value)
+        args, kwargs = _arguments(call)
         try:
             fields[key] = PARAMETER_FIELDS[call.func.value](*args, **kwargs)
         except (ValueError, TypeError) as error:
@@ -48,54 +53,117 @@ def _parameter_fields(node):
     return fields
 
 
+def _get_item(node, project_name):
+    if (isinstance(node, cst.Call) and isinstance(node.func, cst.Attribute)
+            and isinstance(node.func.value, cst.Name) and node.func.value.value == project_name
+            and node.func.attr.value == 'get_item' and len(node.args) == 1
+            and not node.args[0].keyword and not node.args[0].star):
+        value = literal(node.args[0].value)
+        if isinstance(value, str) and value: return value
+    return None
+
+
+def experiment_description(bindings, name, profile=None, graph_metadata=None, dependencies=None):
+    from planner.program_source import program_section
+    program = program_section(name, bindings, region='calculation', profile=profile, graph_metadata=graph_metadata)
+    desc = {'format_id': FORMAT, 'entrypoint': program['symbol'], 'sections': {'program': program}}
+    if dependencies:
+        desc['dependencies'] = dependencies
+    return desc
+
+
+def snapshot_builder(desc, versioned):
+    desc['entrypoint'] = 'main.py:main'
+    project = {'symbol': 'main.py:make_project', 'projection': 'snapshot'}
+    if versioned:
+        project['versions'] = 'INPUT_VERSIONS'
+    desc['sections']['project'] = project
+
+
+def _experiment(mod, versioned):
+    from planner.program_source import experiment_options
+    functions = [node for node in mod.body if isinstance(node, cst.FunctionDef)]
+    selected = [fn for fn in functions if fn.name.value == 'run_experiment']
+    if not selected or (not selected[0].decorators and len(functions) > 1):
+        return None
+    fn = selected[0]
+    params = fn.params
+    if (len(selected) != 1 or fn.asynchronous or not isinstance(fn.body, cst.IndentedBlock)
+            or [p.name.value for p in params.params] != ['planner', 'project'] or params.kwonly_params
+            or params.posonly_params or params.star_kwarg or isinstance(params.star_arg, cst.Param)
+            or any(p.default for p in params.params)):
+        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Объявите одну функцию run_experiment(planner, project)')
+    args, kwargs = [], {}
+    if fn.decorators:
+        call = fn.decorators[0].decorator
+        if len(fn.decorators) != 1 or not isinstance(call, cst.Call) or not isinstance(call.func, cst.Name) or call.func.value != 'experiment':
+            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите один декоратор @experiment')
+        args, kwargs = _arguments(call)
+    try:
+        options = experiment_options(*args, **kwargs)
+    except TypeError as error:
+        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Проверьте параметры @experiment') from error
+    bindings = {}
+    for line in fn.body.body:
+        if not isinstance(line, cst.SimpleStatementLine):
+            continue
+        for item in line.body:
+            if not isinstance(item, cst.Assign) or (target := _get_item(item.value, 'project')) is None:
+                continue
+            alias = item.targets[0].target
+            if len(item.targets) != 1 or not isinstance(alias, cst.Name) or alias.value in bindings:
+                raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите отдельное имя для каждого входа')
+            bindings[alias.value] = target
+    worlds = options.pop('worlds')
+    desc = experiment_description(bindings, **options)
+    if worlds is None and bindings and len(functions) == 1:
+        worlds = {'world' if 'world' in bindings else next(iter(bindings)): 'world'}
+    if worlds:
+        desc['physical_worlds'] = worlds
+    else:
+        snapshot_builder(desc, versioned)
+    return mod, fn, None, manifest(desc)
+
+
 def declaration(text):
     if not isinstance(text, str) or ('PROJECT_CODE' not in text and 'run_experiment' not in text):
         return None
     mod = module(text)
     found = []
-    assignments = 0
+    versioned = False
     for line in mod.body:
         if not isinstance(line, cst.SimpleStatementLine):
             continue
         for stmt in line.body:
-            if (isinstance(stmt, cst.Assign) and len(stmt.targets) == 1
-                    and isinstance(stmt.targets[0].target, cst.Name) and stmt.targets[0].target.value == 'PROJECT_CODE'):
-                assignments += 1
-                call = stmt.value
-                if isinstance(call, cst.Call) and isinstance(call.func, cst.Name) and call.func.value == 'project_program':
-                    from planner.program_source import project_program
-                    if not call.args or call.args[0].keyword or call.args[0].star:
-                        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите имя графа первым аргументом')
-                    options = {}
-                    for arg in call.args[1:]:
-                        if arg.star or not isinstance(arg.keyword, cst.Name) or arg.keyword.value in options:
-                            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите каждый параметр графа по имени')
-                        key = arg.keyword.value
-                        options[key] = _parameter_fields(arg.value) if key == 'parameters' else literal(arg.value)
-                    try:
-                        value = project_program(literal(call.args[0].value), **options)
-                        found.append((mod, line, stmt, manifest(value)))
-                    except (TypeError, ValueError, AttributeError) as error:
-                        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Проверьте параметры project_program') from error
-                    continue
-                if not isinstance(stmt.value, cst.Dict):
-                    continue
-                if not any(isinstance(item, cst.DictElement) and isinstance(item.key, cst.SimpleString)
-                           and item.key.evaluated_value == 'format_id' and isinstance(item.value, cst.SimpleString)
-                           and item.value.evaluated_value == FORMAT for item in stmt.value.elements):
-                    continue
-                value = literal(stmt.value)
-                if isinstance(value, dict) and value.get('format_id') == FORMAT:
-                    found.append((mod, line, stmt, manifest(value)))
-    if not assignments:
-        from planner.program_source import experiment_program
-        description = experiment_program(text)
-        if description is not None:
-            fn, = [node for node in mod.body if isinstance(node, cst.FunctionDef) and node.name.value == 'run_experiment']
-            return mod, fn, None, manifest(description)
-    if found and assignments != 1:
+            if not isinstance(stmt, cst.Assign) or len(stmt.targets) != 1 or not isinstance(stmt.targets[0].target, cst.Name):
+                continue
+            key = stmt.targets[0].target.value
+            if key == 'INPUT_VERSIONS':
+                versioned = True
+            if key == 'PROJECT_CODE':
+                found.append((line, stmt))
+    if not found:
+        return _experiment(mod, versioned)
+    if len(found) != 1:
         raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Нужна одна декларация PROJECT_CODE')
-    return found[0] if found else None
+    (line, stmt), = found
+    node = stmt.value
+    if isinstance(node, cst.Call) and isinstance(node.func, cst.Name) and node.func.value == 'project_program':
+        from planner.program_source import project_program
+        args, options = _arguments(node, fields=True)
+        if len(args) != 1:
+            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Укажите имя графа первым аргументом')
+        try:
+            value = project_program(args[0], **options)
+        except (TypeError, ValueError, AttributeError) as error:
+            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Проверьте параметры project_program') from error
+    elif isinstance(node, cst.Dict) and any(isinstance(item, cst.DictElement) and isinstance(item.key, cst.SimpleString)
+            and item.key.evaluated_value == 'format_id' and isinstance(item.value, cst.SimpleString)
+            and item.value.evaluated_value == FORMAT for item in node.elements):
+        value = literal(node)
+    else:
+        return None
+    return mod, line, stmt, manifest(value)
 
 
 def _instruments(text):
@@ -120,33 +188,36 @@ def _instruments(text):
 
 
 def read_manifest(paths, content):
-    """Read the project declaration in main.py without importing it."""
-    if 'main.py' in paths and (found := declaration(content('main.py'))):
-        description = found[3]
-        if found[2] is not None:
-            return description
-        extra = []
-        if 'variants.py' in paths and 'L1_SEARCH' in content('variants.py') and 'variants.py' not in description.get('dependencies', ()):
-            from aps_app.projects.code.population import has_search
-            if has_search(content('variants.py')):
-                extra.append('variants.py')
-        for stem in description.get('physical_worlds', {}).values():
-            path = stem + '.py'
-            if path not in paths:
+    return project_header(paths, content)[1]
+
+
+def project_header(paths, content):
+    """Read the entry module and the declared project together, without importing it."""
+    if 'main.py' not in paths or not (found := declaration(content('main.py'))):
+        return None, None
+    main, _, assignment, description = found
+    if assignment is not None:
+        return main, description
+    extra = []
+    if 'variants.py' in paths and 'variants.py' not in description.get('dependencies', ()):
+        from aps_app.projects.code.population import has_search
+        study = content('variants.py')
+        if study and 'L1_SEARCH' in study and has_search(study):
+            extra.append('variants.py')
+    for stem in description.get('physical_worlds', {}).values():
+        path = stem + '.py'
+        if path not in paths:
+            continue
+        for name in _instruments(content(path)):
+            if name in description.get('dependencies', ()) or name in extra:
                 continue
-            for name in _instruments(content(path)):
-                if name in description.get('dependencies', ()) or name in extra:
-                    continue
-                if name not in paths:
-                    raise PlannerError('WORLD_SOURCE_INVALID', f'Добавьте {name}, указанный в {path}')
-                extra.append(name)
-        if not extra:
-            return description
+            if name not in paths:
+                raise PlannerError('WORLD_SOURCE_INVALID', f'Добавьте {name}, указанный в {path}')
+            extra.append(name)
+    if extra:
         description.setdefault('dependencies', []).extend(extra)
-        for generator in description.get('generators', {}).values():
-            generator['files'].extend(name for name in extra if name not in generator['files'])
-        return manifest(description)
-    return None
+        description = manifest(description)
+    return main, description
 
 
 def _rename_experiment(mod, fn, description):
@@ -221,14 +292,3 @@ def replace(text, description):
     updated = line.with_changes(leading_lines=(*line.leading_lines, *preserved),
         body=[stmt.with_changes(value=value) if stmt is assignment else stmt for stmt in line.body])
     return mod.deep_replace(line, updated).code
-
-
-def check(description, files):
-    entry = symbol(description['entrypoint'])[0]
-    if entry == 'main.py':
-        actual = read_manifest(files, files.__getitem__)
-    else:
-        found = declaration(files.get(entry))
-        actual = found and found[3]
-    if actual != description:
-        raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Сверьте функции построения проекта и run_experiment')

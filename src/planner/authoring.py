@@ -18,7 +18,65 @@ from planner.plugins.experiment.composition import compose_experiment
 from planner.plugins.parameters import FORMAT as PARAMETER_REGISTRY_FORMAT  # noqa: F401 - exported for the app catalogue
 
 
-class World:
+class _Placements:
+    """Bind native objects to their actual world, including incomplete sketches."""
+
+    def __init__(self, definition):
+        self.definition = definition
+        self._placed = {}
+
+    @property
+    def observations(self):
+        return deepcopy(self.definition['observations'])
+
+    def _component(self, model, name, native, title, kind, binding):
+        if name in self._placed:
+            raise PlannerError('WORLD_OBJECT_DUPLICATE', f'В мире уже есть объект «{name}»')
+        role = program.COMPONENT_ROLES[kind]
+        component_type = mounted_receiver if role == 'instrument' else WorldComponent
+        component = component_type(name, native, model, self, role)
+        self._placed[name] = component
+        self.definition['components'].append(dict(id=name, kind=kind, roles=[role], title=title))
+        bindings = self.definition.setdefault('model_bindings', [])
+        bindings.append(dict(component_id=name, input_ref=model.name, object_id=binding))
+        return component
+
+    def _place(self, model, key, native, name, title):
+        if key == 'spacecraft':
+            return self._component(model, name or key, key, title or 'Космический телескоп', key, key)
+        kind, label = ('ground_antenna', 'станции') if key == 'station' else ('sky_source', 'источника')
+        catalog = model.scenario.config[key + 's']
+        entry = next((row for row in catalog if row[key + '_id'] == native), None)
+        if entry is None:
+            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет {label} «{native}»')
+        return self._component(model, name or native, native, title or entry.get('name', native),
+                               kind, key + ':' + native)
+
+    def mount(self, instrument, *, on, name=None, title=None):
+        """Use the installed receiver and its measured or declared mounting in this model."""
+        self._require(on, 'carrier')
+        model = on.model
+        config = model.scenario.config
+        entry = config.get('system_instruments', {}).get(instrument)
+        array_feed = config.get('svlbi_receivers', {}).get(instrument)
+        if entry and entry.get('carrier_id', 'spacecraft') == on.native:
+            mount, label = entry['mount'], entry['title']
+        elif array_feed and array_feed['carrier'] == ('spacecraft' if on.native == 'spacecraft' else 'station:' + on.native):
+            # The VLBI delay model uses the carrier's reference point and axes.
+            mount, label = dict(position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.]), instrument
+        else:
+            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'На носителе «{on.name}» нет прибора «{instrument}»')
+        receiver = self._component(model, name or instrument, instrument, title or label, 'receiver',
+                                   'instrument:' + instrument)
+        self.definition['mounts'].append(dict(instrument_id=receiver.name, carrier_id=on.name, **deepcopy(mount)))
+        return receiver
+
+    def _require(self, component, role):
+        if not isinstance(component, WorldComponent) or component.world is not self or component.role != role:
+            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'Выберите объект текущего мира с ролью {role}')
+
+
+class World(_Placements):
     """Describe sources, carriers, mounted instruments and observations at the model epoch."""
 
     compose = staticmethod(compose_experiment)
@@ -38,67 +96,19 @@ class World:
         self.name = name
         self.title = title
         self.model = model
-        self._placed = {}
-        self._layout = {'components': [], 'mounts': [], 'model_bindings': []}
-        self._observations = []
-
-    def _component(self, model, name, native, title, kind, binding):
-        if name in self._placed:
-            raise PlannerError('WORLD_OBJECT_DUPLICATE', f'В мире уже есть объект «{name}»')
-        role = program.COMPONENT_ROLES[kind]
-        component_type = mounted_receiver if role == 'instrument' else WorldComponent
-        component = component_type(name, native, model, self, role)
-        self._placed[name] = component
-        self._layout['components'].append(dict(id=name, kind=kind, roles=[role], title=title))
-        bindings = self._layout.setdefault('model_bindings', [])
-        bindings.append(dict(component_id=name, input_ref=model.name, object_id=binding))
-        return component
+        super().__init__({'components': [], 'mounts': [], 'model_bindings': [], 'observations': []})
 
     def station(self, station_id, *, model=None, name=None, title=None):
         """Use a station from the selected input as an antenna carrier."""
-        model = self.model if model is None else model
-        station = next((r for r in model.scenario.config['stations'] if r['station_id'] == station_id), None)
-        if station is None:
-            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет станции «{station_id}»')
-        return self._component(model, name or station_id, station_id, title or station.get('name', station_id),
-                               'ground_antenna', 'station:' + station_id)
+        return self._place(self.model if model is None else model, 'station', station_id, name, title)
 
     def spacecraft(self, *, name='spacecraft', title='Космический телескоп', model=None):
         """Use the spacecraft body of a physical input as a carrier."""
-        model = self.model if model is None else model
-        return self._component(model, name, 'spacecraft', title, 'spacecraft', 'spacecraft')
+        return self._place(self.model if model is None else model, 'spacecraft', None, name, title)
 
     def source(self, source_id, *, name=None, title=None, model=None):
         """Select a direction in the catalogue of a physical input."""
-        model = self.model if model is None else model
-        source = next((r for r in model.scenario.config['sources'] if r['source_id'] == source_id), None)
-        if source is None:
-            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет источника «{source_id}»')
-        return self._component(model, name or source_id, source_id, title or source.get('name', source_id),
-                               'sky_source', 'source:' + source_id)
-
-    def mount(self, instrument, *, on, name=None, title=None):
-        """Use the installed receiver and its measured or declared mounting in this model."""
-        self._require(on, 'carrier')
-        model = on.model
-        config = model.scenario.config
-        entry = config.get('system_instruments', {}).get(instrument)
-        array_feed = config.get('svlbi_receivers', {}).get(instrument)
-        if entry and entry.get('carrier_id', 'spacecraft') == on.native:
-            mount, label = entry['mount'], entry['title']
-        elif array_feed and array_feed['carrier'] == ('spacecraft' if on.native == 'spacecraft' else 'station:' + on.native):
-            # The VLBI delay model uses the carrier's reference point and axes.
-            mount, label = dict(position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.]), instrument
-        else:
-            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'На носителе «{on.name}» нет прибора «{instrument}»')
-        receiver = self._component(model, name or instrument, instrument, title or label, 'receiver',
-                                   'instrument:' + instrument)
-        self._layout['mounts'].append(dict(instrument_id=receiver.name, carrier_id=on.name, **deepcopy(mount)))
-        return receiver
-
-    def _require(self, component, role):
-        if not isinstance(component, WorldComponent) or component.world is not self or component.role != role:
-            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'Выберите объект текущего мира с ролью {role}')
+        return self._place(self.model if model is None else model, 'source', source_id, name, title)
 
     def observe(self, target, *, with_instrument, exposure, name):
         """Declare one scan with one or several receivers. A numerical exposure is in seconds."""
@@ -108,26 +118,21 @@ class World:
             self._require(receiver, 'instrument')
         duration = self.exposure_seconds(exposure)
         row = dict(id=name, target_id=target.name, instrument_ids=[r.name for r in receivers], duration_s=duration)
-        self._observations.append(row)
+        self.definition['observations'].append(row)
         return Exposure(name, target, tuple(receivers))
-
-    @property
-    def observations(self):
-        """Read a copy of the proposed observing program."""
-        return deepcopy(self._observations)
 
     def build(self, *, observations=None, observation_edits=(), **options):
         """Return the native world accepted by MissionPlanner and the workbench."""
         from planner.domain.collection_overrides import apply_record_overrides
         scene = self.model.scenario
-        rows = self._observations if observations is None else observations
+        rows = self.definition['observations'] if observations is None else observations
         if observation_edits:
             rows = apply_record_overrides(rows, observation_edits)
         return self.compose(self.name, system_id=self.title, epoch_utc=scene.epoch_utc, horizon_s=scene.horizon_s,
-            **self._layout, observations=rows, **options)
+            **{**self.definition, 'observations': rows}, **options)
 
 
-class WorldSketch:
+class WorldSketch(_Placements):
     """Place objects and tasks first. Call build() when the physical fields are complete."""
 
     collections = ('components', 'mounts', 'connections', 'observations', 'transfers')
@@ -148,9 +153,20 @@ class WorldSketch:
         self._model_headers = inputs.get('model_headers', {})
         self._calibrations = inputs.get('calibrations', {})
         self._precedence = inputs.get('precedence', {})
-        self.definition = {'schema_version': SYSTEM_FORMAT, **{key: [] for key in self.collections}}
-        self._design = World(self.name, title=self.name, model=None)
-        self._design._layout = self.definition
+        super().__init__({'schema_version': SYSTEM_FORMAT, **{key: [] for key in self.collections}})
+
+    @staticmethod
+    def defaults(kind):
+        """Return independent MSB bookkeeping fields, leaving physical settings to the author."""
+        from planner.domain import DOMAIN_TYPES
+
+        entity = next((cls for cls in DOMAIN_TYPES if cls.__name__ == kind), None)
+        if entity is None:
+            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите тип объекта проекта')
+        metadata = ('provenance', 'payload_refs', 'windows', 'blocks', 'decisions', 'initial_schedule',
+                    'goal_reference_fields', 'block_id', 'artifacts', 'data_schema')
+        return dict(type=kind, isactive=True, **{key: deepcopy(getattr(entity, key))
+                                               for key in metadata if hasattr(entity, key)})
 
     def use(self, name, **parameters):
         """Configure this world with a shared instrument file and its physical parameter values."""
@@ -311,21 +327,15 @@ class WorldSketch:
         native = self.project.get_item(model_name)
         if native is None or sum(v is not None for v in (station,source,instrument))>1:
             raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите один объект существующей модели')
-        design = self._design
-        options = {k:v for k,v in (('name',name),('title',title)) if v is not None}
-        if instrument is not None:
-            carrier = design._placed.get(self._carrier_id(model_name, instrument) if on is None else on)
-            if carrier is None:
-                raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', 'Сначала разместите носитель прибора')
-            if carrier.model.name!=model_name:
-                raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Выберите прибор модели носителя')
-            design.mount(instrument, on=carrier, **options)
-        elif source is not None:
-            design.source(source, model=native, **options)
-        elif station is not None:
-            design.station(station, model=native, **options)
-        else:
-            design.spacecraft(model=native, **options)
+        if instrument is None:
+            key = 'station' if station is not None else 'source' if source is not None else 'spacecraft'
+            return self._place(native, key, station if station is not None else source, name, title)
+        carrier = self._placed.get(self._carrier_id(model_name, instrument) if on is None else on)
+        if carrier is None:
+            raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', 'Сначала разместите носитель прибора')
+        if carrier.model.name != model_name:
+            raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Выберите прибор модели носителя')
+        return super().mount(instrument, on=carrier, name=name, title=title)
 
     def bind(self, **fields):
         """Bind one component or a mapping of component names to objects in the same model."""
@@ -368,10 +378,6 @@ class WorldSketch:
 
     def constraint(self, **fields):
         self.definition.setdefault('constraints', []).append(fields)
-
-    @property
-    def observations(self):
-        return deepcopy(self.definition['observations'])
 
     def receiver(self, name):
         """Use the receiver on the physical input selected by its component binding."""

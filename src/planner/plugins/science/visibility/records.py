@@ -5,14 +5,12 @@ Geometry-only не выдаёт нулевую visibility или sigma вмес�
 """
 
 from astropy.time import TimeDelta
-from functools import lru_cache
-from importlib.resources import files
 import json
 
-from jsonschema import Draft202012Validator
 from planner.errors import PlannerError
 
 from planner.physics.astrometry.time import utc_time
+from planner.ports.schema import packaged_validator
 
 
 RECORD_SCHEMA = 'svlbi-observation-1.0'
@@ -22,18 +20,12 @@ RECORD_UNITS = {'delay_s': 's', 'u_lambda': '1', 'v_lambda': '1', 'w_lambda': '1
                 'spacecraft_state.position_m': 'm', 'spacecraft_state.velocity_m_s': 'm/s'}
 
 
-@lru_cache(maxsize=1)
-def record_validator():
-    """Схема поставляется с плагином, чтение не обращается к сети."""
-    schema = json.loads(files('planner.plugins.science').joinpath('schemas', RECORD_SCHEMA + '.json').read_text())
-    return Draft202012Validator(schema)
-
-
 def validate_observation_record(record):
     """Проверить импортируемую запись; null разрешён только для geometry-only."""
     try:
         json.dumps(record, allow_nan=False)
-        error = next(record_validator().iter_errors(record), None)
+        validator = packaged_validator('planner.plugins.science', RECORD_SCHEMA)
+        error = next(validator.iter_errors(record), None)
         if error is not None:
             raise ValueError(error.message)
         utc_time(record['time_utc'])

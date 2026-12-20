@@ -8,6 +8,28 @@ from importlib.resources import files
 from planner.errors import PlannerError
 
 
+@lru_cache(maxsize=128)
+def _checked(serialized):
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads(serialized)
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def check_schema(schema):
+    """Cache only successful checks of small declarations. Never cache the data."""
+    from jsonschema import Draft202012Validator, SchemaError
+
+    try:
+        key = json.dumps(schema, sort_keys=True, allow_nan=False, separators=(',', ':'))
+    except (ValueError, TypeError) as error:
+        raise SchemaError('Нужна конечная JSON-схема') from error
+    if len(key) > 65536 or _checked(key) != schema:
+        # A tuple or non-string key may serialize like a different, valid JSON value.
+        Draft202012Validator.check_schema(schema)
+
+
 @lru_cache(maxsize=32)
 def packaged_validator(package, name):
     from jsonschema import Draft202012Validator
@@ -24,6 +46,13 @@ def finite_number(value):
         return type(value) in (int, float) and math.isfinite(value)
     except OverflowError:
         return False
+
+
+def checked_repair_limit(value):
+    """Бюджет исправления одного плана, включая запрет исправлений при нуле."""
+    if type(value) is not int or not 0 <= value <= 100:
+        raise PlannerError("REPAIR_LIMIT_INVALID", "Бюджет исправления должен быть целым в [0,100]")
+    return value
 
 
 def _check_json(value):

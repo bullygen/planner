@@ -7,7 +7,6 @@ Tensor-файлы записываются под новыми именами. �
 """
 
 import json
-import math
 import os
 import pickle
 import re
@@ -16,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import atomic_json, file_digest, fsync_directory
 
 SCHEMA = 'planner-training-checkpoint-1.0'
@@ -77,7 +77,7 @@ def history_selection(history, epoch_plan):
                 or not isinstance(row.get('validation'), dict) or not isinstance(row.get('train'), dict)):
             _invalid('История нарушает порядок стадий/эпох')
         loss = row['validation'].get('loss')
-        if type(loss) not in (int, float) or not math.isfinite(loss):
+        if not finite_number(loss):
             _invalid('Validation loss должен быть конечным числом')
         stage = row['stage']
         if stage not in best or loss < best[stage]['loss']:

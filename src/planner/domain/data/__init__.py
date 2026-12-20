@@ -7,6 +7,7 @@ from msb_arch import NonEmpty, NotNone, invariant
 from referencing import Registry
 
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 from planner.domain.models import ArtifactRef, Entity, ExperimentIntent
 
 
@@ -30,7 +31,7 @@ class DataProduct(Entity):
     def _data_contract(self):
         """MSB проверяет структуру при создании, восстановлении и изменении."""
         try:
-            Draft202012Validator.check_schema(self.data_schema)
+            check_schema(self.data_schema)
             validator = Draft202012Validator(self.data_schema, registry=Registry())
             return validator.is_valid(self.data)
         except Exception:

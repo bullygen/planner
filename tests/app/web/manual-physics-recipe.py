@@ -37,7 +37,10 @@ def operations(files):
         steps.append({'id': dest, 'op': obj.func.attr, 'task': params.pop('task', None),
                       'obj': obj.args[0].id, 'params': params, 'links': links})
     assert steps, 'В run_experiment нет вызовов planner'
-    return dict(ports=ports, steps=steps)
+    final = fn.body[-1]
+    assert isinstance(final, ast.Return)
+    output = final.value
+    return dict(ports=ports, steps=steps, outputs=[item.id for item in output.elts] if isinstance(output, ast.Tuple) else output.id)
 
 
 def recipe(collection):

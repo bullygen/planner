@@ -7,6 +7,7 @@
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 SCHEMA = "antenna-execution-1.0"
@@ -49,7 +50,7 @@ def execution_checkpoint(scenario, *, require_history=False):
     elif require_history:
         raise PlannerError("ANTENNA_HISTORY_NOT_MATERIALIZED", "Загрузите историю через planner.materialize перед её использованием")
     try:
-        if not all(type(value[key]) in (int, float) and math.isfinite(value[key]) for key in ("at_s", "resume_s")):
+        if not all(finite_number(value[key]) for key in ("at_s", "resume_s")):
             raise ValueError("time")
         if not 0 <= value["at_s"] <= value["resume_s"]:
             raise ValueError("order")

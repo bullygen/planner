@@ -13,6 +13,7 @@ from tests.planner.spacecraft.test_spacecraft_scheduler import intent
 
 from planner import MissionPlanner
 from planner.runtime.registry import default_registry, engine_spec
+from planner.domain.simulation import SimulatorResultEnvelope
 from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -110,9 +111,10 @@ class MeasuredFixture(ReplayFixture):
         receipt = self.root / f"receipt-{len(self.calls)}.json"
         before = {"executable_sha256": file_digest(self.binary), "fixture_only": True}
         receipt.write_text(json.dumps({"before": before, "after": before, "inputs_unchanged": True}))
+        native = {"ok": self.status == "SUCCESS", "status": self.status, "run_id": f"literal-{len(self.calls)}",
+                  "issues": [], "artifacts": {"provenance": str(receipt)} if self.with_evidence else {}}
         result.provenance = {"source_kind": "synthetic", "native_action_durations": measurements,
-                            "soap_result": {"status": self.status, "run_id": f"literal-{len(self.calls)}",
-                                "issues": [], "artifacts": {"provenance": str(receipt)} if self.with_evidence else {}}}
+                             "soap_result": SimulatorResultEnvelope.from_native(native, simulator="soap").to_dict()}
         return result
 
 

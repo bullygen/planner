@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from planner.domain import DataProduct, Goals
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import unit_direction
+from planner.ports.schema import finite_number
 
 
 FORMAT = 'spacecraft-synthetic-catalogue-1.0'
@@ -126,7 +127,7 @@ def generate_catalogue(*, count, seed=42, exclusion_radius_deg=0., too_fraction=
         raise PlannerError('CATALOGUE_CONFIG', 'Режимы задаются по источникам, диапазоны — по именам режимов')
     for interval in ranges.values():
         if (not isinstance(interval, (list, tuple)) or len(interval) != 2
-                or any(type(value) not in (int, float) or not math.isfinite(value) for value in interval)
+                or any(not finite_number(value) for value in interval)
                 or not 0 < interval[0] <= interval[1]):
             raise PlannerError('CATALOGUE_CONFIG', 'Диапазон экспозиции задаётся двумя положительными секундами')
     rng = np.random.default_rng(seed)

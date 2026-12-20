@@ -1,8 +1,7 @@
 """§38: измеренное исполнение и ресурсы, без общей физической модели для всех задач."""
 
-import math
-
 from planner.plugins.training.core.evaluation import execution_summary as execution_summary
+from planner.ports.schema import finite_number
 
 
 class ExecutionAccumulator:
@@ -88,7 +87,7 @@ def size_strata(records, methods):
             value["fallbacks"] += bool(outcome.get("fallback")) or search_flag(outcome, "fallback", "used") is True
             value["wall_s"] += outcome["wall_s"]
             for name, metric in (outcome.get("objectives") or {}).items():
-                if type(metric) not in (int, float) or not math.isfinite(metric):
+                if not finite_number(metric):
                     continue
                 stats = value["objectives"].setdefault(name, {"count": 0, "sum": 0., "minimum": metric, "maximum": metric})
                 stats.update(count=stats["count"] + 1, sum=stats["sum"] + metric,

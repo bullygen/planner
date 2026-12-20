@@ -6,11 +6,11 @@
 """
 
 import json
-import math
 from collections import Counter
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def _error(message, **details):
@@ -20,7 +20,7 @@ def _error(message, **details):
 
 def _number(value, name, *, positive=False):
     """Числовые настройки не принимают boolean и нечисловые JSON значения."""
-    if type(value) not in (float, int) or not math.isfinite(value) or (value <= 0 if positive else value < 0):
+    if not finite_number(value) or (value <= 0 if positive else value < 0):
         _error('Нужно конечное положительное число' if positive else 'Нужно конечное неотрицательное число', field=name)
     return value
 

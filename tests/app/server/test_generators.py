@@ -118,11 +118,21 @@ def test_overlapping_fields_inside_the_same_generator_remain_invalid():
 def test_embedded_generator_invalidation_follows_preparation_code():
     from pathlib import Path
     from aps_app.projects.code.embedded import declaration,replace
-    source=(Path(__file__).resolve().parents[3]/'tests/app/fixtures/generators/S08.py').read_text()
+    source=(Path(__file__).resolve().parents[3]/'tests/app/fixtures/generators/screen.py').read_text()
     original=declaration(source)[3]
     first=signature(original,{'main.py':source},'screen')
     changed=deepcopy(original)
     changed['sections']['program']['graph_name']='another-graph'
     renamed=replace(source,changed)
     assert signature(changed,{'main.py':renamed},'screen')==first
-    assert signature(original,{'main.py':source.replace('width, height = 1.6, 2.','width, height = 1.5, 2.')},'screen')!=first
+    assert signature(original,{'main.py':source.replace('center_y_m = 4.0','center_y_m = 3.5')},'screen')!=first
+
+
+def test_unprepared_generator_requires_its_own_snapshot():
+    from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
+
+    description, files = source()
+    bindings = parse(description, files).bindings
+    with pytest.raises(PlannerError, match='SOURCE_PARAMETER_PREPARATION_REQUIRED') as caught:
+        verify_bound_inputs(None, 'private', {'prepared_refs':'{}'}, None, description, files, bindings)
+    assert caught.value.details['object_name'] == 'left'

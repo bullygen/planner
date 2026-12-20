@@ -1,7 +1,5 @@
 """MSB только antennaarray: каталог, кандидаты, события и локальный поиск; без SOAP."""
 
-import math
-
 from planner.domain import (
     DataProduct,
     ExperimentIntent,
@@ -14,6 +12,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.icrf3 import ICRF3_SX_URL, parse_icrf3_sx
 from planner.operations.workflow import optimize_repaired_plans
 from planner.ports.operation import object_schema
+from planner.ports.schema import finite_number
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent, propose_scan_intents
 from planner.plugins.science.data_products import antenna_catalogue
@@ -40,7 +39,7 @@ class ImportIcrf3(ScenarioTask):
 
     def _import(self, attributes):
         store, project_id = self.planner.artifact_store, self.planner.project.name
-        if store is None or "file_path" not in attributes:
+        if store is None:
             raise PlannerError("CATALOGUE_INPUT_REQUIRED", "Укажите file_path внутри files проекта и ProjectStore")
         path = safe_path(store.project_path(project_id) / "files", attributes["file_path"])
         if path.stat().st_size > 8_000_000:
@@ -63,8 +62,6 @@ class GenerateAntennaCandidates(ScenarioTask):
 
     def run_experimentintent(self, obj, attributes):
         """catalogue_name обязателен; ровно один из scan_intents/proposal."""
-        if "catalogue_name" not in attributes or ("scan_intents" in attributes) == ("proposal" in attributes):
-            raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Укажите catalogue_name и ровно один из scan_intents/proposal")
         catalogue = self.planner.materialize(self.planner.project.get_item(attributes["catalogue_name"]))
         if obj.scenario.scenario != "antennaarray":
             raise PlannerError("ANTENNA_SCENARIO_INVALID", "Генерация предназначена для антенной сети")
@@ -137,7 +134,7 @@ class ApplyAntennaEvent(ScenarioTask):
             kind, goal_id, bounds = variable.get("kind"), variable.get("goal_id"), variable.get("bounds", [])
             if kind not in ("preferred_start", "duration", "source_choice", "station_subset_choice") or goal_id not in receipt["goal_ids"]:
                 raise PlannerError("ANTENNA_EVENT_PARETO_INVALID", "Переменные L1 должны относиться к выбранным будущим scans")
-            if len(bounds) != 2 or any(type(value) not in (int, float) or not math.isfinite(value) for value in bounds) or bounds[0] >= bounds[1]:
+            if len(bounds) != 2 or any(not finite_number(value) for value in bounds) or bounds[0] >= bounds[1]:
                 raise PlannerError("ANTENNA_EVENT_PARETO_INVALID", "Задайте конечные возрастающие bounds")
             if kind == "preferred_start" and not receipt["window_s"][0] <= bounds[0] < bounds[1] <= receipt["window_s"][1] - draft.goals.get(goal_id).duration_s:
                 raise PlannerError("ANTENNA_EVENT_PARETO_INVALID", "Старты должны лежать в выбранном будущем окне")

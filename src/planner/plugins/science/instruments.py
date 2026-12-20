@@ -39,13 +39,14 @@ def measurement_scene(scene, model):
 
 
 def instrument_execution(execution, instrument_id, model):
+    ids = []
     for goal in execution.schedule.goals.get_items():
         identities = goal.parameters.get('instrument_ids', [])
         if (not isinstance(identities, list) or any(not isinstance(value, str) or not value for value in identities)
                 or len(set(identities)) != len(identities)):
             raise PlannerError('INSTRUMENT_EXECUTION_SCOPE', 'Нужны явные различные идентификаторы приборов в целях')
-    ids = [goal.name for goal in execution.schedule.goals.get_items()
-           if instrument_id in goal.parameters.get('instrument_ids', [])]
+        if instrument_id in identities:
+            ids.append(goal.name)
     if not ids:
         raise PlannerError('INSTRUMENT_EXECUTION_SCOPE', 'В программе нет наблюдений выбранного прибора')
     known = {action.name: action for action in execution.schedule.actions}
@@ -106,7 +107,6 @@ class SynthesizeInstrument(ScenarioTask):
 
     def run_twinrunresult(self, obj, attributes):
         original = self.planner.materialize(obj)
-        self.validate_for_scenario(self.planner.registry, original.schedule.scenario, attributes)
         execution = original
         if 'input_ref' in attributes:
             from planner.runtime.system_science import iter_system_executions

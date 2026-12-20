@@ -29,7 +29,7 @@ def _native_trajectory(execution, *, max_gap_s):
     require_checked(execution.schedule)
     from planner.domain.simulation import native_result_view
     native = native_result_view(execution.provenance.get("soap_result"))
-    if not isinstance(native, dict) or native.get("ok") is not True or native.get("status") != "SUCCESS":
+    if native.get("ok") is not True or native.get("status") != "SUCCESS":
         raise PlannerError(
             "TRAJECTORY_EXECUTION_REQUIRED", "Нет подтверждённого ответа SOAP для этой траектории"
         )
@@ -62,31 +62,17 @@ def trajectory_from_telemetry(schedule, telemetry, units, *, max_gap_s, provenan
             "TRAJECTORY_MANEUVER_UNSUPPORTED", "Для импульсов нужны отдельные участки до и после события"
         )
     rows = [row for row in telemetry if row.get("table") == "ephemeris"]
+
+    def vectors(prefix, unit):
+        fields = [prefix + axis for axis in "xyz"]
+        return [
+            [convert_value(row[key], units.get(key), unit, field=key) for key in fields]
+            for row in rows
+        ]
+
     try:
-        positions = [
-            [
-                convert_value(
-                    row["coord_" + axis],
-                    units.get("coord_" + axis),
-                    "m",
-                    field="coord_" + axis,
-                )
-                for axis in "xyz"
-            ]
-            for row in rows
-        ]
-        velocities = [
-            [
-                convert_value(
-                    row["vel_" + axis],
-                    units.get("vel_" + axis),
-                    "m/s",
-                    field="vel_" + axis,
-                )
-                for axis in "xyz"
-            ]
-            for row in rows
-        ]
+        positions = vectors("coord_", "m")
+        velocities = vectors("vel_", "m/s")
         offsets = [convert_value(row["time_s"], units.get("time_s"), "s", field="time_s") for row in rows]
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError(

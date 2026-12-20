@@ -6,6 +6,7 @@ import math
 import re
 from astropy.time import Time, TimeDelta
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def instant(epoch, offset):
@@ -46,7 +47,7 @@ class CfxProgram:
                 raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны уникальные имена наземных станций из каталога')
             xyz, velocity = stations[key]['ecef_m'], parameters['velocity_m_per_year']
             if (not isinstance(velocity, list) or len(velocity) != 3 or
-                    len(xyz) != 3 or any(type(v) not in (int, float) or not math.isfinite(v)
+                    len(xyz) != 3 or any(not finite_number(v)
                     for v in [*xyz, *velocity, parameters['coordinate_epoch_mjd'], parameters['axis_offset_m']]) or
                     parameters['coordinate_epoch_mjd'] <= 1 or parameters['mount'] not in ('AZEL', 'EQUA', 'XYEW', 'XYNS')):
                 raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Некорректные координаты, эпоха или крепление станции')

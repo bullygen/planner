@@ -4,10 +4,9 @@ SVLBI использует общие ресурсные предпочтени�
 объявляются отдельно. Этот контракт не является универсальной моделью прибора.
 """
 
-import math
-
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
+from planner.ports.schema import finite_number
 
 
 METRICS = {
@@ -25,7 +24,7 @@ METRICS = {
 
 
 def _finite(value, *, minimum=0., strict=False):
-    return (type(value) in (int, float) and math.isfinite(value)
+    return (finite_number(value)
             and (value > minimum if strict else value >= minimum))
 
 

@@ -5,7 +5,6 @@ ACTUAL_DURATION сохраняется как сообщённый native сро
 """
 
 import json
-import math
 import re
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.time import utc_time
 from planner.physics.spacecraft.propulsion import repair_duration
 from planner.physics.units import convert_value
+from planner.ports.schema import finite_number
 
 
 def action_duration_feedback(schedule, native):
@@ -44,7 +44,7 @@ def action_duration_feedback(schedule, native):
             action = matched[0]
             requested, reported = row["duration_s"], row["sd_time_s"]
             if (action.name in seen or type(row["isObserved"]) is not bool
-                    or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+                    or any(not finite_number(value) or value < 0
                            for value in (requested, reported))
                     or abs(requested - action.duration_s) > duration_roundoff_s(row['start_time_utc'], requested)):
                 raise ValueError("Inconsistent native action duration")
@@ -68,11 +68,10 @@ def action_duration_feedback(schedule, native):
 
 def native_evidence(result):
     """Читать фактический hash binary из паспорта вызова, а не из имени установки."""
-    from planner.domain.simulation import SimulatorResultEnvelope, native_result_view, simulator_result
+    from planner.domain.simulation import simulator_result
     source = result.provenance.get('soap_result')
-    native = native_result_view(source)
-    saved = (simulator_result(source) if isinstance(source, SimulatorResultEnvelope) or
-             isinstance(source, dict) and source.get('type') == 'SimulatorResultEnvelope' else None)
+    saved = simulator_result(source) if source is not None else None
+    native = saved.native_dict(metadata_only=True) if saved is not None else {}
     evidence = {"status": native.get("status"), "run_id": native.get("run_id"),
                 "issues": list(native.get("issues", [])), "artifacts": dict(native.get("artifacts", {})),
                 "binary_hash": None, "inputs_unchanged": None,
@@ -111,7 +110,7 @@ def sampled_margins(result, *, start_s=0.):
     values, samples, units = {}, {}, dict(fields)
     for row in result.telemetry:
         moment = row.get("time_s")
-        if type(moment) not in (int, float) or not math.isfinite(moment):
+        if not finite_number(moment):
             raise PlannerError("TRANSITION_OUTPUT_INVALID", "Нет конечной временной метки телеметрии")
         if moment < start_s - 1e-6 or moment > result.schedule.scenario.horizon_s + 1e-6:
             continue

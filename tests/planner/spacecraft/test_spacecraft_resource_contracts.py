@@ -8,6 +8,7 @@ import pytest
 from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.physics.spacecraft.solar import solar_array_power
+from planner.plugins.twin.spacecraft.equipment.hardware import profile_edges
 from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
@@ -336,3 +337,11 @@ def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_p
         assert row["objectives"]["charge"] == pytest.approx(60 + (1361 * area * eol - 280) * 6 / (28 * 3600))
     assert result["objective_units"] == {"charge": "A h"}
     assert result["regressions"]["charge"]["identifiable"]
+
+
+@pytest.mark.parametrize('key', ['end_s', 'value'])
+def test_unrepresentable_power_profile_number(key):
+    row = {'start_s': 0, 'end_s': 6, 'value': 12}
+    row[key] = 10**400
+    with pytest.raises(PlannerError, match='PHYSICAL_INPUT_INVALID'):
+        profile_edges([row], 6)

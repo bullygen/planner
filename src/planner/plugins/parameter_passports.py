@@ -86,15 +86,11 @@ class ParameterPassport(ScenarioTask):
 
     def run_missionproject(self, obj, attributes):
         """registry содержит явные данные пользователя; готовые паспорта не подставляются."""
-        if set(attributes) != {"registry"}:
-            raise PlannerError("PARAMETER_REQUEST_INVALID", "Укажите явный registry")
         registry = ParameterRegistry.from_dict(attributes["registry"])
         return self.keep(registry_product(registry))
 
     def run_experimentintent(self, obj, attributes):
         """passport_name ссылается на сохранённый DataProduct текущего проекта."""
-        if set(attributes) != {"passport_name"} or not isinstance(attributes["passport_name"], str):
-            raise PlannerError("PARAMETER_REQUEST_INVALID", "Укажите passport_name")
         product = self.planner.materialize(self.planner.project.get_item(attributes["passport_name"]))
         return self.keep(attach_passport(self.planner.materialize(obj), product))
 
@@ -110,8 +106,6 @@ class CaptureParameterPassport(ScenarioTask):
 
     def run_experimentintent(self, obj, attributes):
         """configuration_id — явное имя пользовательской конфигурации, не имя миссии."""
-        if set(attributes) != {"configuration_id"}:
-            raise PlannerError("PARAMETER_REQUEST_INVALID", "Укажите configuration_id")
         obj = self.planner.materialize(obj)
         registry = capture_existing_registry(obj.scenario, **attributes)
         return self.keep(registry_product(registry, provenance={"source_intent": obj.name,
@@ -129,8 +123,6 @@ class ParameterPassportView(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """Просмотр не обращается к источникам через сеть и не запускает вычисления."""
-        if attributes:
-            raise PlannerError("PARAMETER_REQUEST_INVALID", "Просмотр не принимает параметры")
         registry = read_registry(self.planner.materialize(obj))
         return {"configuration_id": registry.configuration_id, "revision": registry.revision,
                 "registry_hash": registry.content_hash, "demonstration": registry.demonstration,

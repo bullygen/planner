@@ -287,6 +287,47 @@ function boardWorkflow(item: Entity) {
   return item.type === 'PipelineDefinition' && (item.provenance as {input_form?:string} | undefined)?.input_form !== 'analysis_workflow';
 }
 
+function ProgramResult(){
+  const {pipeline,bindings,busy,editable,setPipeline,fixedInputs}=useWork();
+  const steps=Object.keys(pipeline.steps);
+  const selected=pipeline.provenance?.python_return;
+  if(!steps.length || (selected===undefined && fixedInputs))return null;
+  const tuple=Array.isArray(selected);
+  const rows=tuple ? selected : selected ? [selected] : [];
+  const first=rows[0] ?? steps.at(-1)!;
+  const save=(value:string|string[]|null)=>setPipeline({...pipeline,provenance:{...pipeline.provenance,python_return:value}});
+  return <details>
+    <summary>Результат функции</summary>
+    <fieldset disabled={busy || !editable}>
+      <legend>Что возвращает run_experiment</legend>
+      <label>Форма результата<select aria-label="Форма результата"
+        value={selected===undefined?'auto':tuple?'tuple':selected?'one':'none'}
+        onChange={event=>save(event.target.value==='none'?null:event.target.value==='tuple'?[first]:first)}>
+        {selected===undefined&&<option value="auto" disabled>По шагам при сохранении</option>}
+        <option value="one">Одно значение</option>
+        <option value="tuple">Кортеж в заданном порядке</option>
+        <option value="none">Без значения</option>
+      </select></label>
+      {rows.map((id,i)=><div key={i}>
+        <label>Результат {i+1}<select aria-label={'Результат '+(i+1)} value={id}
+          onChange={event=>save(tuple?rows.map((key,j)=>i===j?event.target.value:key):event.target.value)}>
+          {steps.map(key=>{
+            const step=pipeline.steps[key];
+            const op=String(step.attributes?.task ?? step.operation);
+            return <option key={key} value={key}>{workflowNames[op] ?? 'Шаг'} · {key}</option>;
+          })}
+          {Object.keys(bindings).map(key=><option key={key} value={key}>Вход · {key}</option>)}
+        </select></label>
+        {tuple&&<>
+          {i>0&&<button onClick={()=>save(rows.map((key,j)=>j===i-1?id:j===i?rows[i-1]:key))}>Поднять результат {i+1}</button>}
+          <button onClick={()=>save(rows.filter((_,j)=>i!==j))}>Убрать результат {i+1}</button>
+        </>}
+      </div>)}
+      {tuple&&<button onClick={()=>save([...rows,steps.find(key=>!rows.includes(key))??first])}>Добавить результат</button>}
+    </fieldset>
+  </details>;
+}
+
 function Palette() {
   const work = useWork();
   const {labelFor}=work.worldActions;
@@ -348,6 +389,7 @@ function Palette() {
   return <section className="panel-content">
     {work.boardMode === 'world' && <><WorldPalette actions={work.worldActions} /><AuthoringLibrary world={work.worldActions} save={(entity,profile)=>work.saveEntity(entity,undefined,undefined,profile)}/></>}
     {work.boardMode === 'pipeline' && <>
+      <ProgramResult/>
       <h2>Добавить операцию</h2>
       {!searchOf(work.pipeline) && !!Object.keys(work.pipeline.steps).length &&
         <button disabled={!work.editable||work.busy} onClick={()=>work.select(searchId)}>+ Поиск L1</button>}
@@ -1092,7 +1134,8 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
       const published=await request<{pinned_inputs:boolean}>(base+'/workflow-bindings?'+new URLSearchParams({
         revision:answer.revision,object_name:name}));
       if(latest.current.pipeline!==pipeline || latest.current.bindings!==bindings)return;
-      if (pipeline.name!==name) changePipeline({...pipeline,name});
+      const publishedGraph=refreshed.data.project.items?.[name];
+      if(publishedGraph && boardWorkflow(publishedGraph))changePipeline(structuredClone(publishedGraph) as Pipeline);
       setFixedInputs(published.pinned_inputs);
       setSaved({revision:answer.revision,name,pinned:published.pinned_inputs});
       setDirty(false);

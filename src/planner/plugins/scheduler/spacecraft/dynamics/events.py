@@ -12,6 +12,7 @@ from planner.domain import DynamicConstraintFeedback, TimeWindow
 from planner.domain.plans import advance_horizon, require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -74,7 +75,7 @@ def prepare_target_event(schedule, event, *, window_s, goal_ids=None):
     candidate.goals.add(goal)
     from planner.plugins.scheduler.window import PlanningWindow
     if (not isinstance(window_s, (list, tuple)) or len(window_s) != 2
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in window_s)):
+            or any(not finite_number(value) for value in window_s)):
         raise PlannerError("PLANNING_WINDOW_INVALID", "Задайте две границы окна repair")
     selected = list(goal_ids) if goal_ids is not None else [a.goal_id for a in candidate.actions
         if window_s[0] <= a.start_s < window_s[1] and not a.locked and not a.parameters.get("generated_transition")]

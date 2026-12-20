@@ -14,7 +14,7 @@ variables = [{
     'kind': 'goal_parameter', 'goal_ids': ['observe-a', 'observe-b'],
     'path': ['additional_power_w'], 'type': 'float', 'bounds': [10., 40.],
 }]
-result = planner.optimize(intent, variables=variables, population=4, generations=1)
+result = planner.optimize(intent, variables=variables, parameters={'population': 4, 'generations': 1})
 ```
 
 Мощность здесь в W. Диапазон должен соответствовать реальным возможностям

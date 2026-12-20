@@ -18,10 +18,6 @@ class AllocateMission(ScenarioTask):
     def run_experimentintent(self, obj, attributes):
         """windows обязательны; groups и явная цель MILP хранятся в результате."""
         from planner.plugins.outer.spacecraft.mission import allocate_mission
-        allowed = {"windows", "groups", "objective", "time_limit_s", "node_limit", "max_assignment_pairs"}
-        from planner.errors import PlannerError
-        if set(attributes) - allowed:
-            raise PlannerError("MISSION_ALLOCATION_CONFIG", "Неизвестный параметр назначения")
         return self.keep(allocate_mission(self.planner.materialize(obj), **attributes))
 
 

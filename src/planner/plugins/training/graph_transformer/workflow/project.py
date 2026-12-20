@@ -5,23 +5,21 @@
 выбирается явным путём, файлы модели — по роли immutable ArtifactRef.
 """
 
-import json
 import re
 from copy import deepcopy
-from importlib.resources import files
 from typing import ClassVar
-
-from jsonschema import Draft202012Validator
 
 from planner.domain import ArtifactRef, DataProduct
 from planner.domain.content import content_identity
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, read_json
 from planner.ports.operation import object_schema
+from planner.ports.schema import packaged_validator
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest, file_digest, safe_path
 
 FORMAT = 'planner-training-project-1.0'
+SCHEMA = 'training-project-1.0'
 REQUIRED_ROLES = ('ScenarioGeneratorConfig', 'TeacherEngineConfig', 'SimulatorConfig', 'L4Config',
                   'DatasetManifest', 'TrainingRun', 'ModelArtifact', 'BenchmarkRun', 'ModelRegistryEntry')
 ROLES = (*REQUIRED_ROLES, 'TrainingConfig', 'PipelineDefinition', 'RunManifest', 'Report')
@@ -32,7 +30,7 @@ CONFIG_TYPES = {'ScenarioGeneratorConfig', 'ExperimentIntent', 'ScenarioSnapshot
 
 def project_schema():
     """Схема учебного состава поставляется плагином вместе с wheel."""
-    return json.loads(files(__package__).joinpath('schemas/training-project-1.0.json').read_text())
+    return deepcopy(packaged_validator(__package__, SCHEMA).schema)
 
 
 def _select(value, path):
@@ -50,7 +48,7 @@ def _select(value, path):
 
 def validate_project(value):
     """Структура и SHA-256 состава; это не допуск модели и не проверка физики."""
-    errors = list(Draft202012Validator(project_schema()).iter_errors(value))
+    errors = list(packaged_validator(__package__, SCHEMA).iter_errors(value))
     if errors or 'payload_refs' in value:
         raise PlannerError('TRAINING_PROJECT_INVALID', 'Неверный состав TrainingProject',
                            paths=[list(error.absolute_path) for error in errors])
@@ -61,16 +59,8 @@ def validate_project(value):
             _namespace(role, row.get('namespace'))
             if row['source_ref']['role'] != 'training-project-source':
                 raise PlannerError('TRAINING_PROJECT_INVALID', 'Неверная роль исходного JSON')
-            if role in RESULT_TYPES:
-                valid = row['entity_type'] == role and not row['path'] and row['artifact_ref'] is None
-            elif role == 'ModelArtifact':
-                valid = (row['entity_type'] in {'TrainingRun', 'ModelRegistryEntry'} and not row['path']
-                    and row['artifact_ref'] is not None and row['artifact_ref']['role'] in {'model-weights', 'model-contract'})
-            elif role == 'Report':
-                valid = row['entity_type'] == 'DataProduct' and not row['path'] and row['artifact_ref'] is None
-            else:
-                valid = row['entity_type'] in CONFIG_TYPES and row['artifact_ref'] is None
-            if not valid:
+            ref = row['artifact_ref']
+            if _binding_error(role, row['entity_type'], row['path'], ref['role'] if ref else None):
                 raise PlannerError('TRAINING_PROJECT_INVALID', 'Ссылка не соответствует роли состава', role=role)
     return value
 
@@ -83,9 +73,25 @@ def _namespace(role, value):
         raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'namespace задаёт отдельную папку конфигурации симулятора')
 
 
+def _binding_error(role, kind, path, artifact_role):
+    """Одни правила выбора при создании привязки и чтении сохранённого состава."""
+    if role in RESULT_TYPES:
+        if kind != role or path or artifact_role is not None:
+            return 'Результат должен ссылаться на целый объект своего типа'
+    elif role == 'ModelArtifact':
+        if kind not in {'TrainingRun', 'ModelRegistryEntry'} or path or artifact_role not in ('model-weights', 'model-contract'):
+            return 'ModelArtifact выбирает model-weights или model-contract сохранённой модели'
+    elif role == 'Report':
+        if kind != 'DataProduct' or path or artifact_role is not None:
+            return 'Report выбирает целый DataProduct отчёта'
+    elif kind not in CONFIG_TYPES or artifact_role is not None:
+        return 'Конфигурация выбирается из исходного объекта или TrainingRun'
+
+
 def _source(planner, selector, role, snapshots):
     """Разрешить имя в открытом MSB проекте; не подставлять текущую конфигурацию."""
     if (not isinstance(selector, dict) or set(selector) - {'name', 'path', 'artifact_role', 'namespace'}
+            or 'artifact_role' in selector and selector['artifact_role'] is None
             or not isinstance(selector.get('name'), str) or not selector['name']):
         raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Нужны name и необязательный path либо artifact_role')
     _namespace(role, selector.get('namespace'))
@@ -96,18 +102,9 @@ def _source(planner, selector, role, snapshots):
     path = selector.get('path', [])
     if not isinstance(path, list) or any(not isinstance(part, str) and (type(part) is not int or part < 0) for part in path):
         raise PlannerError('TRAINING_PROJECT_PATH_INVALID', 'path — список ключей JSON и неотрицательных индексов')
-    kind = type(entity).__name__
-    if role in RESULT_TYPES:
-        if kind != role or path or 'artifact_role' in selector:
-            raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Результат должен ссылаться на целый объект своего типа', role=role)
-    elif role == 'ModelArtifact':
-        if kind not in {'TrainingRun', 'ModelRegistryEntry'} or path or selector.get('artifact_role') not in {'model-weights', 'model-contract'}:
-            raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'ModelArtifact выбирает model-weights или model-contract сохранённой модели')
-    elif role == 'Report':
-        if kind != 'DataProduct' or path or 'artifact_role' in selector:
-            raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Report выбирает целый DataProduct отчёта')
-    elif kind not in CONFIG_TYPES or 'artifact_role' in selector:
-        raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Конфигурация выбирается из исходного объекта или TrainingRun')
+    problem = _binding_error(role, type(entity).__name__, path, selector.get('artifact_role'))
+    if problem:
+        raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', problem, role=role)
     if entity.name not in snapshots:
         snapshots[entity.name] = entity.to_dict()
     value = snapshots[entity.name]
@@ -216,8 +213,6 @@ class SaveTrainingProject(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
     def _save(self, attributes, *, defaults=None, parent=None):
-        if set(attributes) - {'bindings'}:
-            raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Допустим только параметр bindings')
         return self.keep(build_project(self.planner, attributes.get('bindings', defaults or {}), parent=parent))
 
     def run_missionproject(self, obj, attributes):
@@ -231,6 +226,4 @@ class SaveTrainingProject(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """Новая revision с явным родителем; старый состав и runs сохраняются."""
-        if 'bindings' not in attributes:
-            raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Для новой revision укажите полный bindings')
         return self._save(attributes, parent=obj)

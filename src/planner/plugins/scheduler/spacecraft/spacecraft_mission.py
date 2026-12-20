@@ -102,7 +102,7 @@ EXPANDABLE защищает внутренности текущей версии
     return node
 
 
-def plan_spectral_survey(schedule, survey, *, restarts=3, spacecraft_twin=None, initial_starts_s=None,
+def plan_spectral_survey(schedule, survey, *, restarts=3, spacecraft_twin=None,
                          control=None, progress=None):
     """Локальный GDS multistart; выбрать наименьший SOAP-подтверждённый slew.
 
@@ -110,8 +110,7 @@ schedule содержит существующую миссию; survey зада
 В каждый prefix входят все предшествующие действия. Изменение порядка точек
 испытывается native callbacks, не оценивается угловым расстоянием. Возвращает
 лучшую найденную версию и receipt всех рестартов, без обещания global optimum.
-Архивный аргумент initial_starts_s читается для совместимости. Каждая
-попытка ищет времена новых целей на основе их окон и физических условий.
+Каждая попытка ищет времена новых целей на основе их окон и физических условий.
 """
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 

@@ -9,6 +9,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.plugins.outer.windows import assign_window, containing_window, window_allocation
+from planner.ports.schema import finite_number
 
 
 def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_windows=10000):
@@ -23,7 +24,7 @@ def allocate_antenna(intent, *, windows=None, window_duration_s=None, max_window
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Укажите windows либо window_duration_s; max_windows от 1 до 10000")
     quantum = scenario.time_quantum_s
     def aligned(value):
-        return type(value) in (int, float) and math.isfinite(value) and abs(value / quantum - round(value / quantum)) < 1e-8
+        return finite_number(value) and abs(value / quantum - round(value / quantum)) < 1e-8
     goals = {g.name: g for g in intent.goals.get_items()}
     if any(g.kind != "science_scan" for g in goals.values()):
         raise PlannerError("ANTENNA_WINDOWS_INVALID", "Антенные окна принимают сетевые science_scan")

@@ -13,8 +13,9 @@ from tests.fixtures.dataset import (
     input_factory as input_factory,
     manifest_factory as manifest_factory,
 )
-from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
+from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation as ready_evaluation
 
+from planner.domain.simulation import SimulatorResultEnvelope
 from planner.domain import DynamicConstraintFeedback, Violation
 from planner.plugins.training.core.storage import read_json
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
@@ -138,7 +139,7 @@ def test_training_cas_summary_keeps_all_physical_fields_and_raw_policy(ready_eva
               'artifacts': {key: str(tmp_path/name) for key, name in (
                   ('ephemeris', 'ephemeris.txt'), ('telemetry', 'telemetry.txt'),
                   ('output_info', 'output_info.txt'), ('action_outcomes', 'action_outcomes.json'))}}
-    execution.provenance = {'soap_result': native}
+    execution.provenance = {'soap_result': SimulatorResultEnvelope.from_native(native, simulator='soap').to_dict()}
     label = {'provenance': {}}
     SpacecraftTrainingDomain().retain_rollout_outputs(data.planner, execution, label, retain_raw=retain)
     summary = label['physical_summary']
@@ -202,7 +203,7 @@ def test_summary_survives_public_training_stages_and_episode_reference(ready_eva
 
     class Domain(LaboratoryDomain):
         def retain_rollout_outputs(self, planner, execution, label, *, retain_raw):
-            execution.provenance['soap_result'] = deepcopy(native)
+            execution.provenance['soap_result'] = SimulatorResultEnvelope.from_native(native, simulator='soap').to_dict()
             SpacecraftTrainingDomain().retain_rollout_outputs(planner, execution, label, retain_raw=retain_raw)
 
     plugin = data.planner.registry.plugins[0]

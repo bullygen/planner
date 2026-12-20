@@ -6,6 +6,7 @@ from planner.errors import PlannerError
 from planner.physics.antenna.antenna_motion import axis_motion, require_axis_limits
 from planner.physics.spacecraft.orientation import virk_geometry_batch
 from planner.ports.runtime_budget import check_budget
+from planner.ports.schema import finite_number
 
 
 def validate_drive(mount):
@@ -13,7 +14,7 @@ def validate_drive(mount):
     try:
         def pair(key):
             values = spec[key]
-            if len(values) != 2 or not all(type(x) in (int, float) and math.isfinite(x) for x in values):
+            if len(values) != 2 or not all(finite_number(x) for x in values):
                 raise ValueError(key)
             return values
 
@@ -22,7 +23,7 @@ def validate_drive(mount):
             raise ValueError('initial_deg')
         if min(*pair('max_speed_deg_s'), *pair('acceleration_deg_s2')) <= 0:
             raise ValueError('axis limits')
-        if type(spec['prepoint_s']) not in (int,float) or not math.isfinite(spec['prepoint_s']) or spec['prepoint_s'] < 0:
+        if not finite_number(spec['prepoint_s']) or spec['prepoint_s'] < 0:
             raise ValueError('prepoint_s')
         if not isinstance(spec['source'], str) or not spec['source'].strip():
             raise ValueError('source')

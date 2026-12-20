@@ -6,9 +6,9 @@
 """
 
 import json
-import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 BASE = {'enough_test_families', 'no_observed_hidden_physical_failure', 'failure_noninferiority',
         'cost_improvement', 'uses_learned_planning', 'ranking_useful', 'ood_fallback'}
@@ -25,7 +25,7 @@ def _invalid(message):
 
 def _number(value, name, *, lower=None, upper=None):
     """Конечные числовые пороги/границы; boolean не является наблюдением."""
-    if (type(value) not in (int, float) or not math.isfinite(value)
+    if (not finite_number(value)
             or (lower is not None and value < lower) or (upper is not None and value > upper)):
         _invalid('Некорректное числовое поле benchmark: ' + name)
     return value
@@ -41,7 +41,7 @@ def _count(value, name, minimum=0):
 def minimum_feasibility(configuration):
     """§49.3: явная минимальная доля допустимых L2 планов, без скрытого порога."""
     value = configuration.get('minimum_structural_feasible_fraction')
-    if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= 1:
+    if not finite_number(value) or not 0 < value <= 1:
         raise PlannerError('BENCHMARK_CONFIG_INVALID', 'Задайте minimum_structural_feasible_fraction в (0,1]')
     return value
 

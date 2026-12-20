@@ -55,7 +55,8 @@ def test_l1_projection_round_trip_and_algorithm_preservation():
     assert 'expensive_builder_that_must_not_run' in edited.text
     assert edited.entity == graph
     generated = board_program(graph, parsed.bindings)
-    assert 'def next_population(rows):' in generated.text and generated.entity == graph
+    assert 'def next_population(rows):' in generated.text
+    assert generated.entity == {**graph, 'provenance': {**graph['provenance'], 'python_return': ['check', 'execute']}}
     with pytest.raises(PlannerError):
         parse(declaration(files['main.py'])[3], {'main.py': files['main.py'].replace('execute/seed', 'execute/obj')})
     graph['provenance']['l1_search']['algorithm'] += '\nprint("extra")'
@@ -106,7 +107,7 @@ def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenari
     _, snapshot, code = load(scenario)
     from runpy import run_path
     from inspect import getsource
-    from aps_app.projects.code.embedded import read_manifest, check
+    from aps_app.projects.code.embedded import read_manifest
     from aps_app.workspaces.source.comparison import merge_file
     script = run_path(f'tutorials/scenarios/{scenario}/variants.py')
     spec = script['search_parameters']
@@ -121,7 +122,7 @@ def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenari
     changed = patch_parsed(original, graph)
     assert changed.entity == graph and changed.text == original.text
     assert set(changed.files) == {'main.py', 'world.py', 'variants.py'}
-    check(changed.manifest, changed.files)
+    assert read_manifest(changed.files, changed.files.__getitem__) == changed.manifest
     script = changed.files['variants.py']
     assert 'def next_population(' in script
     local = "from __future__ import annotations\n# Personal analysis\nprint('ours')\n"
@@ -138,7 +139,7 @@ def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenari
     assert "'generations': 3" in edited.files['variants.py'] and local in edited.files['variants.py']
     generated = board_program(graph, original.bindings, read_input=snapshot['project']['items'].__getitem__)
     assert generated.entity == graph and generated.text.count('def ') == 1
-    check(generated.manifest, generated.files)
+    assert read_manifest(generated.files, generated.files.__getitem__) == generated.manifest
 
 
 def test_private_study_merge_requires_a_plain_generated_controller():

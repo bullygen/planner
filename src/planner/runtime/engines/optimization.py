@@ -7,6 +7,7 @@ from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
 from planner.domain.mission.optimization import validate_optimization_result
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 
 MODES = {'pareto', 'extrema', 'sensitivity'}
 RESERVED = {'intent', 'variables', 'configurations', 'evaluator', 'directory',
@@ -26,7 +27,7 @@ def optimizer_contract(engine):
         if not isinstance(schema, dict) or schema.get('type') != 'object':
             raise PlannerError('OPTIMIZER_CONTRACT_INVALID', 'Параметрам режима нужна схема JSON object', mode=mode)
         try:
-            Draft202012Validator.check_schema(schema)
+            check_schema(schema)
         except SchemaError as error:
             raise PlannerError('OPTIMIZER_CONTRACT_INVALID', 'Неверная схема параметров', mode=mode) from error
         if set(schema.get('properties', {})) & RESERVED:
@@ -35,19 +36,13 @@ def optimizer_contract(engine):
 
 
 def optimizer_parameters(attributes, schema):
-    """JSON-параметры и прежние generations/population без скрытого конфликта."""
-    if set(attributes) - {'mode', 'variables', 'configurations', 'parameters',
-                          'generations', 'population', 'compute_budget'}:
+    """Параметры L1 берутся только из parameters."""
+    if set(attributes) - {'mode', 'variables', 'configurations', 'parameters', 'compute_budget'}:
         raise PlannerError('OPTIMIZER_PARAMETERS_INVALID', 'Параметры алгоритма передаются в parameters')
     parameters = attributes.get('parameters', {})
     if not isinstance(parameters, dict) or any(not isinstance(key, str) for key in parameters):
         raise PlannerError('OPTIMIZER_PARAMETERS_INVALID', 'parameters должен быть JSON объектом')
     parameters = deepcopy(parameters)
-    for key in ('generations', 'population'):
-        if key in attributes:
-            if key in parameters and (parameters[key] != attributes[key] or type(parameters[key]) is not type(attributes[key])):
-                raise PlannerError('OPTIMIZER_PARAMETERS_CONFLICT', 'Два разных значения параметра', parameter=key)
-            parameters[key] = attributes[key]
     if set(parameters) & RESERVED:
         raise PlannerError('OPTIMIZER_PARAMETERS_INVALID', 'Параметры не могут подменять контекст операции')
     try:

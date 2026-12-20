@@ -3,6 +3,7 @@ import math
 
 from planner.domain import Violation
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def validate(recorder):
@@ -10,7 +11,7 @@ def validate(recorder):
             'representation','correlation_channel'}
     if (not isinstance(recorder,dict) or set(recorder)!=keys or not isinstance(recorder['site_id'],str)
             or not recorder['site_id'] or not isinstance(recorder['band'],str) or not recorder['band']
-            or any(type(recorder[k]) not in (int,float) or not math.isfinite(recorder[k]) or recorder[k]<=0
+            or any(not finite_number(recorder[k]) or recorder[k]<=0
                    for k in ('writer_bps','sample_rate_hz'))
             or any(type(recorder[k]) is not int or recorder[k]<1 for k in ('capacity_bytes','bits_per_sample','streams'))
             or recorder['representation'] not in ('real','iq') or not isinstance(recorder['correlation_channel'],dict)):

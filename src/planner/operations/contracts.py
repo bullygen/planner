@@ -23,6 +23,7 @@ from planner.domain import (
     TwinRunResult,
 )
 from planner.errors import PlannerError
+from planner.ports.schema import checked_repair_limit
 from planner.ports.operation import OperationDescriptor, object_schema
 
 TEXT = {'type': 'string', 'minLength': 1}
@@ -78,11 +79,16 @@ def _engines(*kinds):
 
 def _evaluate(subject, attributes, context):
     """Same declared L2/L3/L4 selection as the existing evaluation operation."""
-    if isinstance(subject, ScheduleCandidate) and attributes.get('repair_limit', 0) != 0:
+    limit = checked_repair_limit(attributes.get('repair_limit', 0))
+    if isinstance(subject, ScheduleCandidate) and limit:
         raise PlannerError('REPAIR_LIMIT_INVALID', 'Для оценки готового плана отключите автоматический ремонт')
     _engines('scheduler', 'twin')(subject, attributes, context)
     from planner.operations.workflow import configured_science
     configured_science(context.registry, subject.scenario)
+    _robustness(subject, context)
+
+
+def _robustness(subject, context):
     if subject.scenario.config.get('robustness'):
         from planner.runtime.fidelity import validate_assessment
         validate_assessment(subject.scenario, context.registry, subject.scenario.config['robustness'])
@@ -99,6 +105,7 @@ def _optimize(subject, attributes, context):
     from planner.runtime.engines.optimization import validate_optimizer_request
     engine = context.registry.resolve('outer', subject.scenario)
     validate_optimizer_request(engine, attributes)
+    _robustness(subject, context)
 
 
 def planning_contracts():
@@ -171,7 +178,7 @@ def planning_contracts():
                 role='workflow', execution_kind='worker', request_validator=_evaluate),
         declare('optimize', ExperimentIntent, OptimizationResult,
                 {'mode': {'enum': ['pareto', 'extrema', 'sensitivity']}, 'variables': ARRAY,
-                 'configurations': ARRAY, 'parameters': OBJECT, 'generations': INTEGER, 'population': INTEGER},
+                 'configurations': ARRAY, 'parameters': OBJECT},
                 role='L1', execution_kind='worker', request_validator=_optimize),
         declare('assess', ScheduleCandidate, EnsembleResult,
                 {'configuration': OBJECT, 'fidelity_policy': OBJECT}, required=('configuration',),

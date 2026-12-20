@@ -1,8 +1,7 @@
 """Все сценарии: критерии назначений и ресурсов, вычисляемые без научных данных."""
 
-import math
-
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 METRIC_TITLES = {
     'scheduled_actions': 'Число выбранных действий',
@@ -25,7 +24,7 @@ def schedule_metrics(schedule):
         raise PlannerError('PLANNING_METRICS_INVALID', 'Задайте уникальные action_kinds для метрик расписания')
     actions = [action for action in schedule.actions if action.kind in selection['action_kinds']]
     for action in actions:
-        if (any(type(value) not in (int, float) or not math.isfinite(value)
+        if (any(not finite_number(value)
                 for value in (action.start_s, action.duration_s)) or action.duration_s <= 0):
             raise PlannerError('PLANNING_METRICS_INVALID', 'Нужны конечные времена и положительные длительности')
     return {

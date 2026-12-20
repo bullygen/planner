@@ -53,7 +53,10 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
     native = {'severity': 'error', 'code': '01', 'message': '#01 No json file found with name: x',
               'description': 'Не удалось прочитать файл'}
     issue = soap_issue(native).to_dict()
-    assert re.fullmatch(r'[0-9]{4}_SOAP_NATIVE_01', issue['code'])
+    assert issue['code'] == '1219_SOAP_ERROR'
+    warning = soap_issue({**native, 'severity': 'warning', 'code': '1461_parameters[17]'}).to_dict()
+    assert warning['code'] == '1233_SOAP_WARNING'
+    assert warning['source_code'] == '1461_parameters[17]'
     assert issue['source_code'] == '01'
     assert issue['message'] == native['message']
 
@@ -89,7 +92,7 @@ reply = {'code': '511_INPUT_INVALID'}
                     '5: 511_INPUT_INVALID']:
         assert 'src/planner/example.py:' + problem in str(rejected.value)
     source.write_text("reply = {'code': error_code('INPUT_INVALID')}\n")
-    check_sources(tmp_path, catalogue)
+    check_sources(tmp_path, [PlannerError("INPUT_INVALID", "").code])
 
 
 def test_tutorial_errors_require_a_registered_prefix(tmp_path):
@@ -183,3 +186,38 @@ def test_error_numbers_append_in_name_order_and_invalid_edits_leave_files_intact
         with pytest.raises(ValueError):
             synchronize(tmp_path, update=True, baseline=original)
         assert state() == before
+
+
+def test_retired_number_is_reserved_but_not_exported(tmp_path):
+    import pytest
+    from scripts.checks.error_catalogue import synchronize
+    from scripts.checks.error_sources import check_sources
+
+    registry = tmp_path / 'src/planner/error_codes.json'
+    guide = tmp_path / 'docs/planner/architecture/ERRORS.md'
+    registry.parent.mkdir(parents=True)
+    guide.parent.mkdir(parents=True)
+    original = ['0000_EXTERNAL_ERROR', '0001_UNUSED']
+    registry.write_text(json.dumps(original[:1]))
+    guide.write_text('| `0000_EXTERNAL_ERROR` | Внешний отказ. |\n| `NEXT` | Следующий. |\n- `0001_UNUSED`\n')
+    assert synchronize(tmp_path, update=True, baseline=original) == ['0000_EXTERNAL_ERROR', '0002_NEXT']
+    with pytest.raises(ValueError, match='0002_NEXT'):
+        check_sources(tmp_path, ['0002_NEXT'])
+    registry.write_text(json.dumps(original))
+    with pytest.raises(ValueError):
+        synchronize(tmp_path, baseline=original)
+
+
+def test_gap_in_previous_release_cannot_be_filled(tmp_path):
+    import pytest
+    from scripts.checks.error_catalogue import synchronize
+
+    registry = tmp_path / 'src/planner/error_codes.json'
+    guide = tmp_path / 'docs/planner/architecture/ERRORS.md'
+    registry.parent.mkdir(parents=True)
+    guide.parent.mkdir(parents=True)
+    entries = ['0000_EXTERNAL_ERROR', '0001_REASSIGNED', '0002_ACTIVE']
+    registry.write_text(json.dumps(entries))
+    guide.write_text(''.join(f'| `{code}` | Проверьте ввод. |\n' for code in entries))
+    with pytest.raises(ValueError, match='номер'):
+        synchronize(tmp_path, baseline=entries[::2])

@@ -70,7 +70,7 @@ def test_external_optimizer_receives_own_parameters_and_real_evaluator(tmp_path)
     ({'parameters': {'exposure_s': 20, 'unknown': 1}}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20, 'evaluator': 'replacement'}}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
     ({'parameters': None}, '0797_OPERATION_PARAMETERS_INVALID'),
-    ({'parameters': {'exposure_s': 20}, 'generations': 2}, '0809_OPTIMIZER_PARAMETERS_INVALID'),
+    ({'parameters': {'exposure_s': 20}, 'generations': 2}, '0797_OPERATION_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'mode': 'sensitivity'}, '0807_OPTIMIZER_MODE_UNAVAILABLE'),
     ({'parameters': {'exposure_s': 20}, 'mode': ['pareto']}, '0797_OPERATION_PARAMETERS_INVALID'),
     ({'parameters': {'exposure_s': 20}, 'variables': []}, '0806_OPTIMIZER_INPUT_INVALID'),
@@ -134,20 +134,6 @@ def test_cancellation_stops_before_external_algorithm(tmp_path):
     response = planner.optimize(intent, variables=variables, parameters={'exposure_s': 20}, raise_on_error=False)
     assert not response.ok and response.error.startswith('0000_EXTERNAL_ERROR: [COMPUTE_CANCELLED]')
     assert engine.calls == 0
-
-
-def test_legacy_builtin_parameters_are_equivalent_and_conflicts_rejected(tmp_path):
-    intent = demo_intent(scan_count=1)
-    project = MissionProject(name='parameter-compatibility')
-    project.add_item(intent)
-    planner = MissionPlanner(project, run_directory=tmp_path)
-    variables = [{'kind': 'duration', 'goal_id': intent.goals.get_items()[0].name, 'bounds': [20, 25]}]
-    original = planner.optimize(intent, variables=variables, generations=1, population=4)
-    repeated = planner.optimize(intent, variables=variables, parameters={'generations': 1, 'population': 4})
-    assert repeated.to_dict() == original.to_dict()
-    response = planner.optimize(intent, variables=variables, generations=2,
-                                parameters={'generations': 1}, raise_on_error=False)
-    assert not response.ok and response.error.startswith('0808_OPTIMIZER_PARAMETERS_CONFLICT:')
 
 
 def test_sensitivity_uses_control_and_reports_each_configuration(tmp_path):

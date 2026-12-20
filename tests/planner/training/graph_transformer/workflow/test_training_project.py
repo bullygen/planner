@@ -9,6 +9,7 @@ from planner.plugins.training.graph_transformer.workflow.project import (
     FORMAT,
     REQUIRED_ROLES,
     ROLES,
+    project_schema,
     read_binding,
     read_project,
     validate_project,
@@ -108,6 +109,8 @@ def test_configure_revision_keeps_previous_runs_and_archived_sources(project_fix
     ('DatasetManifest', {'name': 'completed'}),
     ('TrainingRun', {'name': 'completed', 'path': ['config']}),
     ('ModelArtifact', {'name': 'completed', 'artifact_role': 'training-resume'}),
+    ('ModelArtifact', {'name': 'completed', 'artifact_role': ['model-weights']}),
+    ('TrainingRun', {'name': 'completed', 'artifact_role': None}),
     ('ModelArtifact', {'name': 'source-v1', 'artifact_role': 'model-weights'}),
     ('L4Config', {'name': 'source-v1', 'module': 'arbitrary.code'}),
     ('SimulatorConfig', {'name': 'not-found'}),
@@ -186,3 +189,9 @@ def test_saved_roles_and_indices_cannot_silently_select_another_result(project_f
             read_binding(planner, result, role, index)
     with pytest.raises(Exception, match='TRAINING_PROJECT_BINDING_INVALID'):
         planner.run_task(result, task='training_project')
+
+
+def test_training_project_schema_is_independent_of_cached_validator():
+    schema = project_schema()
+    schema.clear()
+    assert project_schema()['type'] == 'object'

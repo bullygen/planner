@@ -65,55 +65,50 @@ class Workspaces(SourceMerges, PreparedInputs):
                                expected_version=expected, current_version=row['version'])
 
     @staticmethod
-    def _program_files(repository, commit, paths):
-        from aps_app.projects.code.embedded import read_manifest
+    def _program_files(desc):
         from aps_app.projects.code.project_manifest import declared_paths, symbol
+        if not desc:
+            return {'project_manifest': None}
+        return {'project_manifest': 'main.py', 'project_files': declared_paths(desc),
+                'project_primary': symbol(desc['sections']['program']['symbol'])[0]}
 
-        if 'main.py' in paths:
-            try:
-                desc = read_manifest(paths, lambda path: repository.content(commit, path))
-            except PlannerError:
-                # A partially typed program remains readable and editable in the IDE.
-                desc = None
-            if desc:
-                return {'project_manifest': 'main.py', 'project_files': declared_paths(desc),
-                        'project_primary': symbol(desc['sections']['program']['symbol'])[0]}
-        return {'project_manifest': None}
+    @staticmethod
+    def _description(paths, content):
+        from aps_app.projects.code.embedded import read_manifest
+        try:
+            return read_manifest(paths, content)
+        except PlannerError:
+            return None  # The IDE must still open an incomplete draft.
 
     def describe(self, row):
         repository = self.repository(row['project_id'], row['id'])
         files = repository.files(row['head_commit'])
         empty_program = (row['version'] == 1 and set(files) == {'main.py'}
                          and repository.content(row['head_commit'], 'main.py') == EMPTY_PROGRAM)
-        return {**row, 'files': files, 'empty_program': empty_program,
-                **self._program_files(repository, row['head_commit'], files)}
+        desc = self._description(files, lambda path: repository.content(row['head_commit'], path))
+        return {**row, 'files': files, 'empty_program': empty_program, **self._program_files(desc)}
 
-    @staticmethod
-    def _registered_files(connection, project, edits, repo=None, head=None):
+    def _registered_files(self, connection, project, edits, repo=None, head=None):
         from aps_app.projects.code.physical_sources import update_file_choices
         from aps_app.projects.inputs.uploads import registered_files
 
         if not isinstance(edits, dict):
-            return {}
+            return {}, None
         paths = repo.files(head) if repo is not None else edits
         def content(path):
             return edits[path] if path in edits else repo.content(head, path)
-        from aps_app.projects.code.embedded import read_manifest
         available = (paths.keys() | edits.keys()) - {key for key, value in edits.items() if value is None}
-        try:
-            desc = read_manifest(available, content)
-        except PlannerError:
-            return {}
+        desc = self._description(available, content)
         worlds = (desc or {}).get('physical_worlds')
         if not worlds:
-            return {}
+            return {}, desc
         sources = {stem + '.py': content(stem + '.py') for stem in worlds.values() if stem + '.py' in available}
         if not sources:
-            return {}
+            return {}, desc
         from aps_app.workspaces.source.git import MAX_TREE
         unchanged_bytes = sum(meta['bytes'] for path, meta in paths.items() if repo is not None and path not in edits)
         edited_bytes = sum(len(text.encode()) for text in edits.values() if isinstance(text, str))
-        return update_file_choices(sources, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes)
+        return update_file_choices(sources, registered_files(connection, project), remaining=MAX_TREE-unchanged_bytes-edited_bytes), desc
 
     @staticmethod
     def _personal_branch(project, branch, actor):
@@ -141,7 +136,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 row = dict(previous)
                 if graph_name and row['graph_name']:
                     repository = self.repository(project, row['id'])
-                    choices = self._registered_files(connection, project, {}, repository, row['head_commit'])
+                    choices, _ = self._registered_files(connection, project, {}, repository, row['head_commit'])
                     if choices:
                         commit = repository.prepare_files(choices, base=row['head_commit'], actor=actor, request_id='input-files')
                         updates = dict(head_commit=commit, version=row['version']+1, updated_at=time.time())
@@ -181,7 +176,8 @@ class Workspaces(SourceMerges, PreparedInputs):
             else:
                 files = {'workflow.py' if graph_name else 'main.py': source['source_text']}
                 applied_hash = source['source_hash']
-            files.update(self._registered_files(connection, project, files))
+            choices, _ = self._registered_files(connection, project, files)
+            files.update(choices)
             if previous:
                 if (set(files) & paths.keys()) - {'main.py'}:
                     return self.describe(previous)
@@ -406,7 +402,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 repository = self.repository(project,workspace)
                 changes = prepare(connection,row,repository)
                 synchronized = synchronized_changes(repository, row['head_commit'], changes)
-                extra = self._registered_files(connection, project, synchronized, repository, row['head_commit'])
+                extra, desc = self._registered_files(connection, project, synchronized, repository, row['head_commit'])
                 if extra:
                     synchronized = {**synchronized, **extra}
                 additional = [path for path, text in synchronized.items() if path not in changes or changes[path] != text]
@@ -417,7 +413,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                     'code': error.code, 'request_id': record['id'], 'current_version': row['version']})
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
                 head_commit=commit, version=version + 1, updated_at=time.time()))
-            projection = self._program_files(repository, commit, repository.files(commit)) if 'main.py' in changes else {}
+            projection = self._program_files(desc) if 'main.py' in changes else {}
             return self._finish(connection, record, {'status': 'saved', 'version': version + 1,
                 **projection, 'code_commit': commit, 'request_id': record['id'], **({'synchronized_files': additional} if additional else {})})
 
@@ -440,20 +436,15 @@ class Workspaces(SourceMerges, PreparedInputs):
     def projection(self, row, *, graph_name=None, edits=None):
         repository = self.repository(row['project_id'], row['id'])
         head = row['head_commit']
-        from functools import cache
-        from aps_app.projects.code.embedded import read_manifest
+        from aps_app.projects.code.project_source import read_project
         edits = edits or {}
         paths = repository.files(head)
 
-        @cache
         def content(path):
             return edits[path] if path in edits else repository.content(head, path)
 
-        description = read_manifest(paths, content)
-        if description is not None:
-            from aps_app.projects.code.project_source import declared_paths, parse as parse_project
-            files = {path: content(path) for path in declared_paths(description)}
-            return parse_project(description, files, graph_name=graph_name)
+        if parsed := read_project(paths, content, graph_name=graph_name):
+            return parsed
         if 'workflow.py' not in paths:
             raise PlannerError('PROJECT_SOURCE_INVALID', 'Проверьте функцию run_experiment в main.py')
         return parse(content('workflow.py'))
@@ -503,7 +494,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 source_guard(parsed.entity)
                 if hasattr(parsed, 'manifest'):
                     from aps_app.projects.inputs.bound_inputs import verify_bound_inputs
-                    verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings, connection=connection)
+                    verify_bound_inputs(self.projects, project, revision, snapshot, parsed.manifest, parsed.files, effective_bindings)
                 validate_pipeline(planner, PipelineDefinition.from_dict(parsed.entity), bindings=effective_bindings, execution_kind='trainer')
             return {'status': 'valid', 'version': version, 'source_hash': source_hash(parsed.text),
                 'projection_hash': parsed.bundle_hash if hasattr(parsed, 'bundle_hash') else source_hash(parsed.text),
@@ -515,20 +506,22 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     def apply(self, project, actor, workspace, *, version, base_revision, graph_name, bindings, request_key, source_guard):
         payload = {'kind': 'apply', 'version': version, 'base_revision': base_revision, 'graph_name': graph_name, 'bindings': bindings}
+        original_program = None
         def prepare(row):
+            nonlocal original_program
             # Preserve the exact file even if validation or a later CAS fails.
             self.version(row, version)
             # Keep invalid v1 text in the durable request as before. V2 source
             # files are already immutable in this user's Git commit.
             repository = self.repository(project, workspace)
             paths = repository.files(row['head_commit'])
-            if 'workflow.py' in paths and not self._program_files(repository, row['head_commit'], paths)['project_manifest']:
+            if 'workflow.py' in paths and not self._description(paths, lambda path: repository.content(row['head_commit'], path)):
                 text = repository.content(row['head_commit'], 'workflow.py')
                 return {'text': text, 'context': self.code_context(project, row, text)}
             try:
                 from aps_app.projects.code.embedded import replace
                 from aps_app.projects.code.project_source import parse as parse_project, symbol
-                parsed = self.projection(row)
+                original_program = parsed = self.projection(row)
                 original_manifest = parsed.manifest
                 if graph_name and graph_name != parsed.entity['name']:
                     parsed = parse_project(original_manifest, parsed.files, graph_name=graph_name)
@@ -542,7 +535,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 if bindings and bindings not in (declared,parsed.bindings):
                     raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'bindings должны совпадать с manifest')
                 entry = symbol(parsed.manifest['entrypoint'])[0]
-                canonical = replace(parsed.files[entry], parsed.manifest)
+                canonical = parsed.files[entry] if parsed.manifest == original_manifest else replace(parsed.files[entry], parsed.manifest)
                 if canonical != original[entry] or parsed.files != original or parsed.manifest != original_manifest:
                     edits = {path:text for path,text in parsed.files.items() if original.get(path)!=text}
                     edits[entry] = canonical
@@ -564,6 +557,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 'request_id': record['id'], 'code_commit': prepared['code_commit']})
         graph_name=prepared.get('graph_name',graph_name)
         hook = WorkspacePublication(self, project, actor, workspace, version, record, prepared['context'], graph_name)
+        hook.original_program = original_program
         hook.physical_inputs = prepared.get('physical_inputs', {})
         hook.library_files = prepared.get('library_files', {})
         response = self.projects.configure(project, row['branch_id'], actor, base_revision=base_revision,

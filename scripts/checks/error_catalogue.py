@@ -30,10 +30,19 @@ def synchronize(root, *, update=False, baseline=(), check_sources=None):
     numbers = [int(k[:4]) for k in entries]
     if len(known) != len(entries) or numbers != sorted(set(numbers)) or entries[0] != '0000_EXTERNAL_ERROR':
         raise ValueError(f'{REGISTRY}: проверьте уникальность имён, номера и их порядок')
-    if entries[:len(baseline)] != list(baseline):
-        raise ValueError(f'{REGISTRY}: нельзя менять ранее выданные коды')
-
     lines = guide.read_text(encoding='utf-8').splitlines(keepends=True)
+    retired = [line.strip()[3:-1] for line in lines if line.startswith('- `') and line.rstrip().endswith('`')]
+    if not all(CODE.fullmatch(key) for key in retired):
+        raise ValueError('ERRORS.md: укажите снятые коды с номерами')
+    issued = entries + retired
+    if len({k[:4] for k in issued}) != len(issued) or len({k[5:] for k in issued}) != len(issued):
+        raise ValueError('Нельзя повторно использовать имя или номер')
+    previous = set(baseline)
+    if baseline and any(k[:4] <= baseline[-1][:4] and k not in previous for k in entries):
+        raise ValueError(f'{REGISTRY}: нельзя занять ранее снятый номер')
+    if previous - set(issued):
+        raise ValueError(f'{REGISTRY}: нельзя менять ранее выданные коды')
+    last = max(int(k[:4]) for k in issued)
     seen = {}
     for i, line in enumerate(lines):
         if not line.lstrip().startswith('|') or line.startswith(('| Код |', '| --- |')):
@@ -51,11 +60,13 @@ def synchronize(root, *, update=False, baseline=(), check_sources=None):
     if missing := known.keys() - seen:
         raise ValueError('ERRORS.md: нет описаний для ' + ', '.join(sorted(missing)))
     pending = sorted(seen - known.keys())
+    if set(pending).intersection(k[5:] for k in retired):
+        raise ValueError('Нельзя вновь добавить снятое имя')
     if pending and not update:
         raise ValueError('Выполните --update-errors для ' + ', '.join(pending))
-    if numbers[-1] + len(pending) > 9999:
+    if last + len(pending) > 9999:
         raise ValueError('Четырёхзначные номера исчерпаны')
-    new = {name: f'{i:04d}_{name}' for i, name in enumerate(pending, numbers[-1] + 1)}
+    new = {name: f'{i:04d}_{name}' for i, name in enumerate(pending, last + 1)}
     entries.extend(new.values())
     if check_sources:
         check_sources(root, entries)

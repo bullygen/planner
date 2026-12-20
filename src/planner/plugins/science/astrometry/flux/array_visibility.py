@@ -17,6 +17,7 @@ from planner.plugins.science.spacecraft.coverage.delivery import delivery_receip
 from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.science.svlbi import baseline_noise_jy
 from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.runtime.system_science import iter_system_executions
 from planner.ports.runtime_budget import check_budget
@@ -29,7 +30,7 @@ UNITS = {'time_s':'s', 'start_s':'s', 'end_s':'s', 'exposure_s':'s', 'available_
 
 
 def number(value, *, positive=False):
-    return type(value) in (int,float) and math.isfinite(value) and (value > 0 if positive else value >= 0)
+    return finite_number(value) and (value > 0 if positive else value >= 0)
 
 
 def configuration(scene, *, generating=True):

@@ -13,6 +13,7 @@ from planner.errors import PlannerError
 from planner.physics.statistics.linear_gaussian import gaussian_prior_root
 from planner.physics.statistics.linear_gaussian import root_information
 from planner.physics.statistics.statistics import covariance_matrix
+from planner.ports.schema import finite_number
 
 
 def _covered_seconds(intervals, horizon):
@@ -37,7 +38,7 @@ def observation_target(config):
     target, unit = config.get("target_observations_per_day"), config.get("observation_unit")
     if target is None and unit is None:
         return None, None
-    if type(target) not in (int, float) or not math.isfinite(target) or target <= 0 or unit not in ("network_scan", "baseline_delay"):
+    if not finite_number(target) or target <= 0 or unit not in ("network_scan", "baseline_delay"):
         raise PlannerError("OBSERVATION_TARGET_INVALID", "Нужны положительный target_observations_per_day и observation_unit: network_scan или baseline_delay")
     return target, unit
 
@@ -80,7 +81,7 @@ def observation_speed(execution, records):
 
 def eop_rank_cutoff(science):
     cutoff = science.get('fisher_rank_rtol', 1e-13)
-    if type(cutoff) not in (int, float) or not math.isfinite(cutoff) or not 0 < cutoff < 1:
+    if not finite_number(cutoff) or not 0 < cutoff < 1:
         raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'fisher_rank_rtol должен лежать между 0 и 1')
     return cutoff
 

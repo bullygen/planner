@@ -12,6 +12,7 @@ import numpy as np
 from planner.domain import Goals, ObservationGoal, TimeWindow
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna_network import minimum_stations
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -29,7 +30,7 @@ def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, c
     if (not isinstance(source_ids, list) or not source_ids
             or any(not isinstance(s, str) or not s for s in source_ids) or len(set(source_ids)) != len(source_ids)
             or not isinstance(station_ids, list) or any(not isinstance(s, str) or not s for s in station_ids)
-            or any(type(x) not in (int, float) or not math.isfinite(x) for x in numbers)
+            or any(not finite_number(x) for x in numbers)
             or not 0 <= start_s < end_s <= scenario.horizon_s or cadence_s <= 0 or duration_s <= 0
             or flexibility_s is not None and flexibility_s < 0
             or type(seed) is not int or not 0 <= seed < 2**64 or type(max_candidates) is not int or max_candidates < 1):
@@ -78,14 +79,14 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
                     or not sources[source].get("enabled", True) or not isinstance(participants, list)
                     or len(set(participants)) != len(participants) or len(participants) < minimum
                     or set(participants) - station_ids or type(optional) is not bool
-                    or any(type(x) not in (int, float) or not math.isfinite(x) for x in (duration, priority))
+                    or any(not finite_number(x) for x in (duration, priority))
                     or not low <= duration <= min(high, horizon) or priority < 0
                     or abs(duration / quantum - round(duration / quantum)) > 1e-8):
                 raise ValueError("source/station/window/grid")
             windows = []
             if "preferred_start_s" in request or "flexibility_s" in request:
                 start, flexibility = request["preferred_start_s"], request["flexibility_s"]
-                if (any(type(x) not in (int, float) or not math.isfinite(x) for x in (start, flexibility))
+                if (any(not finite_number(x) for x in (start, flexibility))
                         or flexibility < 0 or not 0 <= start <= horizon - duration
                         or any(abs(x / quantum - round(x / quantum)) > 1e-8 for x in (start, flexibility))):
                     raise ValueError("candidate window/grid")

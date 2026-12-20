@@ -8,11 +8,9 @@ Use these values only for this API example. The receiver configuration is not ap
 """
 
 # Начальное состояние и механика радиотелескопа взяты из общей учебной модели SOAP.
-from planner.presets.spacecraft import build_spacecraft_input, resource_inputs, soap_configuration
 
 from planner.presets.interferometry import interferometer_session
 
-from planner.plugins.scheduler.spacecraft.calibrated_scans import observation_sequence
 
 import argparse
 import json
@@ -77,8 +75,7 @@ def inputs():
                 "bounds": [0, 1],
             }
         ],
-        "population": 4,
-        "generations": 1,
+        "parameters": {"population": 4, "generations": 1},
         "mode": "pareto",
         "compute_budget": {
             "cpu_count": 1,

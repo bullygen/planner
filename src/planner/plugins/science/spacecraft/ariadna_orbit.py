@@ -19,6 +19,7 @@ from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
 from planner.plugins.science.astrometry.ariadna import compute_polynomials, file_identity
 from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, eop_window
 from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
+from planner.ports.schema import finite_number
 
 
 class AriadnaSpaceProgram:
@@ -38,7 +39,7 @@ class AriadnaSpaceProgram:
         block, step = configuration.get('block_s', 60.), configuration.get('sample_s', 6.)
         gap = configuration['orbit_max_gap_s']
         if (configuration['orbit_frame'] != 'GCRS' or
-                any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in (block, step, gap)) or
+                any(not finite_number(v) or v <= 0 for v in (block, step, gap)) or
                 block >= 86400 or not isinstance(configuration['stations'], dict)):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны GCRS и положительные шаги орбиты/полиномов')
         actions = list(actions)

@@ -1,11 +1,11 @@
 """Наземный приёмник в общей программе использует состояние научной антенны."""
 
-import math
 from copy import deepcopy
 
 from planner.domain import ObservationGoal
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import DRIVE_TIME_TOLERANCE_S, receiver_beam_margin
+from planner.ports.schema import finite_number
 from planner.runtime.system.timing import request_windows
 
 
@@ -18,8 +18,7 @@ def receiver_configuration(station):
         not isinstance(value, dict)
         or value.keys() - {"capacity_bps", "capacity_source", "beam_deg", "pointing_error_deg", "pointing_source"}
         or not {"capacity_bps", "capacity_source"} <= value.keys()
-        or type(value["capacity_bps"]) not in (int, float)
-        or not math.isfinite(value["capacity_bps"])
+        or not finite_number(value["capacity_bps"])
         or value["capacity_bps"] <= 0
         or not isinstance(value["capacity_source"], str)
         or not value["capacity_source"].strip()

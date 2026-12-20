@@ -8,6 +8,7 @@ import math
 
 from planner.domain import Violation
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def validated_wheel_limits(config):
@@ -25,7 +26,7 @@ def validated_wheel_limits(config):
             'Нужны число маховиков SOAP и предел момента каждого ротора') from error
     if (type(count) is not int or count <= 0 or not isinstance(limits, (list, tuple))
             or len(limits) != count
-            or any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
+            or any(not finite_number(value) or value <= 0
                    for value in limits)):
         raise PlannerError('PHYSICAL_INPUT_INVALID',
             'Нужен положительный конечный предел момента каждого маховика в N m s')

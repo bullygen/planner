@@ -30,13 +30,10 @@ class OptimizeExperimentSystem(ScenarioTask):
     def run_dataproduct(self, obj, attributes):
         obj = self.planner.materialize(obj)
         definition = obj.data if obj.format_id == SYSTEM_FORMAT else obj.data.get("system", {})
-        if not isinstance(definition.get("optimization", {}), dict):
-            raise PlannerError("SYSTEM_DESIGN_INVALID", "Настройки поиска должны быть объектом")
-        attributes = {**deepcopy(definition.get("optimization", {})), **attributes}
-        if set(attributes) - {"variables", "engine", "mode", "parameters", "repair_limit"}:
-            raise PlannerError(
-                "SYSTEM_DESIGN_INVALID", "Задайте переменные, движок, режим и параметры поиска"
-            )
+        settings = definition.get("optimization", {})
+        if not isinstance(settings, dict) or settings.keys() - self.PARAMETERS_SCHEMA["properties"].keys():
+            raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
+        attributes = {**deepcopy(settings), **attributes}
         if self.planner.run_directory is None:
             raise PlannerError("RUN_DIRECTORY_REQUIRED", "Для сохраняемого поиска нужен каталог расчёта")
         mode = attributes.get("mode", "pareto")
@@ -170,8 +167,6 @@ class SelectExperimentDesign(ScenarioTask):
     PUBLICATION_TYPES = (ExperimentIntent, PipelineDefinition)
 
     def run_optimizationresult(self, obj, attributes):
-        if set(attributes) - {"index", "objective"}:
-            raise PlannerError("SYSTEM_DESIGN_INVALID", "Допустимы номер варианта и критерий для extrema")
         payload = design_candidate(self.planner, obj, **attributes)
         from planner.plugins.experiment.design.bindings import read_bound_system, restore_model
 

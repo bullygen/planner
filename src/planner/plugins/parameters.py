@@ -19,7 +19,7 @@ from referencing import Registry
 
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
-from planner.ports.schema import finite_number, validate_science_data
+from planner.ports.schema import check_schema, finite_number, validate_science_data
 from planner.storage.local_project_store import digest
 
 FORMAT = "parameter-registry-1.0"
@@ -42,7 +42,7 @@ def _validator():
     """Читать поставляемую схему; пользовательская data_schema её не заменяет."""
     path = Path(__file__).with_name(f"{FORMAT}.schema.json")
     schema = json.loads(path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
+    check_schema(schema)
     return Draft202012Validator(schema, registry=Registry())
 
 

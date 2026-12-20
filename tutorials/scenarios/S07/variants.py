@@ -87,7 +87,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
     if packet is not None:
         from aps_decision_transformer import CASES, FORMAT
         if source_root is not None:
-            raise PlannerError('EXAMPLE_TRANSFER_SOURCE', 'Выберите один источник входов опыта')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите один источник входов опыта', field='source_root, packet', scenario='S07')
         project=MissionProject.from_dict(json.loads(Path(packet).read_bytes()))
         for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES)):
             product = project.get_item(name)
@@ -106,7 +106,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
             raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
         return prepare_new_session(project)
     if source_root is None:
-        raise PlannerError('EXAMPLE_TRANSFER_SOURCE', 'Для создания входов передайте хранилище S06 или закреплённый пакет')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для создания входов передайте хранилище S06 или закреплённый пакет', field='source_root, packet', scenario='S07')
     store = ProjectStore(source_root)
     original = store.open(source_project)
     archive = TrainingArchive(store, original)

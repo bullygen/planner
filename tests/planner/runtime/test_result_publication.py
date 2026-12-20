@@ -50,29 +50,18 @@ def test_published_version_cannot_be_changed_by_nested_mutation(tmp_path):
     assert store.open(planner.project.name).to_dict() == original
 
 
-def test_legacy_content_named_result_is_readable_but_not_silently_rewritten(tmp_path):
-    from planner.domain.jobs.publications import KEY
-    from planner.storage.local_project_store import atomic_json, digest
-    store = ProjectStore(tmp_path)
-    project = store.create('legacy')
-    result = ScienceEvaluation(name='before-name', inference={'literal_values': [1., 2.]}, fidelity='literal')
-    content = result.to_dict()
+def test_content_like_name_does_not_publish_an_input():
+    from planner.domain.jobs.publications import publication_index
+    from planner.storage.local_project_store import digest
+    from planner.domain import MissionProject, DataProduct
+
+    project = MissionProject(name='inputs')
+    value = DataProduct(name='input', format_id='literal')
+    content = value.to_dict()
     content.pop('name')
-    result.name = 'legacy-' + digest(content)[:20]
-    project.add_item(result)
-    # Exact pre-migration project layout, without the publication index.
-    original = project.to_dict()
-    atomic_json(store.project_path(project.name) / 'project.json', original)
-    reopened = store.open(project.name)
-    assert reopened.to_dict() == original
-    assert KEY not in reopened.get_item('metadata').provenance
-    planner = MissionPlanner(reopened, plugins=())
-    reopened.get_item(result.name).inference['literal_values'][0] = 8.
-    with pytest.raises(PlannerError, match='PUBLISHED_RESULT_CHANGED'):
-        store.save(project.name, reopened)
-    response = planner.inspect(reopened.get_item(result.name), get='inference', raise_on_error=False)
-    assert not response.ok and '0957_PUBLISHED_RESULT_CHANGED' in response.error
-    assert store.open(project.name).to_dict() == original
+    value.name = 'input-' + digest(content)[:20]
+    project.add_item(value)
+    assert publication_index(project) == {}
 
 
 def test_publication_index_cannot_be_removed_to_allow_overwrite(tmp_path):

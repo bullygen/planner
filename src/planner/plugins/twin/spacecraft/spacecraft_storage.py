@@ -10,6 +10,7 @@ from collections import deque
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 class StorageLineage:
@@ -154,12 +155,12 @@ class StorageLineage:
         if route['routing_status'] not in ('KNOWN', 'UNKNOWN'):
             raise PlannerError('STORAGE_ROUTE_INVALID', 'Нужно явное состояние распределения')
         if left is not None or right is not None or route['routing_status'] == 'KNOWN':
-            if (any(type(x) not in (int, float) or not math.isfinite(x) for x in (left, right)) or
+            if (any(not finite_number(x) for x in (left, right)) or
                     not 0 <= left < right <= 1.):
                 raise PlannerError('STORAGE_ROUTE_INVALID', 'Нужна непустая доля исходного потока внутри [0,1]')
             fraction = right - left
         latency = route['latency_s']
-        if latency is not None and (type(latency) not in (int, float) or not math.isfinite(latency) or latency < 0):
+        if latency is not None and (not finite_number(latency) or latency < 0):
             raise PlannerError('DELIVERY_CLOCK_INVALID', 'Нужна конечная неотрицательная длительность транспорта')
         return fraction
 

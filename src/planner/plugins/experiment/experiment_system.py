@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from planner.domain import DataProduct
 from planner.domain.rules.observation_conditions import GROUPS
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 from planner.plugins.experiment.forms.design import design_schema
 from planner.plugins.experiment.forms.conditions import condition_schema
 from planner.plugins.experiment.forms.state_conditions import state_condition_schema
@@ -46,7 +47,7 @@ def rename_references(data, renamed):
                 replace(row)
 
     replace(data)
-    # Older array projects used the spacecraft name as an implicit model reference.
+    # Участник без input_ref ссылается на одноимённый борт. При копировании сохраняем имя участника.
     joint = data.get('joint_science')
     if not isinstance(joint, dict) or joint.get('observation') != 'array_visibility':
         return
@@ -77,7 +78,7 @@ def _ref(title):
 
 
 @lru_cache(maxsize=1)
-def _schema():
+def _validator():
     component = _object('Объект', {
         'id': _text('Идентификатор'), 'title': _text('Название'), 'kind': _text('Вид объекта'),
         'roles': {'type': 'array', 'title': 'Роли объекта', 'minItems': 1, 'uniqueItems': True,
@@ -177,13 +178,13 @@ def _schema():
             'description': 'Сохранённые шаги выполняются после L2/L3. Их вход @execution — результат опыта; версии шагов закрепляются вместе с входами.'},
     }, ('schema_version', 'system_id', 'epoch_utc', 'horizon_s', 'components', 'mounts',
         'connections', 'observations', 'transfers'))
-    Draft202012Validator.check_schema(schema)
-    return schema
+    check_schema(schema)
+    return Draft202012Validator(schema)
 
 
 def system_schema():
     """Вернуть независимую JSON-схему состава; единицы входят в описания полей."""
-    return deepcopy(_schema())
+    return deepcopy(_validator().schema)
 
 
 def _error(message, **details):
@@ -209,7 +210,7 @@ def validate_system(value):
     """
     try:
         json.dumps(value, allow_nan=False)
-        issue = next(Draft202012Validator(_schema()).iter_errors(value), None)
+        issue = next(_validator().iter_errors(value), None)
     except (TypeError, ValueError, OverflowError, RecursionError) as error:
         raise PlannerError('EXPERIMENT_SYSTEM_INVALID', 'Нужны конечные JSON-данные состава') from error
     if issue:

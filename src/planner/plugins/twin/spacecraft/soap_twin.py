@@ -25,6 +25,7 @@ from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from planner.plugins.twin.spacecraft.soap_adapter.adapter import uncached
 from soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
+from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import content_hash, engine_spec, implementation_manifest
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
@@ -598,10 +599,10 @@ class SoapTransitionOracle:
         """
         from planner.ports.simulator import SimulationStatus
         if (not isinstance(payload, dict) or not isinstance(payload.get('simulation'), dict)
-                or any(type(v) not in (int, float) or not math.isfinite(v) for v in (start_s, tolerance_rad, timeout_s))
+                or any(not finite_number(v) for v in (start_s, tolerance_rad, timeout_s))
                 or start_s < 0 or tolerance_rad < 0 or timeout_s <= 0
                 or not isinstance(duration_grid_s, (list, tuple)) or not duration_grid_s
-                or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0
+                or any(not finite_number(v) or v <= 0
                        or not math.isfinite(start_s + v) for v in duration_grid_s)
                 or not isinstance(prefix, (list, tuple))
                 or any(not isinstance(a, SoapAction) or a.end_s > start_s for a in prefix)):
@@ -617,7 +618,7 @@ class SoapTransitionOracle:
 
         def pointing_error(quaternion):
             if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
-                    or not all(type(v) in (int, float) and math.isfinite(v) for v in quaternion)
+                    or not all(finite_number(v) for v in quaternion)
                     or abs(math.sqrt(sum(v*v for v in quaternion)) - 1.) > 1e-6):
                 return None
             return float((Rotation.from_quat(target, scalar_first=True).inv() *

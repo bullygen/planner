@@ -1,6 +1,5 @@
 """Наблюдения прибора на одном аппарате, штатные цели и физический SOAP-вход."""
 
-import math
 from copy import deepcopy
 
 import numpy as np
@@ -10,6 +9,7 @@ from planner.domain import Goals
 from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
+from planner.ports.schema import finite_number
 from planner.runtime.system.timing import request_windows
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
@@ -117,7 +117,7 @@ def _mounted_orientation(source, item, mount):
         if (
             not isinstance(actual, list)
             or len(actual) != 3
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in actual)
+            or any(not finite_number(value) for value in actual)
             or not np.allclose(actual, vector, rtol=0.0, atol=1e-10)
         ):
             raise PlannerError(

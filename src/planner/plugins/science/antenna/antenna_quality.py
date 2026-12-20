@@ -18,6 +18,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import az_el
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import source_coordinates
+from planner.ports.schema import finite_number
 
 METRIC_UNITS = {
     "mean_stations_per_scan": "1", "minimum_stations_in_successful_scan": "1",
@@ -43,7 +44,7 @@ def coverage_configuration(config):
         raise PlannerError("SKY_COVERAGE_INVALID", "sky_coverage требует только nside и window_s")
     nside, window = settings["nside"], settings["window_s"]
     if (type(nside) is not int or nside < 1 or nside > 2**29 or nside & (nside - 1)
-            or type(window) not in (int, float) or not math.isfinite(window) or window <= 0):
+            or not finite_number(window) or window <= 0):
         raise PlannerError("SKY_COVERAGE_INVALID", "nside — степень двух до 2**29; window_s — конечное положительное время")
     return dict(settings)
 
@@ -97,7 +98,7 @@ def antenna_quality(execution, records):
         if not isinstance(source_quality, dict):
             raise PlannerError("ANTENNA_QUALITY_INVALID", "quality должен быть объектом или null")
         weight = source_quality.get("custom_weight")
-        if weight is not None and (type(weight) not in (int, float) or not math.isfinite(weight) or weight < 0):
+        if weight is not None and (not finite_number(weight) or weight < 0):
             raise PlannerError("ANTENNA_QUALITY_INVALID", "quality.custom_weight должен быть конечным неотрицательным числом или null")
         quality.append(weight)
         for key in members:

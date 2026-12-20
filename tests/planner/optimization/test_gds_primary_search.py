@@ -185,8 +185,10 @@ def test_survey_restarts_do_not_put_proposed_start_times_in_the_plan(monkeypatch
         actions.extend(a.goal_id for a in candidate.actions)
         raise ReachedSolver
     monkeypatch.setattr(GdsScheduler, 'repair', inspect)
-    with pytest.raises(ReachedSolver):
+    with pytest.raises(TypeError, match="initial_starts_s"):
         plan_spectral_survey(mission, survey, restarts=1, initial_starts_s=[old])
+    with pytest.raises(ReachedSolver):
+        plan_spectral_survey(mission, survey, restarts=1)
     assert actions == []
 
 

@@ -11,6 +11,7 @@ import math
 import gds
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 class SpacecraftPreferenceProvider:
@@ -72,7 +73,7 @@ class SpacecraftPreferenceProvider:
                 if complete:
                     raise PlannerError('SOFT_METRIC_UNAVAILABLE', 'L3 не предоставил выбранную метрику предпочтения', metric=rule['metric'])
                 return None
-            if type(value) not in (int, float) or not math.isfinite(value):
+            if not finite_number(value):
                 raise PlannerError('SOFT_METRIC_INVALID', 'Неконечное значение предпочтения', metric=rule['metric'])
             sign = 1. if rule['direction'] == 'minimize' else -1.
             components.append(sign * rule['weight'] * value / rule['scale'])

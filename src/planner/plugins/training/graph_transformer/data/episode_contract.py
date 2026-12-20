@@ -6,11 +6,11 @@
 
 import base64
 import binascii
-import math
 
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.graph_transformer.model.graph import FEATURE_SCHEMA, STATE_FEATURES
+from planner.ports.schema import finite_number
 
 
 def mask_bytes(value):
@@ -79,7 +79,7 @@ def canonical_fields(episode, record, labels):
             names = {item['metric'] for item in episode['objective_definitions'].values() if item['source'] == 'science'}
             episode['science_evaluation']['metric_values'] = {name: value
                 for name, value in labels['science'].get('metrics', {}).items()
-                if name in names and type(value) in (int, float) and math.isfinite(value)}
+                if name in names and finite_number(value)}
         for violation in labels.get('violations', []):
             if violation not in episode['violations']:
                 episode['violations'].append(violation)

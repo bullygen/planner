@@ -7,6 +7,7 @@
 import math
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def duplicate_groups(activities, *, placed):
@@ -95,7 +96,7 @@ def transmitted_volumes(flows, sent_bytes, dt, *, readout_policy=None):
                 totals[channel] += delivered
 
     for group, sent in enumerate(sent_bytes):
-        if type(sent) not in (int, float) or not math.isfinite(sent) or sent < 0:
+        if not finite_number(sent) or sent < 0:
             raise PlannerError('DOWNLINK_ACCOUNTING_INVALID', 'Нужен конечный неотрицательный переданный объём')
         if not sent:
             continue

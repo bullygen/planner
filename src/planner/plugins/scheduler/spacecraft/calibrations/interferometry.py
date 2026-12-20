@@ -22,6 +22,7 @@ from planner.physics.astrometry.calibration import (
 from planner.physics.astrometry.geometry import eop_values
 from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.spacecraft.orientation import attitude_for_target
+from planner.ports.schema import finite_number
 
 
 def receiver_contract(contract, mode=None):
@@ -112,11 +113,11 @@ def _options(scenario, by_goal, original, request, catalogue_data):
             duration, roll, tolerance = (contract[k] for k in ("duration_s", "roll_rad", "pointing_tolerance_rad"))
             power, bands, streams = (contract[k] for k in ("additional_power_w", "bands", "recording_streams"))
             windows = contract.get("windows_s", [[0., scenario.horizon_s]])
-            if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (duration, roll, tolerance, power))
+            if (any(not finite_number(v) for v in (duration, roll, tolerance, power))
                     or duration <= 0 or not 0 < tolerance < math.pi or power < 0
                     or not contract["provenance"] or set(bands) != set(request["bands"])
                     or not isinstance(streams, list) or not windows
-                    or any(len(w) != 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in w)
+                    or any(len(w) != 2 or any(not finite_number(v) for v in w)
                            or not 0 <= w[0] < w[1] for w in windows)):
                 raise ValueError("contract")
             quaternion = attitude_for_target(unit_direction(source["ra_rad"], source["dec_rad"]),

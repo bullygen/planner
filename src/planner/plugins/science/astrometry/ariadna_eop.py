@@ -13,6 +13,7 @@ from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, 
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna import compute_polynomials
 from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
+from planner.ports.schema import finite_number
 
 
 class AriadnaEopProgram:
@@ -32,7 +33,7 @@ class AriadnaEopProgram:
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужен словарь CFX параметров станций')
         steps = configuration['derivative_steps']
         if (not isinstance(steps, dict) or set(steps) != {'xp_rad', 'yp_rad', 'ut1_s'} or
-                any(type(v) not in (float, int) or not math.isfinite(v) or v <= 0 for v in steps.values())):
+                any(not finite_number(v) or v <= 0 for v in steps.values())):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Задайте положительные шаги xp_rad, yp_rad, ut1_s')
         self.configuration = configuration
         self.paths = input_paths(configuration, store=artifact_store, project_id=project_id)

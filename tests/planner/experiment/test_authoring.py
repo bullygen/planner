@@ -47,8 +47,13 @@ def test_world_reads_the_mount_and_accepts_astropy_exposure():
         assert read_world_source(code, product, models)['world'] == product
 
         draft = World.draft('layout', inputs={'items': models})
-        draft.place(station=station)
-        draft.place(instrument=feed)
+        placed = draft.place(station=station)
+        installed = draft.place(instrument=feed)
+        assert placed.world is installed.world is draft
+        assert installed.model is placed.model is draft.project.get_item(intent.name)
+        assert draft.observations == []
+        with pytest.raises(ValueError, match='SYSTEM_BINDING_OBJECT_MISSING'):
+            world.mount(feed, on=placed, name='elsewhere')
         assert draft.definition['mounts'] == data['mounts']
         draft.place(station=station, name='alias')
         draft.place(instrument=feed, name='mounted', on='alias')
@@ -57,6 +62,10 @@ def test_world_reads_the_mount_and_accepts_astropy_exposure():
         draft.place(station=other)
         with pytest.raises(ValueError, match='SYSTEM_BINDING_OBJECT_MISSING'):
             draft.place(instrument=feed, name='wrong', on=other)
+        second = dict(intent.to_dict(), name='second')
+        draft.model(**second)
+        with pytest.raises(ValueError, match='SYSTEM_INSTRUMENT_INVALID'):
+            draft.place(instrument=feed, model_name='second', on=station)
         assert len(draft.definition['mounts']) == 2
 
         del product['data']['mounts'][0]['carrier_id']

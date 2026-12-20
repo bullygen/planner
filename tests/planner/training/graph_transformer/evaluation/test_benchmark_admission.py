@@ -11,6 +11,7 @@ from planner.plugins.training.core.storage import publish_json
 from planner.plugins.training.graph_transformer.evaluation import approval
 from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
 from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
+from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import minimum_feasibility
 from planner.plugins.training.graph_transformer.evaluation.benchmark_gates import validate_gate_evidence
 from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import outer_metrics
 from planner.plugins.training.graph_transformer.evaluation.production_comparison import (
@@ -216,3 +217,9 @@ def test_l2_falls_back_before_loading_weights_or_building_graph_when_not_admitte
     assert stats['solver_calls'] == 1 and stats['predictions'] == []
     assert stats['ood']['status'] == 'not_evaluated_due_to_admission'
     assert stats['ood']['detected'] is None
+
+
+@pytest.mark.parametrize('fraction', [True, float('nan'), 10**400])
+def test_minimum_feasibility_requires_finite_fraction(fraction):
+    with pytest.raises(PlannerError, match='BENCHMARK_CONFIG_INVALID'):
+        minimum_feasibility({'minimum_structural_feasible_fraction': fraction})

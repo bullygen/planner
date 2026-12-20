@@ -108,7 +108,7 @@ def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_bas
     from aps_app.projects.code.embedded import declaration
     from planner.client.project_inputs import write_prepared_inputs
 
-    tutorial = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/generators/S02.py'
+    tutorial = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/generators/receiver.py'
     source_text = tutorial.read_text()
     description = declaration(source_text)[3]
     original = runpy.run_path(str(tutorial))['make_project']()
@@ -125,7 +125,7 @@ def test_radiometer_generator_preserves_unselected_scans_and_publishes_their_bas
     project = module['make_project']()
     result = tmp_path/'prepared.json'
     write_prepared_inputs(project, {'outputs': {'project': result}}, {'world':'new-world', 'physical':'new-physical'},
-                          collections={'scan-edits': module['make_observations'](project.get_item('new-physical'))})
+                          collections={'scan-edits': module['make_observations']()})
     snapshot = json.loads(result.read_bytes())
     records = project.get_item('new-world').data['observations']
     assert snapshot['collections']['scan-edits'] == bases

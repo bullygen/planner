@@ -39,8 +39,8 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, manifest):
 
 
 def submit(args, root, receipt):
-    from planner.program_source import experiment_program
-    manifest = experiment_program(args.source.read_text())
+    from aps_app.projects.code.embedded import declaration
+    manifest = declaration(args.source.read_text())[3]
     code = manifest['sections']['program']
     graph = code['graph_name']
     branch = 'observations'

@@ -28,7 +28,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, seed=None, scan_count=No
     project = load_world_project(__file__)
     if type(gap_s) is not int or gap_s < 0 or (station_count is not None and
             (type(station_count) is not int or station_count < 1)):
-        raise PlannerError("EXAMPLE_STATION_GRID", "Задайте целый неотрицательный промежуток и положительное число станций")
+        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Задайте целый неотрицательный промежуток и положительное число станций", field='gap_s, station_count', scenario='S01')
     intent = world_input(project, 'spacecraft')
     scene = intent.scenario
     config = scene.config
@@ -37,7 +37,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, seed=None, scan_count=No
         intent.seed = scene.seed = seed
     if ephemeris_path is not None:
         if file_refs is not None:
-            raise PlannerError('EXAMPLE_FILE_SOURCE', 'Выберите пути или ссылки на таблицы')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите пути или ссылки на таблицы', field='file_refs', scenario='S01')
         if eop_path is None:
             import ariadna_data
             eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
@@ -140,7 +140,7 @@ def search_bandwidth(planner, intent):
     ]
     return planner.optimize(search, variables=[{"name": "correlator_bandwidth", "kind": "config",
         "path": ["science", "bands", "GP3", "bandwidth_hz"], "bounds": [500000000., 1000000000.]}],
-        generations=1, population=4)
+        parameters={'generations': 1, 'population': 4})
 
 
 REPORT_SCHEMA = {

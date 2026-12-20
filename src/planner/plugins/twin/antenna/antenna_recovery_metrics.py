@@ -11,6 +11,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 EOP_FIELDS = {'fisher_logdet_scaled': '1', 'sigma_xp_rad': 'rad', 'sigma_yp_rad': 'rad', 'sigma_ut1_s': 's'}
@@ -45,7 +46,7 @@ def science_summary(execution, data, science, requirements, *, at_s=None):
             'time_to_first_science_s': min((end-at_s for begin, end in intervals if begin >= at_s), default=None) if at_s is not None else None,
             'max_observation_gap_s': gap, 'quality_pass': passed,
             'eop_names': science.inference.get('parameter_names', [])[:3],
-            'scale_hash': digest(scales) if len(scales) == 3 and all(type(v) in (float, int) and math.isfinite(v) and v > 0 for v in scales) else None,
+            'scale_hash': digest(scales) if len(scales) == 3 and all(finite_number(v) and v > 0 for v in scales) else None,
             'fidelity': science.fidelity, 'model_scope': deepcopy(science.provenance.get('model_scope')),
             'applicability': list(science.applicability)}
 

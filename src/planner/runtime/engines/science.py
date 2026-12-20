@@ -12,6 +12,7 @@ from planner.domain.simulation.science import (
     science_identity,
 )
 from planner.errors import PlannerError
+from planner.ports.schema import check_schema
 from planner.ports.runtime_budget import check_budget
 
 
@@ -37,7 +38,7 @@ def science_contract(engine):
         if not isinstance(schema, dict) or schema.get('type') != 'object':
             raise PlannerError('SCIENCE_CONTRACT_INVALID', 'data_schema должна описывать JSON object')
         try:
-            Draft202012Validator.check_schema(schema)
+            check_schema(schema)
         except SchemaError as error:
             raise PlannerError('SCIENCE_CONTRACT_INVALID', 'Неверная схема научных данных') from error
     return schema

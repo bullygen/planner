@@ -8,12 +8,8 @@ from planner.domain import (
     DynamicConstraintFeedback,
     EngineSpec,
     ExperimentIntent,
-    ObservationGoal,
     PlanEvaluation,
-    RoutineDefinition,
     ScheduleCandidate,
-    ScienceEvaluation,
-    SyntheticDataset,
     TwinRunResult,
 )
 
@@ -33,30 +29,6 @@ class OuterEngine(Protocol):
                  *, mode: str = 'pareto', control=None, progress=None,
                  **parameters: Any) -> dict:
         """Вернуть фронт, число оценок и единицы по общему контракту результата."""
-        ...
-
-
-class SensitivityEngine(Protocol):
-    """Дополнительный режим L1; объявляется только реализующим его модулем."""
-
-    def sensitivity(self, intent: ExperimentIntent, configurations: list[dict],
-                    evaluator: Callable[[ExperimentIntent], PlanEvaluation], directory: Path,
-                    *, control=None, progress=None, **parameters: Any) -> dict:
-        """Вернуть отдельные оценки конфигураций и результаты анализа."""
-        ...
-
-
-class RoutineCompiler(Protocol):
-    """Установленная сценарная фабрика цели; не запускает физику и не импортирует код проекта."""
-
-    ID: str
-    VERSION: str
-    SCENARIOS: tuple[str, ...]
-
-    def compile(self, definition: RoutineDefinition, parameters: dict, scenario, *, engines,
-                name: str, target_id: str, windows: list, priority: float, optional: bool,
-                constraints: dict) -> ObservationGoal:
-        """Реализовать все выбранные модели/условия либо отклонить неподдерживаемые."""
         ...
 
 
@@ -83,23 +55,3 @@ class TwinEngine(Protocol):
     spec: EngineSpec
 
     def simulate_nominal(self, schedule: ScheduleCandidate, seed: int) -> TwinRunResult: ...
-
-
-class SyntheticObservationEngine(Protocol):
-    """Научные данные только для реально выполненных действий."""
-
-    spec: EngineSpec
-
-    def exposure_actions(self, schedule: ScheduleCandidate) -> list[str]:
-        """ID научных действий для знаменателя exposure; служебные действия исключены."""
-        ...
-
-    def generate(self, execution: TwinRunResult, seed: int) -> SyntheticDataset: ...
-
-
-class ScienceEvaluator(Protocol):
-    """Оценка science отделена от генератора измерений."""
-
-    spec: EngineSpec
-
-    def infer(self, data: SyntheticDataset) -> ScienceEvaluation: ...

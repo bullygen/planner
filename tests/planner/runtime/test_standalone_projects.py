@@ -39,15 +39,10 @@ def test_copy_standalone_project(name, tmp_path, monkeypatch):
         assert not any(isinstance(node, (ast.ClassDef, ast.AsyncFunctionDef, ast.Lambda)) for node in ast.walk(tree))
     from planner.client.project_inputs import create_project, load_experiment
     project = create_project(load_experiment(main))
-    from planner.program_source import experiment_program
-    description = experiment_program(main.read_text())
     assert 'PROJECT_CODE' not in main.read_text() and '# aps:' not in main.read_text()
-    assert [name + '.py' for name in sorted(description['physical_worlds'].values())] == sorted(worlds)
-    for binding in description['sections']['program']['inputs'].values():
-        assert project.get_item(binding['entity']).name == binding['entity']
-    for generator in description.get('generators', {}).values():
-        assert not generator.get('data_files')
-        assert set(generator['files']) == {p.name for p in folder.glob('*.py')}
+    inputs = [ast.literal_eval(node.args[0]) for node in ast.walk(ast.parse(main.read_text()))
+              if isinstance(node, ast.Call) and ast.unparse(node.func) == 'project.get_item']
+    assert inputs and all(project.get_item(binding).name == binding for binding in inputs)
     expected = load_world_project(str(main), *worlds)
     assert project.to_dict() == expected.to_dict()
 

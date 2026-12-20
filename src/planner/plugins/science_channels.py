@@ -155,8 +155,6 @@ class AnalyzeExecutionChannels(ScenarioTask):
         return self._analyze(obj, attributes, materialized=False)
 
     def _analyze(self, obj, attributes, *, materialized):
-        if set(attributes) - {'channels', 'seed'} or 'channels' not in attributes:
-            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
         self.planner.engine_context.check()
         execution = obj if materialized else self.planner.materialize(obj)
         scene = execution.schedule.scenario
@@ -228,8 +226,6 @@ class ScienceChannelsView(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Просмотр не принимает параметры')
         return read_channel_result(self.planner.materialize(obj))
 
 

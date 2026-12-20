@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from aps_app.jobs.queue.store import SQLQueueStore
 
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 from planner.runtime.compute_budget import DEFAULT_LIMITS
 from planner.storage.local_project_store import digest, json_bytes
 
@@ -56,7 +56,9 @@ def test_concurrent_worker_and_trainer_claims_share_capacity(queue):
     claimed = [job for job in results if job]
     assert len(claimed) == 2 and len({job['id'] for job in claimed}) == 2
     assert queue.resources.snapshot()['pools'][0]['reserved'] == {'cpu_count': 4, 'rss_bytes': 200, 'max_jobs': 2}
-    assert all(job['resource_wait']['code'] == '1040_RESOURCE_POOL_BUSY' for job in queue.list() if job['status'] == 'WAITING_RESOURCE')
+    waits = [job['resource_wait'] for job in queue.list() if job['status'] == 'WAITING_RESOURCE']
+    assert waits and all(reason['scope'] == 'pool' and reason['code'] == error_code('RESOURCE_BUSY')
+                         and reason['resource'] in ('cpu_count', 'rss_bytes') for reason in waits)
 
 
 def test_expiry_and_complete_do_not_free_capacity(queue):
@@ -103,10 +105,10 @@ def test_user_and_project_quotas_span_pools_and_revisions(queue):
     claim = queue.claim(job_id=first, pool_id='one')
     second, _ = submit(queue, project='different')
     assert queue.claim(job_id=second, pool_id='two') is None
-    assert queue.get(second)['resource_wait']['code'] == '1055_RESOURCE_USER_BUSY'
+    assert queue.get(second)['resource_wait'] == {'code': error_code('RESOURCE_BUSY'), 'scope': 'user', 'resource': 'max_jobs'}
     third, _ = submit(queue, owner='different')
     assert queue.claim(job_id=third, pool_id='two') is None
-    assert queue.get(third)['resource_wait']['code'] == '1044_RESOURCE_PROJECT_BUSY'
+    assert queue.get(third)['resource_wait'] == {'code': error_code('RESOURCE_BUSY'), 'scope': 'project', 'resource': 'max_jobs'}
     with pytest.raises(PlannerError, match='RESOURCE_REVISION_CONFLICT'):
         queue.resources.configure_quota('user', 'user', capacity=limit)
     with pytest.raises(PlannerError, match='RESOURCE_CAPACITY_IN_USE'):
@@ -143,6 +145,21 @@ def test_oversized_request_is_rejected_without_queue_row(queue):
     with pytest.raises(PlannerError, match='RESOURCE_REQUEST_EXCEEDS_QUOTA'):
         submit(queue, cpu=1, ram=100)
     assert not queue.list()
+
+
+@pytest.mark.parametrize('scope', ['pool', 'user', 'project'])
+def test_limit_lowered_after_submission(queue, scope):
+    queue, _ = queue
+    pool(queue)
+    identifier, _ = submit(queue)
+    if scope == 'pool':
+        pool(queue, cpu=1, expected_revision=1)
+    else:
+        queue.resources.configure_quota(scope, scope, capacity={'cpu_count': 1, 'rss_bytes': 400, 'max_jobs': 1})
+    assert queue.claim(job_id=identifier) is None
+    assert queue.get(identifier)['resource_wait'] == {
+        'code': error_code('RESOURCE_REQUEST_EXCEEDS_LIMIT'), 'scope': scope,
+        'resource': 'cpu_count', 'requested': 2, 'limit': 1}
 
 
 def test_unindexed_request_requires_verified_backfill(queue):

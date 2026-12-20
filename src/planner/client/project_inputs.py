@@ -56,13 +56,6 @@ def apply_input_versions(project, versions):
     return project
 
 
-def load_project_inputs(path, versions=None):
-    """Open the physical inputs saved with a Python program from the board."""
-    from planner.domain import MissionProject
-    project = MissionProject.from_dict(json.loads(Path(path).read_text(encoding='utf-8')))
-    return apply_input_versions(project, versions or {})
-
-
 def preparation_context():
     """Opt in to input preparation; ordinary program arguments also work inside a RunScript."""
     if sys.argv[1:2] != ['--prepare-inputs']:
@@ -138,39 +131,6 @@ def add_project_inputs(project, inputs):
                                object_name=item.name)
     for item in pending:
         project.add_item(item)
-
-
-def program_inputs(project, manifest, *, name):
-    """Copy the program's input objects and the physical models bound to its world."""
-    from planner.domain import MissionProject
-    from planner.program_source import program_bindings
-    bindings = program_bindings(manifest)
-    names = set(bindings.values())
-    world = project.get_item(bindings['world'])
-    if world is None:
-        raise PlannerError('SOURCE_INPUT_MISSING', 'В проекте отсутствует мир этой программы')
-    names.update(row['input_ref'] for row in world.data['model_bindings'])
-    inputs = MissionProject(name=name)
-    for key in sorted(names):
-        item = project.get_item(key)
-        if item is None:
-            raise PlannerError('SOURCE_INPUT_MISSING', f'В проекте отсутствует вход «{key}»')
-        inputs.add_item(item.clone())
-    return inputs
-
-
-def generator_origin(generator, *, base=None):
-    """Record the exact functions used to build a scientific input for replay."""
-    import hashlib
-    import inspect
-
-    def identity(function):
-        return hashlib.sha256(inspect.getsource(function).encode()).hexdigest()
-
-    origin = {'generator': generator.__name__, 'source_sha256': identity(generator)}
-    if base is not None and generator is not base:
-        origin['base_source_sha256'] = identity(base)
-    return origin
 
 
 def load_experiment(entry):

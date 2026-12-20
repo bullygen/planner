@@ -141,10 +141,6 @@ class CollectReceiverData(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (RESULT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if (not {'receiver_id', 'sources'} <= set(attributes)
-                or set(attributes) - {'receiver_id', 'sources', 'stream_mapping', 'equivalence_source_ref'}
-                or not isinstance(attributes['sources'], dict) or not attributes['sources']):
-            raise PlannerError('RECEIVER_SELECTION_INVALID', 'Нужны receiver_id и источники по asset_id')
         report = read_asset_result(self.planner.materialize(obj))
         study_product = self.planner.materialize(self.planner.project.get_item(report['study_name']))
         read_study(study_product)

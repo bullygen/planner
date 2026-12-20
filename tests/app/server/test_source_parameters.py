@@ -131,7 +131,7 @@ def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
     from pathlib import Path
     from aps_app.projects.code.embedded import declaration, replace
 
-    program = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/generators/S02.py'
+    program = Path(__file__).resolve().parents[3] / 'tests/app/fixtures/generators/receiver.py'
     source = program.read_text()
     description = declaration(source)[3]
     _, fields = parse(description, {'main.py': source})

@@ -15,15 +15,17 @@ TUTORIAL = Path(__file__).resolve().parents[3] / 'tutorials/scenarios/S08/main.p
 
 
 def test_only_main_and_world_are_required(tmp_path, monkeypatch):
-    from planner.program_source import program_bindings
+    from unittest.mock import Mock
     from planner.world_source import read_world_source
 
     for source in (TUTORIAL, TUTORIAL.with_name('world.py')):
         shutil.copyfile(source, tmp_path / source.name)
     monkeypatch.chdir(tmp_path.parent)
     program = runpy.run_path(str(tmp_path / 'main.py'))
-    assert program_bindings(program['run_experiment']) == {'world': 'screen-trial'}
     original = load_world_project(tmp_path / 'main.py')
+    planner = Mock()
+    program['run_experiment'](planner, original)
+    planner.prepare.assert_called_once_with(original.get_item('screen-trial'))
     model = original.get_item('telescope-trial').to_dict()
     world = original.get_item('screen-trial').to_dict()
     assert set(original.get_all()) == {'telescope-trial', 'screen-trial'}
@@ -36,7 +38,6 @@ def test_only_main_and_world_are_required(tmp_path, monkeypatch):
 
 
 def test_right_section_can_rotate_independently():
-    program = runpy.run_path(str(TUTORIAL))
     original = load_world_project(TUTORIAL).get_item('telescope-trial')
     before = original.to_dict()
     trial = configure_screen(load_world_project(TUTORIAL), right_y_m=3.5).get_item('telescope-trial')
@@ -140,7 +141,6 @@ def test_s08_short_uses_calibration_from_world(tmp_path):
     assert edited != text
     (tmp_path / 'world.py').write_text(edited)
     shutil.copyfile(TUTORIAL, tmp_path / 'main.py')
-    module = runpy.run_path(str(tmp_path / 'main.py'))
     model = configure_screen(load_world_project(tmp_path / 'main.py'), compact=True).get_item('telescope-trial')
     registry = model.scenario.config['science']['radiometer']['parameter_registry']
     sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')

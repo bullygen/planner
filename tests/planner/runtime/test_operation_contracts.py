@@ -272,3 +272,69 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
         catalogue.normalize('evaluate', wrong_profile, {}, context=planner)
     assert project.to_dict() == before
+
+
+def test_data_product_checks_identical_schema_once_but_always_checks_the_data(monkeypatch):
+    from jsonschema import Draft202012Validator
+    from msb_arch import ValidationError
+
+    checks = []
+    original = Draft202012Validator.check_schema
+
+    def observe(schema):
+        checks.append(schema)
+        original(schema)
+
+    monkeypatch.setattr(Draft202012Validator, 'check_schema', observe)
+    schema = {'type': 'object', 'required': ['calibration_sample']}
+    item = DataProduct(name='sample', format_id='probe', data={'calibration_sample': 3}, data_schema=schema)
+    assert DataProduct.from_dict(item.to_dict()).to_dict() == item.to_dict()
+    with pytest.raises(ValidationError):
+        item.set({'data': {}})
+    assert len(checks) == 1
+    assert item.data == {'calibration_sample': 3}
+    schema['required'].append('missing')
+    with pytest.raises(ValidationError):
+        DataProduct(name='new', format_id='probe', data=item.data, data_schema=schema)
+    with pytest.raises(ValidationError):
+        item.set({'data_schema': {'type': 'unsupported'}})
+    with pytest.raises(ValidationError):
+        item.set({'data_schema': {'$ref': 'https://example.invalid/sensor'}})
+
+
+def test_msb_rejects_integral_float_before_dispatch():
+    from planner import MissionPlanner
+    from tests.fixtures.antenna import demo_intent
+
+    planner = MissionPlanner(MissionProject(name='admission'))
+    with pytest.raises(PlannerError, match='REPAIR_LIMIT_INVALID'):
+        planner.validate_request('evaluate', demo_intent(scan_count=1), {'repair_limit': 2.0})
+
+
+def test_scenario_handler_receives_the_checked_json_before_and_after_transport(tmp_path):
+    from planner import MissionPlanner
+    from planner.ports import ApplicationPlugin
+    from planner.ports.tasks import ScenarioTask
+
+    seen = []
+
+    class Sample(ScenarioTask):
+        TASK = 'sample'
+        READ_ONLY = True
+        PARAMETERS_SCHEMA = object_schema({'inputs': {'type': 'array', 'items': {'type': 'string'}},
+                                           'model': {'type': 'object'}})
+        INPUT_FORMATS = {'dataproduct': ('sensor-1.0',)}
+        RESULT_TYPES = (dict,)
+
+        def run_dataproduct(self, obj, attributes):
+            seen.append(attributes)
+            return attributes
+
+    planner = MissionPlanner(MissionProject(name='sample'), plugins=(ApplicationPlugin(name='lab', tasks=(Sample,)),))
+    for values in [(tmp_path,), [str(tmp_path)]]:
+        result = planner.run_task(source(), task='sample', inputs=values, model=source())
+        assert result['inputs'] == [str(tmp_path)]
+        assert isinstance(result['model'], DataProduct)
+    for obj, values in [(DataProduct(name='other', format_id='not-a-sensor'), []), (source(), [3])]:
+        assert not planner.run_task(obj, task='sample', inputs=values, raise_on_error=False).ok
+    assert len(seen) == 2

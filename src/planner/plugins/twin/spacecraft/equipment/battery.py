@@ -1,6 +1,6 @@
 """L3 spacecraft/svlbi: проверка электрических входов и области паспортной ёмкости.
 
-Прежний предел 70 Ah сохраняется только для конфигураций без явного паспорта.
+Предел 70 Ah сохраняется только для конфигураций без явного паспорта.
 Паспорт допускает иной модельный размер, не удостоверяя реальную аппаратуру.
 """
 
@@ -36,7 +36,7 @@ def validate_battery(scenario, *, registry=None):
     declared = (record is not None and record.source_kind != "unknown"
                 and (record.value is not None or record.parameter_bounds is not None))
     if not declared and capacity > 70 and scenario.scenario in {"spacecraft", "svlbi"}:
-        raise PlannerError("BATTERY_INVALID", "Ёмкость выше legacy 70 Ah требует явного паспорта конфигурации")
+        raise PlannerError("BATTERY_INVALID", "Ёмкость выше 70 Ah требует явного паспорта конфигурации")
     if declared:
         value = convert_value(capacity, "A h", record.unit, field="battery.capacity")
         if record.value is not None and not math.isclose(value, record.value, rel_tol=1e-12, abs_tol=0):

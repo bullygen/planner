@@ -92,11 +92,9 @@ class PlanSurvey(ScenarioTask):
     """Spacecraft: добавить цельный спектральный обзор с проверкой native переходов."""
 
     TASK = "plan_survey"
-    # Accept archived calls while offering only the active controls to the form.
-    _archived = {'patternProperties': {'^initial_starts_s$': {'type': ['array', 'null'], 'deprecated': True}}}
-    PARAMETERS_SCHEMA = object_schema({'restarts': {'type': 'integer'}}, error_code='1338_SURVEY_CONFIG_INVALID') | _archived
+    PARAMETERS_SCHEMA = object_schema({'restarts': {'type': 'integer'}}, error_code='1338_SURVEY_CONFIG_INVALID')
     PARAMETER_VARIANTS: ClassVar = {'ScheduleCandidate': object_schema({'survey_name': {'type': 'string'},
-        'restarts': {'type': 'integer'}}, required=('survey_name',), error_code='1338_SURVEY_CONFIG_INVALID') | _archived}
+        'restarts': {'type': 'integer'}}, required=('survey_name',), error_code='1338_SURVEY_CONFIG_INVALID')}
     RESULT_TYPES = (ScheduleCandidate,)
 
     def run_experimentintent(self, obj, attributes):
@@ -107,15 +105,11 @@ class PlanSurvey(ScenarioTask):
 
     def run_schedulecandidate(self, obj, attributes):
         """Добавить ранее сохранённый обзор к существующей миссии."""
-        if not isinstance(attributes.get("survey_name"), str):
-            raise PlannerError("SURVEY_CONFIG_INVALID", "Укажите survey_name и параметры рестартов")
         survey = self.planner.materialize(self.planner.project.get_item(attributes["survey_name"]))
         return self._plan(self.planner.materialize(obj), survey, {k: v for k, v in attributes.items() if k != "survey_name"})
 
     def _plan(self, mission, survey, attributes):
         from planner.plugins.scheduler.spacecraft.spacecraft_mission import plan_spectral_survey
-        if set(attributes) - {"restarts", "initial_starts_s"}:
-            raise PlannerError("SURVEY_CONFIG_INVALID", "Неизвестный параметр поиска обзора")
         if not isinstance(survey, ExperimentIntent) or survey.scenario.scenario != "spacecraft":
             raise PlannerError("SURVEY_CONFIG_INVALID", "Нужен ExperimentIntent обзора spacecraft")
         if survey.scenario.profile.scheduler != "gds":
@@ -138,8 +132,6 @@ class SaveSurveyBlock(ScenarioTask):
     def run_schedulecandidate(self, obj, attributes):
         """survey_id и окно заданы в intent; сохранённый блок доступен для insert/move."""
         from planner.plugins.scheduler.spacecraft.spacecraft_mission import spectral_survey_block
-        if set(attributes) != {"survey_id", "start_s", "end_s"}:
-            raise PlannerError("SURVEY_CONFIG_INVALID", "Укажите survey_id, start_s и end_s")
         return self.keep(spectral_survey_block(self.planner.materialize(obj), **attributes))
 
 

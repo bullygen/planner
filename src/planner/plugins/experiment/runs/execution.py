@@ -132,8 +132,6 @@ class ExperimentMatrix(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        if attributes:
-            raise PlannerError('EXPERIMENT_REQUEST_INVALID', 'Матрица закреплена протоколом')
         protocol = read_protocol(self.planner.materialize(obj))
         family = family_for(self.planner.registry, protocol)
         family.validate(protocol)

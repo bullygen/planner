@@ -32,10 +32,7 @@ class RefreshCalibrationFlux(ScenarioTask):
         return self._refresh(obj, attributes)
 
     def _refresh(self, obj, attributes):
-        if "requests" not in attributes:
-            raise PlannerError("ALMA_QUERY_INVALID", "Укажите requests: источник, UTC дата и частота Hz")
-        snapshot = refresh_flux(attributes["requests"], timeout_s=attributes.get("timeout_s", 30.),
-                                allow_fallback=attributes.get("allow_fallback", False))
+        snapshot = refresh_flux(**attributes)
         snapshot.provenance.update(parent_name=obj.name, parent_hash=digest(obj.to_dict()))
         return self.keep(snapshot)
 
@@ -53,8 +50,6 @@ class ApplyCalibrationFlux(ScenarioTask):
     def run_dataproduct(self, obj, attributes):
         """snapshot_name и assignments явно связывают запись ALMA с source_id/band."""
         from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
-        if any(key not in attributes for key in ('snapshot_name', 'assignments', 'receiver_bands')):
-            raise PlannerError("CALIBRATION_UPDATE_INVALID", "Укажите snapshot_name, assignments и receiver_bands из конфигурации прибора")
         snapshot = self.planner.materialize(self.planner.project.get_item(attributes["snapshot_name"]))
         return self.keep(apply_flux_snapshot(self.planner.materialize(obj), snapshot, attributes["assignments"],
                                             receiver_bands=attributes['receiver_bands']))
@@ -71,8 +66,6 @@ class ApplyCalibrationCatalogue(ScenarioTask):
     def run_experimentintent(self, obj, attributes):
         """catalogue_name — объект того же проекта; исходные расписания сохраняются отдельно."""
         from planner.plugins.science.astrometry.flux.calibration_updates import with_calibration_catalogue
-        if "catalogue_name" not in attributes:
-            raise PlannerError("CALIBRATION_UPDATE_INVALID", "Укажите catalogue_name")
         catalogue = self.planner.materialize(self.planner.project.get_item(attributes["catalogue_name"]))
         return self.keep(with_calibration_catalogue(self.planner.materialize(obj), catalogue))
 

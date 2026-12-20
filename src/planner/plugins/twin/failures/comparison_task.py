@@ -4,7 +4,6 @@ Spacecraft §33 и svlbi §26 используют ту же проекцию, �
 Представление не читает samples/телеметрию и не запускает модели.
 """
 
-import math
 from copy import deepcopy
 
 from planner.domain import EnsembleResult
@@ -12,6 +11,7 @@ from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
 from planner.ports.operation import object_schema
+from planner.ports.schema import finite_number
 from planner.ports.tasks import ScenarioTask
 
 
@@ -22,7 +22,7 @@ def _integer(value, field, maximum=None):
 
 
 def _probability(value, field):
-    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
+    if not finite_number(value) or not 0 <= value <= 1:
         raise PlannerError('COMPARISON_DATA_INVALID', 'Нужна вероятность в [0,1]', field=field)
     return value
 
@@ -120,8 +120,6 @@ class FailureComparison(ScenarioTask):
     READ_ONLY = True
 
     def _arguments(self, attributes):
-        if set(attributes) - {'offset','limit','metric','ensemble_name'}:
-            raise PlannerError('COMPARISON_PAGE_INVALID', 'Допустимы offset, limit, metric и ensemble_name')
         values = {key: value for key,value in attributes.items() if key != 'ensemble_name'}
         try:
             for key in ('offset','limit'):

@@ -1,14 +1,12 @@
-"""Общий протокол потоковых ресурсных проверок; без модели какого-либо прибора.
+"""Отчёт потоковых ресурсных проверок; без модели какого-либо прибора.
 
 Плагин определяет свои ряды, ограничения и coverage. Наземная сеть не обязана
 подключать батарею, тепловой узел или native resource_core космического аппарата.
 """
 
 import json
-from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Protocol
 
 from planner.errors import PlannerError
 
@@ -49,11 +47,3 @@ def ledger_schema():
                            "validity_scope": {"const": "model_feasible"}, "model_fidelity": {"const": "resource_balance"},
                            **{name: {"type": "object"} for name in ("final_state", "summary", "coverage", "units")},
                            "violations": {"type": "array"}}}
-
-
-class ResourceLedger(Protocol):
-    """Одна временная ось модели; sink принимает завершённую строку всех ресурсов."""
-
-    def evaluate(self, schedule, *, sample_sink: Callable[[dict], None] | None = None,
-                 violation_sink: Callable[[dict], None] | None = None,
-                 control_check: Callable[[], None] | None = None) -> ResourceLedgerReport: ...

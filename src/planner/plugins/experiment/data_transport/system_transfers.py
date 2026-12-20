@@ -4,8 +4,6 @@
 баланс нужен только для получения орбиты и не сохраняется как доставка.
 """
 
-import math
-
 from planner.domain import Violation
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
@@ -14,6 +12,7 @@ from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
 from planner.plugins.science.astrometry.trajectories import trajectory_product
 from planner.plugins.experiment.data_transport.reception import receiver_admission
 from planner.plugins.twin.spacecraft.ephemerides import _native_trajectory, trajectory_from_execution
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -36,7 +35,7 @@ def transmission_volumes(execution):
     intervals = {name: [] for name in actions}
     for row in execution.feedback.resource_profiles:
         start, end = row.get('start_s'), row.get('time_s')
-        if any(type(value) not in (int, float) or not math.isfinite(value) for value in (start, end)) or start >= end:
+        if any(not finite_number(value) for value in (start, end)) or start >= end:
             continue
         states = row.get('downlink_states', [])
         channel_owners = {}
@@ -63,7 +62,7 @@ def transmission_volumes(execution):
                 identity = channel.get('channel_id')
                 value = row.get('downlink_' + str(identity) + '_bytes')
                 if (identity not in ('a', 'b') or identity in seen or len(channel_owners[identity]) != 1 or
-                        type(value) not in (int, float) or not math.isfinite(value) or value < 0):
+                        not finite_number(value) or value < 0):
                     totals[name] = None
                 elif totals[name] is not None:
                     totals[name] += value

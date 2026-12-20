@@ -151,7 +151,7 @@ def _scenario_sources(scenario):
 
 @pytest.mark.parametrize('scenario', list(SCENARIOS))
 def test_tutorial_source_board_source_roundtrip(scenario):
-    from aps_app.projects.code.embedded import check
+    from aps_app.projects.code.embedded import read_manifest
 
     description, files = _scenario_sources(scenario)
     source = files['main.py']
@@ -164,7 +164,7 @@ def test_tutorial_source_board_source_roundtrip(scenario):
     reverse['steps']['execute']['attributes']['seed'] = 23
     bound = {**original.bindings, 'world': original.bindings['world'] + '_v2'}
     changed = patch(original.manifest, original.files, reverse, bindings=bound)
-    check(changed.manifest, changed.files)
+    assert read_manifest(changed.files, changed.files.__getitem__) == changed.manifest
     restored = parse(changed.manifest, changed.files)
     assert restored.entity == reverse and restored.bindings == bound
     assert list(restored.source_map) == list(original.source_map)
@@ -209,7 +209,7 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     import runpy
     from aps_app.projects.code.preparation import parameters
     from aps_app.projects.code.embedded import declaration
-    path=Path(__file__).resolve().parents[3]/'tests/app/fixtures/generators/S08.py'
+    path=Path(__file__).resolve().parents[3]/'tests/app/fixtures/generators/screen.py'
     source=path.read_text()
     bindings={'world':'screen-trial','telescope':'telescope-trial','reference':'screen-reference',
               'reference_telescope':'telescope-reference'}
@@ -354,7 +354,8 @@ def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path)
                     return Value('@' + key)
                 return call
 
-        module['run_experiment'](Recorder(), SimpleNamespace(get_item=item))
+        outputs = module['run_experiment'](Recorder(), SimpleNamespace(get_item=item))
+        assert outputs == tuple('@' + key for key in expected['provenance']['python_return'])
         assert trace == expected['steps']
 
     verify(source['files'], source['entity'])

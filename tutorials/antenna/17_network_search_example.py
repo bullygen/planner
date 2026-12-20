@@ -78,7 +78,7 @@ def main():
     intent, variables = inputs()
     args.output.mkdir(parents=True, exist_ok=True)
     for name, data in [('intent.json', intent.to_dict()),
-                       ('search.json', {'variables': variables, 'population': 4, 'generations': 1, 'mode': 'pareto'})]:
+                       ('search.json', {'variables': variables, 'parameters': {'population': 4, 'generations': 1}, 'mode': 'pareto'})]:
         (args.output / name).write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
     print(args.output)
 

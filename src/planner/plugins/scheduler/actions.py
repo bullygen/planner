@@ -1,10 +1,10 @@
 """Compose user-selected actions using the same goals and constraints as L2."""
 
 from copy import deepcopy
-import math
 
 from planner.domain import Goals, ObservationGoal
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def sequence(actions, *, name, gaps=None, approval_state='draft', evidence_refs=()):
@@ -30,9 +30,8 @@ def sequence(actions, *, name, gaps=None, approval_state='draft', evidence_refs=
         if not isinstance(gap, dict) or set(gap) - {'min_gap_s', 'max_gap_s'}:
             raise PlannerError('ACTION_SEQUENCE_INVALID', 'Интервал задаётся min_gap_s и max_gap_s')
         minimum, maximum = gap.get('min_gap_s', 0.), gap.get('max_gap_s')
-        if (type(minimum) not in (int, float) or not math.isfinite(minimum) or minimum < 0
-                or maximum is not None and (type(maximum) not in (int, float)
-                    or not math.isfinite(maximum) or maximum < minimum)):
+        if (not finite_number(minimum) or minimum < 0
+                or maximum is not None and (not finite_number(maximum) or maximum < minimum)):
             raise PlannerError('ACTION_SEQUENCE_INVALID', 'Нужен конечный интервал 0 ≤ min ≤ max')
         constraints.append({'name': name + ':' + before.name + ':' + after.name, 'kind': 'hard',
             'approval_state': approval_state, 'owner': 'user', 'evidence_refs': list(evidence_refs),

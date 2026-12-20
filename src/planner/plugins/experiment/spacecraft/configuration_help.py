@@ -187,7 +187,7 @@ def entries():
         }),
         *section(**craft, prefix="config.resources.battery", guide="physics/README.md", fields={
             "initial_charge_ah": ("Начальный заряд АКБ.", "Ah"),
-            "capacity_ah": ("Верхняя граница заряда АКБ, не более 70 Ah для spacecraft/svlbi.", "Ah"),
+            "capacity_ah": ("Верхняя граница заряда АКБ, для spacecraft/svlbi свыше 70 Ah укажите паспорт ёмкости.", "Ah"),
             "reserve_ah": ("Защитный резерв заряда; снижение ниже него создаёт нарушение.", "Ah"),
             "critical_ah": ("Критический порог заряда для классификации нарушения.", "Ah"),
             "bus_voltage_v": ("Положительное напряжение шины для преобразования мощности в ток.", "V"),

@@ -9,6 +9,7 @@ from copy import deepcopy
 
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.calibrations.roll import rolled_parameters
+from planner.ports.schema import finite_number
 
 
 def selected_goals(intent, spec):
@@ -61,7 +62,7 @@ class SpacecraftRoll:
         """Новое наведение/scan; каталог калибровок сохраняет исходный контракт."""
         if intent.scenario.scenario not in {'spacecraft', 'svlbi'} or spec.get('type', 'float') != 'float':
             raise PlannerError('DECISION_INVALID', 'Roll требует spacecraft/SVLBI и type=float')
-        if type(value) not in (int, float) or not math.isfinite(value):
+        if not finite_number(value):
             raise PlannerError('DECISION_INVALID', 'Roll должен быть конечным углом в радианах')
         selected = selected_goals(intent, spec)
         config = intent.scenario.config
@@ -107,7 +108,7 @@ class SpacecraftRoll:
         values = [a.parameters.get('roll_offset_rad') for a in evaluation.schedule.actions if a.goal_id in names]
         if not values:
             return requested
-        if (any(type(v) not in (int, float) or not math.isfinite(v) for v in values)
+        if (any(not finite_number(v) for v in values)
                 or any(not math.isclose(v, values[0], abs_tol=1e-12, rel_tol=0) for v in values)):
             raise PlannerError('REPAIRED_DECISION_MISSING', 'L2 не сохранил единый roll выбранной группы')
         return values[0]

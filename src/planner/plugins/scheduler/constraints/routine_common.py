@@ -1,12 +1,12 @@
 """Общая компиляция явных параметров; здесь нет модели антенны или ресурсов КА."""
 
 from copy import deepcopy
-import math
 
 from planner.domain import ObservationGoal
 from planner.domain import ConstraintSpec
 from planner.domain.simulation.routine_conditions import condition_spec
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def require_condition_capability(goal, twin):
@@ -46,7 +46,7 @@ def build_goal(definition, parameters, scenario, *, name, target_id, windows, pr
     if set(parameters) - {"duration_s", "action_parameters", "resources"} or set(definition.effects) - {"action_parameters", "resources"}:
         raise PlannerError("ROUTINE_PARAMETERS_INVALID", "Обработчик принимает duration_s, action_parameters и resources; effects — последние два поля")
     duration = parameters.get("duration_s")
-    if type(duration) not in (float, int) or not math.isfinite(duration) or duration <= 0:
+    if not finite_number(duration) or duration <= 0:
         raise PlannerError("ROUTINE_DURATION_INVALID", "duration_s должна быть конечной положительной длительностью в SI-секундах")
     defaults = definition.effects.get("action_parameters", {})
     supplied = parameters.get("action_parameters", {})

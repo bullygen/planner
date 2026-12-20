@@ -193,18 +193,18 @@ class ResourceStore:
             return {'code': '1029_RESOURCE_ENVIRONMENT_UNAVAILABLE'}
         if request['requirements'].get('gpu_count', 0):
             return {'code': '0479_GPU_ADMISSION_UNAVAILABLE'}
-        checks = [(pool['capacity'], self.usage(connection, table.c.pool_id == pool['id']), 'POOL')]
+        checks = [(pool['capacity'], self.usage(connection, table.c.pool_id == pool['id']), 'pool')]
         for scope, subject, column in [('user', job['owner'], table.c.owner), ('project', job['project_id'], table.c.project_id)]:
             quota = connection.execute(select(resource_quotas.c.capacity).where(
                 resource_quotas.c.scope == scope, resource_quotas.c.subject == subject)).scalar_one_or_none()
             if quota is not None:
-                checks.append((json.loads(quota), self.usage(connection, column == subject), scope.upper()))
+                checks.append((json.loads(quota), self.usage(connection, column == subject), scope))
         for limits, used, scope in checks:
             for key, amount in {'cpu_count': request['cpu_count'], 'rss_bytes': request['rss_bytes'], 'max_jobs': 1}.items():
                 if amount > limits[key]:
-                    return {'code': error_code('RESOURCE_REQUEST_EXCEEDS_' + scope), 'resource': key, 'requested': amount, 'limit': limits[key]}
+                    return {'code': error_code('RESOURCE_REQUEST_EXCEEDS_LIMIT'), 'scope': scope, 'resource': key, 'requested': amount, 'limit': limits[key]}
                 if amount + used[key] > limits[key]:
-                    return {'code': error_code('RESOURCE_' + scope + '_BUSY'), 'resource': key}
+                    return {'code': error_code('RESOURCE_BUSY'), 'scope': scope, 'resource': key}
         return None
 
     @staticmethod

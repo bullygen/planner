@@ -85,10 +85,10 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     export=tmp_path/'accepted-project'
     with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
         archive.extractall(export)
-    from planner.program_source import program_bindings
+    from aps_app.projects.code.project_source import read_project
     calculate = load_experiment(export / 'main.py')
     standalone = create_project(calculate)
-    assert program_bindings(calculate) == checked['bindings']
+    assert read_project(['main.py', 'world.py'], lambda name: (export / name).read_text()).bindings == checked['bindings']
     assert ws.apply(project,'owner',box['id'],**args)==applied
     branch=projects.read(project,'work','owner')
     current=branch['project']['items']

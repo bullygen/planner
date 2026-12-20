@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from planner.runtime.engines.optimization import optimizer_contract, optimizer_parameters
 from planner.errors import PlannerError
+from planner.ports.schema import checked_repair_limit
 from planner.plugins.experiment.design.variables import (
     DESIGN_SCENARIO,
     PARAMETER_POLICY,
@@ -147,13 +148,7 @@ def design_schema():
 
 def validate_design_settings(planner, settings):
     """Проверить движок и бюджет до привязки физических входов."""
-    if not isinstance(settings, dict) or set(settings) - {
-        "engine",
-        "mode",
-        "variables",
-        "parameters",
-        "repair_limit",
-    }:
+    if not isinstance(settings, dict) or settings.keys() - design_schema()["properties"].keys():
         raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
     engine = planner.registry.get("outer", settings.get("engine", "nsga"))
     mode = settings.get("mode", "pareto")
@@ -161,9 +156,7 @@ def validate_design_settings(planner, settings):
     if DESIGN_SCENARIO not in engine.spec.scenarios or mode not in ("pareto", "extrema") or mode not in modes:
         raise PlannerError("SYSTEM_DESIGN_INVALID", "Модуль не поддерживает выбранный поиск по составу")
     optimizer_parameters({"parameters": settings.get("parameters", {})}, modes[mode])
-    limit = settings.get("repair_limit", 3)
-    if type(limit) is not int or not 0 <= limit <= 100:
-        raise PlannerError("REPAIR_LIMIT_INVALID", "Бюджет исправления должен быть целым в [0,100]")
+    checked_repair_limit(settings.get("repair_limit", 3))
 
 
 def design_descriptions(planner, snapshots, variables, system_schema):

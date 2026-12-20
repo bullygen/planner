@@ -79,6 +79,7 @@ def emit(entity):
 def metadata(entity):
     result = dict(entity.get('provenance', {}))
     result.pop(KEY, None)
+    result.pop('python_return', None)
     return result
 
 

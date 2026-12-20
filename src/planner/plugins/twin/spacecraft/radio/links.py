@@ -5,9 +5,8 @@
 и потребление борта. ID станции един для downlink и science, если это один объект.
 """
 
-import math
-
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 CHANNEL_FAULTS = ('downlink_a_failure', 'downlink_b_failure')
 STATION_FAULT = 'ground_station_unavailable'
@@ -16,7 +15,7 @@ STATION_FAULT = 'ground_station_unavailable'
 def channel_bindings(action, *, required=False, stations_required=False):
     """Каждой скорости соответствует явный канал; неоднозначные legacy списки не угадываются."""
     rates = action.parameters.get('channel_rates_bps', [])
-    if not rates or any(type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0 for rate in rates):
+    if not rates or any(not finite_number(rate) or rate <= 0 for rate in rates):
         raise PlannerError('DOWNLINK_INVALID', 'Скорости каналов должны быть конечными и положительными')
     channels = action.parameters.get('channel_ids')
     if channels is None:
@@ -69,7 +68,7 @@ def compile_station_events(scenario, events, *, schedule=None, prefix=False):
         if not isinstance(ids, list) or not ids or any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids):
             raise PlannerError('STATION_FAULT_INVALID', 'Нужен непустой список уникальных ID станций')
         start, end = event['start_s'], event['end_s']
-        if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (start, end)) or
+        if (any(not finite_number(value) for value in (start, end)) or
                 not 0 <= start < end or not prefix and not scenario.config.get('past_until_s', 0.) <= start < end <= scenario.horizon_s):
             raise PlannerError('STATION_FAULT_INVALID', 'Недоступность должна лежать в будущем горизонте')
         if schedule is not None and set(ids) - known:

@@ -43,7 +43,7 @@ def _sources(store, project, origin, *, required):
     return original, {path: code(path) for path in declared_paths(original)}
 
 
-def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings, *, connection):
+def verify_bound_inputs(service, project, revision, snapshot, description, files, bindings):
     """Check declared generators or a single prepared set of inputs."""
     verify_versions(description, files, snapshot)
     if description.get('physical_worlds'):
@@ -63,16 +63,14 @@ def verify_bound_inputs(service, project, revision, snapshot, description, files
         return
 
     references = json.loads(revision['prepared_refs'])
-    requested = [(bindings[alias], row['prepared']) for alias, row in description['sections']['program']['inputs'].items()
-                 if 'prepared' in row]
-    packaged = [(name, owner) for name, owner in requested if name not in references]
-    if packaged:
-        from aps_app.projects.inputs.scenarios import verify_packaged_inputs
-        verify_packaged_inputs(service, connection, project, snapshot, description, files, packaged)
     entries, seen = None, set()
-    for name, owner in requested:
-        if name not in references:
+    for alias, row in description['sections']['program']['inputs'].items():
+        if 'prepared' not in row:
             continue
+        name, owner = bindings[alias], row['prepared']
+        if name not in references:
+            raise PlannerError('SOURCE_PARAMETER_PREPARATION_REQUIRED', 'Подготовьте вход и примите его снимок',
+                               object_name=name)
         origin = json.loads(service.store.read_artifact(project, ArtifactRef.from_dict(references[name])))
         identity = owner['generator']
         if origin.get('generator_id') != identity or origin.get('bindings', {}).get(owner['binding']) != name:

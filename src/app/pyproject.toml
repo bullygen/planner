@@ -14,10 +14,8 @@ dependencies = [
   "argon2-cffi==25.1.0", "psutil==7.1.0", "matplotlib==3.10.6",
   "astropy==7.1.1", "scipy==1.16.2",
   "SQLAlchemy==2.0.58", "alembic==1.20.1", "psycopg[binary]==3.3.2",
-  "libcst==1.8.6", "PyYAML==6.0.3",
-  "mcp==2.3.0", "mcp-types==2.3.0", "httpx2==2.16.2", "httpcore2==2.16.2",
-  "sse-starlette==3.0.3", "python-multipart==0.0.34", "PyJWT==2.15.1",
-  "cryptography==50.0.2", "opentelemetry-api==1.45.2", "truststore==0.10.5",
+  "libcst==1.8.6", "mcp==2.3.0", "mcp-types==2.3.0",
+  "httpx2==2.16.2", "cryptography==50.0.2",
   "httpx==0.28.1", "websockets==17.4", "ijson==3.6.0",
 ]
 

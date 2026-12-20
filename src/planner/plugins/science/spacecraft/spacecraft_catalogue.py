@@ -46,8 +46,6 @@ class ExportScienceCatalogue(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """Экспорт §31 не создаёт новые источники и не рассчитывает миссию."""
-        if attributes:
-            raise PlannerError('CATALOGUE_CONFIG', 'Экспорт не принимает параметры генерации')
         document = deepcopy(require_catalogue(self.planner.materialize(obj)).data)
         document.pop('content_fields')
         document.pop('payload_refs', None)

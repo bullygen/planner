@@ -5,7 +5,6 @@
 независимыми научными наблюдениями. Критерии допуска задаются до benchmark.
 """
 
-import math
 import time
 from collections import defaultdict
 from functools import wraps
@@ -31,6 +30,7 @@ from planner.plugins.training.graph_transformer.metrics.execution_metrics import
     search_flag,
     size_strata,
 )
+from planner.ports.schema import finite_number
 
 
 class CountingTwin:
@@ -84,7 +84,7 @@ def split_limits(config, *, outer=False):
         values = [config["confidence"], config["maximum_failure_increase"],
                   config["minimum_cost_reduction"], config["minimum_ranking_gain"]]
         if (not isinstance(tolerances, dict) or not tolerances
-                or any(type(v) not in (int, float) or not math.isfinite(v) for v in [*values, *tolerances.values()])
+                or any(not finite_number(v) for v in [*values, *tolerances.values()])
                 or min(tolerances.values()) < 0 or not 0 < config["confidence"] < 1
                 or not 0 <= config["maximum_failure_increase"] <= 1 or not 0 <= config["minimum_cost_reduction"] < 1
                 or not 0 < config["minimum_ranking_gain"] < .5):

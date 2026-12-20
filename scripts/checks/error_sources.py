@@ -14,7 +14,6 @@ _SYMBOL = re.compile(r'(?:[0-9]+_)?[A-Z][A-Z0-9_]*')
 
 # Finite substitutions at the error_code call sites. Do not register runtime provider names.
 _VALUES = {
-    'scope': ('POOL', 'PROJECT', 'USER'),
     "report['status']": ('NOT_DELIVERED', 'UNKNOWN', 'LATE'),
     'name.upper()': ('ENERGY', 'STORAGE'),
     'result.status.value': ('INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'),
@@ -108,12 +107,9 @@ def _soap(path):
         match = re.match(r'^\|\s*([^|]+?)\s*\|\s*`', text)
         if not match or match[1] in ('—', '-'):
             continue
-        # Same transformation as planner.plugins.twin.spacecraft.soap_adapter.adapter.soap_issue.
-        name = match[1]
-        if name[0].isdigit() and not re.fullmatch(_NUMBERED, name):
-            template = re.sub(r'\[[^]]+\]', '_ITEM_', name.upper())
-            name = 'SOAP_NATIVE_' + re.sub(r'[^A-Z0-9]+', '_', template).strip('_')
-        yield line, name, False
+        # Native numeric codes are transported in source_code, outside APS numbering.
+        if not match[1][0].isdigit():
+            yield line, match[1], False
 
 
 def _client(path):
@@ -133,6 +129,7 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
     numbered = set(catalogue)
     symbols = {key[5:]: key for key in catalogue}
     missing = set()
+    used = set()
 
     def check(path, records):
         for line, name, direct in records:
@@ -140,6 +137,7 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
                 missing.add((path.relative_to(root), line, 'Укажите код отказа через PlannerError или error_code'))
                 continue
             if name in numbered or not direct and name in symbols:
+                used.add(symbols.get(name, name))
                 continue
             reason = 'нужен ' + symbols[name] if name in symbols else 'нет такого кода в справочнике'
             missing.add((path.relative_to(root), line, f'{name} — {reason}'))
@@ -157,3 +155,6 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
                 check(path, _client(path))
     if missing:
         raise ValueError('\n'.join(f'{path}:{line}: {message}' for path, line, message in sorted(missing)))
+
+    if unused := numbered - used:
+        raise ValueError('Нет источников диагностики: ' + ', '.join(sorted(unused)))

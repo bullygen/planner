@@ -1,6 +1,5 @@
 """L1: явное распределение целей по временным окнам, независимо от домена."""
 
-import math
 from bisect import bisect_right
 from copy import deepcopy
 from operator import itemgetter
@@ -9,6 +8,7 @@ from planner.domain import MissionAllocation
 from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.domain.mission import allocation_hash
+from planner.ports.schema import finite_number
 
 
 def containing_window(windows, start, end):
@@ -23,7 +23,7 @@ def assign_window(window, scenario, previous, assignments, remaining):
     """Каждое окно получает уникальное имя, каждая свободная цель расходуется один раз."""
     start, end, step = window["start_s"], window["end_s"], window["quantum_s"]
     wid, ids = window["window_id"], window["goal_ids"]
-    if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (start, end, step))
+    if (any(not finite_number(v) for v in (start, end, step))
             or not previous <= start < end <= scenario.horizon_s or step < scenario.time_quantum_s
             or any(abs(x - round(x)) > 1e-8 for x in (start / step, end / step, step / scenario.time_quantum_s))
             or not isinstance(wid, str) or not wid or wid in assignments or not isinstance(ids, list)):
@@ -56,8 +56,7 @@ def allocate_windows(intent, windows):
     scenario = intent.scenario
     if not isinstance(windows, list) or not windows:
         raise PlannerError("WINDOW_ALLOCATION_INVALID", "Задайте непустой список окон")
-    if any(not isinstance(w, dict) or type(w.get("start_s")) not in (int, float)
-           or not math.isfinite(w["start_s"]) for w in windows):
+    if any(not isinstance(w, dict) or not finite_number(w.get("start_s")) for w in windows):
         raise PlannerError("WINDOW_ALLOCATION_INVALID", "Каждое окно должно содержать конечный start_s")
     goals = {g.name for g in intent.goals.get_items()}
     fixed = {goal for placement in intent.blocks for goal in placement.goal_map.values()}

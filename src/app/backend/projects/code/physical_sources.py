@@ -117,16 +117,14 @@ def _decode_world(files, stem, current, models, additional):
 
 
 def _add_worlds(desc, files, bindings, get, occupied=(), *, partial=False, input_files=None):
-    if desc.get("physical_worlds"):
-        return True
-    if get is None or "project" not in desc["sections"]:
+    if get is None:
         return False
     worlds, rendered = {}, {}
     for alias, name in bindings.items():
         entity = get(name)
         if not entity or entity.get("format_id") != "experiment-system-1.0":
             continue
-        stem = "world" if alias == "world" else alias + "_world"
+        stem = "world" if alias == "world" or len(bindings) == 1 else alias + "_world"
         while stem + ".py" in files or stem + ".py" in occupied:
             stem += "_world"
         worlds[alias] = stem
@@ -341,6 +339,8 @@ def update_file_choices(sources, choices, *, remaining=None):
 def fork_file_choices(source, available):
     """Keep automatically listed files in a copy only when that revision transfers their bytes."""
     worlds = source.get('manifest', {}).get('physical_worlds', {})
+    if not worlds:
+        return source
     files = dict(source['files'])
     for stem in worlds.values():
         inputs = _read_inputs(files, stem)
@@ -575,43 +575,41 @@ def _name_experiment(desc, files):
 
 def board_program(entity, bindings, *, read_input=None, input_files=None, partial=False, occupied=()):
     """Build and check the final program once, with its own physical inputs."""
-    inputs = {}
+    from aps_app.projects.code.embedded import snapshot_builder
     if read_input is not None:
         read_input = cache(read_input)
-        if not partial:
-            inputs = {name: read_input(name) for name in bindings.values()}
     desired, desc, body = generate_calculation(entity, bindings)
-    snapshot = {'type': 'MissionProject', 'name': 'experiment', 'items': inputs}
-    text_file(json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(',', ':')))
     files = {}
     if _add_worlds(desc, files, bindings, read_input, occupied, partial=partial, input_files=input_files):
-        del desc['sections']['project']
-        desc['entrypoint'] = desc['sections']['program']['symbol']
         files['main.py'] = body + '\n'
         if not partial and (common := shared_telescope(files, desc['physical_worlds'])):
             files.update(common)
             desc.setdefault('dependencies', []).append('telescope.py')
-    elif inputs and all(item and item.get('type') == 'ExperimentIntent' for item in inputs.values()):
-        from pprint import pformat
-        desc['sections']['project'].pop('versions', None)
-        files['main.py'] = '\n'.join([
-            'from planner.domain import MissionProject',
-            'from planner.client.project_inputs import run_local_experiment',
-            '', 'def make_project():',
-            '    return MissionProject.from_dict(' + pformat(snapshot, sort_dicts=False, width=110) + ')',
-            '', body, '', 'def main():', '    return run_local_experiment(make_project(), run_experiment)',
-            '', 'if __name__ == "__main__":', '    main()', ''])
     else:
         from pprint import pformat
-        files["main.py"] = "\n".join([
-            'from planner import MissionPlanner',
-            'from planner.domain import MissionProject',
-            'from planner.client.project_inputs import apply_input_versions',
-            '', 'INPUT_VERSIONS = {}', '', 'def make_project():',
-            '    project = MissionProject.from_dict(' + pformat(snapshot, sort_dicts=False, width=110) + ')',
-            '    return apply_input_versions(project, INPUT_VERSIONS)',
-            '', body, '', 'def main():', '    project = make_project()', '    with MissionPlanner(project) as planner:',
-            '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
+        inputs = {name: read_input(name) for name in bindings.values()} if read_input and not partial else {}
+        snapshot = {'type': 'MissionProject', 'name': 'experiment', 'items': inputs}
+        text_file(json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(',', ':')))
+        direct = inputs and all(item and item.get('type') == 'ExperimentIntent' for item in inputs.values())
+        snapshot_builder(desc, not direct)
+        if direct:
+            files['main.py'] = '\n'.join([
+                'from planner.domain import MissionProject',
+                'from planner.client.project_inputs import run_local_experiment',
+                '', 'def make_project():',
+                '    return MissionProject.from_dict(' + pformat(snapshot, sort_dicts=False, width=110) + ')',
+                '', body, '', 'def main():', '    return run_local_experiment(make_project(), run_experiment)',
+                '', 'if __name__ == "__main__":', '    main()', ''])
+        else:
+            files["main.py"] = "\n".join([
+                'from planner import MissionPlanner',
+                'from planner.domain import MissionProject',
+                'from planner.client.project_inputs import apply_input_versions',
+                '', 'INPUT_VERSIONS = {}', '', 'def make_project():',
+                '    project = MissionProject.from_dict(' + pformat(snapshot, sort_dicts=False, width=110) + ')',
+                '    return apply_input_versions(project, INPUT_VERSIONS)',
+                '', body, '', 'def main():', '    project = make_project()', '    with MissionPlanner(project) as planner:',
+                '        return run_experiment(planner, project)', '', 'if __name__ == "__main__":', '    main()', ''])
     _name_experiment(desc, files)
     from aps_app.projects.code.population import emit
     if search := emit(desired):

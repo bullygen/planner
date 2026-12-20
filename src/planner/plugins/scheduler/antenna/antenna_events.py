@@ -19,6 +19,7 @@ from planner.physics.astrometry.time import antenna_event_offset
 from planner.physics.antenna.antenna_motion import braking_motion
 from planner.physics.antenna.antenna_motion import require_axis_limits
 from planner.plugins.twin.antenna.tracking.state import antenna_state_at
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -49,7 +50,7 @@ def _apply_event(scenario, event, at_s):
             raise PlannerError("ANTENNA_EVENT_TARGET_INVALID", "Укажите station_id и новые пределы скорости/ускорения")
         for field in changed:
             value = event[field]
-            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            if not finite_number(value) or value <= 0:
                 raise PlannerError("DRIVE_PARAMETERS_INVALID", "Новые пределы должны быть положительными конечными числами")
             stations[key][field] = value
     else:
@@ -184,7 +185,7 @@ def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None, 
                     math.floor(draft.scenario.horizon_s / quantum) * quantum]
         finished = window_s[0] >= window_s[1]
     elif (not isinstance(window_s, (list, tuple)) or len(window_s) != 2
-            or any(type(value) not in (int, float) or not math.isfinite(value) for value in window_s)
+            or any(not finite_number(value) for value in window_s)
             or not receipt["resume_s"] <= window_s[0] < window_s[1] <= draft.scenario.horizon_s
             or any(abs(value / quantum - round(value / quantum)) > 1e-8 for value in window_s)):
         raise PlannerError("ANTENNA_EVENT_WINDOW_INVALID", "Окно repair должно начинаться после окончания управляемого торможения", resume_s=receipt["resume_s"])

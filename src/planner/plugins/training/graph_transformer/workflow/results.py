@@ -217,9 +217,6 @@ class TrainingResult(ScenarioTask):
     def run_trainingrun(self, obj, attributes):
         """Явные имена benchmark; общий run_task сохраняет DataProduct и MSB journal."""
         names = attributes.get('benchmarks', [])
-        if (set(attributes) - {'benchmarks'} or not isinstance(names, list) or len(names) > 2
-                or any(not isinstance(name, str) or not name for name in names)):
-            raise PlannerError('REPORT_ARGUMENT_INVALID', 'benchmarks должен содержать имена сохранённых BenchmarkRun')
         value = training_result(self.planner, obj, benchmarks=[self.planner.project.get_item(name) for name in names])
         reference = publish_json(self.planner, 'training-result', value)
         return self.keep(DataProduct(name='training-result', format_id=value['schema_version'], data=value,

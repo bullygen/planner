@@ -93,14 +93,17 @@ def inherit_source(document, parent, hidden, revision, name, bindings):
     document['source_parent'] = {'revision': revision, 'object_name': name, 'identity': source_identity(parent)}
 
 
-def parse_submission(name, source_text, source_project, bindings):
+def parse_submission(name, source_text, source_project, bindings, *, original=None):
     """Check that the submitted program describes the selected workflow and inputs."""
     if source_project is None:
         parsed = parse(source_text)
     else:
-        from aps_app.projects.code.embedded import check
-        check(source_project['manifest'], source_project['files'])
-        parsed = project_source.parse(source_project['manifest'], source_project['files'], graph_name=name)
+        files = source_project['files']
+        # Only the unchanged projection from this request can cross the publication boundary.
+        # A retry or a correction of a binding reads the actual submitted files.
+        parsed = original if original and files == original.files else project_source.read_project(files, files.__getitem__)
+        if not parsed or parsed.manifest != source_project['manifest']:
+            raise PlannerError('PROJECT_MANIFEST_CONFLICT', 'Сверьте функции построения проекта и run_experiment')
         if parsed.text != source_text or bindings != parsed.bindings:
             raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Исходник и inputs должны совпадать с manifest')
     if parsed.entity['name'] != name:

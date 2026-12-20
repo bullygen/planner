@@ -1,13 +1,12 @@
 """Training §36: immutable измеренные точки L1, отдельно от neural predictions."""
 
-import math
-
 from planner.domain import PlanEvaluation
 from planner.domain.content import content_identity
 from planner.domain.mission.objectives import checked_evaluation
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import publish_json, read_json
+from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
@@ -18,7 +17,7 @@ def validate_vector(vector, variables):
     for value, spec in zip(vector, variables):
         low, high = spec['bounds']
         try:
-            valid = (type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+            valid = (finite_number(value) and low <= value <= high
                      and (spec.get('type', 'float') != 'int' or value == int(value)))
         except (OverflowError, ValueError):
             valid = False

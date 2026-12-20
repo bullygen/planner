@@ -22,22 +22,17 @@ def observation_sequence(
     записывает научные данные. После него скан начинается без дополнительной
     паузы; произвольная пауза и native slew допускаются перед обслуживанием.
     """
-    import math
     from copy import deepcopy
     from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
+    from planner.ports.schema import finite_number
 
     if (
         type(scan_count) is not int
         or scan_count < 1
         or (not batch_id)
         or (not bands)
-        or any(
-            (
-                type(v) not in (float, int) or not math.isfinite(v)
-                for v in (scan_duration_s, service_s, calibration_duration_s)
-            )
-        )
+        or not all(finite_number(v) for v in (scan_duration_s, service_s, calibration_duration_s))
         or (not 10 <= scan_duration_s <= 300)
         or (service_s < 1)
         or (calibration_duration_s <= 0)
@@ -45,8 +40,7 @@ def observation_sequence(
         raise PlannerError("SCAN_BATCH_INVALID", "Нарушены scan/service/calibration интервалы")
     if (
         set(service_parameters) != {"additional_power_w"}
-        or type(service_parameters["additional_power_w"]) not in (float, int)
-        or (not math.isfinite(service_parameters["additional_power_w"]))
+        or not finite_number(service_parameters["additional_power_w"])
         or (service_parameters["additional_power_w"] < 0)
     ):
         raise PlannerError(

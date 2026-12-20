@@ -4,6 +4,7 @@ import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.ports.schema import finite_number
 
 
 def validate_mount(mount):
@@ -12,7 +13,7 @@ def validate_mount(mount):
     for field, length in (('position_m', 3), ('quaternion_wxyz', 4)):
         values = mount[field]
         if (not isinstance(values, list) or len(values) != length
-                or any(type(value) not in (int, float) or not math.isfinite(value) for value in values)):
+                or any(not finite_number(value) for value in values)):
             raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Размещение требует конечных векторов SI')
     if not math.isclose(math.hypot(*mount['quaternion_wxyz']), 1., abs_tol=1e-8, rel_tol=0.):
         raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Кватернион wxyz должен быть единичным')
