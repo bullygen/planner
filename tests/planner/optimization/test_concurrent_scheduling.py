@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
-    Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow, TwinRunResult, Violation)
+    Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate, TimeWindow, TwinRunResult, Violation)
 from planner.domain.plans.concurrent_resources import ConcurrentResources
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
@@ -29,7 +29,7 @@ def example():
     goals.add(ObservationGoal(name='link', kind='downlink', target_id='', duration_s=4.,
         resources=['radio-1', 'bus'], parameters={'soap': {'kind': 'none'}, 'resource_demands': {'bus': 6.}},
         windows=[TimeWindow(name='available', start_s=0., end_s=8.)]))
-    return ExperimentIntent(name='parallel', goals=goals, scenario=ScenarioSnapshot(name='fixture', scenario='spacecraft',
+    return ExperimentIntent(name='parallel', goals=goals, snapshot=ModelSnapshot(name='fixture', domain='spacecraft',
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=8., time_quantum_s=1., config=config,
         profile=EngineProfile(name='fixture', twin='soap')))
 
@@ -57,28 +57,28 @@ def test_parallel_context_rechecks_neighbor_and_preserves_partial_action_contrac
     source, model = example(), CoupledFixture()
     original = source.to_dict()
     report = {}
-    problem, _ = GdsScheduler(spacecraft_twin=model).compile(source, _callback_report=report)
+    problem, _ = GdsScheduler(twin=model).compile(source, _callback_report=report)
     compiled = problem.compile()
     assert not model.calls
     assert not compiled.evaluate(placement(compiled, 0)).feasible
     # Тот же state линии корпуса, но новый сосед: старый отказ не кэшируется.
     assert compiled.evaluate(placement(compiled, 2)).feasible
-    assert any(call.scenario.horizon_s == 2. and any(a.kind == 'downlink' and a.duration_s == 4.
+    assert any(call.snapshot.horizon_s == 2. and any(a.kind == 'downlink' and a.duration_s == 4.
                and a.get_end_s() > 2. for a in call.actions) for call in model.calls)
-    assert model.calls[-1].scenario.horizon_s == 8.
+    assert model.calls[-1].snapshot.horizon_s == 8.
     assert {a.goal_id for a in model.calls[-1].actions} == {'dwell-0', 'dwell-1', 'link'}
     count = len(model.calls)
     assert not compiled.evaluate(placement(compiled, 0)).feasible
     assert compiled.evaluate(placement(compiled, 2)).feasible
     assert len(model.calls) == count
     assert source.to_dict() == original
-    prefix = next(call for call in model.calls if any(a.get_end_s() > call.scenario.horizon_s for a in call.actions))
+    prefix = next(call for call in model.calls if any(a.get_end_s() > call.snapshot.horizon_s for a in call.actions))
     assert '0485_HORIZON' in {v.code for v in check_schedule(prefix).violations}  # Исключение только внутреннего prefix.
 
 
 def test_solver_and_local_repair_keep_actual_parallel_actions():
     source, model = example(), CoupledFixture()
-    solver = GdsScheduler(spacecraft_twin=model)
+    solver = GdsScheduler(twin=model)
     result = solver.plan(source)
     assert result.status == 'FEASIBLE', result.to_dict()
     link = next(a for a in result.actions if a.kind == 'downlink')
@@ -96,9 +96,9 @@ def test_auxiliary_only_still_checks_whole_horizon():
     goal = source.goals.get('link').clone()
     goal.windows = [TimeWindow(name='fixed', start_s=4., end_s=8.)]
     source.goals = Goals(name='only-link', items={goal.name: goal})
-    result = GdsScheduler(spacecraft_twin=model).plan(source)
+    result = GdsScheduler(twin=model).plan(source)
     assert result.status == 'FEASIBLE', result.to_dict()
-    assert model.calls and all(c.scenario.horizon_s == 8. for c in model.calls)
+    assert model.calls and all(c.snapshot.horizon_s == 8. for c in model.calls)
 
 
 def test_auxiliary_preserves_body_command_sequence():
@@ -107,14 +107,14 @@ def test_auxiliary_preserves_body_command_sequence():
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
         start_s=start, duration_s=g.duration_s, resources=g.resources, parameters=g.parameters)
         for g, start in zip(source.goals.get_items(), (0., 4., 0.), strict=True)]
-    plan = ScheduleCandidate(name='sequence', scenario=source.scenario, goals=source.goals, actions=actions)
-    assert action_sequence(plan) == action_sequence(ScheduleCandidate(name='body', scenario=source.scenario,
+    plan = ScheduleCandidate(name='sequence', snapshot=source.snapshot, goals=source.goals, actions=actions)
+    assert action_sequence(plan) == action_sequence(ScheduleCandidate(name='body', snapshot=source.snapshot,
         goals=source.goals, actions=actions[:2]))
 
 
 def test_serial_mode_does_not_allocate_redundant_native_resource_traces():
     source = example()
-    del source.scenario.config['concurrent_actions']
+    del source.snapshot.config['concurrent_actions']
     source.goals = Goals(name='serial', items={g.name: g for g in source.goals.get_items() if g.kind == 'dwell'})
     for goal in source.goals.get_items():
         goal.resources = ['spacecraft', 'detector-a', 'detector-b']
@@ -127,7 +127,7 @@ def test_serial_mode_does_not_allocate_redundant_native_resource_traces():
 
 def test_matrix_capacity_availability_and_manual_changes_agree_with_native_gds():
     source = example()
-    source.scenario.config['concurrent_actions']['resource_limits']['radio-1']['availability_s'] = [[2., 4.], [4., 8.]]
+    source.snapshot.config['concurrent_actions']['resource_limits']['radio-1']['availability_s'] = [[2., 4.], [4., 8.]]
     solver = GdsScheduler(physical_checks=False)
     problem, _ = solver.compile(source)
     compiled = problem.compile()
@@ -140,14 +140,14 @@ def test_matrix_capacity_availability_and_manual_changes_agree_with_native_gds()
     assert '1036_RESOURCE_MISMATCH' in {v.code for v in check_schedule(broken).violations}
     for field, value, code in [('capacity', 9., '1025_RESOURCE_CAPACITY'), ('matrix', [], '0006_ACTION_INCOMPATIBLE')]:
         variant = source.clone()
-        policy = variant.scenario.config['concurrent_actions']
+        policy = variant.snapshot.config['concurrent_actions']
         if field == 'capacity':
             policy['resource_limits']['bus']['capacity'] = value
         else:
             policy['compatible_pairs'] = value
         compiled = solver.compile(variant)[0].compile()
         assert not compiled.evaluate(placement(compiled, 2)).feasible
-        result.scenario.config = deepcopy(variant.scenario.config)
+        result.snapshot.config = deepcopy(variant.snapshot.config)
         assert code in {v.code for v in check_schedule(result).violations}
 
 
@@ -175,7 +175,7 @@ def test_policy_rejects_ambiguous_inputs(change):
 
 def test_auxiliary_requires_explicit_matrix_and_cannot_command_body():
     source = example()
-    del source.scenario.config['concurrent_actions']
+    del source.snapshot.config['concurrent_actions']
     with pytest.raises(PlannerError, match='COMPATIBILITY_MATRIX_REQUIRED'):
         GdsScheduler().compile(source)
     source = example()
@@ -186,7 +186,7 @@ def test_auxiliary_requires_explicit_matrix_and_cannot_command_body():
 
 def test_separate_brtks_share_bus_and_duplicate_stream_requires_synchronous_start():
     source = example()
-    policy = source.scenario.config['concurrent_actions']
+    policy = source.snapshot.config['concurrent_actions']
     policy['resource_limits']['bus']['capacity'] = 20.
     policy['compatible_pairs'].append(['downlink', 'downlink'])
     first = source.goals.get('link')
@@ -205,23 +205,18 @@ def test_separate_brtks_share_bus_and_duplicate_stream_requires_synchronous_star
     assert not compiled.evaluate(assignments((0, 4, 2, 2))).feasible
 
 
-def test_session_constructor_declares_two_radios_and_science_bus_without_execution(monkeypatch):
-    """Только несколько десятков записей конфигурации; орбита и solver не запускаются."""
-    from tests.planner.fixtures import session as svlbi_session
-    monkeypatch.setattr(svlbi_session, 'with_orbit_file', lambda payload, orbit: payload)
-    source = svlbi_session.multiday_demo_intent({'epoch_utc': '2026-01-01T00:00:00Z',
-        'target': {'source_id': 'fixture', 'ra_rad': 0., 'dec_rad': 0.}, 'prepared_orbit': {}},
-        shared_bus_capacity_bps=1e12)
-    policy = ConcurrentResources(source.scenario.config)
-    goals = source.goals.get_items()
-    links = [g for g in goals if g.kind.startswith('downlink')]
-    assert len(links) == 6 and {g.kind for g in links} == {'downlink_a', 'downlink_b'}
-    for goal in links:
-        assert goal.parameters['soap']['kind'] == 'none' and 'spacecraft' not in goal.resources
-        assert goal.parameters['channel_rates_bps'] == [600e6]
-        assert policy.demands(goal)['shared_bus'] == 600e6
-    for goal in goals:
-        if goal.parameters.get('recording_streams'):
-            assert policy.demands(goal)['shared_bus'] > 0
-            assert goal.parameters['recording_bus_resource'] == 'shared_bus'
-    assert len([g for g in goals if g.name.startswith('downlink-hold')]) == 3
+def test_recording_charge_matches_the_actual_shared_bus_rate():
+    from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
+
+    policy = ConcurrentResources({'concurrent_actions': {
+        'resource_limits': {'shared_bus': {'capacity': 1e12, 'unit': 'bit/s'}}}})
+    scan = ObservationGoal(name='scan', kind='science_scan', target_id='sky', duration_s=10.,
+                           resources=['spacecraft'])
+    apply_recording_bus(scan, 'shared_bus')
+    assert policy.demands(scan) == {'spacecraft': 1.}
+    scan.parameters['recording_streams'] = [{'sample_rate_hz': 4e9, 'bits_per_sample': 2, 'streams': 2,
+        'representation': 'real', 'group_fractions': [0., .5, .5, 0., 0., 0., 0.]}]
+    apply_recording_bus(scan, 'shared_bus')
+    apply_recording_bus(scan, 'shared_bus')
+    assert scan.parameters['recording_bus_resource'] == 'shared_bus'
+    assert policy.demands(scan) == {'spacecraft': 1., 'shared_bus': 16e9}

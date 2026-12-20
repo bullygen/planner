@@ -96,7 +96,7 @@ export function SearchFields({graph,disabled,save}:{graph:Pipeline;disabled:bool
 export function BuiltinFields({values,world,engines,save}:{values:Record<string,unknown>;world:any;
   engines:Record<string,any>[];save:(patch:Record<string,unknown>)=>void}){
   const config={...world?.data?.optimization,...values};
-  const installed=engines.filter(engine=>engine.kind==='outer' && engine.scenarios?.includes('system-design'));
+  const installed=engines.filter(engine=>engine.kind==='outer' && engine.domains?.includes('system-design'));
   const current=config.engine??'nsga';
   const modes=installed.find(item=>item.plugin_id===current)?.capabilities?.optimizer_modes;
   const mode=config.mode??'pareto';

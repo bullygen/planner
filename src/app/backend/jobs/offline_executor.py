@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aps_app.jobs.offline.bundle import input_references, materialize_inputs, read_json, verify_bundle
 from aps_app.jobs.execution.environment import environment_digest, executor_manifest
-from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
+from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_failure, job_planner, job_subject, utc_now
 from aps_app.jobs.execution.publication import request_identity
 from aps_app.jobs.execution.run_artifacts import publish_run_evidence
 from planner.domain import MissionProject, RunManifest
@@ -84,7 +84,7 @@ def execute_bundle(input_root, work_root):
                     raise PlannerError('ENVIRONMENT_MANIFEST_CHANGED', 'Закреплённый каталог изменился')
                 verify_environment(planner, environment)
             manifest = RunManifest(name=request['job_id'], project_fingerprint=request['project_fingerprint'],
-                scenario_hash=digest(job_subject(project, request['object_name']).to_dict()),
+                snapshot_hash=digest(job_subject(project, request['object_name']).to_dict()),
                 started_at=utc_now(), versions=versions, state='EVALUATING',
                 pipeline={'operation': request['operation'], 'obj': request['object_name'], **request['attributes']},
                 artifacts=input_references(request), provenance={
@@ -123,7 +123,8 @@ def execute_bundle(input_root, work_root):
         receipt['state'] = error.state
     except Exception as error:  # noqa: BLE001 - persist arbitrary provider failures at the executor boundary
         receipt['state'] = 'FAILED'
-        receipt['error'] = {'code': getattr(error, 'code', None), 'message': str(error)}
+        failure = job_failure(error, 'prepare' if manifest is None else 'execute')
+        receipt['error'] = {'code': failure.code, 'message': str(failure)}
         atomic_json(directory / 'error.json', {**receipt['error'], 'traceback': traceback.format_exc()})
     if receipt['state'] != 'COMPLETE' and manifest is not None:
         manifest.state, manifest.finished_at = receipt['state'], utc_now()

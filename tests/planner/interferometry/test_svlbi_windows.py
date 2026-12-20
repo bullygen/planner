@@ -24,9 +24,9 @@ class TwinFixture:
         self.calls = []
 
     def simulate_nominal(self, plan, seed=42):
-        self.calls.append((plan.scenario.epoch_utc, plan.scenario.horizon_s, [a.goal_id for a in plan.actions]))
+        self.calls.append((plan.snapshot.epoch_utc, plan.snapshot.horizon_s, [a.goal_id for a in plan.actions]))
         ordered = sorted(plan.actions, key=lambda a: a.start_s)
-        quaternion = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else plan.scenario.config["soap_payload"]["spacecraft"]["quaternion"]
+        quaternion = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else plan.snapshot.config["soap_payload"]["spacecraft"]["quaternion"]
         return TwinRunResult(name="protocol", schedule=plan.clone(), success=True, executed_actions=ordered,
             final_state={"quaternion_wxyz": quaternion, "angular_velocity_body_rad_s": [0., 0., 0.]},
             feedback=DynamicConstraintFeedback(name="protocol"))
@@ -34,11 +34,11 @@ class TwinFixture:
 
 def session():
     source = catalogue_demo_intent()
-    config = source.scenario.config
-    source.scenario.horizon_s = 259200.
+    config = source.snapshot.config
+    source.snapshot.horizon_s = 259200.
     for station in config['stations']:
-        station['availability'] = [[0., source.scenario.horizon_s]]
-    source.scenario.profile.scheduler = "windowed_gds"
+        station['availability'] = [[0., source.snapshot.horizon_s]]
+    source.snapshot.profile.scheduler = "windowed_gds"
     config["soap_payload"]["simulation"]["interval"] = 259200.
     config["resources"] = demo_resources(259200.)
     original = list(source.goals.get_items())
@@ -47,7 +47,7 @@ def session():
     for goal in original:
         copied = goal.clone()
         copied.name = mapping[goal.name]
-        copied.parameters = rebind_goal_parameters(copied.parameters, mapping, source.scenario)
+        copied.parameters = rebind_goal_parameters(copied.parameters, mapping, source.snapshot)
         copied.windows = [TimeWindow(name=w.name, start_s=w.start_s + offset, end_s=w.end_s + offset)
                           for w in copied.windows]
         source.goals.add(copied)
@@ -76,7 +76,7 @@ def test_session_uses_local_matrices_full_prefix_and_serializable_hierarchy():
     report = result.diagnostics["session_windows"]
     assert report["status"] == "REFINED" and report["validated_until_s"] == 259200.
     assert len(report["history"]) == 3 and report["max_gds_grid_cells"] <= 210 * 8
-    assert {epoch for epoch, _, _ in twin.calls} == {intent.scenario.epoch_utc}
+    assert {epoch for epoch, _, _ in twin.calls} == {intent.snapshot.epoch_utc}
     assert twin.calls[-1][1] == 259200.
     science = [a for a in result.actions if a.kind == "science_scan"]
     assert len(science) == 6
@@ -92,7 +92,7 @@ def test_session_uses_local_matrices_full_prefix_and_serializable_hierarchy():
 
 def test_session_can_resume_persisted_progress_without_resetting_first_window():
     intent = session()
-    allocation = allocate_windows(intent, intent.scenario.config["session_windows"])
+    allocation = allocate_windows(intent, intent.snapshot.config["session_windows"])
     twin = TwinFixture(); scheduler = GdsScheduler(twin)
     progress = refine_next_window(allocation, scheduler, twin)
     assert progress.status == "PARTIAL"
@@ -104,12 +104,12 @@ def test_session_can_resume_persisted_progress_without_resetting_first_window():
     assert all(a.locked for a in progress.schedule.actions if a.start_s < 180.)
     progress = refine_next_window(allocation, scheduler, twin, progress=progress)
     require_checked(progress.schedule)
-    assert progress.status == "REFINED" and progress.schedule.scenario.horizon_s == 259200.
+    assert progress.status == "REFINED" and progress.schedule.snapshot.horizon_s == 259200.
 
 
 @pytest.mark.parametrize("mutation", ["missing_goal", "duplicate_goal", "missing_tail", "overlap", "off_grid"])
 def test_session_rejects_invalid_window_program(mutation):
-    intent = session(); windows = intent.scenario.config["session_windows"]
+    intent = session(); windows = intent.snapshot.config["session_windows"]
     if mutation == "missing_goal":
         windows[0]["goal_ids"].pop()
     elif mutation == "duplicate_goal":

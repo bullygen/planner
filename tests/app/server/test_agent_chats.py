@@ -1,4 +1,8 @@
+import asyncio
 import json
+
+import httpx
+import pytest
 from threading import Event, Thread
 
 from .test_ollama import endpoint
@@ -192,3 +196,31 @@ def test_unselected_tool_cannot_be_dispatched_even_within_the_granted_scope(endp
     assert reply['status'] == 'FAILED' and reply['error'] == '0783_OLLAMA_TOOL_INVALID'
     assert not reply['tools']
     assert not client.get(base.split('/agents')[0] + '/docs').json()['pages']
+
+
+@pytest.mark.parametrize('reply,code', [
+    (429, '0021_AGENT_PROVIDER_HTTP'),
+    ({'input_tokens': 5000}, '0016_AGENT_CONTEXT_LIMIT'),
+    ({'model': 'different'}, '0019_AGENT_MODEL_CHANGED'),
+    ({'model': 'demo', 'status': 'incomplete'}, '0022_AGENT_PROVIDER_INCOMPLETE'),
+    ({'model': 'demo'}, '0024_AGENT_PROVIDER_PROTOCOL'),
+])
+def test_cloud_refusal_reaches_chat_without_losing_its_code(reply, code):
+    from aps_app.adapters.agents.cloud import CloudProfile, Responses
+    from planner.errors import PlannerError
+
+    def serve(request):
+        if isinstance(reply, int):
+            return httpx.Response(reply)
+        if request.url.path.endswith('/input_tokens') and 'input_tokens' not in reply:
+            return httpx.Response(200, json={'input_tokens': 10})
+        return httpx.Response(200, json=reply)
+
+    async def send():
+        async with httpx.AsyncClient(base_url='https://example.invalid/', transport=httpx.MockTransport(serve)) as client:
+            model = Responses(CloudProfile('openai', ('demo',)), client)
+            await model.chat('demo', [{'role': 'user', 'content': 'sample'}])
+
+    with pytest.raises(PlannerError) as failure:
+        asyncio.run(send())
+    assert failure.value.code == code

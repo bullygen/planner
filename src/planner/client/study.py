@@ -11,11 +11,17 @@ from planner.errors import PlannerError
 
 def world_input(project, component=None):
     """Select the single experiment system even after a board edit renames its inputs."""
-    world, = (item for item in project.get_items() if getattr(item, 'format_id', None) == 'experiment-system-1.0')
+    worlds = [item for item in project.get_items() if getattr(item, 'format_id', None) == 'experiment-system-1.0']
+    if len(worlds) != 1:
+        raise PlannerError('STUDY_WORLD_CARDINALITY', 'Выберите проект с одним миром эксперимента', count=len(worlds))
+    world = worlds[0]
     if component is None:
         return world
-    name, = {row['input_ref'] for row in world.data['model_bindings'] if row['component_id'] == component}
-    return project.get_item(name)
+    names = {row['input_ref'] for row in world.data['model_bindings'] if row['component_id'] == component}
+    if len(names) != 1:
+        raise PlannerError('STUDY_COMPONENT_BINDING_CARDINALITY', 'Для компонента нужен один вход',
+                           component=component, count=len(names))
+    return project.get_item(names.pop())
 
 
 def analyze(plan, execution, directory, *, world=None, models=()):
@@ -69,8 +75,12 @@ def summarize(rows, *, x, y, directory):
     from matplotlib.figure import Figure
 
     rows = list(rows)
-    if not rows or any(row.get(key) is None or not isfinite(row[key]) for row in rows for key in (x, y)):
-        raise ValueError('Для сравнения нужны конечные значения параметра и критерия')
+    try:
+        valid = all(isfinite(row.get(key)) for row in rows for key in (x, y))
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        valid = False
+    if not rows or not valid:
+        raise PlannerError('STUDY_SERIES_INVALID', 'Для сравнения нужны конечные значения параметра и критерия')
     data = [row[y] for row in rows]
     stats = dict(count=len(data), mean=fmean(data), median=median(data), std=pstdev(data),
                  minimum=min(data), maximum=max(data))

@@ -29,9 +29,9 @@ def prepare_controls(intent, window=None):
     Locked/past, блоки и сохранённая часть local window остаются защищёнными.
     Старое расписание используется только как начальные размещения GDS.
     """
-    if intent.scenario.scenario not in {'spacecraft', 'svlbi'}:
+    if intent.snapshot.domain not in {'spacecraft', 'svlbi'}:
         return intent
-    config = intent.scenario.config
+    config = intent.snapshot.config
     fixed = {a['goal_id']: a for a in config.get('locked_actions', [])}
     added_fixed = False
     if intent.initial_schedule is not None:
@@ -54,7 +54,7 @@ def prepare_controls(intent, window=None):
     for name in removed:
         result.goals.remove(name)
     if added_fixed:
-        result.scenario.config['locked_actions'] = deepcopy(list(fixed.values()))
+        result.snapshot.config['locked_actions'] = deepcopy(list(fixed.values()))
     return result
 
 

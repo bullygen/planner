@@ -76,7 +76,7 @@ def tracker_trace(schedule, rows, eop):
             begin = max(end, action.start_s - mount['axis_drive']['prepoint_s'])
             # A causal body-state rollout can end while the independent radio
             # contact is still active. Check coverage up to that rollout boundary.
-            end = min(action.get_end_s(), schedule.scenario.horizon_s)
+            end = min(action.get_end_s(), schedule.snapshot.horizon_s)
             samples = [row for row in rows if begin <= row['time_s'] <= end]
             coverage = []
             for first in range(0, len(samples), 4096):
@@ -84,7 +84,7 @@ def tracker_trace(schedule, rows, eop):
                 batch = samples[first:first+4096]
                 views = virk_geometry_batch([[r['quat_'+k] for k in 'wxyz'] for r in batch],
                     [[r['coord_'+k]*1000 for k in 'xyz'] for r in batch], link['station_ecef_m'],
-                    schedule.scenario.epoch_utc, [r['time_s'] for r in batch], eop, mount)
+                    schedule.snapshot.epoch_utc, [r['time_s'] for r in batch], eop, mount)
                 for row, view in zip(batch, views):
                     now = row['time_s']
                     dt = now - previous

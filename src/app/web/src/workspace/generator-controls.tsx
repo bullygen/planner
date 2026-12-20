@@ -1,7 +1,7 @@
 import { requestId } from '../request-id.ts';
 import GeneratorFiles from './generator-files.tsx';
 import JobLog from '../workflow/job-log.tsx';
-import { shownJson, readableName } from '../presentation.ts';
+import { diagnosticText, shownJson, readableName } from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, projectUrl, request } from '../api.ts';
@@ -41,7 +41,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
   }
   function edit(change: Partial<Local>) {
     try { retain({ ...live.current, ...change }); }
-    catch { setMessage('Не удалось сохранить черновик вкладки. Оставьте окно открытым до сохранения.'); }
+    catch { setMessage(diagnosticText('2129_UI_PREPARATION_DRAFT_NOT_SAVED: Не удалось сохранить черновик вкладки. Оставьте окно открытым до сохранения.')); }
   }
   async function refresh(id = workspaceRef.current) {
     const ws = await request<{ version: number; current_project_revision: string }>(base + '/workspaces/' + id);
@@ -57,15 +57,16 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       const available = await request<RunOptions>(base + '/run-options');
       available.environments = available.environments.map(row => ({ ...row, available: row.available && !!row.container_image }));
       setOptions(available);
-      let saved: Local = {};
+      let saved: Local | null;
       try {
         saved = JSON.parse(sessionStorage.getItem(storageKey(ws.id)) ?? '{}');
-        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid saved state');
-        if (saved.pending && (!['settings', 'file', 'apply', 'submit', 'preview', 'adopt'].includes(saved.pending.action)
-            || !/^\/(generator|files|scripts|scripts\/jobs|preparations|preparations\/[a-f0-9]{32}\/apply)$/.test(saved.pending.path)))
-          throw new Error('Invalid saved request');
+      } catch { saved = null; }
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)
+          || saved.pending && (!['settings', 'file', 'apply', 'submit', 'preview', 'adopt'].includes(saved.pending.action)
+            || !/^\/(generator|files|scripts|scripts\/jobs|preparations|preparations\/[a-f0-9]{32}\/apply)$/.test(saved.pending.path))) {
+        saved = {};
+        setMessage(diagnosticText('2147_UI_SAVED_PREPARATION_INVALID: Сохранённый черновик вкладки повреждён; серверные файлы сохранены.'));
       }
-      catch { saved = {}; setMessage('Сохранённый черновик вкладки повреждён; серверные файлы сохранены.'); }
       retain({ ...saved, budget: saved.budget ?? structuredClone(available.budget.limits.worker) });
     } catch (error) { setMessage(String(error)); } finally { setOpening(false); setBusy(false); }
   }
@@ -143,7 +144,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
     if (mounted.current && pending.action !== 'submit') await refresh();
   }
   async function send(action: Pending['action'], path: string, body: Record<string, any>) {
-    if (live.current.pending && live.current.pending.action !== action) throw new Error('Сначала повторите неподтверждённый запрос.');
+    if (live.current.pending && live.current.pending.action !== action) throw new Error(diagnosticText('2132_UI_PREPARATION_RETRY_REQUIRED: Сначала повторите неподтверждённый запрос.'));
     const pending = live.current.pending ?? { action, path, body: structuredClone(body), key: requestId() };
     retain({ ...live.current, pending });
     try { await complete(pending, await request(url + pending.path, pending.body, pending.key)); }
@@ -159,11 +160,11 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
   async function loadFile(path: string) {
     if (!recipe || !path) return;
     const value = await request<{ text: string; version: number }>(url + '/file?' + new URLSearchParams({ path }));
-    if (value.version !== recipe.version) throw new Error('Файлы изменились. Перечитайте подготовку; текущий текст не потерян.');
+    if (value.version !== recipe.version) throw new Error(diagnosticText('2130_UI_PREPARATION_FILES_CHANGED: Файлы изменились. Перечитайте подготовку; текущий текст не потерян.'));
     setFile(path);
     const previous = live.current.files?.[path];
     if (previous && previous.text !== previous.savedText && value.text !== previous.savedText)
-      throw new Error('Файл изменён и на сервере, и в черновике. Сравните оба текста в IDE. Черновик сохранён.');
+      throw new Error(diagnosticText('2128_UI_PREPARATION_DRAFT_CONFLICT: Файл изменён и на сервере, и в черновике. Сравните оба текста в IDE. Черновик сохранён.'));
     edit({ files: { ...live.current.files, [path]: { text: previous && previous.text !== previous.savedText ? previous.text : value.text,
       savedText: value.text, version: value.version } } });
   }
@@ -173,7 +174,7 @@ export default function GeneratorControls({ context, name }: { context: DomainCo
       <p>{recipe.generator_id ?? 'Пользовательская программа'}, {recipe.configuration.entrypoint}</p>
       <details><summary>Параметры и файлы подготовки</summary>
         <p>Настройки меняют личный код. Конфигурации мира публикуются только после выполнения и принятия снимка.</p>
-        {!!conflicts.length && <div role="alert"><p>Настройки изменились в рабочей области. Выберите значения для совпавших правок.</p>
+        {!!conflicts.length && <div role="alert"><p>{diagnosticText('2134_UI_PREPARATION_SETTINGS_CONFLICT: Настройки изменились в рабочей области. Выберите значения для совпавших правок.')}</p>
           <dl>{conflicts.map(key => <div key={key}><dt>{fieldNames[key]}</dt>
             <dd>В файле: <code>{key === 'runtime_digest' ? 'Вычислительное окружение' : fields(recipe.execution)[key]}</code></dd>
             <dd>Ваш черновик: <code>{values[key]}</code></dd></div>)}</dl>

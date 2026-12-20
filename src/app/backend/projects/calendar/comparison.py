@@ -10,7 +10,7 @@ def compare(service, project_id, job_id, actor, *, other_job, step=None, variant
     """Fetch both complete authorized snapshots, independent of the visible time window."""
     before, _ = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
     after, _ = service.read_job(project_id, other_job, actor, calendar=True, step=other_step, variant=other_variant)
-    if (before.scenario.epoch_utc, before.scenario.time_scale) != (after.scenario.epoch_utc, after.scenario.time_scale):
+    if (before.snapshot.epoch_utc, before.snapshot.time_scale) != (after.snapshot.epoch_utc, after.snapshot.time_scale):
         raise PlannerError('INPUT_INVALID', 'Для сравнения выберите планы с одинаковой эпохой и шкалой времени.')
 
     def group(plan):
@@ -24,7 +24,7 @@ def compare(service, project_id, job_id, actor, *, other_job, step=None, variant
 
     def requests(plan):
         assigned = {action.goal_id for action in plan.actions}
-        stamp = plan.scenario.provenance.get('system_program')
+        stamp = plan.snapshot.provenance.get('system_program')
         if not stamp:
             return assigned.intersection(plan.goals.items)
         return {name for category in ('observation_goals','transfer_goals')
@@ -61,7 +61,7 @@ def compare(service, project_id, job_id, actor, *, other_job, step=None, variant
 def _neighbours(plan, focus, conflicts, at):
     """Include explicit precedence and ON/OFF pairs even on different instruments."""
     linked = set()
-    config = plan.scenario.config
+    config = plan.snapshot.config
     if focus:
         science = config.get('science')
         radiometer = science.get('radiometer') if isinstance(science, dict) else None

@@ -11,7 +11,7 @@ from planner import MissionPlanner
 from planner.domain import RunManifest
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.ports.execution.measurements import measure_engine_calls, measured_engine_method
+from planner.ports.execution.measurements import measure_engine_calls, measured_engine_method, measured_engine_adapter
 from planner.runtime.runs.evaluation_measurements import FILENAME, publish_measurements, read_measurement
 from tests.fixtures.measurement_engines import setup
 from tests.fixtures.saved_evaluations import antenna_evaluation as fixture
@@ -61,6 +61,9 @@ def test_uninstrumented_override_is_unknown_not_zero():
 
 
 def test_failed_method_is_counted_and_context_does_not_leak(tmp_path):
+    for decorator in (measured_engine_method, measured_engine_adapter):
+        with pytest.raises(PlannerError, match=r'^\d{4}_MEASUREMENT_STAGE_INVALID'):
+            decorator('other')
     planner, intent = setup(directory=tmp_path)
     observer = planner.registry.get('observation', 'eop')
     @measured_engine_method('l4_synthetic_runs')
@@ -116,7 +119,7 @@ def test_nested_assessment_and_its_cache_count_actual_entries(monkeypatch):
     # doubles. Варианты тождественны исходному плану, scientific arrays отсутствуют.
     from planner.plugins.twin import uncertainty
     monkeypatch.setattr(uncertainty, 'fault_variant', lambda schedule, *args, **kw: schedule.clone())
-    monkeypatch.setattr('planner.physics.antenna.antenna_network.attach_network_availability', lambda result, scenario: result)
+    monkeypatch.setattr('planner.physics.antenna.antenna_network.attach_network_availability', lambda result, snapshot: result)
     monkeypatch.setattr('planner.physics.antenna.antenna_network.network_availability', lambda *a, **k: {})
     monkeypatch.setattr('planner.physics.antenna.antenna_network.summarize_network_samples', lambda rows: {})
     # Без MC-системы параметров: здесь проверяется лишь реально выполненный путь.
@@ -129,7 +132,7 @@ def test_nested_assessment_and_its_cache_count_actual_entries(monkeypatch):
     assert first['new_runs'] == second['new_runs'] == 1
     assert counts['l3_simulator_calls']['attempts'] == 2
     assert counts['l4_synthetic_runs']['attempts'] == 2
-    intent.scenario.config['robustness'] = {'configuration': {'seed': 4, 'samples_per_stratum': 2}}
+    intent.snapshot.config['robustness'] = {'configuration': {'seed': 4, 'samples_per_stratum': 2}}
     result = planner.evaluate(intent)
     assert result.feasible
     assert planner.measurements.latest['l3_simulator_calls'] == 3  # Nominal + вложенный ensemble.
@@ -155,7 +158,7 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
     planner, intent = setup(directory=tmp_path/'run')
     evaluation = planner.evaluate(intent); first = planner.measurements.latest
     planner.evaluate(intent)
-    manifest = RunManifest(name='run', state='COMPLETE', project_fingerprint='fixture', scenario_hash='fixture',
+    manifest = RunManifest(name='run', state='COMPLETE', project_fingerprint='fixture', snapshot_hash='fixture',
         started_at=first['started_at'], versions={'source_sha256': 'a'*64})
     publish_measurements(store, 'measured', tmp_path/'run', manifest, evaluation)
     project.add_item(evaluation); project.add_item(manifest); store.save('measured', project)

@@ -9,26 +9,26 @@ from planner.errors import PlannerError
 from planner.domain.rules.observation_conditions import GROUPS as GROUPS, predicate_groups as predicate_groups
 
 
-def retain_predicate_context(scenario, goals):
+def retain_predicate_context(snapshot, goals):
     """Сохранить определения групп перед ограничением причинного prefix.
 
     Только словарь имён целей и используемые группами правила: без будущих
     массивов параметров, планов или копии полного ExperimentIntent.
     """
-    if scenario.scenario != 'spacecraft' or 'observation_predicate_context' in scenario.config:
+    if snapshot.domain != 'spacecraft' or 'observation_predicate_context' in snapshot.config:
         return
     from copy import deepcopy
     names = {name for goal in goals for refs in predicate_groups(goal.parameters.get('predicates', {})).values() for name in refs}
     if names:
-        scenario.config['observation_predicate_context'] = {
+        snapshot.config['observation_predicate_context'] = {
             'goal_ids': [goal.name for goal in goals],
-            'constraints': [deepcopy(rule) for rule in scenario.config.get('constraints', []) if rule.get('name') in names]}
+            'constraints': [deepcopy(rule) for rule in snapshot.config.get('constraints', []) if rule.get('name') in names]}
 
 
-def _context_rules(scenario, goals):
+def _context_rules(snapshot, goals):
     """Исходная привязка групп не разрешает удалять актуальные L2 правила."""
-    current = scenario.config.get('constraints', [])
-    context = scenario.config.get('observation_predicate_context')
+    current = snapshot.config.get('constraints', [])
+    context = snapshot.config.get('observation_predicate_context')
     if context is None:
         return current, {goal.name: goal.name for goal in goals}
     if (not isinstance(context, dict) or set(context) != {'goal_ids', 'constraints'}
@@ -58,7 +58,7 @@ def _context_rules(scenario, goals):
     return context['constraints'] + [rule for rule in current if rule.get('name') not in names], mapping
 
 
-def validate_predicate_bindings(scenario, goals, blocks=()):
+def validate_predicate_bindings(snapshot, goals, blocks=()):
     """Проверить область ссылок до native allocation и после ручного редактирования.
 
     Один и тот же шаблон блока можно вставить несколько раз: его local goal IDs
@@ -83,11 +83,11 @@ def validate_predicate_bindings(scenario, goals, blocks=()):
             reference = path + ':' + rule['name']
             expression = rule.get('expression', {})
             if rule.get('kind') == 'soft':
-                targets = bind_preference(rule, mapping, reference=reference, sandbox=scenario.sandbox).goal_ids
+                targets = bind_preference(rule, mapping, reference=reference, sandbox=snapshot.sandbox).goal_ids
             elif expression.get('kind') == 'formula':
-                targets = bind_formula(rule, mapping, reference=reference, sandbox=scenario.sandbox).goal_ids
+                targets = bind_formula(rule, mapping, reference=reference, sandbox=snapshot.sandbox).goal_ids
             elif expression.get('kind') == 'precedence':
-                spec = validate_precedence(rule, set(mapping), sandbox=scenario.sandbox)
+                spec = validate_precedence(rule, set(mapping), sandbox=snapshot.sandbox)
                 targets = (mapping[spec['before']], mapping[spec['after']])
             else:
                 raise PlannerError('OBSERVATION_PREDICATE_UNSUPPORTED',
@@ -95,7 +95,7 @@ def validate_predicate_bindings(scenario, goals, blocks=()):
             for target in targets:
                 resolved.setdefault((target, rule['name']), []).append(reference)
 
-    rules, mapping = _context_rules(scenario, goals)
+    rules, mapping = _context_rules(snapshot, goals)
     collect(rules, mapping, 'config.constraints')
 
     for placement, node, _, path in placed_nodes(blocks):

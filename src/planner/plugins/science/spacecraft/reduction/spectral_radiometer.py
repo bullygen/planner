@@ -27,7 +27,7 @@ def _value(registry, name, unit):
         return None
 
 
-def _window(spec, scenario, bandwidth):
+def _window(spec, snapshot, bandwidth):
     edges = np.asarray(spec['edges_hz'], dtype=float)
     size = len(edges)-1
     if (not np.isfinite(edges).all() or not np.all(np.diff(edges) > 0)
@@ -36,7 +36,7 @@ def _window(spec, scenario, bandwidth):
     response = np.asarray(spec['response'], dtype=float)
     if not np.allclose(response.sum(axis=1), 1., rtol=0, atol=1e-12):
         raise PlannerError('SPECTRUM_RESPONSE_INVALID', 'Каждая строка отклика должна сохранять постоянный поток')
-    bands = scenario.config.get('receiver_bands')
+    bands = snapshot.config.get('receiver_bands')
     limits = bands.get(spec['band']) if isinstance(bands, dict) else None
     rf = limits.get('rf_range_ghz') if isinstance(limits, dict) else None
     receiver_width = limits.get('max_bandwidth_hz') if isinstance(limits, dict) else None
@@ -54,7 +54,7 @@ def _window(spec, scenario, bandwidth):
     return edges, response
 
 
-def measure(config, registry, scenario, goals, rows, parameters, truth, excluded, seed):
+def measure(config, registry, snapshot, goals, rows, parameters, truth, excluded, seed):
     spec = config['line_spectrum']
     band, target = spec['band'], spec['target_id']
     sources = {name for name, _ in parameters}
@@ -84,7 +84,7 @@ def measure(config, registry, scenario, goals, rows, parameters, truth, excluded
     channels, outputs = len(spec['edges_hz'])-1, len(spec['response'])
     extras = 160 * (channels * (len(usable) + outputs) + len(usable)*len(bindings) + outputs**2)
     memory = model.require_memory(len(bindings)*outputs, 3+2*len(groups), config, extra_bytes=extras)
-    edges, response = _window(spec, scenario, bandwidth)
+    edges, response = _window(spec, snapshot, bandwidth)
     widths = np.diff(edges)
     origin = edges[0] + (edges[-1]-edges[0])/2
     offsets = ((edges[:-1]-origin) + widths/2)/(edges[-1]-edges[0])

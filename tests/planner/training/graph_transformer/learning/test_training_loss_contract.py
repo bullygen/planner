@@ -129,19 +129,17 @@ def test_ranking_builder_keeps_only_dominating_pairs_of_same_instance(manifest_f
     from planner.plugins.training.graph_transformer.data import episodes
     from planner.plugins.training.graph_transformer.metrics.label_sources import (
         episode_sources,
-        label_groups,
     )
     planner, make = manifest_factory
     _, teachers = make(splits=('train',), unused=False)
     def record(context, row):
         item = deepcopy(read_json(context, row['reference']))
         gain, cost = values[int(item['episode_id'][-1])]
-        item['objective_directions'] = {'objective:gain': 'max', 'objective:cost': 'min'}
         item['objective_definitions'] = {name: {'source': 'planning', 'metric': name, 'unit': '1', 'direction': direction}
-                                         for name, direction in item['objective_directions'].items()}
+                                         for name, direction in [('objective:gain', 'max'), ('objective:cost', 'min')]}
         item['metrics']['objective:gain'] = gain
         if cost is not None: item['metrics']['objective:cost'] = cost
-        item['label_sources'] = episode_sources(item); item.update(label_groups(item))
+        item['label_sources'] = episode_sources(item)
         return item
     monkeypatch.setattr(episodes, 'episode_record', record)
     dataset = planner.build_dataset(teachers, max_pairs_per_instance=4)

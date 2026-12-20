@@ -16,9 +16,9 @@ def observation_progress(execution, records):
     Неисполненные сканы привязаны к времени плана; это не измеренный момент
     отказа. Восстановленная история входит ровно один раз, как в speed metrics.
     """
-    scenario = execution.schedule.scenario
+    snapshot = execution.schedule.snapshot
     physical = {a.name:a for a in execution.executed_actions if a.kind == 'science_scan'}
-    planned = [a for a in [*completed_history_actions(scenario), *execution.schedule.actions] if a.kind == 'science_scan']
+    planned = [a for a in [*completed_history_actions(snapshot), *execution.schedule.actions] if a.kind == 'science_scan']
     counts = Counter(row['scan_id'] for row in records)
     if len({a.name for a in planned}) != len(planned) or not counts.keys() <= physical.keys():
         raise PlannerError('ANTENNA_PROGRESS_INVALID', 'Нужны уникальные сканы плана и данные только исполненных сканов')
@@ -36,9 +36,9 @@ def observation_progress(execution, records):
     rows.sort(key=lambda r:(r['end_s'],r['scan_id']))
     # Та же мера объединения, что у observation_speed: одновременные сканы
     # и движения разных станций не умножают время сети.
-    events=defaultdict(lambda:[0,0]);events[0.];events[scenario.horizon_s]
+    events=defaultdict(lambda:[0,0]);events[0.];events[snapshot.horizon_s]
     def interval(a,b,kind):
-        a,b=max(0.,a),min(scenario.horizon_s,b)
+        a,b=max(0.,a),min(snapshot.horizon_s,b)
         if a<b:events[a][kind]+=1;events[b][kind]-=1
     for key,action in physical.items():
         interval(action.start_s,action.get_end_s(),0)
@@ -51,6 +51,6 @@ def observation_progress(execution, records):
         dt=time-previous;busy+=dt*(active[0]>0);science+=dt*(active[1]>0)
         time_curve.append({'time_s':time,'busy_s':busy,'idle_s':time-busy,'science_s':science})
         active=[a+b for a,b in zip(active,events[time])];previous=time
-    return {'schema_version':'antenna-progress-1.0','horizon_s':scenario.horizon_s,'scans':rows,
+    return {'schema_version':'antenna-progress-1.0','horizon_s':snapshot.horizon_s,'scans':rows,
             'network_time':time_curve,
             'time_semantics':'Данные доступны после завершения скана; сканы без данных показаны во времени плана'}

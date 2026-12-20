@@ -22,7 +22,7 @@ page.on('pageerror',error=>errors.push(String(error)));
 page.on('request',req=>{
   if(req.method()!=='POST')return;
   const path=new URL(req.url()).pathname;
-  if((path==='/api/v1/projects'&&req.postDataJSON()?.scenario)||/\/(jobs|configure|scripts|copy-tutorial)$/.test(path))blocked.push(path);
+  if((path==='/api/v1/projects'&&req.postDataJSON()?.example)||/\/(jobs|configure|scripts|copy-tutorial)$/.test(path))blocked.push(path);
 });
 const button=name=>page.getByRole('button',{name,exact:true});
 async function post(name,suffix){

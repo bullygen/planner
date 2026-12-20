@@ -21,19 +21,19 @@ from planner.plugins.scheduler.spacecraft.dynamics.session_calendar import valid
 
 def validate_calendar(intent, windows):
     """Фиксированные внешние сеансы резервируют всё окно, включая внутренние gaps."""
-    if intent.scenario.scenario != "spacecraft" or intent.initial_schedule is not None:
+    if intent.snapshot.domain != "spacecraft" or intent.initial_schedule is not None:
         raise PlannerError("MISSION_INPUT_INVALID", "Нужен spacecraft intent; начальные старты задайте в decisions")
-    scenario = intent.scenario
-    validate_reserved_windows(scenario.config, horizon_s=scenario.horizon_s)
-    sessions = scenario.config.get("reserved_windows", [])
+    snapshot = intent.snapshot
+    validate_reserved_windows(snapshot.config, horizon_s=snapshot.horizon_s)
+    sessions = snapshot.config.get("reserved_windows", [])
     ids, previous_end = set(), 0.
     for window in sorted(windows, key=lambda w: w["start_s"]):
         try:
             start, end, quantum = (window[k] for k in ("start_s", "end_s", "quantum_s"))
             if (not all(math.isfinite(x) for x in (start, end, quantum))
-                    or not previous_end <= start < end <= scenario.horizon_s
-                    or not scenario.time_quantum_s <= quantum
-                    or any(abs(x - round(x)) > 1e-8 for x in (start / quantum, end / quantum, quantum / scenario.time_quantum_s))
+                    or not previous_end <= start < end <= snapshot.horizon_s
+                    or not snapshot.time_quantum_s <= quantum
+                    or any(abs(x - round(x)) > 1e-8 for x in (start / quantum, end / quantum, quantum / snapshot.time_quantum_s))
                     or not window["window_id"] or window["window_id"] in ids
                     or not window["campaign_id"] or not str(window["mission_year"])
                     or not isinstance(window["allowed_modes"], list) or not window["allowed_modes"]):
@@ -48,7 +48,7 @@ def validate_calendar(intent, windows):
     result = sorted(deepcopy(windows), key=lambda w: w["start_s"])
     from astropy.time import TimeDelta
     from planner.physics.astrometry.time import utc_time
-    epoch = utc_time(scenario.epoch_utc)
+    epoch = utc_time(snapshot.epoch_utc)
     for window in result:
         for boundary in ("start", "end"):
             window[f"{boundary}_utc"] = (epoch + TimeDelta(window[f"{boundary}_s"], format="sec")).utc.isot + "Z"
@@ -124,7 +124,7 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
         for j, window in enumerate(windows):
             if minimum_span > maximum_spans.get(tasks[i][0], math.inf):
                 continue
-            if not _compatible(goals, minimum_span, window, intent.scenario.horizon_s):
+            if not _compatible(goals, minimum_span, window, intent.snapshot.horizon_s):
                 continue
             if len(pairs) >= max_assignment_pairs:
                 raise PlannerError("COMPUTE_BUDGET", "Слишком много пар цель–окно; уточните доступные окна")
@@ -144,7 +144,7 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
     for j, window in enumerate(windows):
         row([(k, occupancy[k]) for k in by_window[j]], 0., round((window["end_s"] - window["start_s"]) / window["quantum_s"]))
     task_for = {g.name: i for i, (_, goals, _) in enumerate(tasks) for g in goals}
-    for constraint in intent.scenario.config.get("constraints", []):
+    for constraint in intent.snapshot.config.get("constraints", []):
         rule = constraint.get("expression", {})
         if constraint.get("kind") == "soft" or rule.get("kind") != "precedence":
             continue
@@ -164,7 +164,7 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
         summary={"model": "binary_assignment_capacity_relaxation", "physical_validation": False,
                  "task_count": len(tasks), "goal_count": len(intent.goals.get_items()), "fixed_goal_count": len(fixed),
                  "assignment_pairs": len(pairs), "constraints": len(lower), "nonzeros": len(coefficients),
-                 "full_gds_grid_cells_avoided": math.floor(intent.scenario.horizon_s / intent.scenario.time_quantum_s) * len(tasks)})
+                 "full_gds_grid_cells_avoided": math.floor(intent.snapshot.horizon_s / intent.snapshot.time_quantum_s) * len(tasks)})
     assignment = None
     if pairs:
         matrix = coo_matrix((coefficients, (row_ids, col_ids)), shape=(len(lower), len(pairs))).tocsc()

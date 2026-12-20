@@ -31,8 +31,8 @@ def observer_schema():
     return packaged_validator(__package__, 'solar-observer-1.0').schema
 
 
-def configuration(scenario):
-    config = scenario.config.get('science', {}).get('solar')
+def configuration(snapshot):
+    config = snapshot.config.get('science', {}).get('solar')
     validate_science_data(config, packaged_validator(__package__, 'solar-observer-1.0'),
         code='1245_SOLAR_OBSERVER_INVALID', invalid_json='Нужна конечная JSON конфигурация солнечного прибора',
         invalid_schema='Неверная конфигурация солнечного прибора')
@@ -40,8 +40,8 @@ def configuration(scenario):
     freshness=config['context'].get('freshness')
     if freshness and freshness['receiver_id']!=config['source_model']['receiver_id']:
         raise PlannerError('SOLAR_OBSERVER_INVALID','Приёмник часов возраста должен совпадать с получателем измерений')
-    if config['context']['start_s'] != 0. or config['context']['end_s'] != scenario.horizon_s:
-        raise PlannerError('SOLAR_OBSERVER_INVALID', 'Observer использует полный горизонт сценария от 0 до horizon_s')
+    if config['context']['start_s'] != 0. or config['context']['end_s'] != snapshot.horizon_s:
+        raise PlannerError('SOLAR_OBSERVER_INVALID', 'Observer использует полный горизонт варианта от 0 до horizon_s')
     return config, registry
 
 
@@ -78,7 +78,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
 
     @measured_engine_method('l4_synthetic_runs')
     def generate(self, execution, seed=42):
-        scene = execution.schedule.scenario
+        scene = execution.schedule.snapshot
         config, registry = configuration(scene)
         context, model = config['context'], config['source_model']
         selection = execution.provenance.get('instrument_selection')

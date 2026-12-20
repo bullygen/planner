@@ -12,7 +12,7 @@ from pathlib import Path
 
 from astropy.time import Time
 
-from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, SyntheticDataset
+from planner.domain import EngineProfile, MissionProject, ModelSnapshot, SyntheticDataset
 from planner.plugins.parameters import ParameterRecord, ParameterRegistry
 from planner.plugins.science.spacecraft.solar_events import solar_dataset
 
@@ -91,9 +91,9 @@ def make_measurements():
 
 def make_dataset():
     """Вернуть SyntheticDataset с явным синтетическим происхождением журнала."""
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="solar-event-example",
-        scenario="spacecraft",
+        domain="spacecraft",
         epoch_utc=Time(51544.5, format="mjd", scale="utc").isot + "Z",
         horizon_s=30.0,
         time_quantum_s=1.0,

@@ -18,7 +18,7 @@ def test_evaluate_passes_through_nominal_ariadna_without_delay_calculation(monke
     from planner.plugins.science.astrometry import ariadna
     monkeypatch.setattr(ariadna, 'compute_polynomials', lambda **kw: pytest.fail('Nominal API must not calculate delays'))
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.observation, intent.scenario.profile.science = 'ariadna_nominal', 'workflow_science'
+    intent.snapshot.profile.observation, intent.snapshot.profile.science = 'ariadna_nominal', 'workflow_science'
     project = MissionProject(name='nominal-science')
     project.add_item(intent)
     planner = MissionPlanner(project)
@@ -70,7 +70,7 @@ def test_common_system_pipeline_repeats_channels_and_reopens_without_extra_l3(tm
 
 
 def test_placeholder_processor_does_not_accept_unmarked_scientific_data():
-    scene = demo_intent(scan_count=1).scenario
-    data = SyntheticDataset(name='unmarked', scenario=scene, schedule_hash='input')
+    scene = demo_intent(scan_count=1).snapshot
+    data = SyntheticDataset(name='unmarked', snapshot=scene, schedule_hash='input')
     with pytest.raises(PlannerError, match='WORKFLOW_DATA_REQUIRED'):
-        WorkflowScienceEngine(scenarios=('antennaarray',)).infer(data)
+        WorkflowScienceEngine(domains=('antennaarray',)).infer(data)

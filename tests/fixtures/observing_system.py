@@ -14,14 +14,14 @@ def prepared():
     project.add_item(source)
     source = project.get_item(source.name)
     components = [{'id': f'antenna-{i}', 'title': f'Антенна {i}', 'kind': 'antenna', 'roles': ['carrier']}
-                  for i in range(len(source.scenario.config['stations']))]
+                  for i in range(len(source.snapshot.config['stations']))]
     bindings = [{'component_id': component['id'], 'input_ref': source.name, 'object_id': 'station:'+station['station_id']}
-                for component,station in zip(components,source.scenario.config['stations'],strict=True)]
+                for component,station in zip(components,source.snapshot.config['stations'],strict=True)]
     components.append({'id':'source','title':'Источник','kind':'sky_source','roles':['target']})
     bindings.append({'component_id':'source','input_ref':source.name,
-                     'object_id':'source:'+source.scenario.config['sources'][0]['source_id']})
+                     'object_id':'source:'+source.snapshot.config['sources'][0]['source_id']})
     value = {'schema_version':SYSTEM_FORMAT, 'system_id':'network',
-        'epoch_utc':source.scenario.epoch_utc, 'horizon_s':source.scenario.horizon_s,
+        'epoch_utc':source.snapshot.epoch_utc, 'horizon_s':source.snapshot.horizon_s,
         'components':components,'mounts':[],'connections':[],'observations':[],'transfers':[],
         'model_bindings':bindings}
     product = system_product('system', value)
@@ -80,3 +80,18 @@ def saved_definition(system):
         "repair_limit": 0,
     }
     return value
+
+
+def delivery_network(*, pair=False, rounds=1):
+    """Настоящие входы одной линии связи или двух аппаратов с общим приёмником."""
+    from pathlib import Path
+    from runpy import run_path
+    from planner.presets.tracking import delivery_order
+
+    lessons = Path(__file__).resolve().parents[2] / 'tutorials'
+    if pair:
+        project = run_path(str(lessons / 'scenarios/S05/variants.py'))['make_variant'](rounds=rounds)
+        return MissionPlanner(project), project.get_item('two-spacecraft')
+    planner, world = run_path(str(lessons / 'workflows/09_multistation_delivery.py'))['make_downlink_system']()
+    world.data['constraints'] = delivery_order(world.data)
+    return planner, world

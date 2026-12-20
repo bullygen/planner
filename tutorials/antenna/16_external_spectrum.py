@@ -12,7 +12,6 @@ from scipy.linalg import svd
 from scipy.optimize import least_squares
 from scipy.stats import norm
 
-from planner.runtime.extensions import ExampleTemplate
 from planner.errors import PlannerError
 from planner.integration import Module, plugin
 from planner.physics.instrumentation.radiometry import radiometer_sigma
@@ -52,7 +51,7 @@ def generate(execution, context):
     context.check()
     if type(seed) is not int or seed < 0:
         raise PlannerError('SCIENCE_SEED_INVALID', 'Нужен неотрицательный целый seed')
-    config = execution.schedule.scenario.config.get('external_spectrum')
+    config = execution.schedule.snapshot.config.get('external_spectrum')
     if not isinstance(config, dict):
         raise PlannerError('SPECTRUM_INPUT', 'Нужна явная конфигурация external_spectrum')
     required = {'station_id', 'target_id', 'reference_hz', 'true_flux_jy', 'true_index',
@@ -220,20 +219,18 @@ def example_intent(*, seed=42, science=False):
     for goal, frequency in zip(intent.goals.get_items(), (1e9, 2e9, 4e9), strict=True):
         goal.target_id = 'source-0'
         goal.parameters['frequency_hz'] = frequency
-    intent.scenario.config['external_spectrum'] = {'station_id': 'synthetic-0', 'target_id': 'source-0',
+    intent.snapshot.config['external_spectrum'] = {'station_id': 'synthetic-0', 'target_id': 'source-0',
         'reference_hz': 2e9, 'true_flux_jy': 2., 'true_index': -.7,
         'sefd_jy': 500., 'bandwidth_hz': 1e6, 'polarizations': 2, 'efficiency': .9}
     if science:
         observer_module.use(intent)
         science_module.use(intent)
-        intent.scenario.config['objectives'] = [
+        intent.snapshot.config['objectives'] = [
             {'name': 'spectral_index_uncertainty', 'source': 'science', 'metric': 'index_sigma', 'direction': 'min', 'unit': '1'}]
     return intent
 
 
-application_plugin = plugin(observer_module, science_module, name=WORKFLOW,
-    examples={WORKFLOW: ExampleTemplate(title='Спектр постоянного источника через SciPy', factory=example_intent,
-        instruction='Три скана; science=True явно подключает внешний генератор и обработчик.')})
+application_plugin = plugin(observer_module, science_module, name=WORKFLOW)
 
 
 def example_planner(*, science=False):

@@ -10,14 +10,14 @@ from aps_app.projects.inputs.uploads import InputUpload
 from aps_app.workspaces.service import Workspaces
 
 
-@pytest.mark.parametrize('scenario', ['S01', 'S03', 'S09'])
-def test_change_one_registered_table_on_board(tmp_path, scenario):
+@pytest.mark.parametrize('example', ['S01', 'S03', 'S09'])
+def test_change_one_registered_table_on_board(tmp_path, example):
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     projects = app.state.project_service
     packaged = tmp_path / 'projects/model-inputs/models'
     packaged.parent.mkdir(parents=True, exist_ok=True)
     packaged.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(), target_is_directory=True)
-    made = projects.create('owner', scenario=scenario)
+    made = projects.create('owner', example=example)
     project, revision = made['project_id'], made['revision']
     inputs = projects.read(project, 'work', 'owner')['project']['items']
     world = inputs[made['world']]
@@ -37,10 +37,10 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
     assert 'C04' in eop['title']
     owner = eop['owner']
     def refs(w, models):
-        if scenario == 'S09':
+        if example == 'S09':
             return w['data']['joint_science']['config']['delay_model']['file_refs']
         for binding in w['data']['model_bindings']:
-            scene = models.get(binding['input_ref'], {}).get('scenario', {})
+            scene = models.get(binding['input_ref'], {}).get('snapshot', {})
             delay = scene.get('config', {}).get('science', {}).get('delay_model', {})
             if 'file_refs' in delay:
                 return delay['file_refs']
@@ -89,7 +89,7 @@ def test_change_one_registered_table_on_board(tmp_path, scenario):
     restored = world_source.load_world_project(workspace / 'main.py').to_dict()['items']
     assert refs(restored[selected['name']], restored) == {**original, 'eop': alternate}
     # Publishing a namesake never edits accepted inputs. Re-select it to change the model.
-    if scenario == 'S09':
+    if example == 'S09':
         upload = InputUpload(projects, project, 'owner', None, len(contents)+1, 'text/plain', 'evening/C04.cat',
                              replace_sha256=alternate['sha256'])
         upload.begin()

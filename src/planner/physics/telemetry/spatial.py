@@ -11,8 +11,8 @@ def _vector(value):
 
 
 def station_rows(plan):
-    """Only catalogued Earth-fixed stations in the published scenario."""
-    config=plan.scenario.config
+    """Only catalogued Earth-fixed stations in the published snapshot."""
+    config=plan.snapshot.config
     rows=config.get('stations')
     if not isinstance(rows,list):
         return
@@ -23,7 +23,7 @@ def station_rows(plan):
 
 def geographic_zones(plan):
     """Explicit RFC 7946 polygon features; discard external properties and other CRSs."""
-    data=plan.scenario.config.get('geographic_zones')
+    data=plan.snapshot.config.get('geographic_zones')
     features=[]
     if isinstance(data,dict) and data.get('type')=='FeatureCollection' and 'crs' not in data:
         for item in data.get('features') or []:
@@ -69,7 +69,7 @@ def geography(plan,t,resource=None,*,stations=None):
                         p['active'].append(a.name)
     visits.sort()
     first=max(0,bisect_left(visits,(t,))-8)
-    return {'stations':list(points.values()),'zones':geographic_zones(plan),'time_s':t,'epoch_utc':plan.scenario.epoch_utc,
+    return {'stations':list(points.values()),'zones':geographic_zones(plan),'time_s':t,'epoch_utc':plan.snapshot.epoch_utc,
             'source_frame':'ITRS','display_datum':'WGS 84','transform':'ERFA gc2gd',
             'visits':[{'start_s':a,'id':b,'duration_s':c} for a,b,c in visits[first:first+16]],'visit_count':len(visits)}
 
@@ -78,7 +78,7 @@ def orbit_track(rows,spec,plan,start,end,cursor,limit=256):
     """Select actual positions in bounded time bins. Break paths on missing samples."""
     import numpy as np
     from planner.physics.astrometry.geometry import earth_matrices,eop_values
-    epoch=plan.scenario.epoch_utc
+    epoch=plan.snapshot.epoch_utc
     cells={};segment=0;previous=None;nearest=None;nearest_row=None;count=0
     cadence=spec.get('max_gap_s')
     connected=type(cadence) in (int,float) and math.isfinite(cadence) and cadence>0
@@ -110,13 +110,13 @@ def orbit_track(rows,spec,plan,start,end,cursor,limit=256):
         coordinates*=1000.
     transform='ITRS';direction=None;links=[]
     if spec['frame'] in ('GCRS','GCRF') and selected:
-        rotations=earth_matrices(epoch,[row[0] for row in selected],*eop_values(plan.scenario.config))
+        rotations=earth_matrices(epoch,[row[0] for row in selected],*eop_values(plan.snapshot.config))
         coordinates=np.einsum('nij,nj->ni',rotations,coordinates)
         transform='ERFA c2t06a (IAU 2006/2000A)'
         if spec.get('provider') in ('SOAP v0.2.0','SOAP v0.2.3'):
             from scipy.spatial.transform import Rotation
             from planner.physics.spacecraft.orientation import normalized
-            orientation=plan.scenario.config.get('orientation') or {}
+            orientation=plan.snapshot.config.get('orientation') or {}
             axis=orientation.get('telescope_axis_body')
             quat=[nearest_row.get('quat_'+k) for k in 'wxyz']
             if (orientation.get('frame')=='geometric_ICRF' and _vector(axis)
@@ -133,7 +133,7 @@ def orbit_track(rows,spec,plan,start,end,cursor,limit=256):
                     link=stations[index]
                     links.append({'action':a.name,'station':link.get('station_id'),'xyz':link['station_ecef_m']})
     return {'object':spec['object_id'],'source_frame':spec['frame'],'source_unit':spec['unit'],'frame':'ITRS','unit':'m',
-            'epoch_utc':epoch,'time_scale':plan.scenario.time_scale,'transform':transform,'interpolation':'none',
+            'epoch_utc':epoch,'time_scale':plan.snapshot.time_scale,'transform':transform,'interpolation':'none',
             'provider':spec.get('provider'),'record_count':count,'cursor_sample_s':nearest[0] if nearest else None,
             'direction_itrs':direction,'recorded_links':links,
             'segments_available':connected,'samples':[{'t':r[0],'xyz':pos.tolist(),'segment':r[2]} for r,pos in zip(selected,coordinates)]}

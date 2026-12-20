@@ -3,14 +3,12 @@
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 
 import pytest
 from aps_app.jobs.queue.store import SQLQueueStore
 
 from planner.errors import PlannerError, error_code
 from planner.runtime.compute_budget import DEFAULT_LIMITS
-from planner.storage.local_project_store import digest, json_bytes
 
 
 @pytest.fixture
@@ -24,17 +22,13 @@ def pool(queue, name='host', *, cpu=4, ram=400, count=4, **options):
     return queue.resources.configure_pool(name, capacity={'cpu_count': cpu, 'rss_bytes': ram, 'max_jobs': count}, **options)
 
 
-def submit(queue, *, cpu=2, ram=100, owner='user', project='project', kind='worker', indexed=True, executor=None):
-    identifier, stamp = uuid.uuid4().hex, datetime.now(UTC).isoformat()
+def submit(queue, *, cpu=2, ram=100, owner='user', project='project', kind='worker', executor=None):
+    identifier = uuid.uuid4().hex
     attributes = {'compute_budget': DEFAULT_LIMITS | {'cpu_count': cpu, 'rss_bytes': ram}}
     request = {'job_id': identifier, 'project_id': project, 'owner': owner, 'attributes': attributes,
-               'engine_digest': 'a' * 64, 'execution_requirements': {'executor': executor} if executor else {}}
-    record = {'id': identifier, 'project_id': project, 'owner': owner, 'operation': 'run_pipeline', 'object_name': 'graph',
-        'attributes': json_bytes(attributes).decode(), 'status': 'QUEUED', 'requested': None, 'token': None,
-        'progress': '{}', 'error': None, 'created_at': stamp, 'updated_at': stamp,
-        'fingerprint': 'fixture', 'result_name': None, 'pid': None}
-    queue.insert_job(record, kind, {'sha256': digest(request), 'idempotency_key': 'b' * 64},
-                     resource_request=request if indexed else None)
+        'operation': 'run_pipeline', 'object_name': 'graph', 'execution_kind': kind, 'project_fingerprint': 'fixture',
+        'idempotency_key': 'b'*64, 'engine_digest': 'a'*64, 'execution_requirements': {'executor': executor} if executor else {}}
+    queue.insert_job(request)
     return identifier, request
 
 
@@ -162,19 +156,7 @@ def test_limit_lowered_after_submission(queue, scope):
         'resource': 'cpu_count', 'requested': 2, 'limit': 1}
 
 
-def test_unindexed_request_requires_verified_backfill(queue):
-    queue, _ = queue
-    pool(queue)
-    identifier, request = submit(queue, indexed=False)
-    assert queue.claim(job_id=identifier) is None
-    assert queue.get(identifier)['resource_wait']['code'] == '1052_RESOURCE_REQUEST_NOT_INDEXED'
-    with pytest.raises(PlannerError, match='RESOURCE_REQUEST_CHANGED'):
-        queue.record_resource_request(identifier, request | {'owner': 'other'})
-    queue.record_resource_request(identifier, request)
-    assert queue.claim(job_id=identifier)
-
-
-def test_pool_activation_requires_stop_proof_for_legacy_complete_attempt(queue):
+def test_pool_activation_requires_stop_proof_for_completed_attempt(queue):
     queue, _ = queue
     identifier, _ = submit(queue)
     claim = queue.claim(job_id=identifier)

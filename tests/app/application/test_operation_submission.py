@@ -20,7 +20,7 @@ def test_transition_rejects_wrong_units_before_queue_or_model_call(tmp_path, mon
     store.save(project.name, project)
     jobs = JobManager(store)
     attributes = {'task': 'check_spacecraft_transition', 'goal_id': intent.goals.get_items()[0].name,
-                  'start_epoch': intent.scenario.epoch_utc, 'requested_duration_s': intent.scenario.time_quantum_s,
+                  'start_epoch': intent.snapshot.epoch_utc, 'requested_duration_s': intent.snapshot.time_quantum_s,
                   'required_momentum_margin': {'value': 1., 'unit': 'm'}}
     from planner import MissionPlanner
     valid = attributes | {'required_momentum_margin': {'value': 1., 'unit': 'N m s'}}
@@ -39,10 +39,10 @@ def test_profile_compatibility_fails_before_scheduling(tmp_path, monkeypatch):
     store = ProjectStore(tmp_path)
     project = store.create('compatibility')
     intent = demo_intent(scan_count=1, exposure_s=3.)
-    intent.scenario.profile.twin = 'antenna'
+    intent.snapshot.profile.twin = 'antenna'
     project.add_item(intent)
     store.save(project.name, project)
     jobs = JobManager(store)
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
         jobs.enqueue(project.name, 'evaluate', intent.name, {}, 'operator', project.fingerprint())
     assert not jobs.list() and not list((store.project_path(project.name) / 'runs').iterdir())

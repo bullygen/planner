@@ -2,7 +2,7 @@
 import pytest
 
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
-    PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, TwinRunResult)
+    PlanEvaluation, ModelSnapshot, ScheduleCandidate, TwinRunResult)
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
@@ -10,7 +10,7 @@ from planner.plugins.science.spacecraft.spacecraft_observations import observati
 
 
 def execution():
-    scene=ScenarioSnapshot(name='values',scenario='spacecraft',horizon_s=16.,time_quantum_s=1.,
+    scene=ModelSnapshot(name='values',domain='spacecraft',horizon_s=16.,time_quantum_s=1.,
         epoch_utc='2026-01-01T00:00:00Z',profile=EngineProfile(name='unused'),config={})
     goals=Goals(name='goals');actions=[]
     for index,(value,priority,urgency,partial) in enumerate([(100.,.1,2.,False),(10.,2.,3.,True),(1000.,3.,50.,False),(10.,.05,4.,False)]):
@@ -21,7 +21,7 @@ def execution():
         if index<3:
             actions.append(Action(name=goal.name,goal_id=goal.name,kind=goal.kind,target_id=goal.target_id,
                 start_s=float(index*4),duration_s=4.,parameters=goal.parameters))
-    schedule=ScheduleCandidate(name='plan',scenario=scene,goals=goals,actions=actions)
+    schedule=ScheduleCandidate(name='plan',snapshot=scene,goals=goals,actions=actions)
     actual=[a.clone() for a in actions];actual[1].duration_s=actual[2].duration_s=2.
     return TwinRunResult(name='partial',schedule=schedule,success=False,executed_actions=actual,
         feedback=DynamicConstraintFeedback(name='feedback'))
@@ -67,7 +67,7 @@ def test_survey_completion_counts_whole_points_separately_from_partial_exposure(
         'completed_points':1,'requested_points':3,'completion_fraction':1/3}
     assert result.metrics['completion_by_survey:survey']==1/3
     assert result.metric_units['completion_by_survey:survey']=='1'
-    twin.schedule.scenario.config['objectives']=[dict(name='survey',source='science',
+    twin.schedule.snapshot.config['objectives']=[dict(name='survey',source='science',
         metric='completion_by_survey:survey',direction='max',unit='%')]
     assert objective_values(twin.schedule,result,twin)=={'survey':pytest.approx(100/3)}
 

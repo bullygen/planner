@@ -24,11 +24,11 @@ def entries():
         fields[f'*.max_{axis}_speed_deg_s'] = ('Для station_degraded_slew: положительный предел скорости всей реализации, не выше nominal. Смена во время исполнения задаётся отдельным событием.', 'deg/s')
         fields[f'*.{axis}_acceleration_deg_s2'] = ('Для station_degraded_slew: положительный предел ускорения/замедления всей реализации, не выше nominal.', 'deg/s²')
     rows = []
-    for owner, prefix in [('operation:assess', 'configuration'), ('ScenarioSnapshot', 'config.robustness.configuration'),
+    for owner, prefix in [('operation:assess', 'configuration'), ('ModelSnapshot', 'config.robustness.configuration'),
                           ('EnsembleResult', 'configuration')]:
-        rows += section(owner, prefix+'.fault_strata.*.failures', scenarios=('antennaarray',),
+        rows += section(owner, prefix+'.fault_strata.*.failures', domains=('antennaarray',),
                         layer='результаты L3/L4 для L1', guide='L3_simulator/antenna/simulator.md', fields=fields)
-        rows += section(owner, prefix+'.fault_strata.*.failures', scenarios=('spacecraft', 'svlbi'),
+        rows += section(owner, prefix+'.fault_strata.*.failures', domains=('spacecraft', 'svlbi'),
             layer='результаты L3/L4 для L1', guide='L3_simulator/spacecraft/simulator.md', fields={
                 '': ('Воздействия на исходные условия будущего прогноза. Не переписывают зафиксированное прошлое. Вероятность задаётся на уровне страты.', None),
                 '*.type': ('solar_generation_low, battery_capacity_degraded, scan_failed, target_unavailable, calibrator_unavailable, cryocooler_failure, one_receiver_group_failure, formatter_storage_group_failure, downlink_a_failure, downlink_b_failure, ground_station_unavailable, dump_long_stabilization или SOAP_model_parameter_perturbation (только MC). Остальные механизмы перечислены в инструкции.', None),
@@ -42,7 +42,7 @@ def entries():
                 '*.scan_ids': ('Для scan_failed: ID наблюдений или калибровок. Ровно scan_ids либо goal_ids. Теряются данные, физическое исполнение сохраняется.', None),
                 '*.goal_ids': ('Для scan_failed: ID научных целей или калибровок; удобно для меняющихся вариантов L1.', None),
                 '*.source_ids': ('Для target_unavailable/calibrator_unavailable: известные источники. Второй тип применяется только к калибровкам.', None),
-                '*.start_s': ('Начало полуоткрытого интервала потери данных относительно эпохи сценария; внутри будущего горизонта.', 's'),
+                '*.start_s': ('Начало полуоткрытого интервала потери данных относительно эпохи варианта; внутри будущего горизонта.', 's'),
                 '*.end_s': ('Конец полуоткрытого интервала потери данных.', 's'),
                 '*.at_s': ('Момент отключения аппаратного узла. До конца прогноза он остаётся отключённым.', 's'),
                 '*.band': ('Для one_receiver_group_failure: GP2, GP3, GP4 или GP5. recording_streams смешанного режима явно указывают свою band.', None),
@@ -55,13 +55,13 @@ def entries():
                 '*.reserve_ah': ('Необязательный явно изменённый защитный резерв. Без этого поля сохраняется исходное значение; critical ≤ reserve ≤ capacity.', 'A h'),
                 '*.critical_ah': ('Необязательный явно изменённый критический порог. Без этого поля сохраняется исходное значение.', 'A h'),
             })
-    rows += section('ScenarioSnapshot', 'config.dump_stabilization_failures', scenarios=('spacecraft', 'svlbi'),
+    rows += section('ModelSnapshot', 'config.dump_stabilization_failures', domains=('spacecraft', 'svlbi'),
                     layer='L3', guide='L3_simulator/spacecraft/simulator.md', fields={
         '': ('Сохранённые реализации увеличенной стабилизации. Обычно создаются именованным отказом; не меняют команды SOAP. Список может сохранять уже исполненную историю.', None),
         '*.type': ('Только dump_long_stabilization: проектное требование 3600 s, без модели затухания конструкции.', None),
         '*.dump_goal_ids': ('Уникальные ID целей momentum_dump; их связанные стабилизации проверяются с требованием 3600 s. Полный план проверяет существование ID, causal prefix допускает будущие цели.', None),
     })
-    rows += section('ScenarioSnapshot', 'config.science', scenarios=('antennaarray',), layer='L4',
+    rows += section('ModelSnapshot', 'config.science', domains=('antennaarray',), layer='L4',
                     guide='L3_simulator/antenna/simulator.md', fields={
         'failed_scans': ('Явная маска потери пригодных задержек в конкретном плане. Для меняющихся планов L1 используйте именованный scan_failure с goal_ids.', None),
         'failed_scans.*.scan_id': ('Существующий ID будущего science_scan; движение и состояние L3 не откатываются.', None),
@@ -70,7 +70,7 @@ def entries():
     # Один физический контракт доступен и fault ensemble, и recovery.
     # Копируются только пути справки; новая схема отказов не вводится.
     for row in tuple(rows):
-        if row['scenarios'] != ['spacecraft', 'svlbi'] or 'fault_strata' not in row['path']:
+        if row['domains'] != ['spacecraft', 'svlbi'] or 'fault_strata' not in row['path']:
             continue
         path = row['path']
         index = path.index('fault_strata')

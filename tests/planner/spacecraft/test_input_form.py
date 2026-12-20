@@ -13,10 +13,10 @@ from tests.fixtures.spacecraft_input import physical_inputs
 def test_physical_form_draft_contains_no_orbit_or_power_values():
     planner = MissionPlanner(MissionProject(name="empty"))
     forms = planner.get_catalogue()["input_forms"]
-    assert forms["spacecraft_model"]["draft"]["scenario"]["config"] == {}
+    assert forms["spacecraft_model"]["draft"]["snapshot"]["config"] == {}
     assert forms["spacecraft_model"]["draft"]["goals"]["items"] == {}
     assert (
-        forms["antenna_model"]["schema"]["properties"]["scenario"]["properties"]["config"]["properties"][
+        forms["antenna_model"]["schema"]["properties"]["snapshot"]["properties"]["config"]["properties"][
             "stations"
         ]["minItems"]
         == 1
@@ -30,24 +30,22 @@ def test_physical_form_draft_contains_no_orbit_or_power_values():
 def test_save_derives_sdk_counts_and_clock_but_preserves_user_values(monkeypatch):
     body, ground, _, _ = physical_inputs()
     before = deepcopy(body)
-    from planner.runtime.registry import EngineRegistry
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 
     def forbidden(*args, **kwargs):
-        pytest.fail("Сохранение формы не должно исполнять SOAP или вызывать пример")
+        pytest.fail("Сохранение формы не должно исполнять SOAP")
 
-    monkeypatch.setattr(EngineRegistry, "make_example", forbidden)
     monkeypatch.setattr(SoapTwin, "simulate_nominal", forbidden)
     project = MissionProject(name="physical-inputs")
     planner = MissionPlanner(project)
     value = planner.configure(project, entity=body)
     planner.configure(project, entity=ground)
     assert body == before
-    assert value.scenario.config["soap_payload"]["simulation"]["interval"] == value.scenario.horizon_s
-    assert value.scenario.config["soap_payload"]["control_systems"]["reaction_wheels"]["count"] == 4
+    assert value.snapshot.config["soap_payload"]["simulation"]["interval"] == value.snapshot.horizon_s
+    assert value.snapshot.config["soap_payload"]["control_systems"]["reaction_wheels"]["count"] == 4
     assert (
-        value.scenario.config["soap_payload"]["spacecraft"]
-        == before["scenario"]["config"]["soap_payload"]["spacecraft"]
+        value.snapshot.config["soap_payload"]["spacecraft"]
+        == before["snapshot"]["config"]["soap_payload"]["spacecraft"]
     )
     assert not value.goals.get_items()
     description = planner.run_task(value, task="inspect_system_input")
@@ -59,7 +57,7 @@ def test_save_derives_sdk_counts_and_clock_but_preserves_user_values(monkeypatch
 @pytest.mark.parametrize("mutation", ["unknown_mass", "bad_quaternion", "storage_shape", "two_power_models"])
 def test_incomplete_or_conflicting_physical_fields_do_not_modify_project(mutation):
     body, _, _, _ = physical_inputs()
-    config = body["scenario"]["config"]
+    config = body["snapshot"]["config"]
     if mutation == "unknown_mass":
         config["soap_payload"]["spacecraft"]["mass"] = None
     elif mutation == "bad_quaternion":
@@ -68,7 +66,7 @@ def test_incomplete_or_conflicting_physical_fields_do_not_modify_project(mutatio
         config["resources"]["storage"]["initial_used_bytes"].pop()
     else:
         config["resources"]["solar_generation_w"] = [
-            {"start_s": 0.0, "end_s": body["scenario"]["horizon_s"], "value": 1.0}
+            {"start_s": 0.0, "end_s": body["snapshot"]["horizon_s"], "value": 1.0}
         ]
     project = MissionProject(name="invalid-input")
     planner = MissionPlanner(project)

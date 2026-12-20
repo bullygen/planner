@@ -6,7 +6,7 @@ type Parameter = {label:string; path:Path; options?:string[]; surface?:string};
 type Section = {title:string; fields:Parameter[]};
 
 function parameters(data:Record<string,any>):Section[] {
-  const config=data.scenario?.config ?? {}, base=['scenario','config'];
+  const config=data.snapshot?.config ?? {}, base=['snapshot','config'];
   const sections:Section[]=[];
   const radio=config.science?.radiometer;
   if (radio) {

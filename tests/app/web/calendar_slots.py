@@ -31,7 +31,7 @@ def inputs(program):
     ends = [160., 240.]
     if program:
         _, physical, world = observing_system()
-        physical.scenario.horizon_s = world.data['horizon_s'] = 300.
+        physical.snapshot.horizon_s = world.data['horizon_s'] = 300.
         for row, start, end in zip(world.data['observations'], [60., 180.], ends, strict=True):
             row.update(window_s=[start, end], duration_s=25.)
         world.data['constraints'] = [preference('common-first', peaks, suitability=True)]
@@ -40,7 +40,7 @@ def inputs(program):
     task = demo_intent(scan_count=2)
     for goal, end in zip(task.goals.get_items(), ends, strict=True):
         goal.windows[0].end_s = end
-    task.scenario.config['constraints'] = [preference('scan-0', peaks, suitability=True) | {'approval_state':'released'}]
+    task.snapshot.config['constraints'] = [preference('scan-0', peaks, suitability=True) | {'approval_state':'released'}]
     return [task], 'schedule', {}
 
 

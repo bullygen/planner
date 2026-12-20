@@ -8,7 +8,7 @@ merely because a component was drawn on the board.
 import math
 from copy import deepcopy
 
-from planner.domain import ExperimentIntent, ScenarioSnapshot
+from planner.domain import ExperimentIntent, ModelSnapshot
 from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.experiment.instrument_mount import add_instrument, validate_mount
@@ -16,9 +16,9 @@ from planner.ports.schema import finite_number
 
 
 def instrument_definitions(source):
-    scene = source.scenario if isinstance(source, ExperimentIntent) else source
-    if not isinstance(scene, ScenarioSnapshot):
-        raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужен физический вход или его ScenarioSnapshot')
+    scene = source.snapshot if isinstance(source, ExperimentIntent) else source
+    if not isinstance(scene, ModelSnapshot):
+        raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужен физический вход или его ModelSnapshot')
     values = scene.config.get('system_instruments', {})
     _validate_instruments(scene, values)
     return deepcopy(values)
@@ -66,7 +66,7 @@ source's global observation profile is never substituted for this instrument.
     item = {'title': title, 'carrier_id': carrier_id,
             'mount': {'position_m': position_m, 'quaternion_wxyz': quaternion_wxyz},
             'observation_contract': observation_contract, 'measurement_model': measurement_model}
-    return add_instrument(intent, instrument_id, item, lambda values: _validate_instruments(intent.scenario, values))
+    return add_instrument(intent, instrument_id, item, lambda values: _validate_instruments(intent.snapshot, values))
 
 
 def check_mount(item, mount=None):

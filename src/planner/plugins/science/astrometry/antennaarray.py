@@ -1,6 +1,6 @@
 """L4: синтетические baseline delays и GLS/Schur оценка ПВЗ.
 
-Сценарий: только antennaarray. EopObservationEngine создаёт задержки сети;
+Вариант: только antennaarray. EopObservationEngine создаёт задержки сети;
 FisherScienceEngine оценивает xp, yp, UT1 с nuisance clock/ZWD. Сам математический
 Fisher универсален, но этот плагин содержит конкретный контракт ПВЗ, поэтому
 он не назначается spacecraft или svlbi под видом универсального science engine.
@@ -50,7 +50,7 @@ from planner.ports.execution.measurements import measured_engine_method
 class EopObservationEngine:
     """Генератор измерений; фоновые ошибки не влияют на механический success flag."""
 
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "model_scope": '../antenna/antenna_scope.py', "observation_masks": '../antenna/antenna_masks.py', "progress": '../antenna/antenna_progress.py', "execution_measurements": '../../../ports/execution/measurements.py', 'delay_api': 'ariadna.py', 'delay_program': 'ariadna_eop.py', 'delay_input': 'ariadna_cfx.py', 'pinned_inputs': 'ariadna_inputs.py', 'geometry': '../../../physics/astrometry/geometry.py', 'atmosphere': '../../../physics/astrometry/atmosphere.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
@@ -68,13 +68,13 @@ class EopObservationEngine:
     def exposure_actions(self, schedule):
         """ПВЗ: длительности сетевых science_scan, без slew/idle/settle."""
         from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-        return [a.name for a in [*completed_history_actions(schedule.scenario), *schedule.actions] if a.kind == "science_scan"]
+        return [a.name for a in [*completed_history_actions(schedule.snapshot), *schedule.actions] if a.kind == "science_scan"]
 
     @measured_engine_method('l4_synthetic_runs')
     def generate(self, execution, seed=42):
         """Создать synthetic delays только для successful scan/baseline из L3."""
-        scenario = execution.schedule.scenario
-        config = scenario.config
+        snapshot = execution.schedule.snapshot
+        config = snapshot.config
         science_config = config.get('science', {})
         if (not isinstance(science_config, dict) or not isinstance(science_config.get('delay_model'), dict) or
                 science_config['delay_model'].get('engine') != 'ariadna'):
@@ -118,7 +118,7 @@ class EopObservationEngine:
         eop = eop_values(config)
         native_program = None
         if baseline_count:
-            native_program = AriadnaEopProgram(scenario, scans, artifact_store=self.artifact_store, project_id=self.project_id)
+            native_program = AriadnaEopProgram(snapshot, scans, artifact_store=self.artifact_store, project_id=self.project_id)
             reference_model = native_program.calculate()
             positive_models, negative_models = [], []
             for index, step in enumerate(native_program.steps):
@@ -141,7 +141,7 @@ class EopObservationEngine:
                 for key, sign in ((left, -1), (right, 1)):
                     station = stations[key]
                     _, lat, _ = erfa.gc2gd(1, station["ecef_m"])
-                    _, elevation = az_el(source, station, scenario.epoch_utc, time_s, eop)
+                    _, elevation = az_el(source, station, snapshot.epoch_utc, time_s, eop)
                     if key != station_ids[0]:
                         row[names.index(f"clock_offset:{key}")] = sign
                         row[names.index(f"clock_drift:{key}")] = sign * time_s
@@ -159,7 +159,7 @@ class EopObservationEngine:
                       'delay_model_calls': native_program.provenance if native_program else [],
                       'executed_cfx': native_program.cfx if native_program else None}
         if not count:
-            return SyntheticDataset(name=f"data-{execution.name}", scenario=scenario, schedule_hash=schedule_hash(execution.schedule),
+            return SyntheticDataset(name=f"data-{execution.name}", snapshot=snapshot, schedule_hash=schedule_hash(execution.schedule),
                                     arrays={"empty": True, "speed_metrics": observation_speed(execution, records),
                                             "antenna_quality": quality, "observation_progress": progress}, records=[],
                                     fidelity='synthetic_ariadna_vlbi', provenance=provenance)
@@ -175,7 +175,7 @@ class EopObservationEngine:
             active = np.flatnonzero(signs)
             if len(active) == 0:
                 continue
-            coords = [az_el(sources[records[i]["source_id"]], station, scenario.epoch_utc, records[i]["time_s"], eop) for i in active]
+            coords = [az_el(sources[records[i]["source_id"]], station, snapshot.epoch_utc, records[i]["time_s"], eop) for i in active]
             active_times = np.array([records[i]["time_s"] for i in active])
             clock = clock_covariance(active_times, **station["clock_noise"])
             wet = wet_covariance(active_times, coords, **station["wet_turbulence"])
@@ -203,7 +203,7 @@ class EopObservationEngine:
             record['expected_delay_s'] = record["reference_delay_s"] + float(expected[index])
             record['linearization_remainder_s'] = float(expected[index] - linearized[index])
             record["partials"] = dict(zip(names[:3], (design[index] / scales)[:3].tolist()))
-        return SyntheticDataset(name=f"data-{execution.name}", scenario=scenario,
+        return SyntheticDataset(name=f"data-{execution.name}", snapshot=snapshot,
                                 schedule_hash=schedule_hash(execution.schedule), records=records,
                                 arrays={"design": design.tolist(), "covariance": covariance.tolist(),
                                         "residual": residual.tolist(), "truth_scaled": truth.tolist(),
@@ -218,7 +218,7 @@ class EopObservationEngine:
 class FisherScienceEngine:
     """GLS с явно заданным Gaussian prior и nuisance marginalization."""
 
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'metadata/eop_units.py', "metrics": '../antenna/antenna_metrics.py', "quality": '../antenna/antenna_quality.py', "progress": '../antenna/antenna_progress.py', 'label_sources': '../label_sources.py', 'estimator': '../../../physics/statistics/linear_gaussian.py', 'covariance': '../../../physics/statistics/statistics.py'}
     IMPLEMENTATION_PACKAGES = ("astropy-healpix",)
 
@@ -249,11 +249,11 @@ class FisherScienceEngine:
                                     "Результат содержит оценку, ранг данных и неопределённости."},
                                 compact_ensemble_inference=True)
 
-    def evaluation_status(self, scenario, result):
+    def evaluation_status(self, snapshot, result):
         """L4 antennaarray: время достижения точности существует только при достижении порога."""
         requested = any(spec.get('source') == 'science' and
                         spec.get('metric') == 'time_to_eop_information_threshold_s'
-                        for spec in scenario.config.get('objectives', []))
+                        for spec in snapshot.config.get('objectives', []))
         if requested and result.provenance.get('eop_information_status') in {'not_reached', 'no_observations'}:
             return {'feasibility_reason': '0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED',
                     'physical_execution_confirmed': True, 'science_objective_available': False}
@@ -306,7 +306,7 @@ class FisherScienceEngine:
             if expected.shape != residual.shape or not np.isfinite(expected).all():
                 raise PlannerError('SCIENCE_PARAMETERS_INVALID', 'Неверный вектор ожидаемых задержек')
             expected = solve_triangular(factor, expected, lower=True)
-        config = data.scenario.config["science"]
+        config = data.snapshot.config["science"]
         cutoff = eop_rank_cutoff(config)
         solved = whitened_gaussian_estimate(white_design, white_residual,
             parameter_scales=np.ones(len(scales)), rank_rtol=math.sqrt(cutoff),

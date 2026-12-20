@@ -48,7 +48,7 @@ def replay_revision(projects, project, revision):
 
 
 def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path):
-    import ast
+    from pathlib import Path
     import io
     import json
     import zipfile
@@ -56,7 +56,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     from aps_app.adapters.web.api import check_server_input_paths
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
-    created=projects.create('owner',scenario='S02')
+    created=projects.create('owner',example='S02')
     project=created['project_id']; base=created['revision']; graph=created['graph']
     box=ws.create(project,'work','owner',revision=base,graph_name=graph)
     with zipfile.ZipFile(io.BytesIO(ws.export(project,'owner',box['id']))) as archive:
@@ -66,12 +66,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
         assert 'world.py' in archive.namelist()
         physics=archive.read('world.py').decode()
         assert 'world.goal_series(' in physics and '1000.0 * u.Jy' in physics
-        main=archive.read('main.py').decode()
-        for text, expected in ((main, 'run_experiment'), (physics, 'make_world')):
-            tree = ast.parse(text)
-            assert [node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)] == [expected]
-            assert all(isinstance(node, (ast.ImportFrom, ast.Import, ast.FunctionDef)) for node in tree.body)
-        assert 'PROJECT_CODE' not in main and '# aps:' not in main
+        assert archive.read("main.py") == Path("tutorials/scenarios/S02/main.py").read_bytes()
         assert 'prepare_inputs.py' not in archive.namelist()
     change=physics.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)+'\n# Laboratory measurement\n'
     saved=ws.save(project,'owner',box['id'],version=box['version'],changes={'world.py':change},request_key='edit-physics')
@@ -103,7 +98,7 @@ def test_workspace_has_executable_physics_and_applies_to_the_same_board(tmp_path
     revised = preview['source_text'].replace('EGM2008.dat', 'EGM96.dat')
     parsed = projects.preview_world(project, 'work', 'owner', revision=branch['revision'], entity=world, source_text=revised)
     model, = parsed['models'].values()
-    assert model['scenario']['config']['soap_payload']['filenames']['egm_path'] == 'EGM96.dat'
+    assert model['snapshot']['config']['soap_payload']['filenames']['egm_path'] == 'EGM96.dat'
     assert standalone.get_item(world['name']).data==world['data']
     for binding in world['data']['model_bindings']:
         assert standalone.get_item(binding['input_ref']).to_dict()==current[binding['input_ref']]
@@ -131,7 +126,7 @@ def test_python_declaration_does_not_consume_user_data_files(tmp_path):
 
     projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
     ws = Workspaces(projects)
-    created = projects.create('owner', scenario='S02')
+    created = projects.create('owner', example='S02')
     project, base = created['project_id'], created['revision']
     box = ws.create(project, 'work', 'owner', revision=base, graph_name=created['graph'])
     extras = {'aps-project.json': '{"note": "unrelated data"}', 'world_inputs.json': '[42]'}
@@ -149,7 +144,7 @@ def test_board_to_existing_ide_three_way_conflict(tmp_path):
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
-    created=projects.create('owner',scenario='S02')
+    created=projects.create('owner',example='S02')
     project=created['project_id']; base=created['revision']; graph=created['graph']
     box=ws.create(project,'work','owner',revision=base,graph_name=graph)
     text=ws.read_file(project,'owner',box['id'],'world.py')['text']
@@ -238,9 +233,9 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     from planner.plugins.experiment.forms.workflow import processing_input_form
 
     projects = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver']).state.project_service
-    scenario = projects.create('owner', scenario='S02')
-    inputs = projects.read(scenario['project_id'], 'work', 'owner')['project']['items']
-    world = inputs[scenario['world']]
+    snapshot = projects.create('owner', example='S02')
+    inputs = projects.read(snapshot['project_id'], 'work', 'owner')['project']['items']
+    world = inputs[snapshot['world']]
     created = projects.create('owner')
     project, revision = created['project_id'], created['revision']
     projects.fork(project, revision, 'work', 'owner')
@@ -256,7 +251,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     graph = {'type':'PipelineDefinition', 'name':'my-observation', 'profile':{'type':'EngineProfile', 'name':'selected'}, 'steps':{
         'observe':{'operation':'prepare','obj':'@world','attributes':{},'after':[]}}}
     accepted = projects.configure(project, 'work', 'owner', base_revision=revision,
-                                  entity=graph, bindings={'world':scenario['world']})
+                                  entity=graph, bindings={'world':snapshot['world']})
     assert accepted['status'] == 'accepted', accepted
     source = projects.read_source(project, 'work', 'owner', object_name=graph['name'])
     assert 'world.py' in source['files']
@@ -295,7 +290,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
     assert 'workflow_ref' not in additions[changed.bindings['world']]['data']
     assert 'project_inputs' not in world_inputs_from_source(changed.files['world.py'])
     assert restored.get_item(world['name']).data['workflow_ref'] == reference
-    original = projects.read_source(scenario['project_id'], 'work', 'owner', object_name=scenario['graph'], revision=scenario['revision'])
+    original = projects.read_source(snapshot['project_id'], 'work', 'owner', object_name=snapshot['graph'], revision=snapshot['revision'])
     assert '# Начальное состояние и связь с общим OFF задаются до расчёта.' in original['files']['world.py']
     assert 'Связать отсчёт потока' in original['files']['main.py']
 
@@ -310,7 +305,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
     from tests.app.fixtures.sunshade import paired_project
-    initial=paired_project(projects, 'owner') if paired else projects.create('owner', scenario='S08')
+    initial=paired_project(projects, 'owner') if paired else projects.create('owner', example='S08')
     project=initial['project_id']
     workspace=ws.create(project,'work','owner',revision=initial['revision'],graph_name=initial['graph'])
     text=ws.read_file(project,'owner',workspace['id'],'world.py')['text']
@@ -350,8 +345,8 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
     variable,=trial['data']['optimization']['variables']
     assert variable['name']=='right_y_m'
     assert variable['targets']==[{'input_ref':name, 'path':[
-        'scenario','config','soap_payload','geometry','polygons','parameters',1,'position',1]}]
-    panel=objects[name]['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+        'snapshot','config','soap_payload','geometry','polygons','parameters',1,'position',1]}]
+    panel=objects[name]['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
     assert panel['position']==[-1.025, 3.5, 0.]
     assert panel['normal']==pytest.approx(tilt)
     accepted=projects.read_source(project,'work','owner',object_name=valid['entity']['name'])
@@ -378,7 +373,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
     from copy import deepcopy
     from aps_app.projects.code.physical_sources import rename_references
     model=deepcopy(objects[name]);model['name']='laboratory-telescope'
-    model['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]=3.25
+    model['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]=3.25
     saved=projects.configure(project,'work','owner',base_revision=result['revision'],entity=model,json_origin=name)
     assert saved['status']=='accepted',saved
     next_world=deepcopy(trial);next_world['name']='laboratory-world'
@@ -404,7 +399,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
     saved=projects.configure(project,'work','owner',base_revision=saved['revision'],entity=resized,json_origin=model['name'])
     assert saved['status']=='accepted',saved
     final=projects.read(project,'work','owner')['project']['items'][resized['name']]
-    resized_panel=final['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+    resized_panel=final['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
     assert resized_panel['area']==3.5
     assert resized_panel['normal']==pytest.approx(tilt)
 
@@ -414,7 +409,7 @@ def test_sunshade_scan_optimizes_the_same_edited_geometry(tmp_path, paired):
 def test_unlinked_observation_edits_leave_native_models_untouched():
     from copy import deepcopy
     from aps_app.projects.code.physical_sources import model_rows
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
     from planner.world_source import edited_models
 
     _, snapshot, source = load('S04')
@@ -439,43 +434,43 @@ def test_unlinked_observation_edits_leave_native_models_untouched():
     assert edited_models(world, changed, models.__getitem__) == {}
 
 
-@pytest.mark.parametrize('scenario', [f'S0{index}' for index in range(1,10)])
-def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, tmp_path):
+@pytest.mark.parametrize('snapshot', [f'S0{index}' for index in range(1,10)])
+def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, tmp_path):
     import gzip
     import json
     from runpy import run_path
     from planner.world_source import render_world, read_world_source
     from pathlib import Path
-    snapshot=json.loads(gzip.decompress((Path('tests/app/fixtures/benchmarks')/(scenario+'.json.gz')).read_bytes()))
-    items=snapshot['project']['items']
+    bundle=json.loads(gzip.decompress((Path('tests/app/fixtures/benchmarks')/(snapshot+'.json.gz')).read_bytes()))
+    items=bundle['project']['items']
     for world in (obj for obj in items.values() if obj.get('format_id')=='experiment-system-1.0'):
         models={row['input_ref']:items[row['input_ref']] for row in world['data']['model_bindings']}
         package=render_world(world,models,explicit_models=True)
         code=package['source_text']
         assert 'world.model(' in code and 'from planner import World' in code and 'World.draft(' in code
         assert 'data_schema' not in package['physical_inputs']['world_metadata']
-        if scenario in ('S01','S02','S03','S06','S07','S08'):
+        if snapshot in ('S01','S02','S03','S06','S07','S08'):
             assert 'world.goal_series(' in code and 'world.observe_goals(' in code
-        if scenario in ('S01','S03','S06','S07','S09'):
+        if snapshot in ('S01','S03','S06','S07','S09'):
             import ast
             files = [value for node in ast.walk(ast.parse(code)) if isinstance(node, ast.Dict)
                      for key, value in zip(node.keys, node.values)
                      if isinstance(key, ast.Constant) and key.value == 'file_refs']
             roles, = files
-            assert {key.value for key in roles.keys} == snapshot['files'].keys()
+            assert {key.value for key in roles.keys} == bundle['files'].keys()
             assert len({key.lineno for key in roles.keys}) == len(roles.keys)
             for key, value in zip(roles.keys, roles.values):
                 assert value.end_lineno == key.lineno, f'{key.value}: {value.end_lineno-key.lineno+1} lines'
                 assert ast.unparse(value) == f'world.input_file({key.value!r})'
-            assert package['physical_inputs']['input_files'] == snapshot['files']
-        if scenario=='S01':
+            assert package['physical_inputs']['input_files'] == bundle['files']
+        if snapshot=='S01':
             assert 'world.sequence(' in code
-        if scenario=='S08':
+        if snapshot=='S08':
             assert "'width_m': 1.6" in code and "'height_m': 2.0" in code
             native_name=next(iter(models))
             corrected=read_world_source(code.replace("'width_m': 1.6","'width_m': 1.75",1),world,models)
             instrument=corrected['models'][native_name]
-            screens=instrument['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+            screens=instrument['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters']
             assert screens[0]['area']==screens[1]['area']==3.5
             assert instrument['provenance']['screen']['width_m']==1.75
             assert instrument['provenance']['screen']['mass_model'] in code
@@ -486,11 +481,11 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         assert 'payload_refs={}' not in code and 'initial_schedule=None' not in code
         assert "type='ExperimentIntent'" not in code and 'goals={' not in code
         assert "type='ObservationGoal'" not in code and 'kind=' in code
-        if scenario in ('S04','S09'):
+        if snapshot in ('S04','S09'):
             assert 'world.observe_series(' in code
         if world['data'].get('optimization'):
             assert 'optimization={\n' in code
-        if scenario=='S04':
+        if snapshot=='S04':
             # Both spacecraft use the same receiver calibration and solar source sample table.
             assert code.count("'source_model': {") <= 1
             assert code.count("'signal_segments': [") == 1
@@ -504,7 +499,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
         assert digest(live.build().to_dict())==digest(world)
         assert digest({k:live.project.get_item(k).to_dict() for k in models})==digest(models)
         assert read_world_source(code,world,models)['models']=={}
-        if scenario in ('S04','S05','S09'):
+        if snapshot in ('S04','S05','S09'):
             for setting in ('forces', 'simulation', 'transition'):
                 assert code.count(f"    {setting} = {{") == 1
                 assert code.count(f"'{setting}': {setting},") == 2
@@ -515,33 +510,33 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(scenario, t
             edited = first + "'filenames': {**filenames, 'eop_path': 'local.txt'}" + tail
             updates = read_world_source(edited, world, models)['models']
             name, = updates
-            assert updates[name]['scenario']['config']['soap_payload']['filenames']['eop_path'] == 'local.txt'
+            assert updates[name]['snapshot']['config']['soap_payload']['filenames']['eop_path'] == 'local.txt'
             (tmp_path/'world.py').write_text(edited)
             revised = run_path(str(tmp_path/'world.py'))['make_world']().project
             assert {k: revised.get_item(k).to_dict() for k in models} == models | updates
             repeated = render_world(world, models | updates, explicit_models=True)['source_text']
             assert repeated.count("'eop_path': 'local.txt'") == repeated.count("'eop_path': 'eop.txt'") == 1
-        if scenario in ('S03','S05','S06','S07'):
+        if snapshot in ('S03','S05','S06','S07'):
             assert code.count("'exclusive_resources': ['front-end']") == 1
             assert code.count("'observation_contract': observation_contract,") == 3
-        if scenario in ('S02','S04'):
+        if snapshot in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code
             embedded, builder = code.split('    world.settings(', 1)
             for field in ('calibration_defaults', 'confirmation_ref', 'retrieval_date'):
                 assert field not in builder
             assert 'confirmation_ref' in embedded and 'retrieval_date' in embedded
-        if scenario=='S02':
+        if snapshot=='S02':
             assert 'model_name=' not in code
             assert 'world.precedence(' in code and '* 7' in code
-            original = models['spacecraft-demo']['scenario']['config']
+            original = models['spacecraft-demo']['snapshot']['config']
             capacities = original['resources']['storage']['capacity_bytes']
             distinct = list(capacities)
             distinct[2] *= 0.8
             modified = code.replace(f'[{capacities[0]!r}] * 7',repr(distinct),1)
             modified = modified.replace('maximum_gap=0.0 * u.s','maximum_gap=1.5 * u.s',1)
             custom = read_world_source(modified,world,models)
-            config = custom['models']['spacecraft-demo']['scenario']['config']
+            config = custom['models']['spacecraft-demo']['snapshot']['config']
             assert config['resources']['storage']['capacity_bytes']==distinct
             assert config['constraints'][0]['expression']['max_gap_s']==1.5
             assert config['constraints'][1:]==original['constraints'][1:]
@@ -646,7 +641,7 @@ def test_standalone_program_rebinds_auxiliary_inputs_without_script_settings(tmp
     models=tmp_path/'projects/model-inputs/models'
     models.parent.mkdir(parents=True,exist_ok=True)
     models.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(),target_is_directory=True)
-    original=projects.create('owner',scenario='S07'); project=original['project_id'];branch='work'
+    original=projects.create('owner',example='S07'); project=original['project_id'];branch='work'
     items=projects.read(project,branch,'owner')['project']['items']
     links=projects.read_bindings(project,branch,'owner',object_name=original['graph'])['bindings']
     port=next(k for k,v in links.items() if v=='training-trajectories')
@@ -703,13 +698,13 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     models = tmp_path / 'projects/model-inputs/models'
     models.parent.mkdir(parents=True, exist_ok=True)
     models.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(), target_is_directory=True)
-    starting = projects.create('owner', scenario='S01')
+    starting = projects.create('owner', example='S01')
     project, revision = starting['project_id'], starting['revision']
     ws = Workspaces(projects)
     box = ws.create(project, 'work', 'owner', revision=revision, graph_name=starting['graph'])
     code = ws.read_file(project, 'owner', box['id'], 'world.py')['text']
     assert "'eop': world.input_file('eop')" in code
-    original = projects.read(project, 'work', 'owner')['project']['items']['svlbi-demo']['scenario']
+    original = projects.read(project, 'work', 'owner')['project']['items']['svlbi-demo']['snapshot']
     epoch = original['epoch_utc']
     delay = original['config']['science']['delay_model']
     files = input_paths(delay, store=projects.store, project_id=project)
@@ -738,7 +733,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     saved = ws.save(project, 'owner', box['id'], version=box['version'], changes={'world.py':source}, request_key='c04')
     base_world = projects.read(project, 'work', 'owner')['project']['items'][starting['world']]
     preview = projects.preview_world(project, 'work', 'owner', revision=revision, entity=base_world, source_text=source)
-    preview_delay = preview['models']['svlbi-demo']['scenario']['config']['science']['delay_model']
+    preview_delay = preview['models']['svlbi-demo']['snapshot']['config']['science']['delay_model']
     assert preview_delay['file_refs'] == {**delay['file_refs'], 'eop':alternate}
     options = dict(version=saved['version'], base_revision=revision, bindings={}, source_guard=check_server_input_paths)
     valid = ws.validate(project, 'owner', box['id'], **options)
@@ -753,10 +748,10 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     items = projects.read(project, 'work', 'owner')['project']['items']
     world = standalone.get_item(valid['bindings']['world'])
     model_name = world.data['model_bindings'][0]['input_ref']
-    config = standalone.get_item(model_name).to_dict()['scenario']['config']['science']['delay_model']
+    config = standalone.get_item(model_name).to_dict()['snapshot']['config']['science']['delay_model']
     expected = deepcopy(delay)
     expected['file_refs']['eop'] = alternate
-    assert config == items[model_name]['scenario']['config']['science']['delay_model'] == expected
+    assert config == items[model_name]['snapshot']['config']['science']['delay_model'] == expected
     selected = input_paths(config, store=projects.store, project_id=project)
     assert selected['eop'].read_bytes() == contents
     measured, _ = c04_orientation(epoch, selected['eop'], file_refs=config['file_refs'])
@@ -805,13 +800,13 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     links = projects.read_bindings(copied, 'main', 'colleague', object_name=branch['active_workflow'])['bindings']
     copied_items = branch['project']['items']
     model = copied_items[links['world']]['data']['model_bindings'][0]['input_ref']
-    scenario = copied_items[model]['scenario']
-    copied_delay = scenario['config']['science']['delay_model']
-    assert copied_delay == expected and scenario['epoch_utc'] == epoch
+    snapshot = copied_items[model]['snapshot']
+    copied_delay = snapshot['config']['science']['delay_model']
+    assert copied_delay == expected and snapshot['epoch_utc'] == epoch
     copied_path = input_paths(copied_delay, store=projects.store, project_id=copied)['eop']
     assert download(projects, copied, 'colleague', alternate['sha256']) == (copied_path, 'evening/C04.cat')
     assert copied_path.read_bytes() == contents
-    orientation, _ = c04_orientation(scenario['epoch_utc'], copied_path, file_refs=copied_delay['file_refs'])
+    orientation, _ = c04_orientation(snapshot['epoch_utc'], copied_path, file_refs=copied_delay['file_refs'])
     assert orientation == measured
     record_testsuite_property('copied_dut1_s', orientation['dut1_s'])
 
@@ -819,7 +814,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
 def test_copy_spacecraft_keeps_array_names_in_world_python_and_rebinds_optimization_targets():
     from copy import deepcopy
     from aps_app.projects.code.physical_sources import rename_inputs, rename_references
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
     from planner.world_source import render_world, read_world_source
 
     _, snapshot, source = load('S09')

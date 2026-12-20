@@ -14,7 +14,7 @@ from tests.fixtures.ariadna_cases import scientific_intent
 def workflow():
     """Интеграционная fixture использует установленный GDS и реальный scientific engine."""
     intent = scientific_intent(scan_count=4)
-    intent.scenario.config['objectives'].append({'name': 'elevation_margin', 'source': 'telemetry',
+    intent.snapshot.config['objectives'].append({'name': 'elevation_margin', 'source': 'telemetry',
         'metric': 'elevation_margin_deg', 'reduction': 'min', 'direction': 'max', 'unit': 'deg'})
     project = MissionProject(name="workflow")
     project.add_item(intent)
@@ -48,7 +48,7 @@ def test_fault_strata_common_random_numbers(workflow):
                                {"name": "lost-station", "probability": .01,
                                 "changes": [{"path": ["stations", 0, "available"], "value": False}]}]}
     # Поле availability должно существовать в редактируемой схеме.
-    evaluation.schedule.scenario.config["stations"][0]["available"] = True
+    evaluation.schedule.snapshot.config["stations"][0]["available"] = True
     evaluation.schedule = planner.check(evaluation.schedule)
     first = assess_ensemble(evaluation.schedule, planner.registry, config)
     second = assess_ensemble(evaluation.schedule, planner.registry, config)
@@ -85,7 +85,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
             return schedule.clone()
 
     intent = recovery_demo()
-    schedule = ScheduleCandidate(name="checked-recovery", scenario=intent.scenario, goals=intent.goals,
+    schedule = ScheduleCandidate(name="checked-recovery", snapshot=intent.snapshot, goals=intent.goals,
         violations=[Violation(name="short", code="1315_STABILIZATION_TOO_SHORT", message="70 < 79")])
     feedback = DynamicConstraintFeedback(name="native", realized_durations={"recovery:stabilize": 79.},
                                          violations=schedule.violations)
@@ -97,7 +97,7 @@ def test_repair_reuses_only_current_feedback_after_msb_restore(representation):
         schedule = project.get_item(schedule.name)
         assert isinstance(schedule.diagnostics["dynamic_feedback"], DynamicConstraintFeedback)
     if representation == "stale":
-        schedule.scenario.horizon_s += 1.
+        schedule.snapshot.horizon_s += 1.
     engine = RecordingScheduler(physical_checks=False, plugin_id='gds')
     registry = EngineRegistry()
     registry.register(engine)
@@ -113,7 +113,7 @@ def test_outer_checkpoint_replays_without_domain_execution(tmp_path):
     """JSON checkpoint продолжает тот же NSGA-II; кэш запрещает повторный expensive evaluation."""
     from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=2)
-    intent.scenario.config['objectives'] = [intent.scenario.config['objectives'][0],
+    intent.snapshot.config['objectives'] = [intent.snapshot.config['objectives'][0],
         {'name': 'elevation_margin', 'source': 'telemetry', 'metric': 'elevation_margin_deg',
          'reduction': 'min', 'direction': 'max', 'unit': 'deg'}]
     project = MissionProject(name='checkpoint')

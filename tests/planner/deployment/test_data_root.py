@@ -40,25 +40,15 @@ def test_first_validation_saves_history_under_application_root(tmp_path, monkeyp
     assert not Path('data').exists()
 
 
-@pytest.mark.parametrize('marker', ['projects/old/project.json', 'system/jobs.sqlite', 'aps.sqlite'])
-def test_existing_installation_keeps_its_root(tmp_path, monkeypatch, marker):
-    saved = tmp_path / 'data' / marker
-    saved.parent.mkdir(parents=True)
-    saved.write_bytes(b'original')
-    assert default_root() == Path('data')
+def test_planner_and_soap_use_only_the_configured_installation(tmp_path, monkeypatch):
+    unrelated = tmp_path / 'data/projects/other/project.json'
+    unrelated.parent.mkdir(parents=True)
+    unrelated.write_bytes(b'original')
     chosen = []
     monkeypatch.setattr(dependencies, 'REPOSITORY', tmp_path)
     monkeypatch.setattr(dependencies, 'verify_assets', lambda runtime, data_root: chosen.append(data_root))
     monkeypatch.setattr(sys, 'argv', ['dependencies.py', 'verify-assets'])
     dependencies.main()
-    assert chosen == [catalogue_root()]
-    assert SoapAdapter().validate({}, native=False).run_directory.is_relative_to(tmp_path / 'data')
-    assert default_root() == Path('data')
-    assert saved.read_bytes() == b'original'
-
-
-def test_legacy_standalone_history_is_still_available(tmp_path):
-    run = tmp_path / 'data/system/simulators/soap/history/old'
-    run.mkdir(parents=True)
-    (run / 'result.json').write_text('{"run_id":"old"}')
-    assert SoapAdapter().history() == ({'run_id': 'old'},)
+    assert chosen == [catalogue_root()] == [tmp_path / 'build/aps/projects/model-inputs/models/soap']
+    assert SoapAdapter().simulator.data_root == tmp_path / default_root() / 'system/simulators/soap'
+    assert unrelated.read_bytes() == b'original'

@@ -88,8 +88,8 @@ class AriadnaArrayProgram:
             raise PlannerError('DELAY_MODEL_ARRAY_CONFIG','Для наземной антенны нужны input_ref и station_id')
         common = planner.materialize(execution)
         from planner.domain import TwinRunResult
-        from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
-        if not isinstance(common,TwinRunResult) or common.schedule.scenario.scenario!=SYSTEM_SCENARIO:
+        from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN
+        if not isinstance(common,TwinRunResult) or common.schedule.snapshot.domain!=SYSTEM_DOMAIN:
             raise PlannerError('SYSTEM_SCIENCE_CONTEXT','Требуется исполнение составной программы')
         available = {action.goal_id:action for action in common.executed_actions if action.kind=='system_observation'}
         ids = list(available) if observation_ids is None else observation_ids
@@ -102,7 +102,7 @@ class AriadnaArrayProgram:
             from planner.physics.astrometry.geometry import source_coordinates
             refs = sorted({row['input_ref'] for row in ground_participants.values()})
             for name, native, mapping in iter_system_executions(planner, common, input_refs=refs):
-                scene = native.schedule.scenario
+                scene = native.schedule.snapshot
                 stations = {s['station_id']:s for s in scene.config.get('stations',[])}
                 catalogue = {s['source_id']:s for s in scene.config.get('sources',[])}
                 confirmed = {a.goal_id:a for a in native.executed_actions if a.kind=='science_scan'}
@@ -110,7 +110,7 @@ class AriadnaArrayProgram:
                     if specification['input_ref']!=name:
                         continue
                     sid = specification['station_id']
-                    if scene.scenario!='antennaarray' or sid not in stations:
+                    if scene.domain!='antennaarray' or sid not in stations:
                         raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT','Не найдено исполнение выбранной наземной антенны',station=sid)
                     ground_stations[aperture]=deepcopy(stations[sid])
                     for action in selected:
@@ -130,7 +130,7 @@ class AriadnaArrayProgram:
             aliases = {ref:key for key, ref in input_refs.items()}
             input_refs = list(input_refs.values())
         for name,native,mapping in iter_system_executions(planner,common,input_refs=input_refs):
-            catalogue = {row['source_id']:row for row in native.schedule.scenario.config.get('sources',[])}
+            catalogue = {row['source_id']:row for row in native.schedule.snapshot.config.get('sources',[])}
             actions,sources = [],{}
             for action in selected:
                 ids = mapping.get(action.goal_id,[])

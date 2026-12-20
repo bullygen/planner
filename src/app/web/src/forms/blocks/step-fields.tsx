@@ -1,8 +1,9 @@
 import {useState} from 'react';
 import {FieldValue,fieldTitle} from '../../world/authoring-library.tsx';
-import {stepLabel,shownJson} from '../../presentation.ts';
+import {diagnosticText,stepLabel,shownJson} from '../../presentation.ts';
 import {blockTitle,stepFields,workflowNames,type Contract} from './fields.ts';
 import {engineOptions} from '../module-model.js';
+import {parseFieldJson} from '../input-contracts.ts';
 import {trainingChange} from './methods.ts';
 import {editParameters,type Step} from '../../workflow/graph.ts';
 
@@ -54,10 +55,10 @@ function JsonArgument({row,change,id,operation}:Editor){
   const [error,setError]=useState('');
   function save(){
     try{
-      const data=JSON.parse(text!);
-      if(!data || typeof data!=='object')throw Error('Укажите словарь или список.');
+      const data=parseFieldJson(text!);
+      if(!data || typeof data!=='object')throw Error(diagnosticText('2179_UI_STEP_STRUCTURE_REQUIRED: Укажите словарь или список.'));
       change(data);setText(undefined);setError('');
-    }catch(reason){setError('Проверьте JSON. '+String(reason));}
+    }catch(reason){setError(String(reason));}
   }
   const {title,value,rule}=row;
   const fields=row.key==='configuration' && Object.hasOwn(configurations,operation)?configurations[operation]:undefined;
@@ -126,7 +127,7 @@ export function StepFields({step,contract,types,options,update,id,hasModule,trai
         <fieldset disabled={rule.readOnly||rule.const!==undefined||!!rule['x-fixed']}>
           {key==='module' && step.operation==='train'?<label>{title}
             <select id={fieldId} value={String(value??'')} onChange={event=>change(event.target.value)}>
-              <option value="">Из входа{model?.scenario?.config?.training_module?' · '+model.scenario.config.training_module:''}</option>
+              <option value="">Из входа{model?.snapshot?.config?.training_module?' · '+model.snapshot.config.training_module:''}</option>
               {typeof value==='string' && value && !trainers.some(e=>e.plugin_id===value)&&<option disabled value={value}>{value}, недоступно</option>}
               {engineOptions(trainers).map(({value,label})=><option key={value} value={value}>{label}</option>)}
             </select>

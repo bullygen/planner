@@ -5,6 +5,7 @@ import json
 from sqlalchemy import delete, or_, select, update
 
 from aps_app.projects.code.storage import read_source
+from aps_app.projects.events import append_event
 from aps_app.db.schema import members, projects
 from aps_app.projects.access import policy, project_view, require
 from planner.errors import PlannerError
@@ -41,7 +42,7 @@ class ProjectSharing:
                 raise PlannerError('PROJECT_FORBIDDEN', 'Удалить проект может только владелец')
             if row.ready:
                 # Keep the protected namespace and pinned results available to existing jobs.
-                self._event(connection, project_id, 'project.deleted')
+                append_event(connection, project_id, 'project.deleted')
                 connection.execute(update(projects).where(projects.c.id == project_id)
                                    .values(ready=0, public_revision=None))
                 connection.execute(delete(members).where(members.c.project_id == project_id))
@@ -73,7 +74,7 @@ class ProjectSharing:
                 self._revision(connection, project_id, revision)
             connection.execute(update(projects).where(projects.c.id == project_id).values(
                 public_revision=revision, visibility_version=current + 1))
-            self._event(connection, project_id, 'visibility.changed', revision=revision)
+            append_event(connection, project_id, 'visibility.changed', revision=revision)
             return {'revision': revision, 'version': current + 1}
 
     def public_snapshot(self, project_id, actor, *, revision, graph=None, status_only=False):

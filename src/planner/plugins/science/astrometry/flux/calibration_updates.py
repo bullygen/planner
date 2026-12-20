@@ -1,7 +1,7 @@
 """Spacecraft/svlbi: применение внешнего flux к версии каталога без сети и L3.
 
 ALMA не поставляет компактность VLBI или изменчивость. Их значения, даты и
-источники остаются независимыми. Антенный сценарий этот модуль не требует.
+источники остаются независимыми. Антенный вариант этот модуль не требует.
 """
 
 import hashlib
@@ -15,7 +15,8 @@ from planner.plugins.science.data_products import require_product, CALIBRATION, 
 from planner.physics.instrumentation.instrument_bands import validate_frequency
 from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import calibration_time, validate_catalogue_frequencies
+from planner.physics.astrometry.calibration import validate_catalogue_frequencies
+from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.storage.local_project_store import digest
 
@@ -56,7 +57,7 @@ def apply_flux_snapshot(catalogue, snapshot, assignments, *, receiver_bands):
                 raise ValueError("failed flux")
             validate_frequency(receiver_bands, band, estimate['frequency_hz'])
             evidence = measurement_evidence(measurement)
-            epoch = calibration_time(request["date_utc"] + "T00:00:00Z")
+            epoch = utc_time(request["date_utc"] + "T00:00:00Z")
             # ALMA: положительный offset означает измерение ДО query date.
             nearest = epoch - TimeDelta(estimate["nearest_measurement_offset_days"] * 86400., format="sec")
             evidence["flux_jy"] = {
@@ -90,14 +91,14 @@ def with_calibration_catalogue(intent, catalogue):
     нового hash конфигурации штатным L2. Здесь сертификат исполнения не выдаётся.
     """
     catalogue = require_product(catalogue, CALIBRATION)
-    if intent.scenario.scenario not in {"spacecraft", "svlbi"}:
-        raise PlannerError("CALIBRATION_SCENARIO_INVALID", "Нужны spacecraft/svlbi intent и каталог калибраторов")
+    if intent.snapshot.domain not in {"spacecraft", "svlbi"}:
+        raise PlannerError('2204_CALIBRATION_MODEL_INVALID', "Нужны spacecraft/svlbi intent и каталог калибраторов")
     result = intent.clone()
-    config = deepcopy(result.scenario.config)
+    config = deepcopy(result.snapshot.config)
     validate_catalogue_frequencies(catalogue, config.get('receiver_bands'))
-    key = "svlbi_calibration" if intent.scenario.scenario == "svlbi" else "calibration"
+    key = "svlbi_calibration" if intent.snapshot.domain == "svlbi" else "calibration"
     config.setdefault(key, {})["catalogue"] = catalogue.to_dict()
-    result.scenario.config = config
+    result.snapshot.config = config
     result.initial_schedule = None
     result.provenance = deepcopy(intent.provenance) | {
         "parent_name": intent.name, "parent_hash": digest(intent.to_dict()),

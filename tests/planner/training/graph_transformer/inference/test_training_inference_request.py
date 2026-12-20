@@ -35,7 +35,7 @@ def protocol(policy_fixture, monkeypatch):
     monkeypatch.setattr(inference, 'value_prediction', value_prediction)
     def request(prefix=(), *, features=None):
         return {'schema_version': 'planner-inference-request-1.0', 'model_id': 'literal',
-            'scenario': data.intent.to_dict(), **make_context(data.planner, data.intent, prefix, features=features),
+            'snapshot': data.intent.to_dict(), **make_context(data.planner, data.intent, prefix, features=features),
             'search': {'mode': 'beam', 'beam_width': 2, 'top_k': 2},
             'fallback': {'engine': 'laboratory-baseline', 'on_ood': True, 'on_failure': True}}
     data.request = request
@@ -66,8 +66,8 @@ def test_partial_plan_and_current_state_reach_policy_and_final_prediction(protoc
     request = data.request(prefix, features=features)
     result = inference_request.propose_request(data.planner, request)
     assert result.actions[0].to_dict() == prefix[0].to_dict()
-    assert result.scenario.config['locked_actions'] == [prefix[0].to_dict()]
-    assert result.scenario.config['past_until_s'] == 1.
+    assert result.snapshot.config['locked_actions'] == [prefix[0].to_dict()]
+    assert result.snapshot.config['past_until_s'] == 1.
     assert len(result.actions) == 2
     position = 2 * STATE_FEATURES.index('temperature_k')
     # Both the first policy step and value on the repaired full plan receive 17 K.
@@ -88,7 +88,7 @@ def test_invalid_request_never_loads_weights_or_calls_solver(protocol, monkeypat
     request = data.request()
     if damage == 'mask': request['valid_action_mask']['allowed'][0] = False
     elif damage == 'mask_ids': request['valid_action_mask']['goal_ids'].reverse()
-    elif damage == 'bad_goals': request['scenario']['goals'] = None
+    elif damage == 'bad_goals': request['snapshot']['goals'] = None
     elif damage == 'state_hash': request['current_state']['context_sha256'] = '0'*64
     elif damage == 'mask_hash': request['valid_action_mask']['context_sha256'] = '0'*64
     elif damage == 'feature_schema': request['current_state']['schema_version'] = 'old'
@@ -151,7 +151,7 @@ def test_msb_request_persists_response_without_new_operation_or_native(protocol)
     result = data.planner.propose(data.intent, request=request)
     assert result.diagnostics['inference_response_metadata']['request_sha256']
     assert 'plan' not in result.diagnostics['inference_response_metadata']
-    assert data.intent.scenario.config.get('past_until_s') is None
+    assert data.intent.snapshot.config.get('past_until_s') is None
     data.planner.artifact_store.save(data.planner.project.name, data.planner.project)
     restored = data.planner.artifact_store.open(data.planner.project.name)
     assert inference_request.inference_response(restored.get_item(result.name)) == inference_request.inference_response(result)
@@ -164,7 +164,7 @@ def test_msb_request_persists_response_without_new_operation_or_native(protocol)
 def test_msb_cannot_substitute_another_intent_or_two_configuration_sources(protocol):
     data = protocol
     request = data.request()
-    request['scenario']['seed'] += 1
+    request['snapshot']['seed'] += 1
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
         data.planner.propose(data.intent, request=request)
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
@@ -184,12 +184,12 @@ def test_complete_prefix_only_emits_eos_and_is_not_repeated(protocol):
 
 def test_later_past_boundary_does_not_invent_measurement(protocol):
     data = protocol
-    data.intent.scenario.config['past_until_s'] = 2.
+    data.intent.snapshot.config['past_until_s'] = 2.
     context = make_context(data.planner, data.intent)
     assert context['current_state']['features']['elapsed_s'] == 2.
     assert context['current_state']['features']['temperature_k'] is None
     request = data.request()
-    request['current_state']['features'].update(elapsed_s=1., remaining_s=data.intent.scenario.horizon_s-1.)
+    request['current_state']['features'].update(elapsed_s=1., remaining_s=data.intent.snapshot.horizon_s-1.)
     with pytest.raises(PlannerError, match='INFERENCE_REQUEST_INVALID'):
         inference_request.infer_request(data.planner, request)
     assert not data.events
@@ -211,7 +211,7 @@ def test_solver_cannot_add_unrequested_action_in_past(protocol, monkeypatch):
 def test_incomplete_locked_history_is_rejected_before_weights(protocol, monkeypatch):
     data = protocol
     fixed = Action(name='z', goal_id='z', target_id='z', kind='sample', start_s=0., duration_s=1.)
-    data.intent.scenario.config.update(past_until_s=1., locked_actions=[fixed.to_dict()])
+    data.intent.snapshot.config.update(past_until_s=1., locked_actions=[fixed.to_dict()])
     request = data.request()
     monkeypatch.setattr(inference, 'ModelBundle', lambda *a, **kw: pytest.fail('Incomplete prefix reached weights'))
     with pytest.raises(PlannerError, match='INFERENCE_REQUEST_INVALID'):
@@ -232,7 +232,7 @@ def test_json_sorted_keys_preserve_explicit_action_dictionary_and_prefix(protoco
     data = protocol
     request = data.request()
     transported = json.loads(json.dumps(request, sort_keys=True))
-    assert list(transported['scenario']['goals']['items']) == ['a', 'z']
+    assert list(transported['snapshot']['goals']['items']) == ['a', 'z']
     assert transported['valid_action_mask']['goal_ids'] == ['z', 'a']
     result = data.planner.propose(data.intent, request=transported)
     assert [action.goal_id for action in result.actions] == ['z', 'a']

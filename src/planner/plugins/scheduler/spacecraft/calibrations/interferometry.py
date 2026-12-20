@@ -14,8 +14,9 @@ from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.physics.antenna.antenna import visibility
 from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
+from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import (
-    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
+    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector,
     resolved_sources as resolved_sources, svlbi_sources, measurement_windows,
     saved_catalogue, validate_calibration_requirements,
 )
@@ -42,17 +43,17 @@ def receiver_contract(contract, mode=None):
     return {key: value for key, value in contract.items() if key != 'receiver_modes'} | deepcopy(variant)
 
 
-def catalogue(scenario):
+def catalogue(snapshot):
     """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
-    return saved_catalogue(scenario, "svlbi_calibration")
+    return saved_catalogue(snapshot, "svlbi_calibration")
 
 
-def calibration_request(goal, scenario):
+def calibration_request(goal, snapshot):
     """Все пороги и участвующие станции задаются явно, без порогов по умолчанию."""
     request = goal.parameters.get("calibration_request", {})
     try:
         stations = request["required_station_ids"]
-        known = {s["station_id"] for s in scenario.config["stations"]}
+        known = {s["station_id"] for s in snapshot.config["stations"]}
         if (request["role"] not in CALIBRATION_ROLES
                 or not isinstance(stations, list) or not stations
                 or any(not isinstance(s, str) or not s for s in stations)
@@ -60,7 +61,7 @@ def calibration_request(goal, scenario):
                 or set(request["bands"]) != set(goal.parameters["bands"])
                 or "source_id" in request and not isinstance(request["source_id"], str)):
             raise ValueError("role/stations/bands")
-        for station in scenario.config["stations"]:
+        for station in snapshot.config["stations"]:
             if station["station_id"] in stations:
                 for band in request["bands"]:
                     sefd = station["sefd_jy"][band]
@@ -73,13 +74,13 @@ def calibration_request(goal, scenario):
     return request
 
 
-def calibration_options(scenario, goals, original):
+def calibration_options(snapshot, goals, original):
     """Калибровка выбранных наблюдений; обслуживание добавляется только по явной ссылке."""
-    request = calibration_request(original, scenario)
-    return _options(scenario, {g.name: g for g in goals.get_items()}, original, request, svlbi_sources(scenario))
+    request = calibration_request(original, snapshot)
+    return _options(snapshot, {g.name: g for g in goals.get_items()}, original, request, svlbi_sources(snapshot))
 
 
-def _options(scenario, by_goal, original, request, catalogue_data):
+def _options(snapshot, by_goal, original, request, catalogue_data):
     sources, calibrators = catalogue_data
     try:
         identifiers = original.parameters["calibrates_goal_ids"]
@@ -95,11 +96,11 @@ def _options(scenario, by_goal, original, request, catalogue_data):
             raise ValueError("service")
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError("SVLBI_CALIBRATION_LINK", "Укажите существующие наблюдения и, если нужно, обслуживание") from error
-    config = scenario.config["svlbi_calibration"]
-    epoch = calibration_time(scenario.epoch_utc)
+    config = snapshot.config["svlbi_calibration"]
+    epoch = utc_time(snapshot.epoch_utc)
     options, rejected = [], []
     if calibrators is None:
-        calibrators = catalogue(scenario).data["sources"]
+        calibrators = catalogue(snapshot).data["sources"]
     for source in calibrators:
         sid = source["source_id"]
         if request.get("source_id", sid) != sid or request["role"] not in source["roles"] or not source.get("enabled", True):
@@ -112,7 +113,7 @@ def _options(scenario, by_goal, original, request, catalogue_data):
         try:
             duration, roll, tolerance = (contract[k] for k in ("duration_s", "roll_rad", "pointing_tolerance_rad"))
             power, bands, streams = (contract[k] for k in ("additional_power_w", "bands", "recording_streams"))
-            windows = contract.get("windows_s", [[0., scenario.horizon_s]])
+            windows = contract.get("windows_s", [[0., snapshot.horizon_s]])
             if (any(not finite_number(v) for v in (duration, roll, tolerance, power))
                     or duration <= 0 or not 0 < tolerance < math.pi or power < 0
                     or not contract["provenance"] or set(bands) != set(request["bands"])
@@ -121,11 +122,11 @@ def _options(scenario, by_goal, original, request, catalogue_data):
                            or not 0 <= w[0] < w[1] for w in windows)):
                 raise ValueError("contract")
             quaternion = attitude_for_target(unit_direction(source["ra_rad"], source["dec_rad"]),
-                scenario.config["orientation"]["telescope_axis_body"], scenario.config["orientation"]["reference_axis_body"], roll)
+                snapshot.config["orientation"]["telescope_axis_body"], snapshot.config["orientation"]["reference_axis_body"], roll)
         except (KeyError, TypeError, ValueError) as error:
             raise PlannerError("SVLBI_CALIBRATION_CONTRACT_INVALID", "Заполните явный контракт скана калибратора", source_id=sid) from error
-        original_windows = original.windows or [TimeWindow(name="horizon", start_s=0., end_s=scenario.horizon_s)]
-        windows = [(max(a, w.start_s), min(b, w.end_s, scenario.horizon_s)) for a, b in windows for w in original_windows]
+        original_windows = original.windows or [TimeWindow(name="horizon", start_s=0., end_s=snapshot.horizon_s)]
+        windows = [(max(a, w.start_s), min(b, w.end_s, snapshot.horizon_s)) for a, b in windows for w in original_windows]
         windows = sorted(set(measurement_windows(windows, source, request, epoch, duration)))
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band_or_window"]})
@@ -143,7 +144,7 @@ def _options(scenario, by_goal, original, request, catalogue_data):
                 for key, value in zip(science_sources, qualities, strict=True)}
         goal = original.clone()
         goal.target_id, goal.duration_s = sid, float(duration)
-        free_horizon = 'windows_s' not in contract and not original.windows and windows == [(0., scenario.horizon_s)]
+        free_horizon = 'windows_s' not in contract and not original.windows and windows == [(0., snapshot.horizon_s)]
         goal.windows = [] if free_horizon else [
             TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)]
         # Сохранять пользовательские связи и параметры других подключённых
@@ -157,7 +158,7 @@ def _options(scenario, by_goal, original, request, catalogue_data):
             from planner.plugins.scheduler.spacecraft.program.downlink import apply_recording_bus
             apply_recording_bus(goal, bus)
         from planner.plugins.scheduler.spacecraft.calibrations.roll import calibration_roll
-        calibration_roll(goal, scenario, original.parameters.get('roll_offset_rad'))
+        calibration_roll(goal, snapshot, original.parameters.get('roll_offset_rad'))
         support = service.clone() if service is not None else None
         if support is not None:
             support.target_id = sid
@@ -176,11 +177,11 @@ def calibration_violations(schedule, *, geometry_only=False, allow_pending=False
 Prefix без будущей calibration не объявляет её выполненной. Для fixed-session
 в spacecraft эта проверка запускается с сохранённым SVLBI-контекстом в L4.
 """
-    if schedule.scenario.scenario != "svlbi":
+    if schedule.snapshot.domain != "svlbi":
         return []
-    scenario = schedule.scenario
+    snapshot = schedule.snapshot
     try:
-        validate_ground_array(scenario, require_sensitivity=not geometry_only)
+        validate_ground_array(snapshot, require_sensitivity=not geometry_only)
     except PlannerError as error:
         return [Violation(name='svlbi-ground-array', code=error.code, message=str(error))]
     by_goal = {a.goal_id: a for a in schedule.actions}
@@ -196,7 +197,7 @@ Prefix без будущей calibration не объявляет её выпол
     for action in schedule.actions:
         if action.kind != "calibration_scan":
             continue
-        if (scenario.sandbox and not scenario.config.get("svlbi_calibration")
+        if (snapshot.sandbox and not snapshot.config.get("svlbi_calibration")
                 and not action.parameters.get("calibration_request")):
             continue  # Синтетический sandbox без каталожного отбора.
         try:
@@ -206,11 +207,11 @@ Prefix без будущей calibration не объявляет её выпол
                 # Префикс нужен для физической пробы, а не для допуска научных
                 # данных. Полный план и L4 проверяют все связи без этого флага.
                 continue
-            request = calibration_request(goal, scenario)
+            request = calibration_request(goal, snapshot)
             if catalogue_data is None:
-                catalogue_data = svlbi_sources(scenario)
+                catalogue_data = svlbi_sources(snapshot)
             sources, _ = catalogue_data
-            options, _ = _options(scenario, goals, goal, request, catalogue_data)
+            options, _ = _options(snapshot, goals, goal, request, catalogue_data)
             expected = next((o for o in options if o["source"]["source_id"] == action.target_id), None)
             service_id = goal.parameters.get("service_goal_id")
             support = by_goal.get(service_id)
@@ -221,14 +222,14 @@ Prefix без будущей calibration не объявляет её выпол
                     or action.duration_s != expected["goal"].duration_s
                     or expected["goal"].windows and not any(w.start_s <= action.start_s and action.get_end_s() <= w.end_s for w in expected["goal"].windows)):
                 raise PlannerError("SVLBI_CALIBRATION_QUALITY_INVALID", "Калибратор, измерения или контракт не подходят этому скану")
-            stations = {s["station_id"]: s for s in scenario.config["stations"]}
+            stations = {s["station_id"]: s for s in snapshot.config["stations"]}
             intervals = [action, *[by_goal[g] for g in action.parameters["calibrates_goal_ids"]]]
             for sid in request["required_station_ids"]:
                 station = stations[sid]
                 for scan in intervals:
                     if not station_available(station, scan.start_s, scan.get_end_s()) or not visibility(
-                            sources[scan.target_id], station, scenario.epoch_utc, scan.start_s, scan.get_end_s(),
-                            eop_values(scenario.config), step_s=scenario.config["geometry_step_s"], retain_samples=False)["visible"]:
+                            sources[scan.target_id], station, snapshot.epoch_utc, scan.start_s, scan.get_end_s(),
+                            eop_values(snapshot.config), step_s=snapshot.config["geometry_step_s"], retain_samples=False)["visible"]:
                         raise PlannerError("SVLBI_CALIBRATION_VISIBILITY", "Станция недоступна для калибровки или связанного наблюдения", station_id=sid)
         except (KeyError, PlannerError) as error:
             errors.append(Violation(name=f"svlbi-calibration-{len(errors)}",

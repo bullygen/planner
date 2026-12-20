@@ -1,4 +1,4 @@
-import {downloadText} from '../presentation.ts';
+import {diagnosticText,downloadText} from '../presentation.ts';
 import {useEffect, useRef, useState} from 'react';
 import {request, type Entity} from '../api.ts';
 import type {World} from './world.ts';
@@ -39,14 +39,14 @@ export default function WorldSource({base, revision, world, applyPhysical, peer=
   async function apply() {
     if(!applyPhysical || !preview || saving)return;
     if(editBase.current?.world!==world || editBase.current?.revision!==revision){
-      setError('Доска изменилась во время ввода. Скачайте свой текст, верните код с доски и перенесите правку.');
+      setError(diagnosticText('2197_UI_WORLD_TEXT_DIVERGED: Доска изменилась во время ввода. Скачайте свой текст, верните код с доски и перенесите правку.'));
       return;
     }
     const id=generation.current;
     setSaving(true);
     try {
       const result=await request<PhysicalChanges>(base+'/world-preview',{revision,entity:world,source_text:text});
-      if(generation.current!==id)throw Error('Мир изменился во время чтения. Проверьте текст и повторите.');
+      if(generation.current!==id)throw Error(diagnosticText('2188_UI_WORLD_CHANGED_DURING_READ: Мир изменился во время чтения. Проверьте текст и повторите.'));
       const draft=await applyPhysical(result,revision);
       applied.current={world:draft.name,source:text};
       editing.current=false;

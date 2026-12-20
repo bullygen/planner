@@ -56,8 +56,8 @@ def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_
     assert prepared['control_systems'] == source['control_systems']
 
 
-@pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_factory, monkeypatch, tmp_path, scenario):
+@pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
+def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_factory, monkeypatch, tmp_path, snapshot):
     planner, make = input_factory
     source = payload()
     wheel = source['control_systems']['reaction_wheels']['parameters'][0]
@@ -69,7 +69,7 @@ def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_fac
     # Признаки буквально заданы: не рассчитываем реальный spacecraft graph,
     # физику, маски или орбиту. Проверяется канонический instance и bindings.
     monkeypatch.setattr(SpacecraftTrainingDomain, 'build_graph', FixtureTrainingDomain.build_graph)
-    intent, record = make(scenario, config={'soap_payload': source})
+    intent, record = make(snapshot, config={'soap_payload': source})
     original = deepcopy(intent.to_dict())
     saved = read_instance(planner, publish_json(planner, 'training-instance', record))
     restored = restore_intent(saved)
@@ -79,7 +79,7 @@ def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_fac
         ('state_vector', 'quaternion', 'angular_velocity')}
     assert saved['initial_state']['reaction_wheels']['0']['initial_speed'] == [1., -2., 3., -4.]
     assert saved['resources'] == {}  # Ресурсная модель не выдумывается из SOAP.
-    prepared, issues = prepare_payload(restored.scenario.config['soap_payload'], source_dir=tmp_path,
+    prepared, issues = prepare_payload(restored.snapshot.config['soap_payload'], source_dir=tmp_path,
         run_dir=tmp_path/'sandbox', files_dir=tmp_path/'files')
     assert not issues
     expected = deepcopy(source)

@@ -13,7 +13,7 @@ const world: World = { type: 'DataProduct', name: 'world', data: { system_id: 'o
 
 test('model labels distinguish edited inputs on the board and in binding choices without renaming them',()=>{
   const project=(names:string[])=>Object.fromEntries(names.map(name=>[name,{type:'ExperimentIntent',name}]));
-  const catalogue={system_inputs:{antenna:{input_type:'ExperimentIntent',scenarios:[],formats:[]}}};
+  const catalogue={system_inputs:{antenna:{input_type:'ExperimentIntent',domains:[],formats:[]}}};
   const originals=['Радиометр','Радиометр_copy','Радиометр_copy_copy'];
   const render=(names:string[])=>{
     const items=project(names);
@@ -87,7 +87,7 @@ test('instrument model nodes are distinct from a shared carrier model and do not
     { component_id: 'sensor', input_ref: 'physical', object_id: 'instrument:a' },
     { component_id: 'sensor2', input_ref: 'physical', object_id: 'instrument:b' },
   ];
-  const input = { type: 'ExperimentIntent', name: 'physical', scenario: { profile: { twin: 'antenna' }, config: {
+  const input = { type: 'ExperimentIntent', name: 'physical', snapshot: { profile: { twin: 'antenna' }, config: {
     system_instruments: { a: { measurement_model: { observation: 'receiver-a' } }, b: { measurement_model: null } },
   } } };
   const before = JSON.stringify(value);
@@ -108,7 +108,7 @@ test('receiver mode uses provider choices and only exposures of its component, p
   scene.data.observations = ['line', 'blank', hash, 'foreign'].map(id =>
     ({id, instrument_ids: id === 'foreign' ? ['a'] : ['sensor']}));
   const parameters = {mode:'total', on:['line'], reference:'blank', scale:2};
-  const physical = {type:'ExperimentIntent', name:'physical', scenario:{config:{system_instruments:{
+  const physical = {type:'ExperimentIntent', name:'physical', snapshot:{config:{system_instruments:{
     a:{measurement_model:{observation:'my-detector', parameters}}, b:{measurement_model:null}}}}};
   const bound = instrumentBinding(scene, 'sensor', {physical})!;
   const schema = {properties:{mode:{enum:['total','difference'], 'x-enum-labels':{difference:'Разность'}},
@@ -177,9 +177,9 @@ test('baseline delays use one scientific profile across mounted feeds and the bo
   w.data.components=detectors.map(id=>({id,title:id,kind:'receiver',roles:['instrument']}));
   w.data.model_bindings=detectors.map(id=>({component_id:id,input_ref:'network',object_id:'instrument:'+id}));
   w.data.observations=[{id:'scan',instrument_ids:detectors}];
-  const scene={scenario:'antennaarray',profile:{observation:'eop',science:'fisher'},
+  const scene={domain:'antennaarray',profile:{observation:'eop',science:'fisher'},
     config:{science:{delay_model:{engine:'ariadna'}},system_instruments:{a:{measurement_model:null}}}};
-  const input={type:'ExperimentIntent',name:'network',scenario:scene};
+  const input={type:'ExperimentIntent',name:'network',snapshot:scene};
   const pipeline=addL2L3(newPipeline('graph'),'world');
   pipeline.steps.delays={operation:'synthesize',obj:'@execute_L3'};
   pipeline.steps.solution={operation:'infer',obj:'@delays'};

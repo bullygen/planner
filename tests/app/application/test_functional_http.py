@@ -21,7 +21,7 @@ def test_installed_function_is_discovered_and_runs_through_https(tmp_path, monke
     store = ProjectStore(tmp_path)
     project = store.create('module-http')
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.scheduler = definition.name
+    intent.snapshot.profile.scheduler = definition.name
     project.add_item(intent)
     store.save(project.name, project)
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])

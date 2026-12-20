@@ -49,8 +49,8 @@ else:
             budget={'cpu_count':1,'cpu_time_s':40,'rss_bytes':536870912,'wall_time_s':45}
             job=session.post(base+'/'+branch+'/jobs',json={'revision':rev,'operation':'evaluate','object_name':intent.name,
                       'attributes':{'compute_budget':budget}},headers={'Idempotency-Key':'inspect-calendar-'+args.case}).raise_for_status().json()
-            receipt.write_text(json.dumps({**job,'project':project['project_id'],'branch':branch,'scheduler':intent.scenario.profile.scheduler,
-                'twin':intent.scenario.profile.twin,'revision':rev},indent=2)+'\n')
+            receipt.write_text(json.dumps({**job,'project':project['project_id'],'branch':branch,'scheduler':intent.snapshot.profile.scheduler,
+                'twin':intent.snapshot.profile.twin,'revision':rev},indent=2)+'\n')
         else:
             case=json.loads(receipt.read_text())
             address='/api/v1/projects/'+case['project']+'/jobs/'+case['job_id']+'/calendar'

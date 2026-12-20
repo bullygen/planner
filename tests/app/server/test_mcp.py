@@ -275,8 +275,8 @@ def test_operator_form_catalogue_and_validation_match_http(endpoint):
     assert page['truncated'] and page['next_offset'] == 120
     assert page['content'] == json.dumps(client.get(base + '/runtime-catalogue').json()['form_schemas'],
                                          ensure_ascii=False, sort_keys=True, separators=(',', ':'))[:120]
-    scenarios = call(client, token, 'list_scenarios')
-    assert scenarios['scenarios'] == client.get('/api/v1/scenarios').json()
+    examples = call(client, token, 'list_examples')
+    assert examples['examples'] == client.get('/api/v1/examples').json()
     assert call(client, token, 'project_events') == client.get(base + '/events').json()
 
 
@@ -297,7 +297,7 @@ def test_web_chat_scopes_match_external_tools(endpoint):
 
 def test_read_only_agent_discovers_own_saved_workspace_without_creating_one(endpoint):
     _, client, _, _ = endpoint
-    project = client.post('/api/v1/projects', json={'scenario': 'S02'}).raise_for_status().json()
+    project = client.post('/api/v1/projects', json={'example': 'S02'}).raise_for_status().json()
     request = {'project_id': project['project_id'], 'audience': 'aps-mcp-v1'}
     reader = client.post('/api/v1/tokens', json=request | {'scopes': ['read']}).json()
     editor = client.post('/api/v1/tokens', json=request | {'scopes': ['read', 'edit']}).json()

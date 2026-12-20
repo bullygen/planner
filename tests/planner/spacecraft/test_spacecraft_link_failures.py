@@ -1,5 +1,4 @@
 """Передача данных: шестисекундные балансы и короткие синтетические visibility."""
-from copy import deepcopy
 
 import pytest
 
@@ -9,21 +8,9 @@ from planner.plugins.twin.spacecraft.faults.failures import apply_failures
 from planner.plugins.twin.spacecraft.faults.failures import compile_failures
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 from planner.plugins.science.spacecraft.coverage.masks import usable_intervals
-from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
-from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
+from tests.planner.spacecraft.test_spacecraft_resource_contracts import links, schedule
 from tests.planner.spacecraft.test_spacecraft_data_failures import recording
 from tests.planner.spacecraft.test_spacecraft_data_failures import fault
-
-
-def links(mode='independent', stations=('ground-x', 'ground-y')):
-    plan = schedule()
-    plan.goals = paired_downlinks('send', start_s=0., end_s=6.,
-        ground_links=[{'station_id': station} for station in stations],
-        group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[2., 3.], bus_resource='bus', data_mode=mode)
-    plan.actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id='', start_s=0., duration_s=6.,
-        resources=g.resources, parameters=deepcopy(g.parameters)) for g in plan.goals.get_items()]
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 2e9
-    return plan
 
 
 def outage(ids, start=1., end=3.):
@@ -50,7 +37,7 @@ def test_timed_channels_stop_at_exact_boundaries_and_duplicate_survives_on_other
 @pytest.mark.parametrize('mode,sent', [('independent', 10.), ('duplicate', 6.)])
 def test_combined_channel_binding_uses_ids_instead_of_assuming_array_order(mode, sent):
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 20.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 20.
     plan.actions = [Action(name='both', goal_id='both', kind='downlink_dual', target_id='', start_s=0., duration_s=6.,
         parameters={'channel_ids': ['b', 'a'], 'channel_rates_bps': [8., 16.], 'data_mode': mode,
                     'group_fractions': [1., 0., 0., 0., 0., 0., 0.]})]
@@ -102,17 +89,17 @@ def test_ambiguous_dual_channel_configuration_is_rejected_before_mutation(change
     plan.actions[0].parameters.update(change)
     before = plan.to_dict()
     with pytest.raises(PlannerError, match='DOWNLINK_CHANNEL_BINDING'):
-        compile_failures(plan.scenario, [fault('downlink_a_failure')], schedule=plan)
+        compile_failures(plan.snapshot, [fault('downlink_a_failure')], schedule=plan)
     assert plan.to_dict() == before
 
 
 def test_station_binding_must_be_known_and_unique_even_for_a_single_rate():
     plan = links()
     with pytest.raises(PlannerError, match='STATION_FAULT_INVALID'):
-        compile_failures(plan.scenario, [outage(['missing'])], schedule=plan)
+        compile_failures(plan.snapshot, [outage(['missing'])], schedule=plan)
     del plan.actions[0].parameters['ground_links'][0]['station_id']
     with pytest.raises(PlannerError, match='DOWNLINK_STATION_BINDING_MISSING'):
-        compile_failures(plan.scenario, [outage(['ground-y'])], schedule=plan)
+        compile_failures(plan.snapshot, [outage(['ground-y'])], schedule=plan)
 
 
 def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_calibration():
@@ -120,7 +107,7 @@ def test_station_outage_reduces_only_its_vlbi_baselines_and_invalidates_its_cali
     from tests.fixtures.svlbi_cases import execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); observer = VisibilityObservationEngine()
-    station = schedule.scenario.config['stations'][0]['station_id']
+    station = schedule.snapshot.config['stations'][0]['station_id']
     calibration = schedule.actions[-1]
     nominal = observer.generate(execution(schedule))
     apply_failures(schedule, [outage([station], calibration.start_s, calibration.get_end_s())])
@@ -135,7 +122,7 @@ def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_d
     from tests.fixtures.svlbi_cases import execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     schedule = scientific_plan(); scan = schedule.actions[1]
-    stations = [row['station_id'] for row in schedule.scenario.config['stations']]
+    stations = [row['station_id'] for row in schedule.snapshot.config['stations']]
     apply_failures(schedule, [outage(stations, scan.start_s+2., scan.get_end_s()-2.)])
     data = VisibilityObservationEngine().generate(execution(schedule))
     rows = [row for row in data.records if row['scan_id'] == scan.name]
@@ -148,7 +135,7 @@ def test_partial_station_loss_splits_time_integration_and_preserves_other_scan_d
 
 def test_dual_ground_link_mapping_is_by_channel_id_and_not_ground_link_order():
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 30.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 30.
     plan.actions = [Action(name='dual', goal_id='dual', kind='downlink_dual', target_id='', start_s=0., duration_s=6.,
         parameters={'channel_ids': ['b', 'a'], 'channel_rates_bps': [8., 16.], 'data_mode': 'independent',
             'group_fractions': [1., 0., 0., 0., 0., 0., 0.],
@@ -167,7 +154,7 @@ def test_dual_ground_link_mapping_is_by_channel_id_and_not_ground_link_order():
 def test_invalid_station_events_are_rejected_without_changing_plan(event):
     plan = links(); before = plan.to_dict()
     with pytest.raises(PlannerError, match='STATION_FAULT_INVALID'):
-        compile_failures(plan.scenario, [event], schedule=plan)
+        compile_failures(plan.snapshot, [event], schedule=plan)
     assert plan.to_dict() == before
 
 
@@ -176,13 +163,13 @@ def test_selected_twin_and_observer_declare_new_models_before_any_soap_start():
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
     plan = links()
-    plan.scenario.profile.twin, plan.scenario.profile.observation = 'soap', 'single_dish'
+    plan.snapshot.profile.twin, plan.snapshot.profile.observation = 'soap', 'single_dish'
     registry = EngineRegistry(plugins=())
     twin = SoapTwin(); registry.register(twin); registry.register(SingleDishObservationEngine())
     events = [fault('downlink_a_failure', at=2.), outage(['ground-y'])]
-    compiled = compile_failures(plan.scenario, events, schedule=plan, registry=registry)
+    compiled = compile_failures(plan.snapshot, events, schedule=plan, registry=registry)
     assert {tuple(path) for path, value in compiled} == {('hardware_failures',), ('ground_station_unavailability',)}
     assert twin._simulator is None
-    registry.resolve('observation', plan.scenario).spec.capabilities['fault_models'] = []
+    registry.resolve('observation', plan.snapshot).spec.capabilities['fault_models'] = []
     with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_MISSING'):
-        compile_failures(plan.scenario, events, schedule=plan, registry=registry)
+        compile_failures(plan.snapshot, events, schedule=plan, registry=registry)

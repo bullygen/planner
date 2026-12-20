@@ -11,7 +11,7 @@ GOAL_REFERENCE_LIST_PARAMETERS = {"spacecraft": ("calibrates_goal_ids",), "svlbi
 
 
 
-def goal_reference_fields(scenario):
-    """Явная декларация при создании snapshot, без сценарных ветвлений в domain."""
-    return {**{key: "one" for key in GOAL_REFERENCE_PARAMETERS.get(scenario, ())},
-            **{key: "many" for key in GOAL_REFERENCE_LIST_PARAMETERS.get(scenario, ())}}
+def goal_reference_fields(model_state):
+    """Связи целей задаются при создании снимка модели."""
+    return {**{key: "one" for key in GOAL_REFERENCE_PARAMETERS.get(model_state, ())},
+            **{key: "many" for key in GOAL_REFERENCE_LIST_PARAMETERS.get(model_state, ())}}

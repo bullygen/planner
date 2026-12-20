@@ -59,9 +59,7 @@ def episode_forward(planner, model, manifest, episode, *, policy=False, device="
             len(episode["teacher_actions"]) * (len(graph["goal_ids"]) + 1) > budget["max_policy_cells"]):
         raise PlannerError("TRAINING_BUDGET", "Episode превышает размер graph/decoder budget; используйте блоки")
     from planner.plugins.training.graph_transformer.data.episode_contract import validate_episode
-    validate_episode(episode, graph=graph)
-    from planner.plugins.training.graph_transformer.metrics.label_sources import validate_sources
-    validate_sources(episode, manifest)
+    validate_episode(episode, graph=graph, manifest=manifest)
     inputs = tensor_graph(graph, manifest["normalization"], manifest["type_vocabulary"], device)
     states = tensor_states(episode["state_trace_summary"], manifest["normalization"], device)
     targets = torch.tensor(episode["teacher_actions"], dtype=torch.long, device=device)

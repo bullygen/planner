@@ -71,13 +71,13 @@ def bind_preference(raw, goal_map, *, reference, origin_s=0., sandbox=True):
     return Preference(reference, dict(expression), tuple(goal_map[key] for key in ids), origin_s, rule.get('name', reference))
 
 
-def soft_preferences(scenario, goals, blocks=()):
+def soft_preferences(snapshot, goals, blocks=()):
     """Активные правила snapshot и каждого уровня PlanNode; ID блока переводятся явно."""
-    rules = snapshot_rules(scenario, goals, lambda r: r.get('kind') == 'soft')
-    result = [bind_preference(rule, mapping, reference=ref, sandbox=scenario.sandbox)
+    rules = snapshot_rules(snapshot, goals, lambda r: r.get('kind') == 'soft')
+    result = [bind_preference(rule, mapping, reference=ref, sandbox=snapshot.sandbox)
               for rule, mapping, ref in rules]
     result.extend(bound_block_rules(blocks, lambda rule: rule.kind == 'soft', bind_preference,
-        sandbox=scenario.sandbox, invalid_mapping='Неоднозначный или неполный goal_map предпочтения'))
+        sandbox=snapshot.sandbox, invalid_mapping='Неоднозначный или неполный goal_map предпочтения'))
     return result
 
 

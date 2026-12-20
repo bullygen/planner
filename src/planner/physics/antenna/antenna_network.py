@@ -13,16 +13,13 @@ from planner.errors import PlannerError
 
 def minimum_stations(config):
     """Минимум участников задаёт пользователь; физический канал проверяет свой вход."""
-    if 'legacy_two_station_mode' in config:
-        raise PlannerError('NETWORK_AVAILABILITY_INVALID',
-                           'Укажите minimum_stations_per_science_scan явно вместо legacy_two_station_mode')
     minimum = config.get('minimum_stations_per_science_scan')
     if type(minimum) is not int or minimum < 1:
         raise PlannerError('STATION_COUNT', 'Нужен положительный целый минимум участников')
     return minimum
 
 
-def network_availability(scenario, *, begin_s=0., include_intervals=True):
+def network_availability(snapshot, *, begin_s=0., include_intervals=True):
     """Посчитать интервалы постоянного N по границам outages, без временной сетки.
 
     Весь явно подключённый station pool учитывается независимо от выбранного
@@ -30,9 +27,9 @@ def network_availability(scenario, *, begin_s=0., include_intervals=True):
     Недоступность наблюдений и недоступность привода одинаково исключают
     станцию из этого счётчика, но их физическая семантика не изменяется.
     """
-    if scenario.scenario != 'antennaarray':
-        raise PlannerError('SCENARIO_UNSUPPORTED', 'Счётчик станций относится только к antennaarray')
-    config, end_s = scenario.config, scenario.horizon_s
+    if snapshot.domain != 'antennaarray':
+        raise PlannerError('DOMAIN_UNSUPPORTED', 'Счётчик станций относится только к antennaarray')
+    config, end_s = snapshot.config, snapshot.horizon_s
     if any(type(x) not in (int, float) or not math.isfinite(x) for x in (begin_s, end_s)) or not 0 <= begin_s < end_s:
         raise PlannerError('NETWORK_AVAILABILITY_INVALID', 'Нужен непустой интервал внутри горизонта')
     minimum = minimum_stations(config)
@@ -102,10 +99,10 @@ def network_availability(scenario, *, begin_s=0., include_intervals=True):
     return result
 
 
-def attach_network_availability(result, scenario):
+def attach_network_availability(result, snapshot):
     """Добавить номинальную численную границу к любому антенно-сетевому assessment."""
-    if scenario.scenario == 'antennaarray':
-        report = network_availability(scenario)
+    if snapshot.domain == 'antennaarray':
+        report = network_availability(snapshot)
         result.update(network_availability=report, structural_redundancy=report['structural_redundancy'])
         result.setdefault('metric_units', {})['structural_redundancy'] = '1'
     return result

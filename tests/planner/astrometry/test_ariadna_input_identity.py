@@ -22,9 +22,9 @@ def test_pinned_delay_files_are_project_scoped_and_use_the_same_content_identity
         (tmp_path / name).write_bytes(name.encode() + b' input bytes')
     refs = pin_files(store, 'a', ephemeris=tmp_path / 'binary', eop=tmp_path / 'c04')
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.observation = 'eop'
+    intent.snapshot.profile.observation = 'eop'
     config = {'engine': 'ariadna', 'file_refs': refs}
-    intent.scenario.config['science'] = {'delay_model': config}
+    intent.snapshot.config['science'] = {'delay_model': config}
     assert evaluation_inputs(intent)['delay_model']['ephemeris']['sha256'] == refs['ephemeris']['sha256']
     assert input_paths(config, store=store, project_id='a')['eop'].read_bytes() == b'c04 input bytes'
     with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
@@ -40,8 +40,8 @@ def configured(tmp_path):
     for name in ('ephemeris', 'eop', 'VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat'):
         (tmp_path / name).write_bytes(b'identity fixture before')
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.observation = 'eop'
-    intent.scenario.config['science'] = {'delay_model': {'engine': 'ariadna',
+    intent.snapshot.profile.observation = 'eop'
+    intent.snapshot.config['science'] = {'delay_model': {'engine': 'ariadna',
         'ephemeris_path': str(tmp_path / 'ephemeris'), 'eop_path': str(tmp_path / 'eop')}}
     return intent
 
@@ -79,6 +79,6 @@ def test_changed_inputs_cannot_publish_result_or_resume_same_search(tmp_path):
 
 def test_science_disabled_does_not_open_configured_external_paths(tmp_path):
     intent = configured(tmp_path)
-    intent.scenario.profile.observation = ''
+    intent.snapshot.profile.observation = ''
     (tmp_path / 'ephemeris').unlink()
     assert all(not value for value in evaluation_input_manifest(intent).values())

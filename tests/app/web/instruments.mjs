@@ -1,5 +1,5 @@
+import { startServer } from './browser-server.mjs';
 // Installed planner + separately installed instrument provider + the ordinary app queue.
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -19,23 +19,11 @@ const twinStudy = process.argv.includes('--twins') || preparedInputs;
 if (!python || !fixture || !destination) throw new Error('usage: instruments.mjs INSTALLED_PYTHON FIXTURE FRESH_OUTPUT');
 const output = path.resolve(destination), inputs = JSON.parse(await readFile(fixture, 'utf8'));
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output, '--run-options', ...(preparedInputs ? ['--script-environment'] : [])],
-  { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '', browser, resultPath, preparationJob, preparationInfo;
-child.stdout.on('data', data => { serverLog += data; });
-child.stderr.on('data', data => { serverLog += data; });
+const fixtureServer = startServer(python, output, ['--run-options', ...(preparedInputs ? ['--script-environment'] : [])]);
+let browser, resultPath, preparationJob, preparationInfo;
 const errors = [], requests = [], started = performance.now();
 try {
-  let url;
-  for (let index = 0; index < 120; index++) {
-    if (child.exitCode !== null) throw new Error('Server exited: ' + serverLog);
-    try {
-      url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break;
-    } catch { /* Wait for this fixture's actual listener. */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  if (!url) throw new Error('Server did not announce a URL');
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: gallery ? { width: 1366, height: 768 } : { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -81,7 +69,7 @@ try {
           'physical-name': { symbol: 'main.py:build_world', title: 'Версия входа модели', targets: [{ binding: 'physical', path: ['name'] }] },
           'world-name': { symbol: 'main.py:build_world', title: 'Версия мира', targets: [{ binding: 'world', path: ['name'] }] },
           horizon: { symbol: 'main.py:build_world', title: 'Горизонт генератора', unit: 's', targets: [
-            { binding: 'physical', path: ['scenario', 'horizon_s'] }, { binding: 'world', path: ['data', 'horizon_s'] }] },
+            { binding: 'physical', path: ['snapshot', 'horizon_s'] }, { binding: 'world', path: ['data', 'horizon_s'] }] },
         } };
         if (collectionStudy) {
           source = source.replace('from planner import MissionPlanner', 'from planner import MissionPlanner\nfrom planner.domain.collection_overrides import apply_record_overrides')
@@ -302,8 +290,8 @@ try {
           throw new Error('New generated world did not preserve the original version');
         if (collectionStudy && (current.project.items['user-program-v2'].data.observations[0].duration_s !== 25
             || current.project.items['user-program'].data.observations[0].duration_s !== 20)) throw new Error('Generated row edit changed original or was lost');
-        if (dependencyStudy && (current.project.items['carrier-and-instruments-v2'].scenario.config.stations[0].settle_s !== 3
-            || current.project.items['carrier-and-instruments'].scenario.config.stations[0].settle_s !== 2)) throw new Error('Data file did not reach the new physical input');
+        if (dependencyStudy && (current.project.items['carrier-and-instruments-v2'].snapshot.config.stations[0].settle_s !== 3
+            || current.project.items['carrier-and-instruments'].snapshot.config.stations[0].settle_s !== 2)) throw new Error('Data file did not reach the new physical input');
         inputs.world.name = 'user-program-v2'; inputs.source.name = 'carrier-and-instruments-v2';
         await page.getByRole('button', { name: 'Сменить проект', exact: true }).click();
         await page.getByRole('button', { name: 'Открыть рабочую ветвь', exact: true }).click();
@@ -449,9 +437,5 @@ try {
   if (error !== submittedOnly) throw error;
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 3000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server.log'), serverLog);
+  await fixtureServer.stop(3000);
 }

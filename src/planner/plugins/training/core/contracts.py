@@ -15,7 +15,7 @@ from planner.domain import (
     ModelRegistryEntry,
     OptimizationResult,
     PlanEvaluation,
-    ScenarioGeneratorConfig,
+    GenerationConfig,
     ScheduleCandidate,
     TeacherPlans,
     TrainingInstances,
@@ -32,7 +32,7 @@ def validate_teacher(restarts, physical_checks=False):
 
 
 def _teacher_request(subject, attributes, context):
-    options = subject.config.get('teacher') if isinstance(subject, ScenarioGeneratorConfig) else attributes
+    options = subject.config.get('teacher') if isinstance(subject, GenerationConfig) else attributes
     if isinstance(options, dict) and 'restarts' in options:
         validate_teacher(options['restarts'], options.get('physical_checks', False))
 
@@ -72,15 +72,15 @@ def _validate_training(subject, attributes, context):
     if context is None:
         raise PlannerError('OPERATION_CONTEXT_REQUIRED', 'Для проверки вычислителей нужен реестр')
     module = attributes.get('module')
-    if not module and not isinstance(subject.scenario.config.get('training_module', ''), str):
+    if not module and not isinstance(subject.snapshot.config.get('training_module', ''), str):
         raise PlannerError('MODULE_INVALID', 'Укажите имя обучающего модуля')
     engine = selected_trainer(context, subject, module)
-    if subject.scenario.scenario not in engine.spec.scenarios:
-        raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модуль не поддерживает эту задачу',
-                           kind='training', plugin_id=engine.spec.plugin_id, scenario=subject.scenario.scenario)
+    if subject.snapshot.domain not in engine.spec.domains:
+        raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Модуль не поддерживает эту задачу',
+                           kind='training', plugin_id=engine.spec.plugin_id, snapshot=subject.snapshot.domain)
     schema = engine.spec.capabilities.get('parameters_schema')
     if schema is not None:
-        settings = module_settings(subject.scenario, engine.spec.plugin_id, attributes.get('parameters') or {})
+        settings = module_settings(subject.snapshot, engine.spec.plugin_id, attributes.get('parameters') or {})
         _parameters(schema, settings)
 
 
@@ -98,11 +98,11 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
             permissions=('admin',) if name == 'promote_model' else ('write',), **options)
 
     return (
-        declare('generate_training_instances', ScenarioGeneratorConfig, TrainingInstances),
+        declare('generate_training_instances', GenerationConfig, TrainingInstances),
         *(declare(stage.operation, stage.source, stage.result, stage.properties, stage.required,
                   request_validator=_teacher_request if section == 'teacher' else None)
           for section, stage in DATASET_STAGES.items()),
-        declare('dataset', ScenarioGeneratorConfig, DatasetManifest, request_validator=_teacher_request),
+        declare('dataset', GenerationConfig, DatasetManifest, request_validator=_teacher_request),
         declare('train', (ExperimentIntent, DatasetManifest), TrainingRun,
                 {'module': {'type': ['string', 'null']}, 'parameters': {'type': ['object', 'null']}, 'resume': _BOOL,
                  'training_data': reference, 'initial_model': reference},

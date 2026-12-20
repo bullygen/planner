@@ -18,7 +18,7 @@ from planner.domain import (
     Goals,
     MissionProject,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     SyntheticDataset,
 )
 from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
@@ -42,9 +42,9 @@ def main():
             "produces_observations": True,
         },
     )
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="contract",
-        scenario="spacecraft",
+        domain="spacecraft",
         epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=2400.0,
         time_quantum_s=60.0,
@@ -62,7 +62,7 @@ def main():
     )
     goals = Goals(name="goals")
     goals.add(goal)
-    intent = ExperimentIntent(name="request", scenario=scene, goals=goals)
+    intent = ExperimentIntent(name="request", snapshot=scene, goals=goals)
     project = MissionProject(name="contracts")
     project.add_item(intent)
     # Сценарный шаг использует одну общую операцию run_task и не требует движков.
@@ -76,7 +76,7 @@ def main():
     # Ни один L3 не вызывается: это явно сконструированная таблица интерфейса.
     data = SyntheticDataset(
         name="synthetic-contract",
-        scenario=scene,
+        snapshot=scene,
         schedule_hash="synthetic-example",
         fidelity="proxy",
         arrays={

@@ -13,7 +13,7 @@ from planner.ports.runtime_budget import check_budget
 class SolarDiskTrace:
     """Evaluate line of sight from saved SOAP positions and actual body attitudes."""
     def __init__(self, execution, geometry):
-        scene=execution.schedule.scenario
+        scene=execution.schedule.snapshot
         self.step=scene.config['soap_payload']['simulation']['output_step']
         instrument=scene.config.get('system_instruments',{}).get(geometry['instrument_id'],{})
         try:

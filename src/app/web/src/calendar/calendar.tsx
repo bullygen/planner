@@ -22,7 +22,7 @@ import { budgetErrors, environmentError } from '../workflow/submission.ts';
 import type { Budget, EnvironmentChoice, RunOptions } from '../workflow/submission.ts';
 import type { RJSFSchema } from '@rjsf/utils';
 import { solverField } from '../../generated/validators.ts';
-import { distinctTitles, downloadText, inputFilename, planStatus, runTitle, schedulerTitle, searchStop, stepLabel, readableName, when, shownJson, solverTitles } from '../presentation.ts';
+import { diagnosticText, distinctTitles, downloadText, inputFilename, planStatus, runTitle, schedulerTitle, searchStop, stepLabel, readableName, when, shownJson, solverTitles } from '../presentation.ts';
 import CalendarFigure from './calendar-figure.tsx';
 import {SpatialPanels} from './calendar-spatial.tsx';
 import type { AxisTicks, CalendarAction, DensityBin, PickedActivity } from './calendar-figure.tsx';
@@ -143,7 +143,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
     setActivity(null);
     if (!editable || busy || draft.pending) return;
     if (!Number.isFinite(patch.start_s) || !Number.isFinite(patch.duration_s) || patch.duration_s <= 0) {
-      setError('Укажите конечное начало и положительную длительность.'); return;
+      setError(diagnosticText('2150_UI_SCHEDULE_SLOT_INVALID: Укажите конечное начало и положительную длительность.')); return;
     }
     try {
       retain({ ...draft, previous:{id:key,patch:draft.edits[key],movable:draft.movable}, movable:draft.movable?.filter(k=>k!==key),
@@ -180,7 +180,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
         if (mode === 'repair' && method) attributes.solver_method = method;
         if (mode === 'repair' && scope !== 'global') {
           const a = number(repairStart), b = scope === 'suffix' ? plan.horizon_s : number(repairEnd);
-          if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) throw Error('Укажите начало и конец окна поиска в секундах.');
+          if (!Number.isFinite(a) || !Number.isFinite(b) || a >= b) throw Error(diagnosticText('2154_UI_SEARCH_INTERVAL_INVALID: Укажите начало и конец окна поиска в секундах.'));
           attributes.window_s = [a,b];
           if (scope === 'local' && action) attributes.goal_ids = [action.goal];
         }
@@ -262,7 +262,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
       <label>От, с<input type="number" value={left} onChange={e => setLeft(e.target.value)} /></label>
       <label>До, с<input type="number" value={right} onChange={e => setRight(e.target.value)} /></label>
       <MenuButton icon={CalendarRange} label="Показать период" onClick={() => { const a=number(left), b=number(right); if (Number.isFinite(a) && a<b && Number.isFinite(b)) {
-        visit([a,b]); } else setError('Проверьте границы периода.'); }}/></details></div>
+        visit([a,b]); } else setError(diagnosticText('1951_UI_CALENDAR_PERIOD_INVALID: Проверьте границы периода.')); }}/></details></div>
     {!!plan.diagnostics.last_candidate_violations?.length && <details><summary>Почему последний вариант не подошёл ({plan.diagnostics.last_candidate_violation_count})</summary>
       {plan.diagnostics.last_candidate_violations.length!==(plan.diagnostics.last_candidate_violation_count ?? 0) &&
         <p>Показаны первые {plan.diagnostics.last_candidate_violations.length} нарушений.</p>}
@@ -298,7 +298,7 @@ function Editor({ props, job, step, variant, onJob, onEditing }: { onEditing:(va
     </section>}
     {slots.error && (inserting || hasInsertions) && <p role="alert">{String(slots.error)}
       <button onClick={()=>void slots.refetch()}>Повторить загрузку целей</button></p>}
-    {slots.isSuccess && missingSlots && <p role="alert">Состав доступных заявок изменился. В разделе «Изменения в черновике» удалите недоступное действие и выберите другое.</p>}
+    {slots.isSuccess && missingSlots && <p role="alert">{diagnosticText('1974_UI_DRAFT_SLOT_UNAVAILABLE: Состав доступных заявок изменился. В разделе «Изменения в черновике» удалите недоступное действие и выберите другое.')}</p>}
     <div className="calendar-controls" role="group" aria-label="Масштаб расписания">
       <span id="calendar-gestures">{editable && <>Нажмите на свободное место для вставки или перетащите действие с шагом {plan.quantum_s} с. </>}Масштаб — колесо, выделение — Shift и мышь.</span>
     </div>

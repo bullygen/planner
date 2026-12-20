@@ -40,14 +40,14 @@ def prepare_prefix(intent, partial_plan):
         request_error('partial_plan требует упорядоченные уникальные действия известных целей')
     for action in actions:
         if (not math.isfinite(action.start_s) or not math.isfinite(action.duration_s)
-                or action.start_s < 0 or action.duration_s <= 0 or action.get_end_s() > result.scenario.horizon_s):
+                or action.start_s < 0 or action.duration_s <= 0 or action.get_end_s() > result.snapshot.horizon_s):
             request_error('Действие prefix должно целиком лежать внутри горизонта')
-    fixed = {value['goal_id']: value for value in result.scenario.config.get('locked_actions', [])}
+    fixed = {value['goal_id']: value for value in result.snapshot.config.get('locked_actions', [])}
     for action in actions:
         if action.goal_id in fixed and Action.from_dict(fixed[action.goal_id]).to_dict() != action.to_dict():
             request_error('partial_plan противоречит существующему locked action')
         fixed[action.goal_id] = action.to_dict()
-    result.scenario.config['locked_actions'] = list(fixed.values())
+    result.snapshot.config['locked_actions'] = list(fixed.values())
     # Исходное приближение не может подменить переданный prefix.
     result.initial_schedule = None
     identity = digest({'intent': intent.to_dict(), 'goal_order': [goal.name for goal in intent.goals.get_items()],
@@ -66,13 +66,13 @@ def state_features(intent, actions, current_state, identity, *, plugins, initial
         request_error('Decoder features должны быть конечными числами или null')
     if initial is None:
         initial = prefix_state(intent, actions, plugins=plugins)
-    earliest = max(initial[2 * STATE_FEATURES.index('elapsed_s')], intent.scenario.config.get('past_until_s', 0.))
+    earliest = max(initial[2 * STATE_FEATURES.index('elapsed_s')], intent.snapshot.config.get('past_until_s', 0.))
     time = features['elapsed_s']
-    if (time is None or not earliest <= time <= intent.scenario.horizon_s
-            or features['remaining_s'] != intent.scenario.horizon_s - time
+    if (time is None or not earliest <= time <= intent.snapshot.horizon_s
+            or features['remaining_s'] != intent.snapshot.horizon_s - time
             or features['selected_fraction'] != len(actions) / max(1, len(intent.goals.get_items()))):
         request_error('Время, remaining_s или selected_fraction противоречат prefix/горизонту')
-    intent.scenario.config['past_until_s'] = max(intent.scenario.config.get('past_until_s', 0.), float(time))
+    intent.snapshot.config['past_until_s'] = max(intent.snapshot.config.get('past_until_s', 0.), float(time))
     return [number for key in STATE_FEATURES for number in
             ((0., 0.) if features[key] is None else (float(features[key]), 1.))]
 
@@ -83,8 +83,8 @@ def prepare_context(planner, intent, request):
     prepared, actions, identity = prepare_prefix(intent, request['partial_plan'])
     state = state_features(prepared, actions, request['current_state'], identity, plugins=plugins)
     prefix_ids = {action.goal_id for action in actions}
-    if any(value['start_s'] < prepared.scenario.config['past_until_s'] and value['goal_id'] not in prefix_ids
-           for value in prepared.scenario.config['locked_actions']):
+    if any(value['start_s'] < prepared.snapshot.config['past_until_s'] and value['goal_id'] not in prefix_ids
+           for value in prepared.snapshot.config['locked_actions']):
         request_error('partial_plan должен содержать все зафиксированные действия до current_state')
     if len(prepared.goals.get_items()) > request['search'].get('max_nodes', 20000):
         raise PlannerError('INFERENCE_BUDGET', 'Уже число целей превышает max_nodes до построения graph')
@@ -112,10 +112,10 @@ def make_context(planner, intent, partial_plan=(), *, features=None):
     values = prefix_state(prepared, actions, plugins=plugins)
     if features is None:
         features = {key: values[2 * i] if values[2 * i + 1] else None for i, key in enumerate(STATE_FEATURES)}
-        elapsed = max(features['elapsed_s'], prepared.scenario.config.get('past_until_s', 0.))
+        elapsed = max(features['elapsed_s'], prepared.snapshot.config.get('past_until_s', 0.))
         if elapsed > features['elapsed_s']:
             features = dict.fromkeys(STATE_FEATURES)
-            features.update(elapsed_s=elapsed, remaining_s=prepared.scenario.horizon_s - elapsed,
+            features.update(elapsed_s=elapsed, remaining_s=prepared.snapshot.horizon_s - elapsed,
                             selected_fraction=len(actions) / max(1, len(prepared.goals.get_items())))
     state = {'schema_version': FEATURE_SCHEMA, 'context_sha256': identity, 'features': deepcopy(features)}
     state_features(prepared, actions, state, identity, plugins=plugins, initial=values)

@@ -50,7 +50,7 @@ def test_msb_import_and_explicit_candidates_preserve_template(tmp_path):
     catalogue = planner.run_task(template, file_path="sources.txt", task='import_icrf3')
     before = template.to_dict()
     requests = [{"candidate_id": "one", "source_id": catalogue.data["sources"][0]["source_id"],
-        "station_ids": [s["station_id"] for s in template.scenario.config["stations"]],
+        "station_ids": [s["station_id"] for s in template.snapshot.config["stations"]],
         "duration_s": 25., "preferred_start_s": 60., "flexibility_s": 15.}]
     result = planner.run_task(template, catalogue_name=catalogue.name, scan_intents=requests, task='generate_antenna_candidates')
     assert template.to_dict() == before and result.initial_schedule is None
@@ -60,44 +60,44 @@ def test_msb_import_and_explicit_candidates_preserve_template(tmp_path):
     from_catalogue = planner.run_task(template, catalogue_name=catalogue.name, scan_intents=[unplaced], task='generate_antenna_candidates')
     assert from_catalogue.goals.get("one").windows == []
     assert from_catalogue.initial_schedule is None and from_catalogue.decisions == {}
-    assert result.scenario.config["sources"] == catalogue.data["sources"]
+    assert result.snapshot.config["sources"] == catalogue.data["sources"]
     assert store.read_artifact(project.name, catalogue.artifacts["source"]) == DATA
     assert DataProduct.from_dict(catalogue.to_dict()).to_dict() == catalogue.to_dict()
     invalid = dict(requests[0], station_ids=requests[0]["station_ids"][:2])
     with pytest.raises(PlannerError, match="ANTENNA_CANDIDATES_INVALID"):
         candidate_intent(template, catalogue, [invalid])
-    template.scenario.config["constraints"] = [{"kind": "hard", "expression": {
+    template.snapshot.config["constraints"] = [{"kind": "hard", "expression": {
         "kind": "precedence", "before": "scan-0", "after": "scan-1"}}]
     with pytest.raises(PlannerError, match="ANTENNA_CONSTRAINT_TARGET_INVALID"):
         candidate_intent(template, catalogue, requests)
 
 
 def test_proposals_are_seeded_bounded_and_do_not_claim_visibility():
-    scenario = demo_intent(scan_count=2).scenario
+    snapshot = demo_intent(scan_count=2).snapshot
     parameters = dict(source_ids=["a", "b"], station_ids=["A", "B", "C"], start_s=60., end_s=280.,
         cadence_s=60., duration_s=25., flexibility_s=10., seed=7, max_candidates=5)
-    first = propose_scan_intents(scenario, **parameters)
-    assert first == propose_scan_intents(scenario, **parameters)
+    first = propose_scan_intents(snapshot, **parameters)
+    assert first == propose_scan_intents(snapshot, **parameters)
     assert [r["preferred_start_s"] for r in first] == [60., 120., 180., 240.]
     assert all(r["optional"] for r in first)
     independent = dict(parameters)
     del independent["flexibility_s"]
-    free = propose_scan_intents(scenario, **independent)
+    free = propose_scan_intents(snapshot, **independent)
     assert [r["source_id"] for r in free] == [r["source_id"] for r in first]
     assert all("preferred_start_s" not in request and "flexibility_s" not in request for request in free)
     with pytest.raises(PlannerError, match="ANTENNA_CANDIDATE_BUDGET"):
-        propose_scan_intents(scenario, **(parameters | {"max_candidates": 2}))
+        propose_scan_intents(snapshot, **(parameters | {"max_candidates": 2}))
 
 
-def test_l1_source_choice_is_discrete_and_scenario_specific():
+def test_l1_source_choice_is_discrete_and_snapshot_specific():
     template = demo_intent(scan_count=2)
-    sources = [s["source_id"] for s in template.scenario.config["sources"]]
+    sources = [s["source_id"] for s in template.snapshot.config["sources"]]
     spec = {"kind": "source_choice", "goal_id": "scan-0", "type": "int", "bounds": [0, len(sources)-1], "choices": sources}
     codec = DecisionCodec(template, [spec])
     assert codec.decode([2]).goals.get("scan-0").target_id == sources[2]
     assert template.goals.get("scan-0").target_id == sources[0]
     changed = template.clone()
-    changed.scenario.scenario = "svlbi"
+    changed.snapshot.domain = "svlbi"
     with pytest.raises(PlannerError, match="DECISION_INVALID"):
         DecisionCodec(changed, [spec]).decode([1])
 
@@ -105,16 +105,16 @@ def test_l1_source_choice_is_discrete_and_scenario_specific():
 def test_station_choice_checks_minimum_and_returns_actual_repaired_choice():
     from planner.domain import Action, PlanEvaluation, ScheduleCandidate
     template = demo_intent(scan_count=1)
-    original = [s["station_id"] for s in template.scenario.config["stations"]]
-    fourth = dict(template.scenario.config["stations"][0], station_id="fourth")
-    template.scenario.config["stations"].append(fourth)
+    original = [s["station_id"] for s in template.snapshot.config["stations"]]
+    fourth = dict(template.snapshot.config["stations"][0], station_id="fourth")
+    template.snapshot.config["stations"].append(fourth)
     choices = [original, [*original[:2], "fourth"]]
     spec = {"kind": "station_subset_choice", "goal_id": "scan-0", "type": "int", "bounds": [0, 1], "choices": choices}
     codec = DecisionCodec(template, [spec])
     variant = codec.decode([1])
     assert variant.goals.get("scan-0").resources == choices[1]
     goal = variant.goals.get("scan-0")
-    plan = ScheduleCandidate(name="fixture", scenario=variant.scenario, goals=variant.goals,
+    plan = ScheduleCandidate(name="fixture", snapshot=variant.snapshot, goals=variant.goals,
         actions=[Action(name="scan-0", goal_id="scan-0", target_id=goal.target_id, kind=goal.kind,
                         start_s=60., duration_s=25., resources=choices[1])])
     result = PlanEvaluation(name="fixture", schedule=plan, feasible=True)

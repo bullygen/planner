@@ -12,7 +12,7 @@ def action(name='a',kind='science_scan',resources=('spacecraft','station:A'),**p
 def test_joint_scan_colours_each_operation_on_its_physical_actor():
     cfg={'stations':[{'station_id':'A','name':'A'}], 'svlbi_receivers':{
         'flight':{'band':'X','carrier':'spacecraft'}, 'ground':{'band':'X','carrier':'station:A'}}}
-    plan=NS(scenario=NS(scenario='svlbi',config=cfg,provenance={}))
+    plan=NS(snapshot=NS(domain='svlbi',config=cfg,provenance={}))
     scan=action(ground_station_ids=['A'],bands=['X'])
     projection=ActivityProjection(plan,executed=[scan])
     rows={r['actor']:(r['mode'],r['basis']) for r in projection.project(scan)}
@@ -24,7 +24,7 @@ def test_joint_scan_colours_each_operation_on_its_physical_actor():
 def test_reference_exposure_and_body_recovery_have_different_actors_and_modes():
     config={'system_instruments':{'dish':{'title':'Feed'}},
             'science':{'radiometer':{'on_off_pairs':[{'on_goal':'on','off_goal':'off'}]}}}
-    proj=ActivityProjection(NS(scenario=NS(config=config,scenario='spacecraft')))
+    proj=ActivityProjection(NS(snapshot=NS(config=config,domain='spacecraft')))
     for name, mode in [('on','on_source'),('off','reference')]:
         parts=proj.project(action(name,'point',('spacecraft','dish'),produces_observations=True))
         assert {(p['actor'],p['mode']) for p in parts}=={('dish',mode),('spacecraft','hold')}
@@ -35,7 +35,7 @@ def test_reference_exposure_and_body_recovery_have_different_actors_and_modes():
 
 
 def test_axis_motion_keeps_real_start_when_scan_is_outside_viewport():
-    proj=ActivityProjection(NS(scenario=NS(scenario='antennaarray',config={'stations':[{'station_id':'A'}]})))
+    proj=ActivityProjection(NS(snapshot=NS(domain='antennaarray',config={'stations':[{'station_id':'A'}]})))
     scan=action(resources=['A'])
     trace=[{'action_id':'a','station_id':'A','time_s':20.,'slew_start_s':2.,'drive_model':'continuous-tracking-v3',
             'movement':{'acquisition_s':4.,'settle_s':1.}}]
@@ -49,14 +49,14 @@ def test_axis_motion_keeps_real_start_when_scan_is_outside_viewport():
 def test_provider_can_describe_work_without_adding_a_resource_or_claiming_execution():
     scan=action('science', 'sample', ['spectrometer'])
     scan.provenance={'calendar_modes':{'spectrometer':'Считывание', 'other':'dump'}}
-    proj=ActivityProjection(NS(scenario=NS(scenario='laboratory',config={})),executed=[scan])
+    proj=ActivityProjection(NS(snapshot=NS(domain='laboratory',config={})),executed=[scan])
     assert proj.project(scan)==[{'actor':'spectrometer','mode':'Считывание','basis':'declared_mode','role':'resource'}]
 
 def test_transmitter_tracking_covers_contact_and_stops_at_its_last_sample():
     first, second = action('first'), action('second')
     first.start_s, second.start_s = 5., 20.
     links = {a.name:{'sender':'craft', 'transmitter_component_id':'radio', 'receiver_component_id':'station'} for a in (first,second)}
-    plan = NS(actions=[first,second], scenario=NS(config={'system_transfers':links, 'system_programs':{
+    plan = NS(actions=[first,second], snapshot=NS(config={'system_transfers':links, 'system_programs':{
         'craft':{'transfer_goals':{'first':['tx1'], 'second':['tx2']}}}}))
     samples = [('tx1',0,'acquire'), ('tx1',2,'track'), ('tx1',5,'transmit'), ('tx1',7,'transmit'),
                ('tx2',17,'track'), ('tx2',20,'transmit'), ('tx2',22,'transmit')]
@@ -69,7 +69,7 @@ def test_transmitter_tracking_covers_contact_and_stops_at_its_last_sample():
 
 def test_native_transmission_and_saved_drive_use_same_physical_antenna():
     tx = action('send','downlink_a',['brtk_a'])
-    plan = NS(actions=[tx], scenario=NS(scenario='spacecraft',provenance={},
+    plan = NS(actions=[tx], snapshot=NS(domain='spacecraft',provenance={},
         config={'system_transmitters':{'flight-radio':{'channel_id':'a','title':'Бортовая антенна'}}}))
     world = {'components':[{'id':'radio-1','title':'Передатчик 1','roles':['transmitter'],'kind':'antenna'}],
              'model_bindings':[{'component_id':'radio-1','input_ref':'flight','object_id':'transmitter:flight-radio'}]}
@@ -85,7 +85,7 @@ def test_native_transmission_and_saved_drive_use_same_physical_antenna():
 
 
 def test_unbound_downlink_uses_one_lane_per_native_channel():
-    projection=ActivityProjection(NS(scenario=NS(scenario='spacecraft',config={})))
+    projection=ActivityProjection(NS(snapshot=NS(domain='spacecraft',config={})))
     parts=projection.project(action('send','downlink',['brtk_a','brtk_b'],channel_ids=['a','b']))
     assert [(p['actor'],p['mode'],p['basis']) for p in parts]==[
         ('brtk_a','transmit','plan'),('brtk_b','transmit','plan')]
@@ -93,28 +93,28 @@ def test_unbound_downlink_uses_one_lane_per_native_channel():
 
 def test_calendar_moves_only_actions_with_one_original_request():
     from aps_app.projects.calendar import window
-    from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+    from planner.domain import Action, EngineProfile, Goals, ModelSnapshot, ScheduleCandidate
 
-    scene = ScenarioSnapshot(name='scene', scenario='spacecraft', profile=EngineProfile(name='profile'),
+    scene = ModelSnapshot(name='scene', domain='spacecraft', profile=EngineProfile(name='profile'),
                              epoch_utc='2026-01-01T00:00:00Z', horizon_s=60., time_quantum_s=1.)
     kinds = [('hold','attitude_hold'), ('scan','point'), ('send','downlink'), ('shared','point')]
     actions = [Action(name=name, goal_id='g-'+name, target_id='source', start_s=5.*i, duration_s=5.,
                       resources=['spacecraft'], kind=kind) for i, (name, kind) in enumerate(kinds)]
-    plan = ScheduleCandidate(name='plan', scenario=scene, goals=Goals(name='goals'), actions=actions)
+    plan = ScheduleCandidate(name='plan', snapshot=scene, goals=Goals(name='goals'), actions=actions)
 
     def locks():
         return {row['id']:row['locked'] for row in window(plan, {})['actions']}
 
     assert not any(locks().values())
-    plan.scenario.provenance['system_program'] = {
+    plan.snapshot.provenance['system_program'] = {
         'system_name':'world', 'observation_goals':{'first':['g-scan'], 'second':['g-shared']},
         'transfer_goals':{'link':['g-send'], 'other':['g-shared']}}
     before = plan.to_dict()
     assert locks() == {'hold':True, 'scan':False, 'send':False, 'shared':True}
     assert plan.to_dict() == before
-    plan.scenario.config.update(past_until_s=10., locked_actions=[actions[2].to_dict()])
+    plan.snapshot.config.update(past_until_s=10., locked_actions=[actions[2].to_dict()])
     assert all(locks().values())
-    plan.scenario.config.clear()
+    plan.snapshot.config.clear()
     plan.actions[1].locked = True
     plan.actions[2].block_id = 'session'
     assert all(locks().values())
@@ -274,7 +274,7 @@ def _two_scans():
         goal.windows[0].set({'start_s':60., 'end_s':150.})
         scans.append(Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
                             resources=goal.resources, start_s=start, duration_s=goal.duration_s))
-    return ScheduleCandidate(name='pair',scenario=intent.scenario,goals=intent.goals,actions=scans)
+    return ScheduleCandidate(name='pair',snapshot=intent.snapshot,goals=intent.goals,actions=scans)
 
 
 def test_preview_shows_related_starts_and_distinguishes_blocked_or_displaced_neighbours():
@@ -327,13 +327,13 @@ def test_compare_distinguishes_service_operations_from_missing_observation_reque
     from planner.errors import PlannerError
     import pytest
     left = _two_scans()
-    left.scenario.provenance['system_program'] = {'system_name':'w','observation_goals':{'target':['scan-0']}}
+    left.snapshot.provenance['system_program'] = {'system_name':'w','observation_goals':{'target':['scan-0']}}
     right = left.clone()
     right.actions=[]
     service=NS(read_job=lambda p,job,actor,**kwargs: ({'left':left,'right':right}[job], {}))
     diff=compare(service,'p','left','actor',other_job='right')
     assert diff['lost'] == 2 and diff['lost_requests'] == ['target']
-    right.scenario.epoch_utc='2027-01-01T00:00:00Z'
+    right.snapshot.epoch_utc='2027-01-01T00:00:00Z'
     with pytest.raises(PlannerError,match='INPUT_INVALID'):
         compare(service,'p','left','actor',other_job='right')
 
@@ -345,7 +345,7 @@ def test_calendar_impact_follows_explicit_dependencies_and_preserves_preference_
     plan = _two_scans()
     second = plan.goals.get('scan-1')
     second.resources = plan.actions[1].resources = ['remote']
-    plan.scenario.config['constraints'] = [
+    plan.snapshot.config['constraints'] = [
         order('scan-0','scan-1',soft=True,min_gap_s=5.),
         preference('scan-1','1 / (1 + abs(start - 95))',suitability=True)]
     service = NS(read_job=lambda *args, **kwargs: (plan, {}))
@@ -382,7 +382,7 @@ def test_request_progress_uses_all_native_goals_and_exact_execution_keys():
     from aps_app.projects.results.observations import catalogue
     from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=3)
-    intent.scenario.provenance['system_program'] = {'observation_goals': {
+    intent.snapshot.provenance['system_program'] = {'observation_goals': {
         'visit': ['scan-0', 'scan-1'], 'missed': ['scan-2']}}
     world = {'observations': [{'id':'visit','target_id':'star'}, {'id':'missed','target_id':'star'}],
              'components':[{'id':'star','title':'Vega','roles':['target'],'kind':'source'}],
@@ -390,7 +390,7 @@ def test_request_progress_uses_all_native_goals_and_exact_execution_keys():
     a, b = action('scan-0'), action('scan-1')
     a.target_id, b.target_id, a.start_s = 'source-0', 'source-1', 10.
     a.duration_s = b.duration_s = 25.
-    plan = NS(scenario=intent.scenario, goals=intent.goals, actions=[b,a])
+    plan = NS(snapshot=intent.snapshot, goals=intent.goals, actions=[b,a])
     data = catalogue(plan, world, [a, dict(vars(b), start_s=21.)])
     assert [row['goal_id'] for row in data['sessions']] == ['scan-0','scan-1']
     assert [row['executed'] for row in data['sessions']] == [True,False]

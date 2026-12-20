@@ -18,12 +18,12 @@ export function PassportFields({context,data,onChange,disabled}:{context:DomainC
     staleTime:Infinity});
   if (!choices.length) return null;
   const passport = query.data;
-  const attached = data.scenario?.config?.parameter_registry;
+  const attached = data.snapshot?.config?.parameter_registry;
   function apply() {
     if (!passport || attached || disabled) return;
     let next = data;
     for (const field of passport.fields) {
-      if (field.value!==null) next=inputContract.replace(next,['scenario','config',...field.path],field.value);
+      if (field.value!==null) next=inputContract.replace(next,['snapshot','config',...field.path],field.value);
     }
     onChange({...next,provenance:{...next.provenance,parameter_source:{object_name:current,project_revision:context.revision,
       registry_id:passport.registry_id,configuration_id:passport.configuration_id,revision:passport.revision}}});

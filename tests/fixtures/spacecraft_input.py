@@ -37,8 +37,8 @@ def physical_inputs():
     planner, system = run_path(str(source))["make_experiment"]()
     original = planner.project.get_item("transmitting-spacecraft")
     body = original.to_dict()
-    body["scenario"]["config"]["orientation"]["reference_axis_body"] = [0.0, 0.0, 1.0]
-    for instrument in body["scenario"]["config"]["system_instruments"].values():
+    body["snapshot"]["config"]["orientation"]["reference_axis_body"] = [0.0, 0.0, 1.0]
+    for instrument in body["snapshot"]["config"]["system_instruments"].values():
         instrument["observation_contract"]["instrument"]["provenance"] = {
             "source_ref": "Explicit test fixture",
             "kind": "synthetic",
@@ -48,13 +48,13 @@ def physical_inputs():
     ground = fields_only(
         planner.project.get_item("ground-network").to_dict(), forms["antenna_model"]["schema"]
     )
-    ground["scenario"]["frame"] = "ICRF"
+    ground["snapshot"]["frame"] = "ICRF"
     for data, form, name in (
         (body, "spacecraft_model", "own-spacecraft"),
         (ground, "antenna_model", "own-network"),
     ):
         data["name"] = name
         data["provenance"] = {"input_form": form}
-    return body, ground, system, deepcopy(original.scenario.config["parameter_registry"])
+    return body, ground, system, deepcopy(original.snapshot.config["parameter_registry"])
 
 __test__ = False

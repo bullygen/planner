@@ -8,7 +8,7 @@ import json
 
 from planner import MissionPlanner
 from planner.domain import (EngineProfile, ExperimentIntent, Goals, MissionProject,
-                                   RoutineDefinition, ScenarioSnapshot)
+                                   RoutineDefinition, ModelSnapshot)
 
 
 def main():
@@ -16,14 +16,14 @@ def main():
     project = MissionProject(name="routine-tutorial")
     # Здесь только идентификаторы станций: их координаты и механика требуются
     # уже физическому L2/L3. Этот tutorial не заявляет готовность к наблюдению.
-    scenario = ScenarioSnapshot(frame="ICRF", name="inputs", scenario="antennaarray",
+    snapshot = ModelSnapshot(frame="ICRF", name="inputs", domain="antennaarray",
         epoch_utc="2026-10-09T00:00:00Z", horizon_s=100., time_quantum_s=1.,
         profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="classical"), config={"stations": [
             {"station_id": name} for name in ("station-a", "station-b", "station-c")]})
-    intent = ExperimentIntent(name="task", scenario=scenario, goals=Goals(name="goals"))
+    intent = ExperimentIntent(name="task", snapshot=snapshot, goals=Goals(name="goals"))
     project.add_item(intent)
     procedure = RoutineDefinition(name="eop-scan-25s", compiler_id="antenna_scan",
-        scenarios=["antennaarray"], kind="science_scan", simulator_action="antenna_track", science_hook="eop",
+        domains=["antennaarray"], kind="science_scan", simulator_action="antenna_track", science_hook="eop",
         nominal_duration_model="explicit_duration_s", resource_effect_model="station_occupancy",
         state_effect_model="antenna_drive_v3", effects={"resources": ["station-a", "station-b", "station-c"]},
         parameters_schema={"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
@@ -35,7 +35,7 @@ def main():
         goal_name="scan-1", target_id="catalogue-source", parameters={"duration_s": 25.},
         windows=[{"name": "window", "start_s": 60., "end_s": 100.}])
     assert not project.get_item("task").goals.get_items()
-    return {"intent": result.name, "scenario": result.scenario.name,
+    return {"intent": result.name, "snapshot": result.snapshot.name,
             "goal": result.goals.get("scan-1").to_dict(), "computed": False}
 
 

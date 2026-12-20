@@ -54,10 +54,10 @@ class EvaluationMeasurements:
             return call_next(request)
         supported, engines = {}, {}
         for stage, (kind, method) in METHODS.items():
-            engine = self.planner.registry.engines.get((kind, getattr(obj.scenario.profile, kind)))
+            engine = self.planner.registry.engines.get((kind, getattr(obj.snapshot.profile, kind)))
             supported[stage] = getattr(getattr(engine, method, None), '__aps_measured_stage__', None) == stage
         for kind in ('outer', 'scheduler', 'twin', 'observation', 'science'):
-            engine = self.planner.registry.engines.get((kind, getattr(obj.scenario.profile, kind)))
+            engine = self.planner.registry.engines.get((kind, getattr(obj.snapshot.profile, kind)))
             if engine is not None:
                 spec = engine.spec
                 engines[kind] = {key: getattr(spec, key) for key in
@@ -86,7 +86,7 @@ class EvaluationMeasurements:
                     'intent_ref': obj.name, 'evaluation_ref': evaluation.name if evaluation else None,
                     'schedule_hash': schedule_hash(evaluation.schedule) if evaluation else None,
                     'started_at': started_at, 'finished_at': finished_at, 'request_completed': evaluation is not None,
-                    'error_type': error_type, 'random_seed': obj.seed if isinstance(obj, ExperimentIntent) else obj.scenario.seed, 'engines': engines,
+                    'error_type': error_type, 'random_seed': obj.seed if isinstance(obj, ExperimentIntent) else obj.snapshot.seed, 'engines': engines,
                     'scope': 'one_evaluate_request_including_repair_and_nested_assessment',
                     'planning_wall_time_s': elapsed,
                     **{stage: int(calls[stage]['attempts']) if supported[stage] else None for stage in METHODS},

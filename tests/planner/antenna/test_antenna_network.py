@@ -11,7 +11,7 @@ from planner.physics.antenna.antenna_network import summarize_network_samples
 
 
 def scene(count=3, **config):
-    return SimpleNamespace(scenario='antennaarray', horizon_s=10., config={
+    return SimpleNamespace(domain='antennaarray', horizon_s=10., config={
         'stations': [{'station_id': str(i)} for i in range(count)],
         'minimum_stations_per_science_scan': 3, **config})
 
@@ -63,9 +63,8 @@ def test_invalid_station_contract_is_not_assumed_available(patch):
     with pytest.raises(PlannerError,match='NETWORK_AVAILABILITY_INVALID'):network_availability(value)
 
 
-@pytest.mark.parametrize('config',[{'minimum_stations_per_science_scan':0},{'minimum_stations_per_science_scan':True},
-    {'legacy_two_station_mode':'false'}])
-def test_minimum_and_mode_are_explicit(config):
+@pytest.mark.parametrize('config',[{'minimum_stations_per_science_scan':0},{'minimum_stations_per_science_scan':True}])
+def test_minimum_is_a_positive_integer(config):
     with pytest.raises(PlannerError):network_availability(scene(**config))
 
 
@@ -82,10 +81,10 @@ def assessment_fixture():
     from tests.fixtures.gds_inputs import fixture
     from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, SyntheticDataset, ScienceEvaluation
     from planner.plugins.scheduler.checker import check_schedule
-    value=fixture(); value.scenario.config['stations'].append(dict(value.scenario.config['stations'][0],station_id='spare'))
+    value=fixture(); value.snapshot.config['stations'].append(dict(value.snapshot.config['stations'][0],station_id='spare'))
     # В тесте проверяется только structural certificate и канал assessment.
-    plan=value.initial_schedule; plan.blocks=[]; plan.scenario=value.scenario
-    plan.scenario.config['locked_actions']=[]
+    plan=value.initial_schedule; plan.blocks=[]; plan.snapshot=value.snapshot
+    plan.snapshot.config['locked_actions']=[]
     for action in plan.actions: action.locked=False; action.block_id=None
     plan=check_schedule(plan)
     assert plan.status=='FEASIBLE'
@@ -93,16 +92,16 @@ def assessment_fixture():
     twin=SimpleNamespace(spec=spec,simulate_nominal=lambda schedule,seed: TwinRunResult(name='failed',schedule=schedule.clone(),success=False,
         feedback=DynamicConstraintFeedback(name='feedback',violations=[Violation(name='count',code='1318_STATION_COUNT',message='Выбран неверный состав')])) )
     twin.exposure_actions = lambda schedule: [a.name for a in schedule.actions]
-    plan.scenario.profile.observation = plan.scenario.profile.science = ''
+    plan.snapshot.profile.observation = plan.snapshot.profile.science = ''
     plan = check_schedule(plan)
     observation=SimpleNamespace(spec=spec,exposure_actions=lambda schedule:[a.name for a in schedule.actions],
-        generate=lambda execution,seed:SyntheticDataset(name='empty',scenario=execution.schedule.scenario,schedule_hash='fixture'))
+        generate=lambda execution,seed:SyntheticDataset(name='empty',snapshot=execution.schedule.snapshot,schedule_hash='fixture'))
     science=SimpleNamespace(spec=spec,infer=lambda data:ScienceEvaluation(name='empty'))
     from planner.runtime.extensions import ApplicationPlugin
     from planner.physics.antenna.antenna_network import attach_network_availability
     scheduler=SimpleNamespace(check=lambda schedule, **kwargs: check_schedule(schedule, dynamics=kwargs.get('dynamics',True)))
     plugin=ApplicationPlugin(name='count-fixture', assessment_annotations=(attach_network_availability,))
-    registry=SimpleNamespace(application_plugins=lambda:(plugin,), resolve=lambda kind,scenario:dict(scheduler=scheduler,twin=twin,observation=observation,science=science)[kind])
+    registry=SimpleNamespace(application_plugins=lambda:(plugin,), resolve=lambda kind,snapshot:dict(scheduler=scheduler,twin=twin,observation=observation,science=science)[kind])
     return plan,registry
 
 
@@ -120,7 +119,7 @@ def test_station_count_error_does_not_prove_network_bottleneck():
 def test_fault_realization_uses_changed_network_and_preserves_nominal_and_cache():
     from planner.plugins.twin.uncertainty import assess_ensemble
     plan,registry=assessment_fixture()
-    first=plan.scenario.config['stations'][0]
+    first=plan.snapshot.config['stations'][0]
     first['observation_unavailable']=[]
     from planner.plugins.scheduler.checker import check_schedule
     plan=check_schedule(plan)
@@ -131,8 +130,8 @@ def test_fault_realization_uses_changed_network_and_preserves_nominal_and_cache(
     sample=result['samples'][0]['network_availability']
     assert sample['structural_redundancy']==0 and sample['bottleneck_duration_s']==7.
     assert result['strata'][0]['structural_zero_redundancy']
-    assert plan.scenario.config['stations'][0]['observation_unavailable']==[]
-    registry.resolve('twin',plan.scenario).simulate_nominal=lambda *a,**k:pytest.fail('Кэш не должен запускать L3 повторно')
+    assert plan.snapshot.config['stations'][0]['observation_unavailable']==[]
+    registry.resolve('twin',plan.snapshot).simulate_nominal=lambda *a,**k:pytest.fail('Кэш не должен запускать L3 повторно')
     cached=assess_ensemble(plan,registry,config,_sample_cache=cache)
     assert cached['new_runs']==0 and cached['samples'][0]['network_availability']==sample
 
@@ -145,8 +144,8 @@ def test_failed_f1_still_returns_count_boundary_without_monte_carlo():
     assert result['structural_redundancy']==1 and result['network_availability']['structural_bottleneck'] is False
 
 
-def test_scenario_and_analysis_interval_boundaries_are_explicit():
-    value=scene();value.scenario='spacecraft'
-    with pytest.raises(PlannerError,match='SCENARIO_UNSUPPORTED'):network_availability(value)
+def test_snapshot_and_analysis_interval_boundaries_are_explicit():
+    value=scene();value.domain='spacecraft'
+    with pytest.raises(PlannerError,match='DOMAIN_UNSUPPORTED'):network_availability(value)
     for begin in (-1.,10.,float('nan'),True):
         with pytest.raises(PlannerError,match='NETWORK_AVAILABILITY_INVALID'):network_availability(scene(),begin_s=begin)

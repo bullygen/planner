@@ -68,7 +68,7 @@ def _descriptions(group):
 
 def entries():
     """Единицы совпадают с ресурсным C++ ядром и ресурсным адаптером L3."""
-    craft = dict(owner="ScenarioSnapshot", scenarios=("spacecraft", "svlbi"), layer="L3")
+    craft = dict(owner='ModelSnapshot', domains=("spacecraft", "svlbi"), layer="L3")
     return [
         *section(**craft, prefix='config.resources.storage', guide='L3_simulator/spacecraft/storage.md', fields={
             'readout_policy': ('proportional явно делит каждый элемент FIFO между независимыми потоками по скоростям. Без правила неоднозначное распределение остаётся неизвестным; копии потока не удваивают уникальные данные.', None),
@@ -78,7 +78,7 @@ def entries():
             'delivery_clock.routes.*.receiver_id': ('Логический получатель данных через эту станцию. Одинаковые ID явно задают общий пункт сборки; разные получатели не объединяются автоматически.', None),
             'delivery_clock.routes.*.latency_parameter': ('Параметр паспорта с длительностью транспорта от выхода бортовой очереди до доступности у указанного получателя, в s.', None),
         }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L3',
+        *section(owner='ModelSnapshot', domains=('spacecraft',), layer='L3',
                  prefix='config.system_transmitters.*', guide='L3_simulator/spacecraft/storage.md', fields={
             'title': ('Название явно объявленного бортового передатчика.', None),
             'channel_id': ('Физический канал a или b; один канал нельзя объявить двумя независимыми передатчиками.', None),
@@ -93,7 +93,7 @@ def entries():
             'mount.axis_drive.prepoint_s': ('Сколько времени до передачи отвести на наведение.', 's'),
             'mount.axis_drive.source': ('Откуда взяты параметры привода.', None),
         }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L3',
+        *section(owner='ModelSnapshot', domains=('spacecraft',), layer='L3',
                  prefix='config.system_instruments.*', guide='L3_simulator/spacecraft/simulator.md', fields={
             'title': ('Название явно объявленного прибора в выборе объектов общего состава.', None),
             'mount.position_m': ('Положение опорной точки прибора в системе корпуса. Этот путь принимает явно заданное нулевое смещение; ненулевой центр требует модели его положения.', 'm'),
@@ -103,12 +103,12 @@ def entries():
             'observation_contract.pointing_tolerance_rad': ('Допустимая ошибка, проверяемая по настоящей ориентации SOAP.', 'rad'),
             'observation_contract.instrument.additional_power_w': ('Явная дополнительная мощность на интервале работы прибора; не заменяет остальные нагрузки и мощность форматтера.', 'W'),
         }),
-        *section(owner='ObservationGoal', scenarios=('spacecraft', 'svlbi'), layer='L1–L4',
+        *section(owner='ObservationGoal', domains=('spacecraft', 'svlbi'), layer='L1–L4',
                  prefix='parameters', guide='L1_optimizer/README.md', fields={
             'high_priority': ('Явная принадлежность научной цели к программе высокого приоритета, boolean. Числовой priority не задаёт порог. Доли L4 включают все запрошенные цели; объединение с mandatory не удваивает цель.', None),
             'critical': ('Критическая цель, boolean. missed_critical_goals и missed_locked_critical_goals считают незавершённые команды L3, независимо от результата L4. Применимо также к служебным действиям.', None),
         }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='L2',
+        *section(owner='ModelSnapshot', domains=('spacecraft', 'svlbi'), layer='L2',
                  prefix='config.scheduling_preferences', guide='L2_scheduler/spacecraft/observations.md', fields={
             'rules': ('Предпочтения §22. Каждое содержит metric, положительный weight и scale={value,unit}; скрытых весов нет. Удаление всего блока отключает физические soft preferences.', None),
             'max_evaluations': ('Положительный целый предел условных оценок GDS за один поиск. Исчерпание возвращает COMPUTE_BUDGET и не доказывает невозможность плана. SOAP отдельно ограничен transition.max_native_evaluations.', '1'),
@@ -124,62 +124,62 @@ def entries():
             'programs.*.goal_ids': ('Различные известные имена целей наблюдений этой программы.', None),
             'programs.*.maximum_gap_s': ('Максимальный разрыв между объединёнными интервалами, который ещё не считается фрагментацией. Задаётся проектом, без неявного допуска.', 's'),
         }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L1–L4',
+        *section(owner='ModelSnapshot', domains=('spacecraft',), layer='L1–L4',
             prefix='config', guide='experiment/RESULTS.md', fields={
                 'catalogue_ref': ('Ссылка на каталог. Шаг create_catalogue_intent сохраняет SHA256; фабрики переносят версию DataProduct в происхождение целей. Экспорт сверяет строки источников, а старую ссылку без привязки показывает как declared.', None),
             }),
         *[entry for owner in ('ObservationGoal', 'Action') for entry in section(owner=owner,
-            scenarios=('spacecraft', 'svlbi'), layer='L2–L4', prefix='', guide='L2_scheduler/spacecraft/observations.md', fields={
-                'kind': ('Вид действия задаёт сценарный контракт. Команда корпуса указывается отдельно в parameters.soap.kind; время перенаведения учитывается по команде slew, независимо от имени процедуры. cooling_recovery не поддержан встроенной моделью и отклоняется до SOAP.', None),
+            domains=('spacecraft', 'svlbi'), layer='L2–L4', prefix='', guide='L2_scheduler/spacecraft/observations.md', fields={
+                'kind': ('Вид действия задаёт модель аппарата. Команда корпуса указывается отдельно в parameters.soap.kind; время перенаведения учитывается по команде slew, независимо от имени процедуры. cooling_recovery не поддержан встроенной моделью и отклоняется до SOAP.', None),
                 'parameters.soap.kind': ('slew — вращение корпуса к заданному quaternion; stop — гашение скорости и удержание; scan — вращение корпуса с заданной скоростью; dump — разгрузка; none — без новой команды корпуса. None не означает удержание и не выключает ресурсный баланс.', None),
             })],
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='Входы L2/L4',
+        *section(owner='ModelSnapshot', domains=('spacecraft', 'svlbi'), layer='Входы L2/L4',
                  prefix='config', guide='physics/instrumentation/receivers.md', fields={
             'receiver_bands': ('Явные RF/IF пределы именованных приёмников; расчёт не подставляет пропущенную конфигурацию.', None),
             'receiver_bands.*.rf_range_ghz': ('Положительные границы RF [min,max]. Вся научная полоса и частота импортированного измерения потока должны помещаться в диапазон.', 'GHz'),
             'receiver_bands.*.max_bandwidth_hz': ('Максимальная мгновенная IF полоса одного режима. Задаётся пользователем; не является sample_rate_hz и не определяет скорость записи.', 'Hz'),
         }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='L1',
+        *section(owner='ModelSnapshot', domains=('spacecraft', 'svlbi'), layer='L1',
                  prefix='config.resource_margin_normalization.*', guide='L1_optimizer/README.md', fields={
             'value': ('Положительный масштаб выбранного запаса: minimum_battery_reserve_margin_ah, minimum_memory_free_bytes, minimum_propellant_reserve_margin_kg или minimum_wheel_N_margin_nms. Нормированная цель — минимум отношений запаса к явно заданному масштабу.', None),
             'unit': ('Физическая единица масштаба; должна соответствовать выбранному запасу. Нет скрытых весов или масштабов по умолчанию.', None),
         }),
-        *[entry for owner in ('ObservationGoal', 'Action') for entry in section(owner=owner, scenarios=('spacecraft', 'svlbi'),
+        *[entry for owner in ('ObservationGoal', 'Action') for entry in section(owner=owner, domains=('spacecraft', 'svlbi'),
             layer='L2/L3', prefix='parameters', guide='L2_scheduler/spacecraft/observations.md', fields={
                 'data_stream_id': ('ID одного синхронно дублируемого потока. Копии используют одинаковые интервал, темп одного канала и routing SSD; уникальные байты считаются один раз.', None),
-                'recording_bus_resource': ('Имя общей шины цифровой записи. Сценарный конструктор вычисляет её demand из recording_streams, включая выбранную калибровку.', None),
+                'recording_bus_resource': ('Имя общей шины цифровой записи. Модель вычисляет загрузку шины по recording_streams, включая выбранную калибровку.', None),
                 'channel_ids': ('Бортовой канал a/b для каждого элемента channel_rates_bps. Для downlink_a/downlink_b единственный канал однозначен; составному действию нужен явный список.', None),
                 'ground_links.*.channel_id': ('Привязка линии к a/b. Обязательна для нескольких каналов одного действия при моделировании недоступности станции.', None),
                 'ground_links.*.station_id': ('ID принимающей наземной станции. Совпадение с ID science station означает один физический объект; её outage действует на обе службы.', None),
         })],
-        *section(owner='ObservationGoal', scenarios=('spacecraft',), layer='L1–L3',
+        *section(owner='ObservationGoal', domains=('spacecraft',), layer='L1–L3',
                  prefix='parameters.instrument_contract.scan', guide='L3_simulator/spacecraft/simulator.md', fields={
             'position_angle_rad': ('Позиционный угол поля БКНА от небесного севера к востоку; при изменении крена поле сохраняется на небе.', 'rad'),
             'position_angle_frame': ('ICRF_north_through_east; конструктор наблюдения записывает систему отсчёта явно.', None),
             'center_icrf_rad': ('Центр небесного поля [RA, Dec] из координат источника.', 'rad'),
             'field_axis_body': ('Производное единичное направление оси поля в корпусе. Пересчитывается при roll; отдельно не редактируйте.', '1'),
         }),
-        *section(owner='ObservationGoal', scenarios=('spacecraft', 'svlbi'), layer='L3',
+        *section(owner='ObservationGoal', domains=('spacecraft', 'svlbi'), layer='L3',
                  prefix='parameters.ground_links.*.mount', guide='L2_scheduler/spacecraft/observations.md', fields={
             'max_direction_rate_deg_s': ('Предел результирующей скорости направления ВИРК-М, по умолчанию 0.25 deg/s. Проверка соседних лучей даёт необходимую среднюю границу; динамика привода требует отдельной модели.', 'deg/s'),
         }),
-        *section(owner='ObservationGoal', scenarios=('spacecraft', 'svlbi'), layer='L1–L4',
+        *section(owner='ObservationGoal', domains=('spacecraft', 'svlbi'), layer='L1–L4',
                  prefix='parameters', guide='L3_simulator/spacecraft/simulator.md', fields={
             'roll_offset_rad': ('Уже применённое смещение крена от исходного контракта. Переменная L1 roll меняет кватернионы и скорость scan согласованно; отдельно это поле не редактируйте.', 'rad'),
         }),
-        *section(owner='ObservationGoal', scenarios=('spacecraft',), layer='L1–L4',
+        *section(owner='ObservationGoal', domains=('spacecraft',), layer='L1–L4',
                  prefix='parameters', guide='L3_simulator/spacecraft/simulator.md', fields={
             'calibration_roll_offset_rad': ('Смещение крена калибратора относительно его каталожного контракта. Хранится у научной цели, чтобы отбор L2 и независимая проверка восстановили одинаковое наведение.', 'rad'),
         }),
-        *section(owner='task:create_catalogue_intent', scenarios=('spacecraft',), layer='L1', prefix='',
+        *section(owner='task:create_catalogue_intent', domains=('spacecraft',), layer='L1', prefix='',
                  guide='L2_scheduler/spacecraft/observations.md', fields={
-            'template_name': ('Имя сохранённой ExperimentIntent сценария spacecraft. Новая задача копирует настройки её сценария; прежние цели, блоки и решения не переносятся. Ограничения конфигурации должны подходить выбранным целям.', None),
+            'template_name': ('Имя сохранённой ExperimentIntent варианта spacecraft. Новая задача копирует настройки её варианта; прежние цели, блоки и решения не переносятся. Ограничения конфигурации должны подходить выбранным целям.', None),
             'source_ids': ('Необязательный список различных ID источников. Без списка используются все включённые источники; spectral_survey требует отдельной фабрики блока.', None),
             'contracts': ('Контракт наблюдения по каждому выбранному source_id: прибор, крен, допуск наведения и разрешение частичных данных. Модель не подставляет аппаратные параметры.', None),
             'orientation': ('Явные telescope_axis_body и reference_axis_body для компиляции ориентации цели.', None),
             'optional': ('Разрешить L2 пропуск выбранных целей; boolean, по умолчанию true.', None),
         }),
-        *section(owner="task:generate_science_catalogue", scenarios=("spacecraft",), layer="L1", prefix="",
+        *section(owner="task:generate_science_catalogue", domains=("spacecraft",), layer="L1", prefix="",
                  guide="L2_scheduler/spacecraft/observations.md", fields={
             "name": ("Исходное имя нового DataProduct; сохранённая версия определяется содержимым.", None),
             "count": ("Число синтетических источников, по умолчанию 1000, минимум 20. Категории не пересекаются.", "1"),
@@ -239,7 +239,7 @@ def entries():
             "storage.capacity_bytes": ("Ёмкость каждой группы накопителей; порядок совпадает с initial_used_bytes и group_fractions.", "byte"),
             "storage.initial_used_bytes": ("Начальное заполнение каждой группы накопителей.", "byte"),
             "storage.mapping": ("Соответствие GP2–GP5 индексам групп SSD; это отдельный аппаратный вход.", None),
-            "storage.mapping_status": ("Статус подтверждения аппаратного соответствия, например unconfirmed_scenario_input.", None),
+            "storage.mapping_status": ("Статус подтверждения соответствия физическому оборудованию.", None),
             "storage.capacity_unit": ("Происхождение единиц исходной ёмкости; значения capacity_bytes уже представлены байтами.", None),
             "formatter.authoritative_mode_power_w": ("Подтверждённые проектные агрегаты мощности по ключу режима, например GP2+GP4+GP5. Имеют приоритет над встроенной таблицей.", "W"),
             "formatter.idle_power_w": ("Потребление формирователя в простое.", "W"),
@@ -255,11 +255,11 @@ def entries():
         *section(**craft, prefix="config.resources.thermal", guide="physics/README.md",
                  fields=_descriptions("thermal")),
         *section(**craft, prefix="config.resources", guide="physics/README.md", fields={
-            "solar_generation_w.*.start_s": ("Начало участка профиля солнечной генерации от эпохи сценария.", "s"),
-            "solar_generation_w.*.end_s": ("Конец участка профиля солнечной генерации от эпохи сценария.", "s"),
+            "solar_generation_w.*.start_s": ("Начало участка профиля солнечной генерации от эпохи варианта.", "s"),
+            "solar_generation_w.*.end_s": ("Конец участка профиля солнечной генерации от эпохи варианта.", "s"),
             "solar_generation_w.*.value": ("Мощность генерации внутри участка.", "W"),
-            "base_power_w.*.start_s": ("Начало участка базового потребления от эпохи сценария.", "s"),
-            "base_power_w.*.end_s": ("Конец участка базового потребления от эпохи сценария.", "s"),
+            "base_power_w.*.start_s": ("Начало участка базового потребления от эпохи варианта.", "s"),
+            "base_power_w.*.end_s": ("Конец участка базового потребления от эпохи варианта.", "s"),
             "base_power_w.*.value": ("Базовая потребляемая мощность внутри участка.", "W"),
         }),
     ]

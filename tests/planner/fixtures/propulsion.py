@@ -1,17 +1,8 @@
-"""Historical synthetic inputs used only for numerical regression."""
-
-
+"""Synthetic dump and stabilization inputs for numerical regression."""
 
 from planner.domain import Goals
+from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize
 
-
-KINDS = {"momentum_dump", "stabilize_after_dump"}
-
-LINK_FIELDS = ("stabilization_goal_id", "dump_goal_id", "stabilization_policy", "delta_v_measure",
-               "max_residual_wheel_momentum_nms", "max_angular_rate_rad_s", "soap",
-               "target_quaternion_wxyz", "pointing_tolerance_rad", "requires_pointing",
-               "pointing_at_end", "attitude_trajectory", "additional_power_w",
-               "generated_momentum_dump", "momentum_start_index", "hold_before_dump")
 
 def demo_intent(*, stabilization_s=70.):
     """Синтетическая разгрузка и короткая экспозиция; не flight hardware profile.
@@ -25,8 +16,8 @@ def demo_intent(*, stabilization_s=70.):
     from tests.fixtures.spacecraft import demo_resources
     source = spacecraft_demo(exposure_s=3., scan_count=1)
     source.name = "dump-stabilization-demo"
-    source.scenario.horizon_s = 140.
-    config = source.scenario.config
+    source.snapshot.horizon_s = 140.
+    config = source.snapshot.config
     payload = config["soap_payload"]
     payload["simulation"].update(interval=140., step=.25, output_step=.25)
     payload["forces"] = {key: False for key in payload["forces"]}
@@ -65,7 +56,7 @@ def automatic_demo_intent():
     """
     source = demo_intent()
     source.name = "automatic-dump-demo"
-    config = source.scenario.config
+    config = source.snapshot.config
     initial = config["soap_payload"]["control_systems"]["reaction_wheels"]["parameters"][0]
     initial["initial_speed"] = [37.5, 12.5, -37.5, -12.5]
     config["soap_payload"]["forces"]["solar_pressure_torque"] = True
@@ -85,5 +76,3 @@ def automatic_demo_intent():
     source.goals.add(science)
     source.decisions["dump_start_indices"] = [-1]
     return source
-
-from planner.plugins.scheduler.spacecraft.propulsion_actions import dump_and_stabilize

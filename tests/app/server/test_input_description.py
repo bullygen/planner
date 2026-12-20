@@ -45,7 +45,7 @@ def test_description_lists_stations_without_opening_the_scientific_input_file(cl
     owner.post(base, json={'revision': revision, 'branch_id':'work'}).raise_for_status()
     reference = app.state.store.put_artifact(project, bytes(5 * 1024**2), role='project-input')
     entity = custom_network(owner.get('/api/catalogue').json())
-    entity['scenario']['config']['science'] = {'delay_model': {'file_refs': {'ephemeris': reference.to_dict()}}}
+    entity['snapshot']['config']['science'] = {'delay_model': {'file_refs': {'ephemeris': reference.to_dict()}}}
     accepted = owner.post(base + '/work/configure', json={'base_revision': revision, 'entity':entity})
     accepted.raise_for_status()
     original = app.state.store.read_artifact

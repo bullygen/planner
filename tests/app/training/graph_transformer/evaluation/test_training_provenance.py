@@ -91,7 +91,7 @@ def test_generic_run_evidence_keeps_existing_result_and_deduplicates_names(tmp_p
     from planner.storage.local_project_store import ProjectStore, atomic_json
     store = ProjectStore(tmp_path/'data'); project = store.create('generic')
     result = DataProduct(name='existing', format_id='laboratory-1.0', data={'sample': 1.})
-    manifest = RunManifest(name='run', project_fingerprint=project.fingerprint(), scenario_hash='0'*64,
+    manifest = RunManifest(name='run', project_fingerprint=project.fingerprint(), snapshot_hash='0'*64,
                            started_at='2026-01-01T00:00:00Z')
     directory = store.project_path(project.name)/'runs'/'fixture'; directory.mkdir()
     atomic_json(directory/'journal.json', [])

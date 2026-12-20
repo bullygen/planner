@@ -1,3 +1,5 @@
+"""Форма солнечного экрана"""
+
 from planner import experiment
 
 

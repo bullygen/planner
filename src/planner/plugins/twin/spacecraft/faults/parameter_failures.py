@@ -30,7 +30,7 @@ def distribution(fault):
     return result
 
 
-def sampling_override(scenario, stratum):
+def sampling_override(snapshot, stratum):
     """Полная условная Gaussian-модель этой страты; остальные отказы сохраняются."""
     faults = stratum.get('failures', [])
     selected = [fault for fault in faults if isinstance(fault, dict) and fault.get('type') == KIND]
@@ -38,6 +38,6 @@ def sampling_override(scenario, stratum):
         return None
     if len(selected) != 1:
         raise PlannerError('SOAP_PARAMETER_FAULT_INVALID', 'Задайте одну совместную covariance вместо нескольких независимых предположений')
-    if scenario.config.get('past_until_s', 0.) > 0:
+    if snapshot.config.get('past_until_s', 0.) > 0:
         raise PlannerError('SOAP_PARAMETER_FAULT_INVALID', 'Возмущение начального физического состояния не переписывает исполненное прошлое')
     return {'distribution': distribution(selected[0]), 'failures': [fault for fault in faults if fault is not selected[0]]}

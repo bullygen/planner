@@ -15,12 +15,12 @@ from planner.errors import PlannerError
 from planner.plugins.science import degradation
 from planner.ports.operation import object_schema
 from planner.ports.schema import finite_number
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import recovery_observation
 
 
-def validate_case(scenario, registry, case, *, schedule=None):
+def validate_case(snapshot, registry, case, *, schedule=None):
     """Общие границы поиска; смысл event проверяет только адаптер прибора."""
     if (not isinstance(case, dict) or set(case) != {'event', 'window_s', 'goal_ids'}
             or not isinstance(case['event'], dict)):
@@ -28,25 +28,25 @@ def validate_case(scenario, registry, case, *, schedule=None):
     window, ids = case['window_s'], case['goal_ids']
     if (not isinstance(window, (list, tuple)) or len(window) != 2
             or any(not finite_number(v) for v in window)
-            or not scenario.config.get('past_until_s', 0.) <= window[0] < window[1] <= scenario.horizon_s
-            or any(abs(v/scenario.time_quantum_s-round(v/scenario.time_quantum_s)) > 1e-8 for v in window)
+            or not snapshot.config.get('past_until_s', 0.) <= window[0] < window[1] <= snapshot.horizon_s
+            or any(abs(v/snapshot.time_quantum_s-round(v/snapshot.time_quantum_s)) > 1e-8 for v in window)
             or not isinstance(ids, list) or not ids or any(not isinstance(k, str) or not k for k in ids)
             or len(ids) != len(set(ids))):
         raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Нужны будущее окно на сетке и уникальные goal_ids')
     if schedule is not None and set(ids) - {g.name for g in schedule.goals.get_items()}:
         raise PlannerError('GOAL_UNKNOWN', 'Случай recovery ссылается на неизвестную цель')
-    scheduler = registry.resolve('scheduler', scenario)
+    scheduler = registry.resolve('scheduler', snapshot)
     if not all(scheduler.spec.capabilities.get(k) for k in ('physical_checks', 'local_window', 'block_configuration_revalidation')):
         raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Recovery требует локального физического repair с перепроверкой блоков')
-    factory = getattr(registry.resolve('twin', scenario), 'recovery_model', None)
+    factory = getattr(registry.resolve('twin', snapshot), 'recovery_model', None)
     model = factory() if callable(factory) else None
     if not all(callable(getattr(model, name, None)) for name in ('validate_event', 'prepare')):
         raise PlannerError('RECOVERY_MODEL_NOT_AVAILABLE', 'Twin должен предоставлять recovery_model с validate_event и prepare')
-    model.validate_event(scenario, registry, case['event'], window_s=window, schedule=schedule)
+    model.validate_event(snapshot, registry, case['event'], window_s=window, schedule=schedule)
     return model
 
 
-def validate_configuration(scenario, registry, configuration):
+def validate_configuration(snapshot, registry, configuration):
     """Конечная взвешенная совокупность, не Monte Carlo и не доверительный интервал."""
     if (not isinstance(configuration, dict) or configuration.get('mode') != 'recovery'
             or set(configuration) - {'mode', 'cases', 'seed', 'science_degradation', 'cvar_alpha', 'quantiles'}
@@ -62,7 +62,7 @@ def validate_configuration(scenario, registry, configuration):
                 or not 0 <= case['probability'] <= 1):
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Нужны уникальные имена cases и probability в [0,1]')
         names.add(case['name'])
-        validate_case(scenario, registry, {k: case[k] for k in ('event', 'window_s', 'goal_ids')})
+        validate_case(snapshot, registry, {k: case[k] for k in ('event', 'window_s', 'goal_ids')})
     if not math.isclose(math.fsum(c['probability'] for c in cases), 1., abs_tol=1e-12, rel_tol=0):
         raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Вероятности cases должны давать 1')
     alpha, quantiles = configuration.get('cvar_alpha', .95), configuration.get('quantiles', [.05, .5, .95])
@@ -77,14 +77,14 @@ def repair_case(schedule, registry, case):
     require_checked(schedule)
     if schedule.diagnostics.get('check_level') != 'dynamics':
         raise PlannerError('PLAN_RECHECK_REQUIRED', 'Перед recovery нужна физическая проверка исходного плана')
-    model = validate_case(schedule.scenario, registry, case, schedule=schedule)
+    model = validate_case(schedule.snapshot, registry, case, schedule=schedule)
     draft, receipt = model.prepare(schedule, case['event'], window_s=case['window_s'], goal_ids=case['goal_ids'])
     provider = getattr(model, 'repair_feedback', None)
     feedback = provider(draft) if callable(provider) else DynamicConstraintFeedback(name='recovery')
     if not isinstance(feedback, DynamicConstraintFeedback):
         raise PlannerError('RECOVERY_MODEL_INVALID', 'repair_feedback должен вернуть DynamicConstraintFeedback')
     from planner.runtime.engines.scheduling import run_scheduler, selected_scheduler
-    result = run_scheduler(selected_scheduler(registry, draft.scenario), 'repair', draft,
+    result = run_scheduler(selected_scheduler(registry, draft.snapshot), 'repair', draft,
         feedback.clone(), window_s=case['window_s'], goal_ids=case['goal_ids'],
         revalidate_block_configuration=True)
     result.diagnostics['recovery'] = deepcopy(receipt) | {
@@ -97,17 +97,13 @@ def repair_case(schedule, registry, case):
     return result
 
 
-class RecoverSchedule(ScenarioTask):
-    """Восстановить будущее расписание после события и сохранить проверенный план."""
-
-    TASK = 'recover_schedule'
-    PARAMETERS_SCHEMA = object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array', 'minItems': 2, 'maxItems': 2},
+@project_task('recover_schedule', ('schedulecandidate',), (ScheduleCandidate,),
+    parameters_schema=object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array', 'minItems': 2, 'maxItems': 2},
         'goal_ids': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}}},
-        required=('event', 'window_s', 'goal_ids'), error_code='0987_RECOVERY_CONFIGURATION_INVALID')
-    RESULT_TYPES = (ScheduleCandidate,)
-
-    def run_schedulecandidate(self, obj, attributes):
-        return self.keep(repair_case(self.planner.materialize(obj), self.planner.registry, attributes))
+        required=('event', 'window_s', 'goal_ids'), error_code='0987_RECOVERY_CONFIGURATION_INVALID'))
+def RecoverSchedule(context, obj, attributes):
+    """Восстановить будущее расписание после события и сохранить проверенный план."""
+    return context.keep(repair_case(context.planner.materialize(obj), context.planner.registry, attributes))
 
 
 def decision_changes(before, after):
@@ -126,13 +122,13 @@ def decision_changes(before, after):
 
 def assess_recovery(schedule, registry, configuration, *, control=None, progress=None, rollout_recorder=None):
     """Полный replay каждого случая; общие seeds пары, без фиктивного checkpoint."""
-    validate_configuration(schedule.scenario, registry, configuration)
+    validate_configuration(schedule.snapshot, registry, configuration)
     require_checked(schedule)
     if schedule.diagnostics.get('check_level') != 'dynamics':
         raise PlannerError('PLAN_RECHECK_REQUIRED', 'Перед recovery нужна физическая проверка')
     cases = configuration['cases']
     for case in cases:
-        validate_case(schedule.scenario, registry, {k: case[k] for k in ('event', 'window_s', 'goal_ids')}, schedule=schedule)
+        validate_case(schedule.snapshot, registry, {k: case[k] for k in ('event', 'window_s', 'goal_ids')}, schedule=schedule)
     specs, seed = configuration.get('science_degradation', []), configuration['seed']
 
     def observe(plan, evidence, case=None):
@@ -176,9 +172,9 @@ def assess_recovery(schedule, registry, configuration, *, control=None, progress
     details, metrics, units = degradation.summarize(rows, specs, alpha=configuration.get('cvar_alpha', .95),
                                                   probabilities=configuration.get('quantiles', [.05, .5, .95]))
     from planner.plugins.twin.failures.comparison import group as comparison_group, report as comparison_report
-    comparison = comparison_report(schedule_hash(schedule), 'finite_weighted_event_scenarios', specs,
+    comparison = comparison_report(schedule_hash(schedule), 'finite_weighted_events', specs,
         [comparison_group(row['case'], row['weight'], [row], specs, success_field='repair_success') for row in rows])
-    return {'schema': 'recovery-1.0', 'estimator': 'finite_weighted_event_scenarios', 'samples': rows,
+    return {'schema': 'recovery-1.0', 'estimator': 'finite_weighted_events', 'samples': rows,
         'failure_comparison': comparison,
         'nominal': nominal, 'science_degradation': details, **metrics,
         **({'nominal_rollout_ref': nominal_evidence['rollout_ref']} if nominal_evidence else {}),

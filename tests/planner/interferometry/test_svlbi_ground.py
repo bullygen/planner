@@ -26,28 +26,28 @@ from tests.fixtures.svlbi_cases import scientific_plan as plan
     ('min_elevation_deg', float('nan')),
 ])
 def test_invalid_ground_inputs_are_rejected(field, value):
-    scenario = demo_intent(scan_count=3).scenario
-    scenario.config['stations'][0][field] = value
+    snapshot = demo_intent(scan_count=3).snapshot
+    snapshot.config['stations'][0][field] = value
     with pytest.raises(PlannerError, match='SVLBI_GROUND_ARRAY_INVALID'):
-        validate_ground_array(scenario)
+        validate_ground_array(snapshot)
 
 
 def test_array_identity_and_unique_station_ids_are_mandatory():
-    scenario = demo_intent(scan_count=3).scenario
-    before = scenario.to_dict()
-    assert len(validate_ground_array(scenario)) == 3
-    assert scenario.to_dict() == before
-    scenario.config['stations'][1]['station_id'] = scenario.config['stations'][0]['station_id']
+    snapshot = demo_intent(scan_count=3).snapshot
+    before = snapshot.to_dict()
+    assert len(validate_ground_array(snapshot)) == 3
+    assert snapshot.to_dict() == before
+    snapshot.config['stations'][1]['station_id'] = snapshot.config['stations'][0]['station_id']
     with pytest.raises(PlannerError, match='SVLBI_GROUND_ARRAY_INVALID'):
-        validate_ground_array(scenario)
-    scenario = type(scenario).from_dict(before)
-    scenario.config.pop('array_id')
+        validate_ground_array(snapshot)
+    snapshot = type(snapshot).from_dict(before)
+    snapshot.config.pop('array_id')
     with pytest.raises(PlannerError, match='SVLBI_GROUND_ARRAY_INVALID'):
-        validate_ground_array(scenario)
+        validate_ground_array(snapshot)
 
 
 def test_availability_union_gaps_empty_windows_and_boundary_outages():
-    station = demo_intent(scan_count=3).scenario.config['stations'][0]
+    station = demo_intent(scan_count=3).snapshot.config['stations'][0]
     station['availability'] = [[10., 20.], [0., 5.], [4., 10.], [22., 30.]]
     before = deepcopy(station)
     assert station_available(station, 0., 20.)
@@ -65,7 +65,7 @@ def test_availability_union_gaps_empty_windows_and_boundary_outages():
 @pytest.mark.parametrize('mutation', ['band', 'empty', 'science_gap', 'calibration_gap', 'disabled'])
 def test_l4_excludes_station_unless_science_and_calibration_both_qualify(mutation):
     schedule = plan(3)
-    station = schedule.scenario.config['stations'][0]
+    station = schedule.snapshot.config['stations'][0]
     first = next(a for a in schedule.actions if a.kind == 'science_scan')
     cal = next(a for a in schedule.actions if a.kind == 'calibration_scan')
     if mutation == 'band':
@@ -77,7 +77,7 @@ def test_l4_excludes_station_unless_science_and_calibration_both_qualify(mutatio
         station['enabled'] = False
     else:
         action = first if mutation == 'science_gap' else cal
-        station['availability'] = [[0., action.start_s + 1.], [action.start_s + 2., schedule.scenario.horizon_s]]
+        station['availability'] = [[0., action.start_s + 1.], [action.start_s + 2., schedule.snapshot.horizon_s]]
     data = VisibilityObservationEngine().generate(execution(schedule))
     remaining = [row for row in data.records if row['ground_station_id'] == station['station_id']]
     if mutation == 'science_gap':
@@ -85,24 +85,24 @@ def test_l4_excludes_station_unless_science_and_calibration_both_qualify(mutatio
         assert all(row['scan_id'] != first.name for row in remaining)
     else:
         assert len(data.records) == 12 and not remaining
-    assert data.provenance['ground_array']['array_id'] == schedule.scenario.config['array_id']
-    assert data.scenario.config['stations'] == schedule.scenario.config['stations']
+    assert data.provenance['ground_array']['array_id'] == schedule.snapshot.config['array_id']
+    assert data.snapshot.config['stations'] == schedule.snapshot.config['stations']
 
 
 def test_l2_does_not_infer_band_support_from_extra_sefd():
     intent = catalogue_demo_intent()
-    station = intent.scenario.config['stations'][0]
+    station = intent.snapshot.config['stations'][0]
     station['bands'] = ['GP4']; station['sefd_jy']['GP4'] = 3000.
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     with pytest.raises(PlannerError, match='SVLBI_CALIBRATION_REQUEST_INVALID'):
-        calibration_request(goal, intent.scenario)
+        calibration_request(goal, intent.snapshot)
 
 
 def test_l2_and_l4_reject_unavailable_required_calibration_station():
     from tests.planner.interferometry.test_svlbi_calibration import planned
     schedule = planned()
-    schedule.scenario.config['science'] = deepcopy(plan().scenario.config['science'])
-    station = schedule.scenario.config['stations'][0]
+    schedule.snapshot.config['science'] = deepcopy(plan().snapshot.config['science'])
+    station = schedule.snapshot.config['stations'][0]
     station['availability'] = []
     assert '1357_SVLBI_CALIBRATION_VISIBILITY' in {v.code for v in check_schedule(schedule).violations}
     with pytest.raises(PlannerError, match='SVLBI_SEQUENCE_INVALID'):
@@ -112,9 +112,9 @@ def test_l2_and_l4_reject_unavailable_required_calibration_station():
 def test_production_requires_sources_before_image_or_geometry(monkeypatch):
     from planner.plugins.science import svlbi
     schedule = plan(3)
-    schedule.scenario.sandbox = False
+    schedule.snapshot.sandbox = False
     monkeypatch.setattr(svlbi, 'image_grid', lambda *_: pytest.fail('Preflight must precede image arrays'))
-    for station in schedule.scenario.config['stations']:
+    for station in schedule.snapshot.config['stations']:
         station['provenance']['synthetic'] = False
     with pytest.raises(PlannerError, match='SVLBI_GROUND_EVIDENCE_REQUIRED'):
         VisibilityObservationEngine().generate(execution(schedule))
@@ -122,22 +122,22 @@ def test_production_requires_sources_before_image_or_geometry(monkeypatch):
 
 @pytest.mark.parametrize('missing', [None, 'synthetic', 'coordinates', 'availability', 'sefd', 'bands'])
 def test_production_provenance_contract_is_not_a_claim_of_measured_truth(missing):
-    scenario = demo_intent(scan_count=3).scenario
-    scenario.sandbox = False
-    for station in scenario.config['stations']:
+    snapshot = demo_intent(scan_count=3).snapshot
+    snapshot.sandbox = False
+    for station in snapshot.config['stations']:
         # Только проверка формы паспорта. Эти строки не являются реальными измерениями.
         station['provenance'] = dict(synthetic=False, coordinates='fixture:position',
                                     availability='fixture:time', sefd='fixture:sensitivity', bands='fixture:receiver')
     if missing:
-        scenario.config['stations'][0]['provenance'].pop(missing)
+        snapshot.config['stations'][0]['provenance'].pop(missing)
         with pytest.raises(PlannerError, match='SVLBI_GROUND_EVIDENCE_REQUIRED'):
-            validate_ground_array(scenario)
+            validate_ground_array(snapshot)
     else:
-        assert len(validate_ground_array(scenario)) == 3
+        assert len(validate_ground_array(snapshot)) == 3
 
 
 def test_relabelled_sandbox_dataset_cannot_receive_production_score():
     data = VisibilityObservationEngine().generate(execution(plan(3)))
-    data.scenario.sandbox = False
+    data.snapshot.sandbox = False
     with pytest.raises(PlannerError, match='SVLBI_GROUND_EVIDENCE_REQUIRED'):
         VisibilityScienceEngine().infer(data)

@@ -97,9 +97,9 @@ def split_limits(config, *, outer=False):
 def run_method(planner, entry, bundle, intent, configuration, method):
     """Запустить базовый метод, кандидата или ранее допущенную модель L2."""
     from planner.plugins.training.graph_transformer.inference.engine import infer_schedule
-    counting = CountingTwin(planner.registry.resolve("twin", intent.scenario))
-    scheduler = runtime_scheduler(planner, intent.scenario, twin=counting)
-    native_calls(planner, intent.scenario, counting)
+    counting = CountingTwin(planner.registry.resolve("twin", intent.snapshot))
+    scheduler = runtime_scheduler(planner, intent.snapshot, twin=counting)
+    native_calls(planner, intent.snapshot, counting)
     started = time.monotonic()
     stage = "previous_production" if method == "previous" else "complete"
     with measure_gds(stage + "_L2_benchmark_method") as counters:
@@ -119,7 +119,7 @@ def run_method(planner, entry, bundle, intent, configuration, method):
             outcome = {"structural_feasible": None, "simulation_success": None, "objectives": None,
                        "error": str(error), "execution_summary": execution_summary(intent, None)}
     outcome["gds"] = counters.result()
-    outcome.update(wall_s=time.monotonic() - started, full_native_calls=native_calls(planner, intent.scenario, counting),
+    outcome.update(wall_s=time.monotonic() - started, full_native_calls=native_calls(planner, intent.snapshot, counting),
                    twin_calls=counting.calls, baseline_engine=scheduler.spec.to_dict())
     return outcome
 

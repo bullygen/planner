@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {stepLabel, fileChoices, inputFilename, distinctTitles, planStatus, runTitle, schedulerTitle, searchStop, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
+import {diagnosticText, stepLabel, fileChoices, inputFilename, distinctTitles, planStatus, runTitle, schedulerTitle, searchStop, solverTitles, readableName, shownJson} from '../../../src/app/web/src/presentation.ts';
 import {inputModel} from '../../../src/app/web/src/forms/input-model.js';
+
+test('visible messages prefer the server number and leave ordinary text alone',()=>{
+  const text='1940_UI_AGENT_SELECTION_UNAVAILABLE: Выделение недоступно.';
+  assert.equal(diagnosticText(text),'[1940] Выделение недоступно.');
+  assert.equal(diagnosticText(text,{body:{code:'0942_PROJECT_FORBIDDEN'}}),'[0942] Выделение недоступно.');
+  assert.equal(diagnosticText('Статья изменилась.',{body:{error_code:'0316_DOC_REVISION_CHANGED'}}),'[0316] Статья изменилась.');
+  assert.equal(diagnosticText('Период 2026 года'),'Период 2026 года');
+});
 
 test('display retains scientific values and removes technical fields from nested records',()=>{
   const text=shownJson({source:{version:2, fingerprint:'1234567890abcdef', passport_id:'laboratory-core',

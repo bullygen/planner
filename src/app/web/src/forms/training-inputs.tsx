@@ -1,3 +1,4 @@
+import {sessionRows} from './blocks/fields.ts';
 import {useState} from 'react';
 import {useInfiniteQuery} from '@tanstack/react-query';
 import {branchUrl,request} from '../api.ts';
@@ -55,7 +56,7 @@ export default function TrainingInputs({resolvedModule,id,branch,pipeline,bindin
   const parents=ancestors(id,pipeline,bindings);
   const items=branch.project.items ?? {};
   const data = [...parents].map(alias=>items[bindings[alias]]).filter((item): item is Entity =>
-    !!item && ['DataProduct','DatasetManifest','TeacherPlans','ScenarioGeneratorConfig','TrainingInstances'].includes(item.type)
+    !!item && ['DataProduct','DatasetManifest','TeacherPlans','GenerationConfig','TrainingInstances'].includes(item.type)
       && item.format_id!=='experiment-system-1.0');
   const weights = Object.values(items).filter(item=>item.type==='TrainingRun');
   const sources=[...parents].filter(key=>key!==id && pipeline.steps[key]?.operation==='train');
@@ -75,7 +76,11 @@ export default function TrainingInputs({resolvedModule,id,branch,pipeline,bindin
     {module && <p>Модуль {readableName(module,'обучения')} {engines === undefined ? 'проверяется'
       : engines.some(e=>e.kind==='training' && e.plugin_id===module) ? 'зарегистрирован' : 'отсутствует в каталоге текущего окружения'}.</p>}
     {data.length ? <ul>{data.map(item=><li key={item.name}>{readableName(item.name,'Данные')} ({item.type})
-      {item.type==='ScenarioGeneratorConfig' && <details><summary>Семейства генератора</summary><ul>{((item.config as any)?.generation?.families ?? []).map((family:any)=><li key={family.family_id}>{family.family_id}, сеансов: {family.instances}</li>)}</ul></details>}
+      {(item.type==='GenerationConfig'||item.format_id==='vlbi-heldout-sessions-1.0') &&
+        <details><summary>{item.type==='GenerationConfig'?'Семейства генератора':'Проверочные сеансы'}</summary>
+          <p>{item.type==='GenerationConfig'?'Каждое семейство хранит свои условия. Правка контрольного мира на доске их не меняет.':
+            'Сеансы используют общую исходную модель и индивидуальные изменения. Веса обучаются на отдельном наборе траекторий.'}</p>
+          <ul>{sessionRows(item).map((text,index)=><li key={index}>{text}</li>)}</ul></details>}
       {item.format_id==='vlbi-slot-trajectories-1.0' && <p>Обучающие траектории, набор {readableName((item.data as any)?.dataset_id ?? item.name,'Сохранённый набор')}.</p>}
     </li>)}</ul> : <p>Не выбран набор семейств или обучающих данных. Выберите источник шага ниже.</p>}
     {!!sources.length && <p>Веса готовят шаги {sources.map(key=><button type="button" key={key} onClick={()=>select(key)}>{readableName(key,'Обучение')}</button>)}</p>}

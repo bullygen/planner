@@ -31,9 +31,9 @@ def entries():
         fields[f"cases.*.event.{axis}_acceleration_deg_s2"] = ("Новый положительный предел ускорения/замедления оси для остановки и последующих движений.", "deg/s²")
     rows = []
     for owner, prefix in (("operation:assess", "configuration"),
-                          ("ScenarioSnapshot", "config.robustness.configuration"),
+                          ('ModelSnapshot', "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
-        rows += section(owner, prefix, scenarios=("antennaarray",), layer="результаты L2–L4 для L1",
+        rows += section(owner, prefix, domains=("antennaarray",), layer="результаты L2–L4 для L1",
                         guide="L2_scheduler/antenna/network.md", fields=fields)
     common = {
         'mode': ('recovery: выбранный twin готовит событие, L2 исправляет будущее, L3/L4 проверяют результат. Конечные cases; без fidelity_policy. antenna_recovery использует отдельный контракт остановки сети.', None),
@@ -45,10 +45,10 @@ def entries():
         'cases.*.goal_ids': ('Обязательные уникальные ID целей, которые разрешено перепланировать в окне. Остальные действия сохраняются.', None),
         'quantiles': ('Уровни квантилей научных потерь в [0,1]; по умолчанию [0.05,0.5,0.95].', '1'),
     }
-    for owner, prefix in (("operation:assess", "configuration"), ("ScenarioSnapshot", "config.robustness.configuration"),
+    for owner, prefix in (("operation:assess", "configuration"), ('ModelSnapshot', "config.robustness.configuration"),
                           ("EnsembleResult", "configuration")):
         rows += section(owner, prefix, layer='результаты L2–L4 для L1', guide='L2_scheduler/README.md', fields=common)
-        rows += section(owner, prefix, scenarios=('spacecraft', 'svlbi'), layer='результаты L2–L4 для L1', guide='L2_scheduler/README.md', fields={
+        rows += section(owner, prefix, domains=('spacecraft', 'svlbi'), layer='результаты L2–L4 для L1', guide='L2_scheduler/README.md', fields={
             'cases.*.event.at_s': ('Момент события от эпохи; нужен фактический отсчёт L3 точно в это время. Начатые действия фиксируются целиком.', 's'),
             'cases.*.event.failures': ('Непустой список именованных отказов из FAILURES.md; все новые воздействия не раньше at_s. Мощности после отключения задаются явно.', None),
         })

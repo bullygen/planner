@@ -64,19 +64,17 @@ def test_private_copy_requires_specific_permission_and_resumes_only_the_same_res
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
         service.copy_project(source, 'editor', **info)
     service.set_member(source, 'owner', 'editor', role='reader', capabilities=['read', 'fork.project'])
-    previous = service._event
     def crash(connection, project_id, *args, **kwargs):
-        if project_id != source:
-            raise OSError('Injected failure after disk save')
-        return previous(connection, project_id, *args, **kwargs)
-    monkeypatch.setattr(service, '_event', crash)
-    with pytest.raises(OSError, match='Injected'):
+        assert project_id != source
+        raise OSError('Injected failure after disk save')
+
+    with monkeypatch.context() as patch, pytest.raises(OSError, match='Injected'):
+        patch.setattr('aps_app.projects.revisions.forks.append_event', crash)
         service.copy_project(source, 'editor', **info)
     with service.database.transaction() as connection:
         target = connection.execute(select(project_forks.c.target)).scalar_one()
         assert connection.execute(select(projects.c.ready).where(projects.c.id == target)).scalar_one() == 0
     assert target not in [p['id'] for p in service.list('editor')] and service.is_managed(target)
-    monkeypatch.setattr(service, '_event', previous)
     service.set_member(source, 'owner', 'editor', role='reader', read_paths=['/items/object'], capabilities=['read', 'fork.project'])
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
         service.copy_project(source, 'editor', **info)

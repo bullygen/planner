@@ -37,12 +37,12 @@ def test_group_roll_preserves_boresight_and_repaired_genome_without_mutating_inp
     spec = variable(*names)
     codec = DecisionCodec(intent, [spec])
     candidate = codec.decode([math.pi / 2])
-    axis = intent.scenario.config['orientation']['telescope_axis_body']
+    axis = intent.snapshot.config['orientation']['telescope_axis_body']
     for before, after in zip(intent.goals.get_items(), candidate.goals.get_items()):
         assert np.allclose(rotation(before.parameters).apply(axis), rotation(after.parameters).apply(axis))
         assert (rotation(before.parameters).inv() * rotation(after.parameters)).magnitude() == pytest.approx(math.pi / 2)
     assert intent.to_dict() == original
-    schedule = ScheduleCandidate(name='fixture', scenario=candidate.scenario, goals=candidate.goals,
+    schedule = ScheduleCandidate(name='fixture', snapshot=candidate.snapshot, goals=candidate.goals,
                                  actions=[action(g) for g in candidate.goals.get_items()])
     assert codec.repaired([0.], SimpleNamespace(feasible=True, schedule=schedule)) == pytest.approx([math.pi / 2])
     # Продолжение из сохранённого intent задаёт тот же offset, не ещё один оборот.
@@ -68,7 +68,7 @@ def test_roll_transforms_complete_scan_and_body_rate_with_same_sky_track():
     candidate = DecisionCodec(intent, [variable(goal.name)]).decode([math.pi / 2])
     changed = candidate.goals.get(goal.name).parameters
     before, after = pointing_reference(original, 3660.), pointing_reference(changed, 3660.)
-    axis = intent.scenario.config['orientation']['telescope_axis_body']
+    axis = intent.snapshot.config['orientation']['telescope_axis_body']
     for instant in [0., 1700., 3660.]:
         assert np.allclose(before(instant).apply(axis), after(instant).apply(axis))
         assert np.allclose(before(instant).apply(original['soap']['velocity_rad_s']),
@@ -82,15 +82,15 @@ def test_roll_rejects_protected_goals(protection):
     intent = demo_intent(exposure_s=2., scan_count=1)
     goal = intent.goals.get_items()[0]
     if protection == 'locked':
-        intent.scenario.config['locked_actions'] = [action(goal).to_dict()]
+        intent.snapshot.config['locked_actions'] = [action(goal).to_dict()]
     elif protection == 'past':
-        intent.initial_schedule = ScheduleCandidate(name='past', scenario=intent.scenario.clone(),
+        intent.initial_schedule = ScheduleCandidate(name='past', snapshot=intent.snapshot.clone(),
             goals=intent.goals.clone(), actions=[action(goal)])
-        intent.scenario.config['past_until_s'] = 3.
+        intent.snapshot.config['past_until_s'] = 3.
     else:
         from tests.fixtures.gds_inputs import fixture
         intent = fixture()
-        intent.scenario.scenario = 'spacecraft'
+        intent.snapshot.domain = 'spacecraft'
         goal = intent.goals.get('B:scan-0')
     with pytest.raises(PlannerError, match='LOCKED_PLAN'):
         DecisionCodec(intent, [variable(goal.name)]).decode([.4])
@@ -109,7 +109,7 @@ def test_roll_rejects_ambiguous_and_unmodeled_inputs():
     goal.kind = 'unmodeled_instrument'
     with pytest.raises(PlannerError, match='DECISION_INVALID'):
         DecisionCodec(intent, [variable(goal.name)]).decode([.1])
-    intent.scenario.scenario = 'antennaarray'
+    intent.snapshot.domain = 'antennaarray'
     with pytest.raises(PlannerError, match='DECISION_INVALID'):
         DecisionCodec(intent, [variable(goal.name)]).decode([.1])
 
@@ -125,7 +125,7 @@ def test_single_dish_calibration_roll_survives_reselection_and_frozen_id_mapping
     source = program()
     # Тестовый oracle подтверждает двухсекундный переход. Исходные 10 s
     # честно не помещаются в 2–5 s разрыв этой синтетической пары.
-    source.scenario.config['transition']['duration_grid_s'] = [2.]
+    source.snapshot.config['transition']['duration_grid_s'] = [2.]
     planned = scheduler.plan(source)
     require_checked(planned)
     intent = intent_from_schedule(planned, name='roll')
@@ -136,8 +136,8 @@ def test_single_dish_calibration_roll_survives_reselection_and_frozen_id_mapping
     assert next(a for a in repaired.actions if a.kind == 'calibration').parameters['roll_offset_rad'] == .7
     assert not calibration_violations(repaired)
     block = freeze_selection(repaired, [a.name for a in repaired.actions], name='pair',
-        contract=BlockContract(name='contract', validated_config_hashes=[configuration_hash(repaired.scenario)]))
-    target = ScheduleCandidate(name='new', scenario=repaired.scenario.clone(), goals=Goals(name='empty'))
+        contract=BlockContract(name='contract', validated_config_hashes=[configuration_hash(repaired.snapshot)]))
+    target = ScheduleCandidate(name='new', snapshot=repaired.snapshot.clone(), goals=Goals(name='empty'))
     inserted = insert_block(target, block, 2., {}, name='mapped', placement_id='copy')
     result = scheduler.repair(inserted, DynamicConstraintFeedback(name='check'))
     require_checked(result)
@@ -168,7 +168,7 @@ def test_svlbi_roll_rebuilds_calibration_and_service_together():
     service = candidate.goals.get(revised.parameters['service_goal_id'])
     assert revised.parameters['roll_offset_rad'] == service.parameters['roll_offset_rad'] == .6
     assert revised.parameters['target_quaternion_wxyz'] == service.parameters['target_quaternion_wxyz']
-    options, _ = calibration_options(candidate.scenario, candidate.goals, revised)
+    options, _ = calibration_options(candidate.snapshot, candidate.goals, revised)
     assert all(o['goal'].parameters['roll_offset_rad'] == o['service'].parameters['roll_offset_rad'] == .6 for o in options)
     result = GdsScheduler(TwinFixture()).plan(candidate)
     require_checked(result)
@@ -179,14 +179,22 @@ def test_svlbi_roll_rebuilds_calibration_and_service_together():
 
 def test_unknown_instrument_supplies_decision_handler_without_core_changes():
     intent = demo_intent(exposure_s=2., scan_count=1)
-    intent.scenario.scenario = 'laboratory'
+    intent.snapshot.domain = 'laboratory'
+    calls = []
     class Voltage:
+        def validate(self, intent, variables):
+            calls.append('validate')
+        def finalize(self, candidate, variables):
+            calls.append('finalize')
         def apply(self, candidate, spec, value):
             candidate.decisions['voltage'] = value
         def repaired(self, spec, evaluation, requested):
             return evaluation.schedule.repaired_decisions['voltage']
-    codec = DecisionCodec(intent, [{'kind': 'voltage', 'bounds': [1., 2.]}], handlers={'voltage': Voltage()})
+    instrument = Voltage()
+    codec = DecisionCodec(intent, [{'kind': 'voltage', 'bounds': [1., 2.]}],
+                          handlers={'voltage': instrument, 'bias': instrument})
     candidate = codec.decode([1.5])
+    assert calls == ['validate', 'finalize']
     assert candidate.decisions['voltage'] == 1.5 and 'voltage' not in intent.decisions
     assert codec.repaired([1.5], SimpleNamespace(feasible=True,
         schedule=SimpleNamespace(actions=[], repaired_decisions={'voltage': 1.7}))) == pytest.approx([1.7])
@@ -204,8 +212,8 @@ def test_outer_roll_search_and_resume_use_rebuilt_l2_plans(tmp_path):
     from planner.plugins.outer.optimization.nsga import OuterOptimizer
     from planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
     source = program()
-    source.scenario.config['transition']['duration_grid_s'] = [2.]
-    source.scenario.config['objectives'] = [{'name': 'slew', 'source': 'planning',
+    source.snapshot.config['transition']['duration_grid_s'] = [2.]
+    source.snapshot.config['objectives'] = [{'name': 'slew', 'source': 'planning',
         'metric': 'fixture_slew_s', 'unit': 's', 'direction': 'min'}]
     scheduler = GdsScheduler(TwinFixture())
     intent = intent_from_schedule(scheduler.plan(source), name='roll')

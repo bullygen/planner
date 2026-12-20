@@ -16,13 +16,13 @@ def draw_schedule(figure, axis, entity, kind, field):
     schedule = getattr(entity, 'schedule', entity)
     actions = getattr(schedule, "actions", [])
     history_names, interrupted_names, checkpoint = set(), set(), None
-    if getattr(getattr(schedule, "scenario", None), "scenario", None) == "antennaarray":
+    if getattr(getattr(schedule, 'snapshot', None), 'domain', None) == "antennaarray":
         from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
         from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
         from planner.domain import Action
-        checkpoint = execution_checkpoint(schedule.scenario)
+        checkpoint = execution_checkpoint(schedule.snapshot)
         if checkpoint:
-            history = completed_history_actions(schedule.scenario)
+            history = completed_history_actions(schedule.snapshot)
             history_names = {action.name for action in history}
             for index, record in enumerate(checkpoint["history"]["interrupted_scans"]):
                 action = Action.from_dict(record["action"])
@@ -56,7 +56,7 @@ def provide_plot(entity, kind):
     elif kind == 'antenna_retention':
         draw = lambda fig, ax, item, key, field: draw_retention(fig, ax, item)
     elif (kind == 'schedule' and
-          getattr(getattr(getattr(entity, 'schedule', entity), 'scenario', None), 'scenario', None) == 'antennaarray'):
+          getattr(getattr(getattr(entity, 'schedule', entity), 'snapshot', None), 'domain', None) == 'antennaarray'):
         draw = draw_schedule
     else:
         return None

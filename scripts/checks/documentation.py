@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from scripts.checks.tutorials import SCENARIOS, entries, project_issues
+from scripts.checks.tutorials import EXAMPLES, entries, project_issues
 
 ROOT = Path(__file__).resolve().parents[2]
 SECTIONS = {'planner', 'app', 'agents'}
@@ -129,7 +129,7 @@ def tutorial_issues(root=ROOT):
         for script in re.findall(r'\btutorials/[\w./-]+\.py\b', ast.get_docstring(tree) or ''):
             if script != path.relative_to(root).as_posix():
                 errors.append(f'Исправьте путь запуска в {relative}. Указан {script}')
-        forbidden = {'tutorials', 'runpy', 'aps_app', 'scripts'} | SCENARIOS
+        forbidden = {'tutorials', 'runpy', 'aps_app', 'scripts'} | EXAMPLES
         local_modules = {f'str(Path(__file__).with_name({module.name!r}))'
                          for module in path.parent.glob('*.py') if module != path} if project else set()
         for node in ast.walk(tree):

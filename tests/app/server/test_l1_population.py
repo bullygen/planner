@@ -101,18 +101,18 @@ def test_l1_two_generations_use_existing_queue_and_keep_base_revision(api):
         assert 'seed=18' in remote.workflow(search.branch, 'graph')['source_text']
 
 
-@pytest.mark.parametrize('scenario', ['S06', 'S07', 'S08'])
-def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenario):
-    from aps_app.projects.inputs.scenarios import load
-    _, snapshot, code = load(scenario)
+@pytest.mark.parametrize('snapshot', ['S06', 'S07', 'S08'])
+def test_tutorial_algorithm_survives_physical_editor_and_generated_board(snapshot):
+    from aps_app.projects.inputs.examples import load
+    _, inputs, code = load(snapshot)
     from runpy import run_path
     from inspect import getsource
     from aps_app.projects.code.embedded import read_manifest
     from aps_app.workspaces.source.comparison import merge_file
-    script = run_path(f'tutorials/scenarios/{scenario}/variants.py')
+    script = run_path(f'tutorials/scenarios/{snapshot}/variants.py')
     spec = script['search_parameters']
     assert len(spec['initial']) == 2 and spec['generations'] == 2
-    assert spec['execution_kind'] == ('worker' if scenario == 'S08' else 'trainer')
+    assert spec['execution_kind'] == ('worker' if snapshot == 'S08' else 'trainer')
     assert set(code['files']) == {'main.py', 'world.py'}
     assert 'l1_search' not in code['entity']['provenance']
     graph = deepcopy(code['entity'])
@@ -137,7 +137,7 @@ def test_tutorial_algorithm_survives_physical_editor_and_generated_board(scenari
     edited = patch_parsed(parsed, graph)
     assert edited.entity == graph and edited.text == original.text
     assert "'generations': 3" in edited.files['variants.py'] and local in edited.files['variants.py']
-    generated = board_program(graph, original.bindings, read_input=snapshot['project']['items'].__getitem__)
+    generated = board_program(graph, original.bindings, read_input=inputs['project']['items'].__getitem__)
     assert generated.entity == graph and generated.text.count('def ') == 1
     assert read_manifest(generated.files, generated.files.__getitem__) == generated.manifest
 

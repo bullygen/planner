@@ -1,7 +1,6 @@
 """Очереди неизвестного плагина: только literal объекты и записи, без обучения/физики."""
 
 import json
-import sqlite3
 
 import pytest
 
@@ -10,7 +9,7 @@ from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from planner.storage.local_project_store import ProjectStore
 from tests.fixtures.laboratory import LabCopy
 
@@ -20,7 +19,7 @@ class LabTrainerCopy(LabCopy):
     EXECUTION_KIND = 'trainer'
 
 
-class LabView(ScenarioTask):
+class LabView(ProjectTask):
     TASK = 'laboratory_view'
     READ_ONLY = True
     RESULT_TYPES = (dict,)
@@ -110,39 +109,6 @@ def test_unavailable_or_read_only_step_never_creates_job(setup, task, code):
     assert jobs.list() == [] and sorted(directory.iterdir()) == before
 
 
-def test_old_database_keeps_original_queue_and_snapshots(tmp_path):
-    store = ProjectStore(tmp_path)
-    path = tmp_path / 'system/jobs.sqlite'
-    path.parent.mkdir(exist_ok=True)
-    # Схема ранее сохранённой поставки, до добавления явной очереди.
-    with sqlite3.connect(path) as db:
-        db.execute('''CREATE TABLE jobs (
-            id TEXT PRIMARY KEY, project_id TEXT NOT NULL, operation TEXT NOT NULL,
-            object_name TEXT NOT NULL, attributes TEXT NOT NULL, owner TEXT NOT NULL,
-            status TEXT NOT NULL, requested TEXT, token TEXT, progress TEXT NOT NULL,
-            error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-            fingerprint TEXT NOT NULL, result_name TEXT, pid INTEGER)''')
-        for job_id, operation in [('old_task', 'run_task'), ('old_training', 'train'), ('old_calc', 'evaluate')]:
-            db.execute('INSERT INTO jobs VALUES (?,?,?,?,?,?,?,NULL,NULL,?,NULL,?,?,?,NULL,NULL)',
-                (job_id, 'archived', operation, 'input', '{"compute_budget":{"rss_bytes":123},"task":"laboratory_second_pool"}',
-                 'operator', 'QUEUED', '{}', '2000-01-01', '2000-01-01', 'source-fingerprint'))
-    jobs = JobManager(store, plugins=(PLUGIN,))
-    before = jobs.list()
-    assert {job['id']: job['execution_kind'] for job in before} == {
-        'old_task': 'worker', 'old_training': 'trainer', 'old_calc': 'worker'}
-    assert all(job['attributes']['compute_budget'] == {'rss_bytes': 123} for job in before)
-    assert JobManager(store, plugins=(PLUGIN,)).list() == before
-    # Старая версия после отката всё ещё может писать свою исходную строку.
-    with sqlite3.connect(path) as db:
-        assert len(db.execute('PRAGMA table_info(jobs)').fetchall()) == 16
-        db.execute("INSERT INTO jobs SELECT 'after_rollback', project_id, operation, object_name, attributes, owner, "
-                   "status, requested, token, progress, error, created_at, updated_at, fingerprint, result_name, pid "
-                   "FROM jobs WHERE id='old_calc'")
-    assert JobManager(store, plugins=(PLUGIN,)).get('after_rollback')['execution_kind'] == 'worker'
-    assert jobs.claim(kind='trainer')['id'] == 'old_training'
-    assert jobs.get('old_task')['status'] == 'QUEUED'
-
-
 def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
     from aps_app.jobs import run_controller, worker
     store, project, jobs = setup
@@ -190,10 +156,9 @@ def test_http_uses_selected_plugins_for_task_budgets(setup):
         assert app.state.jobs.claim(kind='trainer')['id'] == job['id']
 
 
-@pytest.mark.parametrize('entrypoint', ['cli', 'scenario'])
-def test_waiting_helpers_dispatch_by_saved_kind(setup, monkeypatch, entrypoint, capsys):
+def test_cli_dispatches_by_saved_kind(setup, monkeypatch, capsys):
     from aps_app.adapters import cli
-    from aps_app.jobs import scenario_runner, worker
+    from aps_app.jobs import worker
     store, project, jobs = setup
     calls = []
     def finish(data_root, *, kind, once, job_id):
@@ -202,12 +167,8 @@ def test_waiting_helpers_dispatch_by_saved_kind(setup, monkeypatch, entrypoint, 
         claimed = jobs.claim(kind=kind, job_id=job_id)
         jobs.update(job_id, claimed['token'], status='COMPLETE', result_name='input')
     monkeypatch.setattr(worker, 'run_worker', finish)
-    if entrypoint == 'cli':
-        path = store.root / 'arguments.json'
-        path.write_text(json.dumps({'task': LabTrainerCopy.TASK}))
-        cli.main(['--data-root', str(store.root), 'run', project.name, 'run_task', 'input', '--attributes', str(path), '--wait'])
-        assert json.loads(capsys.readouterr().out)['execution_kind'] == 'trainer'
-    else:
-        result, _ = scenario_runner.execute_operation(store, project.name, 'run_task', 'input', {'task': LabTrainerCopy.TASK})
-        assert result.name == 'input'
+    path = store.root / 'arguments.json'
+    path.write_text(json.dumps({'task': LabTrainerCopy.TASK}))
+    cli.main(['--data-root', str(store.root), 'run', project.name, 'run_task', 'input', '--attributes', str(path), '--wait'])
+    assert json.loads(capsys.readouterr().out)['execution_kind'] == 'trainer'
     assert calls == ['trainer']

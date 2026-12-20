@@ -167,12 +167,12 @@ def apply_requirements(intent, system, mapping):
                     key: [name for name in names if name in local_rules]
                     for key, names in predicate_groups(request["predicates"]).items()
                 }
-    rules = native_requirements(system, mapping, sandbox=intent.scenario.sandbox)
+    rules = native_requirements(system, mapping, sandbox=intent.snapshot.sandbox)
     if rules:
-        existing = intent.scenario.config.get("constraints", [])
+        existing = intent.snapshot.config.get("constraints", [])
         if {rule["name"] for rule in existing} & local_rules:
             raise PlannerError(
                 "SYSTEM_CONSTRAINT_CONFLICT",
                 "Имена условий общей программы и модели должны различаться",
             )
-        intent.scenario.config["constraints"] = [*existing, *rules]
+        intent.snapshot.config["constraints"] = [*existing, *rules]

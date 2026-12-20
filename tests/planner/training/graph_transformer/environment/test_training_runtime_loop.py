@@ -24,12 +24,12 @@ from tests.planner.training.graph_transformer.inference.test_training_outer_fall
 def install_loop(data, monkeypatch, *, science=True, always_fail=False):
     """L3 требует ровно 2 s вместо предложенного 1 s; это заданный ответ, не физика."""
     data.loop = []
-    data.intent.scenario.profile.scheduler = 'learned'
-    data.intent.scenario.profile.observation = 'fixture-observation' if science else ''
-    data.intent.scenario.profile.science = 'fixture-science' if science else ''
-    data.intent.scenario.config['objectives'] = [{'name':'score','direction':'max','unit':'1',
+    data.intent.snapshot.profile.scheduler = 'learned'
+    data.intent.snapshot.profile.observation = 'fixture-observation' if science else ''
+    data.intent.snapshot.profile.science = 'fixture-science' if science else ''
+    data.intent.snapshot.config['objectives'] = [{'name':'score','direction':'max','unit':'1',
         'source':'science' if science else 'execution','metric':'score' if science else 'completed_actions'}]
-    data.intent.scenario.config['learned_scheduler'] = {'model_entry': data.entry.name,
+    data.intent.snapshot.config['learned_scheduler'] = {'model_entry': data.entry.name,
         'search': {'mode':'neural_proposal_gds_repair', 'max_repairs':1}}
     data.planner.registry.register(LearnedScheduler(data.planner))
 
@@ -50,7 +50,7 @@ def install_loop(data, monkeypatch, *, science=True, always_fail=False):
                 if index: action.start_s = result.actions[index-1].get_end_s()
             return check_schedule(result)
 
-    monkeypatch.setattr(data.adapter, 'runtime_scheduler', lambda planner, scenario, twin=None: Solver(twin))
+    monkeypatch.setattr(data.adapter, 'runtime_scheduler', lambda planner, snapshot, twin=None: Solver(twin))
     monkeypatch.setattr(inference, 'decode_proposals', lambda planner, bundle, intent, graph, config:
         ([{'actions': Solver().plan(intent).actions}], {}))
     monkeypatch.setattr(inference, 'value_prediction', lambda *args, **kwargs: {'metrics':{'objective:score':999.}})
@@ -63,7 +63,7 @@ def install_loop(data, monkeypatch, *, science=True, always_fail=False):
     def generate(execution, seed):
         assert execution.success
         data.loop.append(('L4-data', execution.schedule.actions[0].start_s))
-        return SyntheticDataset(name='literal-data', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='literal-data', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule), arrays={'literal_score':10.-execution.schedule.actions[0].start_s})
     def infer(dataset):
         data.loop.append(('L4-science', dataset.arrays['literal_score']))
@@ -89,7 +89,7 @@ def test_feedback_repair_and_optional_l4_return_only_true_objectives(runtime_fix
     assert result.provenance['decision_changes']['entries']
     operations = [row['operation'] for row in data.planner.journal.entries]
     assert ('infer' in operations) is science and ('synthesize' in operations) is science
-    outcome = evaluate_plan(data.planner, result.schedule, 42, data.planner.registry.resolve('twin', result.schedule.scenario))
+    outcome = evaluate_plan(data.planner, result.schedule, 42, data.planner.registry.resolve('twin', result.schedule.snapshot))
     assert outcome['objectives'] == result.objectives and ('science_ref' in outcome) is science
 
 
@@ -118,9 +118,9 @@ def test_incomplete_or_required_l4_fails_before_physics(runtime_fixture, monkeyp
     data = runtime_fixture
     install_loop(data, monkeypatch)
     if change in ('both','exposure'):
-        data.intent.scenario.profile.observation = data.intent.scenario.profile.science = ''
-    else: setattr(data.intent.scenario.profile, change, '')
-    if change=='exposure': data.intent.scenario.config['objectives'][0].update(source='execution', metric='completed_exposure_s', unit='s')
+        data.intent.snapshot.profile.observation = data.intent.snapshot.profile.science = ''
+    else: setattr(data.intent.snapshot.profile, change, '')
+    if change=='exposure': data.intent.snapshot.config['objectives'][0].update(source='execution', metric='completed_exposure_s', unit='s')
     with pytest.raises(HandlerError, match=code): data.planner.evaluate(data.intent)
     assert data.loop == [] and data.events == []
 
@@ -131,7 +131,7 @@ def test_science_rejection_has_same_meaning_in_runtime_and_benchmark(runtime_fix
     data.planner.registry.engines['science','fixture-science'].evaluation_status = lambda *args: {'feasibility_reason':'literal-quality-unavailable'}
     result = data.planner.evaluate(data.intent, repair_limit=1)
     assert not result.feasible and result.twin.success and result.science is not None
-    outcome = evaluate_plan(data.planner, result.schedule, 42, data.planner.registry.resolve('twin', result.schedule.scenario))
+    outcome = evaluate_plan(data.planner, result.schedule, 42, data.planner.registry.resolve('twin', result.schedule.snapshot))
     assert outcome['objectives'] is None and outcome['simulation_success'] is True
     assert outcome['science_ref'] and outcome['science_status']['feasibility_reason']=='literal-quality-unavailable'
 
@@ -145,13 +145,13 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
     install_loop(data, monkeypatch, science=False)
     calls = []
 
-    def validate(scenario, registry, configuration):
+    def validate(snapshot, registry, configuration):
         assert configuration == {'mode': 'laboratory-assessment'}
         assert registry.application_plugins() == data.planner.registry.application_plugins()
         calls.append('validate')
 
     def run(plan, registry, configuration, **kwargs):
-        twin = registry.resolve('twin', plan.scenario)
+        twin = registry.resolve('twin', plan.snapshot)
         calls.append(twin)
         assert twin.simulate_nominal(plan, 42).success
         return {'literal_margin': 4., 'metric_units': {'literal_margin': '1'}, 'samples': []}
@@ -159,11 +159,11 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
     plugin = data.planner.registry.application_plugins()[0]
     data.planner.registry.plugins = (replace(plugin, assessment_modes={
         'laboratory-assessment': AssessmentMode(validate=validate, run=run)}),)
-    data.intent.scenario.config['robustness'] = {'configuration': {'mode': 'laboratory-assessment'}}
-    data.intent.scenario.config['objectives'] = [
+    data.intent.snapshot.config['robustness'] = {'configuration': {'mode': 'laboratory-assessment'}}
+    data.intent.snapshot.config['objectives'] = [
         {'name': 'margin', 'source': 'robustness', 'metric': 'literal_margin', 'unit': '1', 'direction': 'max'}]
     result = data.planner.evaluate(data.intent, repair_limit=1)
-    original_twin = data.planner.registry.resolve('twin', data.intent.scenario)
+    original_twin = data.planner.registry.resolve('twin', data.intent.snapshot)
     assert result.feasible and result.objectives == {'margin': 4.} and calls[-1] is original_twin
     counted = CountingTwin(original_twin)
     outcome = evaluate_plan(data.planner, result.schedule, 42, counted)
@@ -176,8 +176,8 @@ def test_benchmark_preserves_instrument_assessment_plugin_and_counted_twin(runti
         return original_twin.simulate_nominal(plan, seed)
     monkeypatch.setattr(original_twin, 'recheck_full_plan', recheck, raising=False)
     assert check_schedule(result.schedule, dynamics=True, twin=counted).status == 'FEASIBLE'
-    assert fresh == [result.schedule.scenario.seed] and counted.calls == 3
-    assert data.planner.registry.resolve('twin', data.intent.scenario) is original_twin
+    assert fresh == [result.schedule.snapshot.seed] and counted.calls == 3
+    assert data.planner.registry.resolve('twin', data.intent.snapshot) is original_twin
 
 
 @pytest.mark.parametrize('science', [True, False])
@@ -186,7 +186,7 @@ def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(out
     data = outer_fixture
     install_loop(data, monkeypatch, science=science)
     data.planner.registry.register(LearnedOuterOptimizer(data.planner))
-    data.intent.scenario.profile.outer = 'learned'
+    data.intent.snapshot.profile.outer = 'learned'
     result = data.planner.optimize(data.intent, variables=data.variables, parameters={'generations': 2, 'population': 4})
     assert result.results['screening_rounds']==1
     assert result.results['front'] and 4 <= result.results['evaluation_count'] <= 8

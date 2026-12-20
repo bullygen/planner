@@ -11,9 +11,9 @@ from planner.runtime.telemetry.schedule_activities import ActivityProjection
 def spatial_view(plan, source, *, layer, t, start, end, resource, project_id, streams, store, world=None):
     from aps_app.projects.calendar.series import saved_rows
     start=0. if start is None else start
-    end=plan.scenario.horizon_s if end is None else end
+    end=plan.snapshot.horizon_s if end is None else end
     t=start if t is None else t
-    if not all(math.isfinite(v) for v in (start,end,t)) or not 0<=start<end or end>plan.scenario.horizon_s+1e-7 or not 0<=t<=plan.scenario.horizon_s:
+    if not all(math.isfinite(v) for v in (start,end,t)) or not 0<=start<end or end>plan.snapshot.horizon_s+1e-7 or not 0<=t<=plan.snapshot.horizon_s:
         raise PlannerError('PAGE_INVALID','Проверьте время и границы видимого интервала')
     stations=list(station_rows(plan))
     if layer=='map' and (stations or not world):
@@ -28,7 +28,7 @@ def spatial_view(plan, source, *, layer, t, start, end, resource, project_id, st
             for station in station_rows(native):
                 key=roles.stations[station['station_id']]
                 stations.append({**station,'station_id':key,'name':roles.labels[key]})
-        elif spec:=position_series(entity,plan.scenario):
+        elif spec:=position_series(entity,plan.snapshot):
             # The participant owns Earth orientation, telescope axes and ground links.
             track=orbit_track(saved_rows(store,project_id,owner,field),spec,native,start,end,t)
             roles=ActivityProjection(native,world)
@@ -36,4 +36,4 @@ def spatial_view(plan, source, *, layer, t, start, end, resource, project_id, st
             tracks.append({**track,'output':entity.name,'title':roles.labels.get(key)})
     if layer=='map':
         return {**geography(plan,t,resource,stations=stations),'source':source}
-    return {'tracks':tracks,'source':source,'time_s':t,'epoch_utc':plan.scenario.epoch_utc}
+    return {'tracks':tracks,'source':source,'time_s':t,'epoch_utc':plan.snapshot.epoch_utc}

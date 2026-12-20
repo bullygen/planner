@@ -34,10 +34,8 @@ def ranking():
 def admission_evidence(role='l2', *, model_hash='weights', dataset_hash='dataset', versions=None, passed=True):
     """Полные штатные gates из готовых исходов; физика и модель не запускаются."""
     from planner.plugins.training.graph_transformer.evaluation.benchmark import benchmark_metrics
-    from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
-        outer_metrics,
-        outer_search_contract,
-    )
+    from planner.plugins.outer.optimization.learned import outer_search_contract
+    from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import outer_metrics
     config = configuration()
     config['role'] = role
     config['previous_production'] = {'status': 'not_available', 'role': role}

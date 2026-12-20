@@ -56,12 +56,12 @@ def validate_delivery_data(context, receipts):
     return products
 
 
-def delivery_dataset(scenario, *, context, receipts, schedule_hash, source_ref, source_kind):
+def delivery_dataset(snapshot, *, context, receipts, schedule_hash, source_ref, source_kind):
     """Package supplied observations without inventing missing receipts or initial age."""
     validate_delivery_data(context, receipts)
     if not isinstance(source_ref, str) or not source_ref.strip() or source_kind not in get_args(SourceKind):
         raise PlannerError('DELIVERY_SOURCE_INVALID', 'Нужны источник и явный вид происхождения')
-    return SyntheticDataset(name='delivery-observations', scenario=scenario.clone(), schedule_hash=schedule_hash,
+    return SyntheticDataset(name='delivery-observations', snapshot=snapshot.clone(), schedule_hash=schedule_hash,
         records=deepcopy(receipts), arrays=deepcopy(context), fidelity='timestamped_delivery_model',
         provenance={'data_hash': digest({'context': context, 'receipts': receipts}),
                     'source_ref': source_ref, 'source_kind': source_kind, 'hardware_certified': False})
@@ -167,14 +167,14 @@ def delivery_summary(context, receipts, *, segment_sink=None, control_check=None
 class DataFreshnessScienceEngine:
     """Уникальные пригодные продукты, задержка и AoI отдельного получателя."""
 
-    SCENARIOS = ('spacecraft', 'svlbi', 'antennaarray', 'data_delivery')
+    DOMAINS = ('spacecraft', 'svlbi', 'antennaarray', 'data_delivery')
     IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
                             'age': '../../../physics/data_transport/freshness.py', 'schema': 'schemas/delivery-observations-1.0.json',
                             'label_sources': '../label_sources.py', 'parameters': '../../parameters.py'}
 
-    def __init__(self, *, scenarios=None):
+    def __init__(self, **selection):
         self.control_check = None
-        self.spec = engine_spec(type(self), 'science', 'data_freshness', scenarios=scenarios,
+        self.spec = engine_spec(type(self), 'science', 'data_freshness', **selection,
                                 delivery_receipts=True, independent_streams=True, unknown_initial_state=True)
 
     def bind_run_control(self, control):

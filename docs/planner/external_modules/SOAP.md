@@ -119,8 +119,9 @@ SoapAdapter(simulator=None, *, root=None, data_root=None)
 Установку храните вне каталога данных `data_root`, который содержит `Files` и `history`.
 
 Без `data_root` автономный адаптер использует `system/simulators/soap` внутри
-`MISSION_PLANNER_DATA` или `build/aps`. Прежние таблицы и историю в `data`
-можно читать без переноса. Запрос статуса и чтение истории не создают каталогов.
+`MISSION_PLANNER_DATA` или `build/aps`. Для отдельного каталога таблиц и истории
+передайте его путь в `SoapAdapter(data_root=...)`. APS берёт общие таблицы из
+`projects/model-inputs/models/soap/Files` внутри корня данных. Запрос статуса и чтение истории не создают каталогов.
 Первую запись создаёт проверка входа или расчёт.
 
 Пакет Python и установленный C++ runtime — разные части поставки.

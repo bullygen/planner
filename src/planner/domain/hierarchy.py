@@ -1,4 +1,4 @@
-"""Общая иерархия всех сценариев; физические envelopes не заменяют расчёт L3.
+"""Общая иерархия всех моделей; физические envelopes не заменяют расчёт L3.
 
 Вложенные offset_s задаются от начала родителя. bounds ограничивают размещение
 целого узла в системе времени родителя. Имена параметров — пути вида
@@ -26,7 +26,7 @@ def node_hash(node):
     return digest(data)
 
 
-def configuration_hash(scenario):
+def configuration_hash(snapshot):
     """Физический контекст, эпоха и профиль без размещения и отсечки прошлого.
 
 Продление horizon само по себе не меняет исходное физическое состояние.
@@ -35,11 +35,11 @@ def configuration_hash(scenario):
 Определения процедур закреплены отдельно в содержимом блока и hashes целей:
 добавление неиспользуемой библиотечной записи не меняет физический контекст.
 """
-    return digest({"scenario": scenario.scenario, "epoch_utc": scenario.epoch_utc,
-                   "frame": scenario.frame, "time_scale": scenario.time_scale,
-                   "time_quantum_s": scenario.time_quantum_s, "sandbox": scenario.sandbox,
-                   "profile": scenario.profile.to_dict(),
-                   "config": {k: v for k, v in scenario.config.items()
+    return digest({"domain": snapshot.domain, "epoch_utc": snapshot.epoch_utc,
+                   "frame": snapshot.frame, "time_scale": snapshot.time_scale,
+                   "time_quantum_s": snapshot.time_quantum_s, "sandbox": snapshot.sandbox,
+                   "profile": snapshot.profile.to_dict(),
+                   "config": {k: v for k, v in snapshot.config.items()
                               if k not in ("locked_actions", "past_until_s", "routine_definitions")}})
 
 
@@ -90,13 +90,13 @@ def protected_action_paths(node):
             if locked for action in part.actions}
 
 
-def _placed_fields(action, placement, scenario, locked):
+def _placed_fields(action, placement, snapshot, locked):
     return {"name": placement.action_map[action.name], "goal_id": placement.goal_map[action.goal_id],
-            "parameters": rebind_goal_parameters(action.parameters, placement.goal_map, scenario),
+            "parameters": rebind_goal_parameters(action.parameters, placement.goal_map, snapshot),
             "start_s": placement.start_s + action.start_s, "block_id": placement.name, "locked": locked}
 
 
-def template_actions_at_placement(placement, *, scenario):
+def template_actions_at_placement(placement, *, snapshot):
     """Развернуть исходный шаблон в глобальные IDs/времена размещения.
 
 Используется при материализации неизменных миссионных блоков. Фактические
@@ -111,12 +111,12 @@ def template_actions_at_placement(placement, *, scenario):
         raise PlannerError("BLOCK_CONTENT_CHANGED", "Неполное или неоднозначное соответствие целей блока")
     protected = protected_action_paths(placement.node)
     for action in sources:
-        action.set(_placed_fields(action, placement, scenario, action.name in protected))
+        action.set(_placed_fields(action, placement, snapshot, action.name in protected))
     return sources
 
 
 def contract_placements(placement, *, realized=None):
-    """Контракты действуют на каждом уровне, в общей временной оси сценария."""
+    """Контракты действуют на каждом уровне, в общей временной оси модели."""
     for node, offset, path, _ in _walk(placement.node if realized is None else realized):
         if node.contract is not None:
             local = flatten_node(node)
@@ -125,7 +125,7 @@ def contract_placements(placement, *, realized=None):
                 action_map={a.name: placement.action_map["/".join((*path, a.name))] for a in local})
 
 
-def realized_node(placement, actions, *, scenario):
+def realized_node(placement, actions, *, snapshot):
     """Копия дерева с фактическими FREE действиями; immutable версии сохраняются.
 
 Функция используется после проверки action_map. Начало узла остаётся его
@@ -143,7 +143,7 @@ anchor, конец определяется актуальными действ�
             data = placed.to_dict() | {"name": action.name, "goal_id": action.goal_id,
                 "block_id": action.block_id, "locked": action.locked,
                 "start_s": placed.start_s - placement.start_s - offset}
-            data["parameters"] = rebind_goal_parameters(placed.parameters, local_goals, scenario)
+            data["parameters"] = rebind_goal_parameters(placed.parameters, local_goals, snapshot)
             try:
                 action.set({k: v for k, v in data.items() if k != "type"})
             except (ValueError, TypeError) as error:
@@ -235,16 +235,16 @@ def _validated_node(node):
     return duration, actions
 
 
-def validate_placement(node, start_s, state, scenario, *, recheck=False):
+def validate_placement(node, start_s, state, snapshot, *, recheck=False):
     """Envelope — необходимое условие вставки; downstream всегда требует check/L3."""
-    return _validated_placement(node, start_s, state, scenario, recheck=recheck)[0]
+    return _validated_placement(node, start_s, state, snapshot, recheck=recheck)[0]
 
 
-def _validated_placement(node, start_s, state, scenario, *, recheck=False):
+def _validated_placement(node, start_s, state, snapshot, *, recheck=False):
     duration, actions = _validated_node(node)
-    if not math.isfinite(start_s) or start_s < scenario.config.get("past_until_s", 0):
+    if not math.isfinite(start_s) or start_s < snapshot.config.get("past_until_s", 0):
         raise PlannerError("LOCKED_PLAN", "Нельзя вставлять или сдвигать действия в прошлое")
-    if start_s < 0 or start_s + duration > scenario.horizon_s:
+    if start_s < 0 or start_s + duration > snapshot.horizon_s:
         raise PlannerError("BLOCK_BOUNDS", "Блок выходит за горизонт")
     if node.bounds and not any(w.start_s <= start_s and start_s + duration <= w.end_s for w in node.bounds):
         raise PlannerError("BLOCK_BOUNDS", "Блок не помещается в bounds")
@@ -253,7 +253,7 @@ def _validated_placement(node, start_s, state, scenario, *, recheck=False):
         return duration, actions  # новая ветвь обязательно проходит полный check; envelope не переиспользуется
     if contract is None:
         raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Отсутствует контракт блока")
-    if configuration_hash(scenario) not in contract.validated_config_hashes:
+    if configuration_hash(snapshot) not in contract.validated_config_hashes:
         raise PlannerError("CONFIG_HASH_MISMATCH", "Блок проверен для другой конфигурации")
     for key, bounds in contract.pre_state_envelope.items():
         value = state.get(key)
@@ -378,24 +378,24 @@ def block_violations(schedule, *, revalidate_configuration=False):
                 if action is None or placement.goal_map.get(source.goal_id) != action.goal_id:
                     raise PlannerError("BLOCK_CONTENT_CHANGED", "Изменено соответствие действий блока")
                 if source.name in protected:
-                    expected = source.to_dict() | _placed_fields(source, placement, schedule.scenario, True)
+                    expected = source.to_dict() | _placed_fields(source, placement, schedule.snapshot, True)
                     if action.to_dict() != expected:
                         raise PlannerError("BLOCK_CONTENT_CHANGED", "Изменены внутренние параметры или относительные времена")
             # FREE действия проверяются в фактическом размещении с локальными
             # constraints дерева; неизменные потомки остаются исходными версиями.
-            realized = realized_node(placement, actual, scenario=schedule.scenario)
+            realized = realized_node(placement, actual, snapshot=schedule.snapshot)
             span = validate_node(realized)
             if placement.node.bounds and not any(w.start_s <= placement.start_s and placement.start_s + span <= w.end_s
                                                  for w in placement.node.bounds):
                 raise PlannerError("BLOCK_BOUNDS", "Размещение нарушает bounds узла")
             receipt = placement.configuration_revalidation
-            renewed = (receipt.get("configuration_hash") == configuration_hash(schedule.scenario)
+            renewed = (receipt.get("configuration_hash") == configuration_hash(schedule.snapshot)
                        and receipt.get("node_hash") == node_hash(placement.node)
                        and receipt.get("start_s") == placement.start_s
                        and bool(receipt.get("telemetry_hash")) and bool(receipt.get("schedule_hash")))
             for contract_placement in contract_placements(placement, realized=realized):
                 contract = contract_placement.node.contract
-                if not revalidate_configuration and not renewed and configuration_hash(schedule.scenario) not in contract.validated_config_hashes:
+                if not revalidate_configuration and not renewed and configuration_hash(schedule.snapshot) not in contract.validated_config_hashes:
                     raise PlannerError("CONFIG_HASH_MISMATCH", "Изменена конфигурация, для которой проверен блок")
                 if contract.start_windows and not any(w.start_s <= contract_placement.start_s < w.end_s for w in contract.start_windows):
                     raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Размещение вышло за start window")
@@ -435,7 +435,7 @@ BLOCK_STATE_UNAVAILABLE. Векторные компоненты именуют�
     actual = {a.name: a for a in schedule.actions}
     for placement in (p for block in schedule.blocks
                       for p in contract_placements(block, realized=realized_node(block, actual,
-                                                                               scenario=schedule.scenario))):
+                                                                               snapshot=schedule.snapshot))):
         contract = placement.node.contract
         begin = placement.start_s
         end = begin + max(a.get_end_s() for a in flatten_node(placement.node))

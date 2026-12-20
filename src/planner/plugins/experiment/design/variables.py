@@ -10,11 +10,11 @@ from copy import deepcopy
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
 
-DESIGN_SCENARIO = "system-design"
+DESIGN_DOMAIN = "system-design"
 DESIGN_KEY = "system_design"
 PARAMETER_POLICY = {
     "system_prefixes": [["observations"], ["transfers"], ["mounts"], ["horizon_s"]],
-    "input_prefixes": [["scenario", "config"], ["scenario", "horizon_s"], ["data"]],
+    "input_prefixes": [['snapshot', "config"], ['snapshot', "horizon_s"], ["data"]],
     "protected": [
         "objectives",
         "planning_metrics",
@@ -28,7 +28,7 @@ PARAMETER_POLICY = {
         "parameter_registry_binding",
     ],
     "module_field": "module_parameters",
-    "profile_path": ["scenario", "profile"],
+    "profile_path": ['snapshot', "profile"],
     "module_roles": ["twin", "observation", "science"],
 }
 
@@ -54,7 +54,7 @@ def parameter_target(system, inputs, target):
         root = inputs[name]
         allowed = any(path[: len(prefix)] == prefix for prefix in PARAMETER_POLICY["input_prefixes"])
     if PARAMETER_POLICY["module_field"] in path:
-        profile = root.get("scenario", {}).get("profile", {})
+        profile = root.get('snapshot', {}).get("profile", {})
         index = path.index(PARAMETER_POLICY["module_field"])
         physical = {profile.get(role) for role in PARAMETER_POLICY["module_roles"]} - {None, ""}
         allowed = allowed and len(path) > index + 2 and path[index + 1] in physical

@@ -1,11 +1,11 @@
 """Trusted sync-role entrypoint; no credentials are accepted in HTTP requests."""
 
-import argparse
 import json
 import signal
 import threading
 from pathlib import Path
 
+from aps_app.adapters.cli import CommandParser
 from aps_app.docs_sync.service import Documentation
 from aps_app.docs_sync.sync import GitSynchronizer
 from aps_app.jobs.job_manager import JobManager
@@ -14,7 +14,7 @@ from planner.storage.local_project_store import ProjectStore
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CommandParser(description=__doc__)
     parser.add_argument('--data', required=True, type=Path)
     parser.add_argument('--project')
     commands = parser.add_subparsers(dest='command', required=True)

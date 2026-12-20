@@ -167,7 +167,3 @@ class LifecycleTests(unittest.TestCase):
                 thread.join()
             self.assertEqual(errors, [])
             self.assertEqual(builder.calls, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -8,7 +8,7 @@ import Monitor from 'lucide-react/icons/monitor';
 import Server from 'lucide-react/icons/server';
 import Square from 'lucide-react/icons/square';
 import {useProjectInputs} from '../../projects/project-inputs.tsx';
-import {inputFilename, runTitle, shownJson} from '../../presentation.ts';
+import {diagnosticText,inputFilename, runTitle, shownJson} from '../../presentation.ts';
 import JobLog from '../../workflow/job-log.tsx';
 import type {Workspace} from '../browser-editor.tsx';
 import {analysis,datedTitle,outputMedia,validInputName,type Input} from './analysis.ts';
@@ -42,7 +42,7 @@ function ResultFile({name,project,href,blob,media=outputMedia(name),update}:{
       let file=blob;
       if(!file && href){
         const response=await fetch(href,{credentials:'same-origin'});
-        if(!response.ok)throw Error('Файл недоступен. Проверьте задание и права доступа.');
+        if(!response.ok)throw Error(diagnosticText('2144_UI_RUN_FILE_UNAVAILABLE: Файл недоступен. Проверьте задание и права доступа.'));
         file=await response.blob();
       }
       if(!file)return;
@@ -76,7 +76,7 @@ export async function configuration(base:string,workspace:Workspace,path:string)
     const data=JSON.parse(file.text);
     if(data && typeof data==='object' && !Array.isArray(data))return data;
   }catch{ /* Explain which file needs attention. */ }
-  throw Error('Проверьте '+path+'. Нужен объект JSON.');
+  throw Error(diagnosticText('2145_UI_RUN_SETTINGS_JSON: Проверьте ')+path+'. Нужен объект JSON.');
 }
 
 export function useRuns({base,workspace,project,branch,path,source,blocked,chosen,bytes,refresh,lock}:{

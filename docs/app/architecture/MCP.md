@@ -64,7 +64,7 @@ Codex Desktop использует путь `/mcp/desktop/`, разовый се
 | Задача | Порядок действий |
 | --- | --- |
 | Изучить проект | `inspect_project`, `read_object`, `revision_history`, `compare_revisions`, `project_events` |
-| Найти модели и проверить связи | `list_scenarios`, `authoring_library`, `inspect_catalogue`, `read_catalogue`, `describe_input`, `check_connection` |
+| Найти модели и проверить связи | `list_examples`, `authoring_library`, `inspect_catalogue`, `read_catalogue`, `describe_input`, `check_connection` |
 | Выбрать или добавить вход | `list_inputs`, `read_input`, `upload_input`. Для замены укажите прежнюю контрольную сумму |
 | Изменить мир и блоки | `workflow_bindings`, `preview_world`, `preview_workflow`, `propose_patch`, `save_workflow_source`. Для незавершённой схемы используйте `read_workspace_sketch` и `save_workspace_sketch` |
 | Изменить код | `open_workspace`, `inspect_workspace`, `read_workspace_file`, `replace_workspace_text` или `save_workspace_files`, затем `validate_workspace` и `apply_workflow` |

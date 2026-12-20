@@ -23,12 +23,15 @@ def wait_for_gate(directory, identity, timeout):
         with os.fdopen(descriptor, 'rb') as stream:
             mode = os.fstat(stream.fileno())
             if not stat.S_ISREG(mode.st_mode) or mode.st_size > 4096:
-                raise RuntimeError('Invalid execution gate')
-            gate = json.loads(stream.read(4097))
+                raise RuntimeError('0588_LAUNCH_GATE_CHANGED: Invalid execution gate')
+            try:
+                gate = json.loads(stream.read(4097))
+            except ValueError as error:
+                raise RuntimeError('0588_LAUNCH_GATE_CHANGED: Invalid execution gate') from error
         if gate != {'format_id': 'aps-launch-gate-1.0', 'identity': identity}:
-            raise RuntimeError('Execution gate belongs to another attempt')
+            raise RuntimeError('0588_LAUNCH_GATE_CHANGED: Execution gate belongs to another attempt')
         return
-    raise TimeoutError('Host did not authorize execution before the deadline')
+    raise TimeoutError('0614_LAUNCH_REQUEST_EXPIRED: Host did not authorize execution before the deadline')
 
 
 def main():

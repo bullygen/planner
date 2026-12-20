@@ -32,7 +32,7 @@ def test_visibility_centers_and_quadrature_use_native_polynomials(native_data):
     assert data.provenance['delay_model']['orbit_coverage']['extrapolation'] is False
     polynomials = PolynomialResult(data.arrays['delay_polynomials'], data.provenance['delay_model'])
     from astropy.time import Time
-    epoch = Time(execution.schedule.scenario.epoch_utc)
+    epoch = Time(execution.schedule.snapshot.epoch_utc)
     for record in data.records:
         mjd, utc, *_ = instant(epoch, record['time_s'])
         expected = polynomials.baseline('BADARY', 'RASTRON', 'source0', mjd=mjd, utc=utc)
@@ -76,7 +76,7 @@ def test_incomplete_or_ambiguous_l3_is_rejected_before_native(case, code, monkey
     elif case == 'units':
         execution.telemetry_units['coord_x'] = 'm'
     else:
-        execution.schedule.scenario.config['science']['delay_model']['orbit_frame'] = 'ITRF'
+        execution.schedule.snapshot.config['science']['delay_model']['orbit_frame'] = 'ITRF'
     from planner.plugins.science.astrometry import ariadna
     monkeypatch.setattr(ariadna, 'compute_polynomials', lambda **kw: pytest.fail('Invalid orbit reached native'))
     with pytest.raises(PlannerError, match=code):

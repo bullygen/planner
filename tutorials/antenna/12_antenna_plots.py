@@ -6,7 +6,7 @@
 from types import SimpleNamespace
 import numpy as np
 
-from planner.domain import Action, EngineProfile, EnsembleResult, ScenarioSnapshot, SyntheticDataset
+from planner.domain import Action, EngineProfile, EnsembleResult, ModelSnapshot, SyntheticDataset
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.science.antenna.antenna_progress import observation_progress
 from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
@@ -15,14 +15,14 @@ from planner.plugins.science.antenna.antenna_statistics import summarize_eop_err
 def example():
     """Создать готовые для render_plot объекты из явно заданной линейной задачи."""
     scales=np.array([1e-9,1e-9,1e-5])
-    scenario=ScenarioSnapshot(frame="ICRF", name='linear-example',scenario='antennaarray',epoch_utc='2026-01-01T00:00:00Z',
+    snapshot=ModelSnapshot(frame="ICRF", name='linear-example',domain='antennaarray',epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=30.,time_quantum_s=1.,profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name='linear-example'),
         config={'science':{'prior_covariance_scaled':(np.eye(3)*100.).tolist()}})
     actions=[Action(name=f'scan-{i}',goal_id=f'g-{i}',kind='science_scan',target_id=f'source-{i}',
                     start_s=5.+10*i,duration_s=5.,resources=['A','B','C']) for i in range(2)]
     records=[{'scan_id':a.name,'scan_end_s':a.get_end_s()} for a in actions for _ in range(3)]
-    progress=observation_progress(SimpleNamespace(schedule=SimpleNamespace(scenario=scenario,actions=actions),executed_actions=actions),records)
-    data=SyntheticDataset(name='linear-data',scenario=scenario,schedule_hash='analytic-example',records=records,
+    progress=observation_progress(SimpleNamespace(schedule=SimpleNamespace(snapshot=snapshot,actions=actions),executed_actions=actions),records)
+    data=SyntheticDataset(name='linear-data',snapshot=snapshot,schedule_hash='analytic-example',records=records,
         arrays={'design':np.vstack((np.eye(3),np.eye(3))).tolist(),'covariance':(np.eye(6)*.8+.2).tolist(),
                 'residual':[0.]*6,'truth_scaled':[0.]*3,'parameter_names':['xp_rad','yp_rad','ut1_s'],
                 'parameter_scales':scales.tolist(),'observation_progress':progress})

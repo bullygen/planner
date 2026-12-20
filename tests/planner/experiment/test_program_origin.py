@@ -65,7 +65,7 @@ def test_scheduler_can_add_service_goals_and_they_survive_reconstruction():
     planner, _, system = observing_system()
     program = compile_system_program(planner, bind_system(planner, system))
     result = ScheduleCandidate(
-        name="candidate", scenario=program.scenario.clone(), goals=program.goals.clone()
+        name="candidate", snapshot=program.snapshot.clone(), goals=program.goals.clone()
     )
     result.goals.add(
         ObservationGoal(
@@ -76,7 +76,7 @@ def test_scheduler_can_add_service_goals_and_they_survive_reconstruction():
             parameters={"produces_observations": False},
         )
     )
-    result.scenario.config['constraints'] = [{'name':'service-time','kind':'hard',
+    result.snapshot.config['constraints'] = [{'name':'service-time','kind':'hard',
         'expression':{'kind':'formula','source':'start >= 0','goal_ids':['service']}}]
     checked_schedule_result(result, program, operation="plan")
     validate_program_origin(result)
@@ -94,12 +94,12 @@ def test_scheduler_cannot_rewrite_requested_goals_or_discard_their_origin(change
     planner, _, system = observing_system()
     program = compile_system_program(planner, bind_system(planner, system))
     result = ScheduleCandidate(
-        name="candidate", scenario=program.scenario.clone(), goals=program.goals.clone()
+        name="candidate", snapshot=program.snapshot.clone(), goals=program.goals.clone()
     )
     if changed == "goal":
         result.goals.get("common-first").priority += 1.0
     else:
-        result.scenario.provenance.pop("system_program")
+        result.snapshot.provenance.pop("system_program")
     with pytest.raises(PlannerError, match="SYSTEM_GOALS_CHANGED|SYSTEM_PROGRAM_ORIGIN_CHANGED"):
         checked_schedule_result(result, program, operation="plan")
 
@@ -108,7 +108,7 @@ def test_old_program_requires_recompilation_but_direct_input_has_no_such_depende
     planner, source, system = observing_system()
     validate_program_origin(source)
     program = compile_system_program(planner, bind_system(planner, system))
-    for stamp in (program.provenance["system_program"], program.scenario.provenance["system_program"]):
+    for stamp in (program.provenance["system_program"], program.snapshot.provenance["system_program"]):
         stamp.pop("goal_identities")
     with pytest.raises(PlannerError, match="SYSTEM_PROGRAM_RECOMPILE_REQUIRED"):
         validate_program_origin(program)

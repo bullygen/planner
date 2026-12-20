@@ -25,18 +25,18 @@ from tests.fixtures.dataset import LaboratoryDomain
 def runtime_fixture(input_factory, monkeypatch):
     planner, make = input_factory
     intent, record = make()
-    intent.scenario.sandbox = True
-    intent.scenario.config['objectives'] = [{'name': 'score', 'direction': 'max', 'unit': '1', 'source': 'science', 'metric': 'score'}]
+    intent.snapshot.sandbox = True
+    intent.snapshot.config['objectives'] = [{'name': 'score', 'direction': 'max', 'unit': '1', 'source': 'science', 'metric': 'score'}]
     data = NS(planner=planner, intent=intent, record=record, events=[], bindings=[], repair_success=True)
     class Solver:
         def __init__(self, twin=None):
             self.spec = EngineSpec(name='laboratory-baseline', kind='scheduler', plugin_id='laboratory-baseline',
-                plugin_version='1.0', implementation_digest='a' * 64, scenarios=['laboratory'])
+                plugin_version='1.0', implementation_digest='a' * 64, domains=['laboratory'])
             self.twin = twin
 
         def plan(self, candidate):
             data.events.append(('plan', candidate.seed))
-            result = ScheduleCandidate(name='ready-' + str(candidate.seed), scenario=candidate.scenario.clone(),
+            result = ScheduleCandidate(name='ready-' + str(candidate.seed), snapshot=candidate.snapshot.clone(),
                 goals=candidate.goals.clone(), status='FEASIBLE',
                 actions=[Action(name=g.name, kind=g.kind, goal_id=g.name, target_id=g.target_id,
                                 start_s=float(i), duration_s=g.duration_s) for i, g in enumerate(candidate.goals.get_items())])
@@ -55,8 +55,8 @@ def runtime_fixture(input_factory, monkeypatch):
             return result
 
     class Domain(LaboratoryDomain):
-        def runtime_scheduler(self, context, scenario, *, twin=None):
-            assert scenario.scenario == 'laboratory'
+        def runtime_scheduler(self, context, snapshot, *, twin=None):
+            assert snapshot.domain == 'laboratory'
             data.bindings.append(twin)
             return Solver(twin)
 
@@ -109,7 +109,7 @@ def test_unknown_instrument_ood_uses_baseline_without_proposal_or_teacher(runtim
 def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_fixture, monkeypatch, tmp_path):
     from planner.plugins.outer.optimization import learned
     data = runtime_fixture
-    data.intent.scenario.config['learned_outer'] = {'model_entry': data.entry.name,
+    data.intent.snapshot.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0., 'ood_range_tolerance': 0.}
     evaluator = object()
     def optimize(intent, variables, actual_evaluator, directory, **kwargs):
@@ -133,7 +133,7 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
     data = runtime_fixture
     engine = LearnedScheduler(data.planner)
     data.planner.registry.register(engine)
-    assert engine.spec.scenarios == LearnedOuterOptimizer(data.planner).spec.scenarios == ['laboratory']
+    assert engine.spec.domains == LearnedOuterOptimizer(data.planner).spec.domains == ['laboratory']
     monkeypatch.setattr(inference, 'decode_proposals', lambda *args: ([{'actions': []}], {}))
     result = data.planner.propose(data.intent, model_entry=data.entry.name, configuration={'mode': 'neural_proposal_gds_repair'})
     assert result.status == 'FEASIBLE' and data.events == [('repair', 'neural-proposal')]
@@ -144,7 +144,7 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
     assert data.planner.journal.entries[-1]['operation'] == 'propose'
 
 
-@pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_scenario', 'missing_repair', 'learned_recursion', 'wrapped_learned'])
+@pytest.mark.parametrize('damage', ['missing_factory', 'wrong_kind', 'wrong_snapshot', 'missing_repair', 'learned_recursion', 'wrapped_learned'])
 def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
     from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
@@ -153,7 +153,7 @@ def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
     else:
         engine = data.solver()
         if damage == 'wrong_kind': engine.spec.kind = 'twin'
-        elif damage == 'wrong_scenario': engine.spec.scenarios = ['another']
+        elif damage == 'wrong_snapshot': engine.spec.domains = ['another']
         elif damage == 'missing_repair': engine.repair = None
         else:
             engine = LearnedScheduler(data.planner)
@@ -161,7 +161,7 @@ def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
                 engine = NS(spec=engine.spec, plan=engine.plan, check=engine.check, repair=engine.repair)
         data.adapter.runtime_scheduler = lambda *args, **kwargs: engine
     with pytest.raises(PlannerError, match='TRAINING_RUNTIME_'):
-        runtime.runtime_scheduler(data.planner, data.intent.scenario)
+        runtime.runtime_scheduler(data.planner, data.intent.snapshot)
     assert data.events == []
 
 
@@ -170,10 +170,10 @@ def test_native_counter_is_explicit_and_integral(runtime_fixture, value):
     data = runtime_fixture
     data.adapter.native_calls = lambda counter: value
     with pytest.raises(PlannerError, match='TRAINING_RUNTIME_INVALID'):
-        runtime.native_calls(data.planner, data.intent.scenario, NS(calls=2))
+        runtime.native_calls(data.planner, data.intent.snapshot, NS(calls=2))
     data.adapter.native_calls = None
     with pytest.raises(PlannerError, match='TRAINING_RUNTIME_UNSUPPORTED'):
-        runtime.native_calls(data.planner, data.intent.scenario, NS(calls=2))
+        runtime.native_calls(data.planner, data.intent.snapshot, NS(calls=2))
 
 
 def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fixture, tmp_path):
@@ -185,15 +185,15 @@ def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fix
     def optimize(candidate, variables, evaluator, directory, **kwargs):
         child = evaluator.__self__
         assert child.registry.application_plugins() == data.planner.registry.application_plugins()
-        assert candidate.scenario.profile.scheduler == 'laboratory-baseline'
-        engine = child.registry.resolve('scheduler', candidate.scenario)
+        assert candidate.snapshot.profile.scheduler == 'laboratory-baseline'
+        engine = child.registry.resolve('scheduler', candidate.snapshot)
         assert engine.twin is data.bindings[-1]
-        assert child.registry.resolve('twin', candidate.scenario) is engine.twin
+        assert child.registry.resolve('twin', candidate.snapshot) is engine.twin
         engine.twin.simulate_nominal(None, 42)
         return {'front': [], 'evaluation_count': 0, 'screened_candidates': 0}
     from planner.plugins.outer.optimization.nsga import OuterOptimizer
     optimizer = OuterOptimizer()
-    optimizer.spec.scenarios = ['laboratory']
+    optimizer.spec.domains = ['laboratory']
     optimizer.optimize = optimize
     data.planner.registry.engines['outer', 'nsga'] = optimizer
     result = run_method(data.planner, data.entry, data.bundle, data.intent, [], configuration(), tmp_path / 'method', 'classical')

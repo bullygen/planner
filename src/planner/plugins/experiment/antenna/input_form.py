@@ -10,7 +10,7 @@ def instrument_form():
     return required_group('Прибор на антенне', {
         'title': string_field('Название прибора'),
         'carrier_id': {'type': 'string', 'title': 'Антенна-носитель', 'minLength': 1,
-                       'x-options-from': {'path': ['scenario', 'config', 'stations'], 'value': 'station_id', 'label': 'name'}},
+                       'x-options-from': {'path': ['snapshot', 'config', 'stations'], 'value': 'station_id', 'label': 'name'}},
         'mount': required_group('Размещение относительно антенны', {
             'position_m': vector_fields('Положение', ['X', 'Y', 'Z'], 'm'),
             'quaternion_wxyz': vector_fields('Поворот: ось X прибора вдоль оси наблюдения', ['w', 'x', 'y', 'z'], '1'),
@@ -84,14 +84,14 @@ def antenna_input_form(*, program=True):
         fields.update(_planning_fields())
     config = object_fields('Физические входы сети', fields, (key for key in fields if key != 'system_instruments'))
     if not program:
-        return physical_input_form(title='Физическая модель антенн и приёма данных', scenario='antennaarray',
+        return physical_input_form(title='Физическая модель антенн и приёма данных', domain='antennaarray',
             frame='ICRF', config_schema=config, twin='antenna', validate=validate_receiver_inputs)
     return intent_form(
-        title='Наблюдения собственной антенной сети', scenario='antennaarray',
+        title='Наблюдения собственной антенной сети', domain='antennaarray',
         frame='ICRF', config_schema=config, twin='antenna', validate=validate_receiver_inputs,
         goal_kinds=('science_scan',),
-        source_options={'path': ['scenario', 'config', 'sources'], 'value': 'source_id'},
-        resource_options={'path': ['scenario', 'config', 'stations'], 'value': 'station_id', 'label': 'name'},
+        source_options={'path': ['snapshot', 'config', 'sources'], 'value': 'source_id'},
+        resource_options={'path': ['snapshot', 'config', 'stations'], 'value': 'station_id', 'label': 'name'},
         parameters=object_fields('Приборы наблюдения', {
             'instrument_ids': array('ID выбранных приборов', {'type': 'string', 'minLength': 1}, 1, uniqueItems=True),
         }),
@@ -124,7 +124,7 @@ def validate_receiver_inputs(data):
     from planner.plugins.experiment.antenna.instruments import instrument_definitions
     from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
     instrument_definitions(ExperimentIntent.from_dict(data))
-    for index, station in enumerate(data['scenario']['config']['stations']):
+    for index, station in enumerate(data['snapshot']['config']['stations']):
         if receiver_configuration(station) is not None and not station.get('visibility_numerics', {}).get('angular_speed_bound_rad_s'):
             raise PlannerError('INPUT_FORM_VALUE_INVALID', 'Для приёма данных задайте границу скорости движущегося направления.',
-                field=['scenario', 'config', 'stations', index, 'visibility_numerics', 'angular_speed_bound_rad_s'])
+                field=['snapshot', 'config', 'stations', index, 'visibility_numerics', 'angular_speed_bound_rad_s'])

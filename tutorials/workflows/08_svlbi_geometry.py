@@ -17,9 +17,9 @@ def geometry_from_execution(planner, execution, *, geometry):
     from copy import deepcopy
 
     selected = execution.clone()
-    selected.schedule.scenario.profile.observation = "uv_geometry"
-    selected.schedule.scenario.profile.science = "uv_beam"
-    selected.schedule.scenario.config["science"]["geometry"] = deepcopy(geometry)
+    selected.schedule.snapshot.profile.observation = "uv_geometry"
+    selected.schedule.snapshot.profile.science = "uv_beam"
+    selected.schedule.snapshot.config["science"]["geometry"] = deepcopy(geometry)
     dataset = planner.synthesize(selected)
     return dataset, planner.infer(dataset)
 

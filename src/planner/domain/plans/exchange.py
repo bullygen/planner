@@ -13,7 +13,7 @@ _SOURCE = {'job', 'step', 'revision', 'variant', 'plan', 'plan_fingerprint', 'ob
 
 
 def _context(plan, program):
-    scene = plan.scenario
+    scene = plan.snapshot
     world = scene.to_dict()
     # Local names and job receipts are not physical inputs.
     world.pop('name')
@@ -54,7 +54,7 @@ def _validate(plan, source, changes, movable, blocks):
             or len(set(movable)) != len(movable) or not set(movable) <= names - affected):
         raise PlannerError('INPUT_INVALID', 'Выберите разные действия для правки и подбора времени')
     if ((affected | set(movable or ())) & protected_actions(plan)
-            or any(c['patch'].get('start_s', plan.scenario.horizon_s) < plan.scenario.config.get('past_until_s', 0.)
+            or any(c['patch'].get('start_s', plan.snapshot.horizon_s) < plan.snapshot.config.get('past_until_s', 0.)
                    for c in changes)):
         raise PlannerError('LOCKED_PLAN', 'Закреплённые действия и прошлое должны остаться без изменений')
     if any('block_name' in c.get('insert', {}) for c in changes):

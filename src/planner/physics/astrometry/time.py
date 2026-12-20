@@ -38,10 +38,10 @@ explicit=False для строки без суффикса. Иное смеще�
         raise PlannerError("TIME_INVALID", "Неверная календарная эпоха UTC") from error
 
 
-def antenna_event_offset(scenario, timestamp):
+def antenna_event_offset(snapshot, timestamp):
     """UTC преобразуется в SI-секунды по Astropy, как часы антенной геометрии."""
     try:
-        result = float((utc_time(timestamp) - utc_time(scenario.epoch_utc)).sec)
+        result = float((utc_time(timestamp) - utc_time(snapshot.epoch_utc)).sec)
     except (ValueError, TypeError, PlannerError) as error:
         raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Не удалось прочитать время UTC") from error
     if not math.isfinite(result):

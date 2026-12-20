@@ -1,11 +1,11 @@
-import {readableName, technicalField} from '../presentation.ts';
+import {diagnosticText,readableName, technicalField} from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getDefaultRegistry } from '@rjsf/core';
 import type { FieldProps } from '@rjsf/utils';
 import { ADDITIONAL_PROPERTY_FLAG } from '@rjsf/utils';
 import { branchUrl, request } from '../api.ts';
-import { inputContract as helper, moduleContract } from './input-contracts.ts';
+import { canReadItem, inputContract as helper, moduleContract } from './input-contracts.ts';
 import type { Choice, Choices, Description, Entry, FormCatalogue, FormDescriptor, FormProject, Path } from './input-contracts.ts';
 
 export type DomainContext = { projectId: string; branchId: string; revision: string; project: FormProject;
@@ -23,12 +23,6 @@ function DeclaredObjectField(props: FieldProps) {
   // the subject form; schema/ledger objects are not inferred editable controls.
   return <native.ObjectField {...props} schema={{ ...props.schema, properties, additionalProperties: false }} />;
 }
-const canDescribe = (context: FieldContext, name: string) => {
-  if (typeof name !== 'string' || !name) return false;
-  const path = '/items/' + name.replace(/~/g, '~0').replace(/\//g, '~1');
-  return context.readPaths?.some(scope => !scope || path === scope || path.startsWith(scope + '/')) ?? false;
-};
-
 function descriptionRequests(root: any, path: Path, schema: any): { name: string; adapter?: string }[] {
   if (schema['x-input-objects-from']) {
     const name = helper.read(root, [...path.slice(0, -1), schema['x-input-objects-from']]);
@@ -59,16 +53,16 @@ function ChoiceField(props: FieldProps) {
   const limited = wanted.slice(0, 200);
   const queries = useQueries({ queries: limited.map(item => ({
     queryKey: ['input-description', context.projectId, context.branchId, context.revision, item.name, item.adapter, context.readPaths],
-    enabled: !!context.projectId && !!context.revision && !!project.items?.[item.name] && canDescribe(context, item.name),
+    enabled: !!context.projectId && !!context.revision && !!project.items?.[item.name] && canReadItem(context.readPaths, item.name),
     queryFn: () => request<Description>(branchUrl(context.projectId!, context.branchId!) + '/input-description?'
       + new URLSearchParams({ revision: context.revision!, object_name: item.name, ...(item.adapter ? { adapter: item.adapter } : {}) })),
     staleTime: Infinity,
   })) });
   const entries = new Map(limited.map((item, index) => [keyOf(item.name, item.adapter), {
-    result: canDescribe(context, item.name) ? queries[index].data : undefined, pending: queries[index].isLoading,
-    error: !canDescribe(context, item.name) ? 'Нужно чтение входа целиком.' : queries[index].error ? String(queries[index].error) : undefined,
+    result: canReadItem(context.readPaths, item.name) ? queries[index].data : undefined, pending: queries[index].isLoading,
+    error: !canReadItem(context.readPaths, item.name) ? diagnosticText('2072_UI_INPUT_READ_DENIED: Нужно чтение входа целиком.') : queries[index].error ? String(queries[index].error) : undefined,
   } as Entry]));
-  const describe = (name: string, adapter?: string) => entries.get(keyOf(name, adapter)) ?? { error: 'Описание входа пока недоступно.' };
+  const describe = (name: string, adapter?: string) => entries.get(keyOf(name, adapter)) ?? { error: diagnosticText('2071_UI_INPUT_DESCRIPTION_UNAVAILABLE: Описание входа пока недоступно.') };
   let offered: Choices = { options: [] };
   if (schema['x-options-from']) offered.options = helper.choices(root, schema);
   else if (schema['x-project-types']) offered.options = helper.projectEntities(project, schema['x-project-types']);
@@ -88,14 +82,14 @@ function ChoiceField(props: FieldProps) {
       && row.component_id!==binding.component_id).map((row:any)=>row.object_id));
     const candidates = (entry.result?.objects ?? []).filter(item=>(!component || item.roles.some(role=>component.roles.includes(role))) && !occupied.has(item.id));
     offered = { options: candidates.map(item => ({ value: item.id, label: item.title + ', ' + item.id })),
-      pending: entry.pending, truncated: entry.result?.truncated, error: selection.conflict ? 'Для одного входа выберите один описатель.' : entry.error };
+      pending: entry.pending, truncated: entry.result?.truncated, error: selection.conflict ? diagnosticText('2068_UI_INPUT_ADAPTER_CONFLICT: Для одного входа выберите один описатель.') : entry.error };
   }
   const serialized = formData === undefined || formData==='' && schema.minLength ? '' : JSON.stringify(formData);
   const storedPathHidden = schema['x-parameter-path'] && Array.isArray(formData) && formData.some(part => technicalField(String(part)));
   const selected = offered.options.find(item => JSON.stringify(item.value) === serialized);
   const incomplete = offered.truncated || wanted.length > 200;
   const missing = serialized !== '' && !offered.pending && !selected && !incomplete;
-  const error = offered.error || (missing ? 'Сохранённое значение недоступно. Выберите разрешённый объект.' : '');
+  const error = offered.error || (missing ? diagnosticText('2146_UI_SAVED_OPTION_UNAVAILABLE: Сохранённое значение недоступно. Выберите разрешённый объект.') : '');
   const input = useRef<HTMLSelectElement>(null);
   useEffect(() => { input.current?.setCustomValidity(error); }, [error]);
   function choose(next: any) {
@@ -160,7 +154,7 @@ function MappingField(props: FieldProps) {
     {entries.map(([key, value]) => <div key={key} className="domain-mapping-row">
       <MappingKey name={key} label={schema['x-key-title'] ?? 'Имя элемента'} disabled={locked} rename={next => {
         if (next === key) return;
-        if (!next.trim() || ['__proto__', 'constructor', 'prototype'].includes(next) || Object.hasOwn(formData, next)) { setError('Нужно новое непустое имя элемента.'); return; }
+        if (!next.trim() || ['__proto__', 'constructor', 'prototype'].includes(next) || Object.hasOwn(formData, next)) { setError(diagnosticText('1982_UI_FIELD_NAME_REQUIRED: Нужно новое непустое имя элемента.')); return; }
         const renamed = schema['x-key-name'] && value && typeof value === 'object' ? { ...value, [schema['x-key-name']]: next } : value;
         set(Object.fromEntries(entries.map(([name, item]) => name === key ? [next, renamed] : [name, item]))); setError('');
       }} />

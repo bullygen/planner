@@ -88,7 +88,7 @@ def test_changed_execution_does_not_confirm_requested_common_observation(monkeyp
 def test_model_failure_is_preserved_and_not_reported_as_impossibility():
     planner, system = coordinated_system()
     source = planner.project.get_item("network-b")
-    source.scenario.config["stations"][0]["available"] = False
+    source.snapshot.config["stations"][0]["available"] = False
     result = planner.run_task(system, task="evaluate_experiment_system", repair_limit=0)
     assert not result.feasible and result.twin is None
     assert result.schedule.status == "TIMEOUT"
@@ -111,11 +111,11 @@ def test_incompatible_inputs_are_rejected_before_search(failure, code):
     planner, system = coordinated_system()
     source = planner.project.get_item("network-b")
     if failure == "grid":
-        source.scenario.time_quantum_s = 1.0
+        source.snapshot.time_quantum_s = 1.0
     elif failure == "science":
-        source.scenario.profile.observation = "eop"
+        source.snapshot.profile.observation = "eop"
     else:
-        source.scenario.config["sources"][0]["ra_rad"] += 0.1
+        source.snapshot.config["sources"][0]["ra_rad"] += 0.1
     with pytest.raises(HandlerError, match=code):
         compile_program(planner, system)
 
@@ -138,11 +138,11 @@ def test_modified_native_physics_needs_recompilation():
 
     planner, system = coordinated_system()
     program = compile_program(planner, system)
-    program.scenario.config["system_programs"]["network-b"]["intent"]["scenario"]["config"]["stations"][0][
+    program.snapshot.config["system_programs"]["network-b"]["intent"]["snapshot"]["config"]["stations"][0][
         "max_az_speed_deg_s"
     ] = 100.0
     with pytest.raises(PlannerError, match="SYSTEM_PROGRAMS_CHANGED"):
-        model_programs(program.scenario)
+        model_programs(program.snapshot)
 
 
 def test_common_objectives_and_seed_are_applied_to_single_input():
@@ -155,6 +155,6 @@ def test_common_objectives_and_seed_are_applied_to_single_input():
     ]
     value["seed"] = 17
     program = compile_program(planner, system_product("common-criteria", value))
-    assert program.scenario.config["objectives"] == value["objectives"]
-    assert program.seed == program.scenario.seed == 17
+    assert program.snapshot.config["objectives"] == value["objectives"]
+    assert program.seed == program.snapshot.seed == 17
     assert source.seed == 42

@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 from planner.ports.execution.context import EngineContext, EngineFactory, claim_engine, copy_engine
 from planner.runtime.engines.implementation import engine_spec as engine_spec, implementation_manifest
 
@@ -79,7 +79,7 @@ class EngineRegistry:
                         errors.append(error)
                 closed.add(id(engine))
         if errors:
-            raise ExceptionGroup('Не удалось закрыть движки запуска', errors)
+            raise ExceptionGroup(f"{error_code('ENGINE_SHUTDOWN_FAILED')}: Не удалось закрыть движки запуска", errors)
 
     def application_plugins(self):
         """None выбирает установленные плагины; () оставляет только общее ядро."""
@@ -102,12 +102,12 @@ class EngineRegistry:
             _plugin_scope.reset(token)
 
     def task(self, name):
-        """Найти доверенный шаг сценария, одинаково для CLI, worker и GUI."""
+        """Найти доверенный шаг расчёта, одинаково для CLI, worker и GUI."""
         for plugin in self.application_plugins():
             for task in plugin.tasks:
                 if task.TASK == name:
                     return task
-        raise PlannerError('TASK_UNAVAILABLE', 'Шаг сценария не установлен', task=name)
+        raise PlannerError('TASK_UNAVAILABLE', 'Шаг расчёта не установлен', task=name)
 
     def describe_tasks(self, contracts=None):
         """Show the task contracts bound to this planner, or inspect a standalone registry."""
@@ -118,25 +118,8 @@ class EngineRegistry:
                 'input_formats': {key.lower(): formats for key, formats in row['input_format_variants'].items()},
                 'inputs': [name.lower() for name in row['input_types']]} for row in rows}
 
-    @staticmethod
-    def _examples(plugins):
-        """Имена и выбор по умолчанию принадлежат установленным моделям."""
-        templates = {key: value for plugin in plugins for key, value in plugin.examples.items()}
-        return templates, next((key for key, value in templates.items() if value.default), None)
-
-    def make_example(self, name=None, *, seed=42, options=None):
-        """Конфигурация создаётся выбранной фабрикой, без исполнения плана."""
-        templates, default = self._examples(self.application_plugins())
-        name = default if name is None else name
-        template = templates.get(name)
-        if template is None:
-            raise PlannerError("SCENARIO_UNAVAILABLE", "Выберите установленный пример", example=name)
-        if type(seed) is not int or options is not None and not isinstance(options, dict):
-            raise PlannerError("SCENARIO_INPUT", "Нужны целый seed и словарь options")
-        return template.factory(seed=seed, **(options or {}))
-
     def describe_inputs(self, plugins):
-        """Описать все входы по одному набору расширений, без запуска фабрик примеров."""
+        """Описать все входы по одному набору расширений, без запуска вычислений."""
         from planner.runtime.catalogue.input_forms import _describe, describe_forms
         from planner.runtime.system.inputs import adapters
         # validate_plugins уже проверил декларации и уникальность имён в этом снимке.
@@ -146,26 +129,11 @@ class EngineRegistry:
         else:
             descriptions = describe_forms(plugins)
             inputs = adapters(plugins).values()
-        examples, default = self._examples(plugins)
-        labels = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
-        defaults = {}
-        for plugin in plugins:
-            labels.update(plugin.scenario_labels)
-            if plugin.operation_defaults is None:
-                continue
-            for key, value in plugin.operation_defaults().items():
-                if key in defaults:
-                    raise PlannerError("PLUGIN_DEFAULT_DUPLICATE", "Повтор параметров операции", operation=key)
-                defaults[key] = deepcopy(value)
         return {
-            'examples': {key: {'title': item.title, 'instruction': item.instruction} for key, item in examples.items()},
-            'default_example': default,
             'input_forms': descriptions,
-            'system_inputs': {item.name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
+            'system_inputs': {item.name: {'input_type': item.input_type.__name__, 'domains': list(item.domains),
                                           'formats': list(item.formats), 'prepare_program': item.prepare is not None}
                               for item in inputs},
-            'scenario_labels': labels,
-            'operation_defaults': defaults,
         }
 
     def bind_run_control(self, control):
@@ -182,8 +150,8 @@ class EngineRegistry:
             raise PlannerError("ENGINE_DUPLICATE", "Движок уже зарегистрирован")
         if engine.spec.contract_version != "1.0":
             raise PlannerError("SCHEMA_VERSION_UNSUPPORTED", "Неподдерживаемый контракт движка")
-        if not engine.spec.scenarios:
-            raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин не объявил поддерживаемые сценарии")
+        if not engine.spec.domains:
+            raise PlannerError("ENGINE_DOMAINS_REQUIRED", "Плагин не объявил поддерживаемые виды моделей")
         if engine.spec.kind == 'outer':
             from planner.runtime.engines.optimization import optimizer_contract
             optimizer_contract(engine)
@@ -253,18 +221,18 @@ class EngineRegistry:
             result.append(item)
         return result
 
-    def resolve(self, kind, scenario):
-        """Сценарный профиль не может применить антенный twin или EOP inference к КА."""
-        engine = self.get(kind, getattr(scenario.profile, kind))
-        if scenario.scenario not in engine.spec.scenarios:
-            raise PlannerError("ENGINE_SCENARIO_MISMATCH", "Движок не поддерживает выбранный сценарий",
-                               kind=kind, plugin_id=engine.spec.plugin_id, scenario=scenario.scenario,
-                               supported=engine.spec.scenarios)
+    def resolve(self, kind, snapshot):
+        """Проверить применимость движка к типу модели."""
+        engine = self.get(kind, getattr(snapshot.profile, kind))
+        if snapshot.domain not in engine.spec.domains:
+            raise PlannerError("ENGINE_DOMAIN_MISMATCH", "Движок не поддерживает выбранную модель",
+                               kind=kind, plugin_id=engine.spec.plugin_id, domain=snapshot.domain,
+                               supported=engine.spec.domains)
         return engine
 
 
 def default_registry(*, artifact_store=None, project_id=None, plugins=None, context=None):
-    """Собрать явно выбранные установленные расширения без знания их сценариев."""
+    """Собрать явно выбранные установленные расширения для расчёта."""
     context = context or EngineContext(artifact_store=artifact_store, project_id=project_id)
     registry = EngineRegistry(plugins=plugins, context=context)
     try:

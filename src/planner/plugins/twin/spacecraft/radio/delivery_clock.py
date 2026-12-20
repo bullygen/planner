@@ -35,14 +35,14 @@ def station_clock(clock, station_id):
         'receiver_id': None, 'latency_s': None, 'reason': 'station_route_missing'}))
 
 
-def delivery_clock(scenario, *, registry=None):
+def delivery_clock(snapshot, *, registry=None):
     """Missing clock/latency stays unknown; no implicit instantaneous delivery.
 
     Общие часы применяются ко всем потокам. Адресный вариант сохраняет
     получателя и свой параметр длительности транспорта для каждой станции.
     Это не решатель распространения сигнала и не радиочастотный бюджет.
     """
-    definition = scenario.config['resources']['storage'].get('delivery_clock')
+    definition = snapshot.config['resources']['storage'].get('delivery_clock')
     result = {'configured': definition is not None, 'status': 'UNKNOWN', 'receiver_id': None,
               'latency_s': None, 'reason': 'delivery_clock_not_configured', 'model': None}
     if definition is None:
@@ -60,7 +60,7 @@ def delivery_clock(scenario, *, registry=None):
             or definition['model'] != 'common_receiver_constant_delay'
             or any(not isinstance(definition[key], str) or not definition[key].strip() for key in ('receiver_id', 'latency_parameter'))):
         raise PlannerError('DELIVERY_CLOCK_INVALID', 'Нужны model, receiver_id и ссылка latency_parameter')
-    if registry is None and (raw := scenario.config.get('parameter_registry')) is not None:
+    if registry is None and (raw := snapshot.config.get('parameter_registry')) is not None:
         registry = ParameterRegistry.from_dict(raw)
     registry_hash = registry.content_hash if registry is not None else None
     if routed:

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from planner.errors import RemoteError
+from planner.errors import RemoteError, error_code
 
 
 def _identifier(value, *, response=False):
@@ -79,12 +79,12 @@ class JobHandle:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError('Ожидание задания истекло; само задание не отменено')
+                raise TimeoutError(f"{error_code('REMOTE_JOB_WAIT_TIMEOUT')}: Ожидание задания истекло, само задание не отменено")
             try:
                 state = self._state(timeout=remaining)
             except RemoteError as error:
                 if error.code == '1008_REMOTE_UNAVAILABLE' and time.monotonic() >= deadline:
-                    raise TimeoutError('Ожидание ответа истекло; состояние задания неизвестно') from error
+                    raise TimeoutError(f"{error_code('REMOTE_JOB_POLL_TIMEOUT')}: Ожидание ответа истекло, состояние задания неизвестно") from error
                 raise
             if state['status'] in {'COMPLETE', 'FAILED', 'CANCELLED', 'PAUSED', 'UNKNOWN_EXTERNAL_OUTCOME'}:
                 return state
@@ -203,8 +203,12 @@ class RemotePlanner:
                  transport=None, ssl_context=None):
         if not isinstance(base_url, str):
             raise RemoteError('REMOTE_URL_INVALID', 'Нужен URL сервера')
-        parsed = urlsplit(base_url)
-        if (parsed.scheme not in {'https', 'http'} or not parsed.hostname or parsed.username is not None
+        try:
+            parsed = urlsplit(base_url)
+            port = parsed.port
+        except ValueError as error:
+            raise RemoteError('REMOTE_URL_INVALID', 'Проверьте адрес сервера и номер порта') from error
+        if (parsed.scheme not in {'https', 'http'} or not parsed.hostname or port == 0 or parsed.username is not None
                 or parsed.password is not None or parsed.query or parsed.fragment
                 or parsed.scheme == 'http' and not allow_insecure):
             raise RemoteError('REMOTE_URL_INVALID', 'Нужен HTTPS URL сервера; локальный HTTP разрешается явно')
@@ -215,7 +219,7 @@ class RemotePlanner:
         try:
             import httpx
         except ModuleNotFoundError as error:
-            raise ImportError('Установите asc-mission-planner[remote] для удалённого клиента') from error
+            raise ImportError(f"{error_code('REMOTE_CLIENT_DEPENDENCY_MISSING')}: Установите asc-mission-planner[remote] для удалённого клиента") from error
         self.project_id, self.base_url, self.timeout = _identifier(project_id), base_url.rstrip('/'), float(timeout)
         self._httpx = httpx
         self._http = httpx.Client(headers={'Authorization': 'Bearer ' + token}, timeout=self.timeout,
@@ -267,7 +271,7 @@ class RemotePlanner:
         if not isinstance(value, dict):
             raise RemoteError('REMOTE_RESPONSE_INVALID', 'Ожидался JSON object', request_key=request_key)
         if not 200 <= response.status_code < 300:
-            code = value.get('code', '1003_REMOTE_HTTP_ERROR')
+            code = value.get('code') or value.get('error_code') or '1003_REMOTE_HTTP_ERROR'
             details = dict(status_code=response.status_code, response=value, request_key=request_key)
             if code == '0000_EXTERNAL_ERROR' and isinstance(value.get('details'), dict) and 'source_code' in value['details']:
                 details['source_code'] = value['details']['source_code']

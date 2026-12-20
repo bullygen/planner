@@ -1,6 +1,7 @@
+import { startServer } from './browser-server.mjs';
 // Actual Milkdown editing and Git service calls; no mocked HTTP responses.
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
@@ -8,9 +9,7 @@ const [pythonArgument, outputArgument, codex] = process.argv.slice(2);
 const python = path.resolve(pythonArgument);
 const output = path.resolve(outputArgument);
 await mkdir(output, { recursive: true });
-const child = spawn(python, ['-I', 'tests/app/web/server.py', '--output', output], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '';
-child.stdout.on('data', value => { serverLog += value; }); child.stderr.on('data', value => { serverLog += value; });
+const fixtureServer = startServer(python, output);
 let browser;
 let report;
 const errors = [];
@@ -21,13 +20,7 @@ function command(program, args) {
   return result.stdout;
 }
 try {
-  let url;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null) throw new Error(serverLog);
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break; } catch { /* startup */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage(); page.setDefaultTimeout(8000);
@@ -216,10 +209,6 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 7000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server.log'), serverLog);
+  await fixtureServer.stop();
 }
 await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));

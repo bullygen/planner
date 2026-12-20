@@ -97,7 +97,7 @@ def _check_schema(serialized):
         if 'x-module-settings' in rule:
             settings = rule['x-module-settings']
             if (kind != 'object' or not isinstance(settings, dict)
-                    or set(settings) != {'kind', 'scenario', 'engine', 'parameters', 'mode'}
+                    or set(settings) != {'kind', 'domain', 'engine', 'parameters', 'mode'}
                     or not all(map(text, settings.values()))
                     or any(settings[key] not in rule.get('properties', {}) for key in ('engine', 'parameters', 'mode'))):
                 raise ValueError('Неверное описание настроек модуля')

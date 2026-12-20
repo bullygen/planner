@@ -10,7 +10,6 @@ from itertools import pairwise
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from planner.runtime.extensions import ExampleTemplate
 from planner.domain import Action, Violation
 from planner.errors import PlannerError
 from planner.integration import Module, plugin
@@ -37,7 +36,7 @@ def solve(intent, context):
     """
     context.check()
     goals = list(intent.goals.get_items())
-    config = intent.scenario.config
+    config = intent.snapshot.config
     options = context.parameters
     if (not isinstance(options, dict) or set(options) - {'slots_s', 'slot_duration_s', 'preferred_start_s'}
             or intent.blocks or intent.decisions or any(goal.optional for goal in goals)):
@@ -47,10 +46,10 @@ def solve(intent, context):
         raise PlannerError('ASSIGNMENT_INPUT', 'Нужны 1..32 цели и 1..32 интервала')
     slots = [_seconds(value) for value in slots]
     duration = _seconds(options.get('slot_duration_s'))
-    quantum = intent.scenario.time_quantum_s
+    quantum = intent.snapshot.time_quantum_s
     if (duration <= 0 or any(b < a + duration for a, b in pairwise(slots))
             or any(abs(value / quantum - round(value / quantum)) > 1e-6 for value in slots)
-            or slots[-1] + duration > intent.scenario.horizon_s
+            or slots[-1] + duration > intent.snapshot.horizon_s
             or any(goal.duration_s > duration for goal in goals)):
         raise PlannerError('ASSIGNMENT_INPUT', 'Интервалы должны помещаться в горизонт и не пересекаться')
     preferred = options.get('preferred_start_s', {})
@@ -123,14 +122,14 @@ def example_intent(*, seed=42):
     """Два скана одной учебной области неба. Сеть проверяет исполнение каждого скана."""
     intent = build_experiment(seed=seed, scan_count=2)
     intent.name = WORKFLOW
-    intent.scenario.horizon_s = 360.
+    intent.snapshot.horizon_s = 360.
     # Сетка учитывает экспозицию и время успокоения приводов. Движение
     # антенн к выбранному направлению проверит модель сети.
     exposure = max(goal.duration_s for goal in intent.goals.get_items())
-    settle = max(station['settle_s'] for station in intent.scenario.config['stations'])
-    quantum = intent.scenario.time_quantum_s
+    settle = max(station['settle_s'] for station in intent.snapshot.config['stations'])
+    quantum = intent.snapshot.time_quantum_s
     duration = math.ceil((exposure + settle) / quantum) * quantum
-    count = int(intent.scenario.horizon_s // duration)
+    count = int(intent.snapshot.horizon_s // duration)
     scheduler_module.use(intent,
         slots_s=[i * duration for i in range(1, count)],
         slot_duration_s=duration,
@@ -140,9 +139,7 @@ def example_intent(*, seed=42):
     return intent
 
 
-application_plugin = plugin(scheduler_module, name=WORKFLOW,
-    examples={WORKFLOW: ExampleTemplate(title='Назначение сканов через SciPy', factory=example_intent,
-        instruction='Два обязательных скана; независимая проверка антенного движения.')})
+application_plugin = plugin(scheduler_module, name=WORKFLOW)
 
 
 def example_planner():

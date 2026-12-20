@@ -1,6 +1,6 @@
 """Предикаты процедур: явные источники состояния, единицы и дискретные отсчёты.
 
-Общий код не моделирует физику. Сценарный twin предоставляет значения и время;
+Общий код не моделирует физику. Цифровой двойник предоставляет значения и время,
 между его отсчётами значения не интерполируются и пересечения не угадываются.
 """
 
@@ -17,10 +17,7 @@ TIME_NAMES = {"start", "duration", "time", "elapsed"}
 PHASES = (("routine_preconditions", "precondition"), ("routine_abort_conditions", "abort"))
 
 
-@lru_cache(maxsize=256)
-def _unit(value):
-    """Не разбирать заново неизменённую единицу на каждом отсчёте."""
-    return physical_unit(value)
+_unit = lru_cache(maxsize=256)(physical_unit)
 
 
 @lru_cache(maxsize=256)
@@ -239,7 +236,7 @@ def validate_condition_assessment(schedule, result):
             raise PlannerError(
                 "CONDITION_ASSESSMENT_INVALID", "Отсчёты подтверждения не соответствуют условиям плана"
             )
-        _, _, _, names = condition_spec(source["rule"], sandbox=schedule.scenario.sandbox)
+        _, _, _, names = condition_spec(source["rule"], sandbox=schedule.snapshot.sandbox)
         ranges = row.get("ranges")
         if (
             row.get("units") != source["rule"]["units"]
@@ -288,7 +285,7 @@ def first_termination(schedule, samples, *, assessment=None):
         goal = goals[action.goal_id]
         for parameter, phase in PHASES:
             for rule in goal.parameters.get(parameter, []):
-                spec = condition_spec(rule, sandbox=schedule.scenario.sandbox)
+                spec = condition_spec(rule, sandbox=schedule.snapshot.sandbox)
                 if phase == "precondition" and not rule.get("expression", {}).get("state_fields"):
                     continue  # Временные предусловия уже проверяет общий checker.
                 if assessment is not None:

@@ -17,8 +17,8 @@ from planner.ports.schema import finite_number
 class AriadnaEopProgram(CfxProgram):
     """Один immutable вход полного расчёта; scratch не меняет каталоги пользователя."""
 
-    def __init__(self, scenario, actions, *, artifact_store=None, project_id=None):
-        science = scenario.config.get('science', {})
+    def __init__(self, snapshot, actions, *, artifact_store=None, project_id=None):
+        science = snapshot.config.get('science', {})
         configuration = science.get('delay_model')
         if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
             raise PlannerError('DELAY_MODEL_REQUIRED', 'Научные задержки требуют явно настроенную полную ARIADNA')
@@ -33,7 +33,7 @@ class AriadnaEopProgram(CfxProgram):
         self.configuration = configuration
         self.paths = input_paths(configuration, store=artifact_store, project_id=project_id)
         self.steps = [steps[key] for key in ('xp_rad', 'yp_rad', 'ut1_s')]
-        super().__init__(scenario, actions, configuration)
+        super().__init__(snapshot, actions, configuration)
         self.eop_path = self.paths['eop']
         self.input_identity, self.header, self.eop_rows = eop_window(self.eop_path, self.days)
         if 'file_refs' in configuration:

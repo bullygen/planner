@@ -85,7 +85,7 @@ def resolve_plan(project, publications, owner, value, variant):
 def candidate(plan, *, source, name, changes, blocks=None):
     validate_calendar_changes(name, changes)
     if changes:
-        if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
+        if 'system_program' in plan.snapshot.provenance or 'system_program' in plan.provenance:
             raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'Для скомпилированных целей измените исходную программу действий')
         result, _ = _apply_changes(plan, changes, name=name, blocks=blocks)
     else:

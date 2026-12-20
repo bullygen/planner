@@ -36,7 +36,7 @@ def validate_observation_record(record):
     return record
 
 
-def geometry_record(*, scenario, action, station, band, begin, end, frequency, uvw, orbit, calibration, level):
+def geometry_record(*, snapshot, action, station, band, begin, end, frequency, uvw, orbit, calibration, level):
     """Состояние геометрии на середине интервала: GCRF положение/скорость из L3.
 
     Указанный frame относится к декартовым состояниям SOAP/OEM, а uvw — к
@@ -44,7 +44,7 @@ def geometry_record(*, scenario, action, station, band, begin, end, frequency, u
     достраивается; полное состояние L3 сохраняется в исходном TwinRunResult.
     """
     middle = (begin + end) / 2
-    stamp = (utc_time(scenario.epoch_utc) + TimeDelta(middle, format='sec')).utc.isot + 'Z'
+    stamp = (utc_time(snapshot.epoch_utc) + TimeDelta(middle, format='sec')).utc.isot + 'Z'
     return {'schema_version': RECORD_SCHEMA, 'level': level, 'scan_id': action.name,
             'target_id': action.target_id, 'ground_station_id': station['station_id'], 'band': band,
             'time_utc': stamp, 'time_s': middle, 'start_s': begin, 'end_s': end,

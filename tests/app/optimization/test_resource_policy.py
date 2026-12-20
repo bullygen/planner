@@ -76,7 +76,7 @@ def test_cpu_selection_respects_inherited_affinity_without_changing_test_process
     monkeypatch.setattr(job_entrypoint.os, 'sched_setaffinity', lambda pid, cpus: calls.append((pid, cpus)))
     assert job_entrypoint.apply_cpu_allocation(2) == [3, 5]
     assert calls == [(0, [3, 5])]
-    with pytest.raises(RuntimeError, match='больше CPU'):
+    with pytest.raises(RuntimeError, match='1026_RESOURCE_CAPACITY_EXCEEDED: .*больше CPU'):
         job_entrypoint.apply_cpu_allocation(4)
     assert len(calls) == 1
 

@@ -12,8 +12,8 @@ def test_http_report_requires_login_and_is_available_to_viewer(tmp_path):
     from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     saved = store.create("coverage")
-    _, scenario, _, _ = fixture()
-    saved.add_item(scenario); store.save(saved.name, saved)
+    _, snapshot, _, _ = fixture()
+    saved.add_item(snapshot); store.save(saved.name, saved)
     before = store.open(saved.name).fingerprint()
     url = "/api/projects/coverage/constraint-coverage?object_name=original"
     with TestClient(app) as client:

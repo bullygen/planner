@@ -60,18 +60,18 @@ def formula_satisfied(rule, *, start_s, duration_s, parameters):
     return value
 
 
-def snapshot_formulas(scenario, goals):
+def snapshot_formulas(snapshot, goals):
     """Правила snapshot: без goal_ids они применяются ко всем его действиям."""
-    rules = snapshot_rules(scenario, goals,
+    rules = snapshot_rules(snapshot, goals,
         lambda r: r.get('kind') != 'soft' and r.get('expression', {}).get('kind') == 'formula')
-    return [bind_formula(rule, mapping, reference=ref, sandbox=scenario.sandbox) for rule, mapping, ref in rules]
+    return [bind_formula(rule, mapping, reference=ref, sandbox=snapshot.sandbox) for rule, mapping, ref in rules]
 
 
-def block_formulas(scenario, placements):
+def block_formulas(snapshot, placements):
     """Все уровни дерева: поток ID без копирования actions и их больших parameters."""
     return list(bound_block_rules(placements,
         lambda rule: rule.kind != 'soft' and rule.expression.get('kind') == 'formula',
-        bind_formula, sandbox=scenario.sandbox, invalid_mapping='Неполный или неоднозначный goal_map формулы'))
+        bind_formula, sandbox=snapshot.sandbox, invalid_mapping='Неполный или неоднозначный goal_map формулы'))
 
 
 def project_snapshot_constraints(constraints, present_goal_ids):

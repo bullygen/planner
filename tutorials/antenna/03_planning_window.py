@@ -10,38 +10,7 @@ import json
 from planner import MissionPlanner
 from planner.domain import MissionProject
 from planner.domain.plans import require_checked
-from planner.presets.antenna import network_scan_program
-
-
-def build_antenna_input(*, seed=42, scan_count=8):
-    """Учебная сеть из трёх синтетических станций с одинаковыми приводами."""
-    station = {
-        "initial_state": {"az_deg": 180., "el_deg": 45.},
-        "az_limits_deg": [-180., 540.], "el_limits_deg": [5., 90.],
-        "min_elevation_deg": 10.,
-        "max_az_speed_deg_s": 10., "max_el_speed_deg_s": 10.,
-        "az_acceleration_deg_s2": 5., "el_acceleration_deg_s2": 5.,
-        "settle_s": 2.,
-    }
-    config = {
-        "description": "Учебные станции с заданными координатами и пределами движения приводов",
-        "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
-        "minimum_stations_per_science_scan": 3,
-        "scan_duration_range_s": [20., 30.],
-        "geometry_step_s": 5.,
-        "constraints": [],
-        "target_observations_per_day": 1400,
-        "observation_unit": "network_scan",
-        "data_latency": {"status": "not_modeled"},
-        "gds": {"iterations": 300, "restarts": 2, "repair_steps": 80, "seed": seed},
-    }
-    # Максимизируем время сканов и охват целей, минимизируем суммарное время станций.
-    return network_scan_program(
-        seed=seed, scan_count=scan_count, duration_s=25., config=config,
-        epoch_utc="2026-10-09T00:00:00Z", horizon_s=float(scan_count * 120 + 60), time_quantum_s=5.,
-        station=station, locations_deg=[(-20, 40), (0, 55), (30, 45)], altitude_m=100.,
-        offsets_rad_dec_deg=[(-0.65, 10), (0.6, 15), (-0.25, 70), (0.4, -5)],
-    )
+from planner.presets.antenna import build_antenna_input
 
 
 def main():
@@ -58,7 +27,7 @@ def main():
     right = scan.get_end_s()
     # Запрашиваем более ранний старт. После правой границы антенны уже
     # переходят к следующей цели по проверенному исходному расписанию.
-    shifted = max(left, scan.start_s - original.scenario.time_quantum_s)
+    shifted = max(left, scan.start_s - original.snapshot.time_quantum_s)
     altered = planner.edit(original, changes=[{"action_id": scan.name, "patch": {"start_s": shifted}}])
     repaired = planner.repair(altered, window_s=[left, right], goal_ids=[scan.goal_id])
     require_checked(repaired)

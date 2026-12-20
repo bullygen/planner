@@ -139,7 +139,7 @@ class ProjectReviews:
             if not changed:
                 raise PlannerError('REVIEW_EMPTY', 'В выбранной версии нет предметных изменений')
             connection.execute(insert(reviews).values(**row))
-            self._event(connection, project, 'review.changed')
+            append_event(connection, project, 'review.changed')
             return _visible(connection.execute(select(reviews).where(reviews.c.id == identity)).mappings().one())
 
     def review_preview(self, project, actor, identity):
@@ -182,11 +182,11 @@ class ProjectReviews:
                 else:
                     accepted = self._merge_additions(connection, project, row, target, main, additions, source_doc, source_row)
                 connection.execute(update(branches).where(branches.c.project_id == project, branches.c.id == 'main').values(head_revision=accepted))
-                self._event(connection, project, 'revision.changed', 'main', accepted)
+                append_event(connection, project, 'revision.changed', 'main', accepted)
             connection.execute(update(reviews).where(reviews.c.id == identity).values(status='ACCEPTED' if action == 'accept' else 'RETURNED',
                 reviewer=actor, result_revision=accepted, target_revision=main, decided_at=datetime.now(UTC).isoformat(),
                 decision_note=note, decision_hash=decision))
-            self._event(connection, project, 'review.changed')
+            append_event(connection, project, 'review.changed')
             return _visible(connection.execute(select(reviews).where(reviews.c.id == identity)).mappings().one())
 
     def _merge_additions(self, connection, project, review, target, parent_id, additions, source_doc, source_row):

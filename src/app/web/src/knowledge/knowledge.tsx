@@ -10,7 +10,7 @@ import Database from 'lucide-react/icons/database';
 import ChartLine from 'lucide-react/icons/chart-line';
 import GraduationCap from 'lucide-react/icons/graduation-cap';
 import { requestId } from '../request-id.ts';
-import {readableName, shownJson} from '../presentation.ts';
+import {diagnosticText,readableName, shownJson} from '../presentation.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
@@ -21,7 +21,7 @@ import 'katex/dist/katex.min.css';
 import { ApiError, projectUrl, request } from '../api.ts';
 import type { Catalogue } from '../api.ts';
 import type { ArticleTarget, Branch } from '../api.ts';
-import type { CreatedScenario } from '../projects/scenario-picker.tsx';
+import type { CreatedExample } from '../projects/example-picker.tsx';
 import { ReferenceNavigation, ReferenceReader } from './reference.tsx';
 import type { ReferenceTarget } from './reference.tsx';
 import ArticleHistory from './article-history.tsx';
@@ -50,8 +50,8 @@ const roleGroups: Record<string, string> = { inspection: groups[0], configuratio
 const syncNames: Record<string, string> = { NOT_CONFIGURED: 'Remote не подключён', PENDING: 'Ожидает синхронизации',
   SYNCED: 'Синхронизировано с Git', ERROR: 'Ошибка синхронизации — текст сохранён локально', CONFLICT: 'Внешняя ветвь изменилась' };
 
-export default function Knowledge({ project, branch, onOpenScenario, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
-  onOpenScenario: (project: CreatedScenario) => void;
+export default function Knowledge({ project, branch, onOpenModel, graph, catalogue, user, initialSubject, onAdd, onContext, target, onCloseTarget }: {
+  onOpenModel: (project: CreatedExample) => void;
   project: string; branch: Branch; graph: WorkingGraph; catalogue: Catalogue; user: string; initialSubject?: string; onAdd: (operation: string) => void; onContext: (selection: Record<string, unknown>) => void; target: ArticleTarget | null; onCloseTarget: () => void;
 }) {
   const base = projectUrl(project);
@@ -109,7 +109,7 @@ export default function Knowledge({ project, branch, onOpenScenario, graph, cata
   useEffect(() => {
     if (editing && readable) {
       try { sessionStorage.setItem(draftKey, JSON.stringify({ ...live.current, pending: pending.current })); }
-      catch { setMessage('Черновик остался в памяти. Хранилище вкладки недоступно.'); }
+      catch { setMessage(diagnosticText('1944_UI_ARTICLE_STORAGE_UNAVAILABLE: Черновик остался в памяти. Хранилище вкладки недоступно.')); }
     }
   }, [editing, readable, draftKey, path, markdown, baseCommit, subject]);
   const contracts = Object.values(catalogue.public_operations) as Contract[];
@@ -157,7 +157,7 @@ export default function Knowledge({ project, branch, onOpenScenario, graph, cata
     const sent = pending.current ?? { path, key: requestId(),
       body: { base_commit: baseCommit, markdown: live.current.markdown, subject: subject || null } };
     if (!/^[a-z0-9][a-z0-9/_-]{0,180}\.md$/.test(sent.path) || sent.path.includes('//')) {
-      setMessage('Введите путь статьи вида instruments/antenna.md.'); return;
+      setMessage(diagnosticText('0308_DOC_PATH_INVALID: Введите путь статьи вида instruments/antenna.md.')); return;
     }
     pending.current = sent; setBusy(true); setMessage('');
     try {
@@ -186,10 +186,10 @@ export default function Knowledge({ project, branch, onOpenScenario, graph, cata
       if (error instanceof ApiError && error.body.draft_id && error.body.status === 'CONFLICT') {
         try {
           const draft = await request<Conflict>(base + '/doc-drafts/' + error.body.draft_id);
-          if (mounted.current) { setConflict(draft); setMessage('Статья изменилась. Ваш текст сохранён в личном черновике.'); }
+          if (mounted.current) { setConflict(draft); setMessage(diagnosticText('Статья изменилась. Ваш текст сохранён в личном черновике.', error)); }
         } catch (lookupError) { if (mounted.current) setMessage('Не удалось прочитать сравнение. ' + String(lookupError)); }
       } else if (error instanceof ApiError && error.body.draft_id) {
-        setMessage('Текст сохранён в личном черновике, но Git не подтвердил сохранение. Повторите отправку после восстановления службы.');
+        setMessage(diagnosticText('1943_UI_ARTICLE_SAVE_UNCONFIRMED: Текст сохранён в личном черновике, но Git не подтвердил сохранение. Повторите отправку после восстановления службы.', error));
       }
     } finally { if (mounted.current) setBusy(false); }
   }
@@ -257,7 +257,7 @@ export default function Knowledge({ project, branch, onOpenScenario, graph, cata
     </section>
     {target && <section className="knowledge-article" data-commit={pinned.data?.commit} aria-label="Статья на момент запуска">
       <button onClick={onCloseTarget}>Закрыть статью</button>
-      {!readable ? <p role="alert">Для статьи нужно полное чтение проекта.</p> : pinned.error ? <p role="alert">{String(pinned.error)}</p>
+      {!readable ? <p role="alert">{diagnosticText('0302_DOC_FULL_READ_REQUIRED: Для статьи нужно полное чтение проекта.')}</p> : pinned.error ? <p role="alert">{String(pinned.error)}</p>
         : pinned.data ? <>
           <h1>{pinned.data.path}</h1>
           <div className="markdown-preview"><Markdown skipHtml remarkPlugins={[remarkGfm, remarkMath]}
@@ -266,7 +266,7 @@ export default function Knowledge({ project, branch, onOpenScenario, graph, cata
           {!editing && <button onClick={() => void open(target.path)}>Открыть текущую статью</button>}
         </> : <p role="status">Чтение сохранённой статьи…</p>}
     </section>}
-    {!target && reference && <ReferenceReader onOpenScenario={onOpenScenario} project={project} branch={branch}
+    {!target && reference && <ReferenceReader onOpenModel={onOpenModel} project={project} branch={branch}
       graph={branch.project.items?.[graph.definition.name]?.type==='PipelineDefinition' ? graph.definition.name : ''}
       target={reference} onSelect={setReference} onClose={() => setReference(null)} />}
     {!target && contextOpen && !reference && <Suspense fallback={<p>Загрузка контекста проекта…</p>}><ProjectContextView

@@ -35,7 +35,7 @@ def test_native_program_receives_priority_groups_and_formula_without_changing_ph
     goal = program.goals.get(observation["id"])
     assert goal.priority == 7.0 and goal.optional
     assert goal.parameters["predicates"] == {"env": ["allowed-start"]}
-    assert program.scenario.config["constraints"] == value["constraints"]
+    assert program.snapshot.config["constraints"] == value["constraints"]
     assert physical.to_dict() == before
     validate_program_origin(program)
 
@@ -46,10 +46,10 @@ def test_conditions_are_projected_only_to_models_owning_the_requested_observatio
     identity = value["observations"][0]["id"]
     value["constraints"] = [formula("first-only", "start >= 120", [identity])]
     program = compile_system_program(planner, bind_system(planner, system_product("scoped", value)))
-    native = model_programs(program.scenario)
+    native = model_programs(program.snapshot)
     for intent, mapping in native.values():
-        assert bool(intent.scenario.config.get("constraints")) == (identity in mapping)
-    assert program.scenario.config["constraints"] == value["constraints"]
+        assert bool(intent.snapshot.config.get("constraints")) == (identity in mapping)
+    assert program.snapshot.config["constraints"] == value["constraints"]
 
 
 @pytest.mark.parametrize(
@@ -79,7 +79,7 @@ def test_editing_a_prepared_formula_requires_recompilation():
     value = deepcopy(original.data)
     value["constraints"] = [formula("rule", "start >= 0", ["common-first"])]
     program = compile_system_program(planner, bind_system(planner, system_product("rule", value)))
-    program.scenario.config["constraints"][0]["expression"]["source"] = "start >= 100"
+    program.snapshot.config["constraints"][0]["expression"]["source"] = "start >= 100"
     with pytest.raises(PlannerError, match="SYSTEM_PROGRAM_CONSTRAINTS_CHANGED"):
         validate_program_origin(program)
 
@@ -116,18 +116,19 @@ def test_joint_time_condition_is_checked_before_both_physical_models():
         assert next(row.start_s for row in native.executed_actions if row.goal_id == "joint-first") == 130.0
 
 
-@pytest.mark.parametrize("factory", ["make_experiment", "make_pair_experiment"])
-def test_required_delivery_keeps_its_observation_required(factory):
+@pytest.mark.parametrize("pair", [False, True])
+def test_required_delivery_keeps_its_observation_required(pair):
+    from planner.presets.tracking import delivery_order
+    from tests.fixtures.observing_system import delivery_network
 
-    from planner.presets import tracking
-    planner, original = getattr(tracking, factory)()
+    planner, original = delivery_network(pair=pair)
     value = deepcopy(original.data)
     value["observations"][0]["optional"] = True
     value["transfers"] = value["transfers"][:1]
-    value["constraints"] = tracking.delivery_order(value)
+    value["constraints"] = delivery_order(value)
     program = compile_system_program(planner, bind_system(planner, system_product("delivery-needed", value)))
     assert not program.goals.get("record-signal").optional
-    for intent, mapping in model_programs(program.scenario).values():
+    for intent, mapping in model_programs(program.snapshot).values():
         if "record-signal" in mapping:
             assert not intent.goals.get(mapping["record-signal"][0]).optional
 
@@ -147,7 +148,7 @@ def test_notebook_system_uses_the_same_form_and_refreshes_an_older_embedded_sche
 
 def test_production_checks_release_status_before_running_a_model():
     planner, physical, original = observing_system()
-    physical.scenario.sandbox = False
+    physical.snapshot.sandbox = False
     value = deepcopy(original.data)
     value["constraints"] = [formula("rule", "start >= 0", ["common-first"])]
     with pytest.raises(PlannerError, match="CONSTRAINT_UNRELEASED"):
@@ -200,7 +201,7 @@ def test_l2_may_not_rewrite_the_original_time_condition():
     value = deepcopy(original.data)
     value["constraints"] = [formula("rule", "start >= 0", ["common-first"])]
     program = compile_system_program(planner, bind_system(planner, system_product("rule", value)))
-    result = ScheduleCandidate(name="changed", scenario=program.scenario.clone(), goals=program.goals.clone())
-    result.scenario.config["constraints"][0]["expression"]["source"] = "start >= 70"
+    result = ScheduleCandidate(name="changed", snapshot=program.snapshot.clone(), goals=program.goals.clone())
+    result.snapshot.config["constraints"][0]["expression"]["source"] = "start >= 70"
     with pytest.raises(PlannerError, match="SYSTEM_PROGRAM_CONSTRAINTS_CHANGED"):
         checked_schedule_result(result, program, operation="plan")

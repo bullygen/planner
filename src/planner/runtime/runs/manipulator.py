@@ -5,13 +5,13 @@ from copy import deepcopy
 from pathlib import Path
 from typing import get_type_hints
 
-from msb_arch import Manipulator, RequestJournal, RequestMetrics, Super
+from msb_arch import Manipulator, RequestJournal, RequestMetrics
 
 from planner.errors import PlannerError
 from planner.domain.jobs.publications import validate_publications
 from planner.runtime.registry import default_registry
-from planner.domain import DOMAIN_TYPES, MissionProject, ScenarioSnapshot
-from planner.storage.local_project_store import atomic_json, digest
+from planner.domain import DOMAIN_TYPES, MissionProject
+from planner.storage.local_project_store import atomic_json
 
 
 def _journal_literal(value):
@@ -41,29 +41,6 @@ class DurableJournal:
             return self.inner(request, call_next)
         finally:
             atomic_json(self.path, self.inner.entries)
-
-
-class Snapshot(Super):
-    """Сохранить проверенный сценарий из рабочего JSON."""
-
-    OPERATION = "snapshot"
-
-    def __init__(self, planner):
-        """Связать операцию с контекстом её проекта без обращения к внутренним полям MSB."""
-        super().__init__(planner)
-        self.planner = planner
-
-    def _snapshot_missionproject(self, obj, attributes):
-        """Имя зависит от содержания; прежние snapshots не перезаписываются."""
-        if obj is not self.planner.project:
-            raise PlannerError('PROJECT_CONTEXT_MISMATCH', 'Для другого проекта нужен его MissionPlanner')
-        data = dict(attributes["scenario"])
-        data["name"] = "scenario-" + digest(data)[:20]
-        scenario = ScenarioSnapshot.from_dict(data)
-        if scenario.name in {item.name for item in obj.get_items()}:
-            return obj.get_item(scenario.name)
-        from planner.runtime.runs.results import publish_named
-        return publish_named(self.planner, scenario)
 
 
 class MissionPlanner(Manipulator):
@@ -104,8 +81,10 @@ class MissionPlanner(Manipulator):
             from planner.runtime.catalogue.operation_catalogue import OperationBoundary, assemble_operations
             implementations, catalogue = assemble_operations(plugins, self.operation_implementations(),
                                                              operation_guard=operation_guard)
-            for operation in implementations:
-                self.register_operation(operation(self))
+            for name, implementation in implementations.items():
+                # MSB binds the verb and dispatch cache to the instance.
+                handler = implementation(self, name) if hasattr(implementation, 'VERBS') else implementation(self)
+                self.register_operation(handler)
             supported = self.get_supported_operations()
             if set(supported) != catalogue.operation_names():
                 raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Каждая MSB-операция должна иметь описание в общем каталоге')
@@ -155,14 +134,14 @@ class MissionPlanner(Manipulator):
     def operation_implementations():
         """Shared MSB verbs; numerical and architecture-specific implementations belong to plugins."""
         from planner.operations.constraints import ConstraintCoverage
-        from planner.operations.hierarchy import OPERATIONS as HIERARCHY_OPERATIONS
+        from planner.operations.hierarchy import Hierarchy
         from planner.operations.routines import InstantiateRoutine
         from planner.operations.tasks import RunTask
-        from planner.operations.pipelines import RunPipeline, RunTrainingPipeline
-        from planner.operations.workflow import OPERATIONS
-        from planner.plugins.training.core.operations import Propose, Train
-        return (Snapshot, ConstraintCoverage, InstantiateRoutine, *OPERATIONS, *HIERARCHY_OPERATIONS,
-                RunTask, RunPipeline, RunTrainingPipeline, Train, Propose)
+        from planner.operations.pipelines import Pipelines
+        from planner.operations.workflow import Planning, operation_groups
+        from planner.plugins.training.core.operations import ExternalTraining
+        return operation_groups(ConstraintCoverage, InstantiateRoutine, Planning, Hierarchy,
+                                RunTask, Pipelines, ExternalTraining)
 
     def register_operation(self, super_instance, operation=None, *, descriptor=None):
         """Register an installed extension through MSB, with the same mandatory public contract."""

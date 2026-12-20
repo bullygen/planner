@@ -4,7 +4,7 @@ import {useInfiniteQuery} from '@tanstack/react-query';
 import {Download,Check, ChevronDown, ChevronRight, CircleCheck, File, FileJson2, Link2, ListTree,
   CalendarDays, SquareCode, Unlink, X, type LucideIcon} from './icons.ts';
 import {request,projectUrl} from '../../api.ts';
-import {distinctTitles,fileChoices,readableName,stepLabel} from '../../presentation.ts';
+import {diagnosticText,distinctTitles,fileChoices,readableName,stepLabel} from '../../presentation.ts';
 import {Tool} from './actions.tsx';
 import {datedTitle,inputAlias,inputCall,outputName,runDate,runInput,runName,validInputName,type Run,type Input,type Output,type Manual} from './analysis.ts';
 import './inputs.css';
@@ -74,7 +74,7 @@ function Source({kind,icon:Icon,input,title,detail,picker,download}:{
         }}/>
       <Tool icon={Check} label="Добавить вход" disabled={invalid||unavailable} onClick={()=>bind(custom,false)}/>
       <Tool icon={X} label="Отмена" onClick={()=>edit(null)}/>
-      {invalid && name && <small>{Object.hasOwn(selected,custom)?'Имя уже занято':'Укажите имя входа, например расписание, или путь внутри проекта'}</small>}
+      {invalid && name && <small>{Object.hasOwn(selected,custom)?diagnosticText('1942_UI_ANALYSIS_INPUT_TAKEN: Имя уже занято'):diagnosticText('1941_UI_ANALYSIS_INPUT_NAME: Укажите имя входа, например расписание, или путь внутри проекта')}</small>}
     </div>}
   </div>;
 }

@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from planner.domain import ModelRegistryEntry, ScenarioGeneratorConfig
+from planner.domain import ModelRegistryEntry, GenerationConfig
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data import episodes
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
@@ -32,7 +32,7 @@ def test_public_dataset_and_aggregation_preserve_holdout_and_physical_outcomes(r
 
     def family(name, split):
         template = intent.to_dict()
-        template['scenario']['config']['fixture_identity'] = name
+        template['snapshot']['config']['fixture_identity'] = name
         return {'family_id': name, 'split': split, 'seed': 11, 'instances': 1, 'intent': template}
 
     config = {'generation': {'max_instances': 4, 'families': [family(split, split) for split in
@@ -42,7 +42,7 @@ def test_public_dataset_and_aggregation_preserve_holdout_and_physical_outcomes(r
               'selection': {'max_rollouts': 0, 'per_instance': 0},
               'simulation': {'workers': 1}, 'science': {'workers': 1},
               'dataset': {'max_pairs_per_instance': 2}}
-    source = ScenarioGeneratorConfig(name='literal-templates', config=config)
+    source = GenerationConfig(name='literal-templates', config=config)
     before_source = source.to_dict()
     base = planner.dataset(source)
     before_base = base.to_dict()
@@ -51,7 +51,7 @@ def test_public_dataset_and_aggregation_preserve_holdout_and_physical_outcomes(r
     assert not data.calls  # Все восемь базовых plans остаются дешёвыми.
     original = {role: index(planner, base, role) for role in
                 ('instances-index', 'episodes-index', 'prefix-index', 'ranking-index')}
-    fresh = planner.generate_training_instances(ScenarioGeneratorConfig(name='new-literal-template', config={
+    fresh = planner.generate_training_instances(GenerationConfig(name='new-literal-template', config={
         'generation': {'max_instances': 1, 'families': [family('new-train', 'train')]}}))
     model = ModelRegistryEntry(name='literal-model', contract={
         'weights_sha256': 'a'*64, 'parameter_count': 1, 'regression_heads': [],

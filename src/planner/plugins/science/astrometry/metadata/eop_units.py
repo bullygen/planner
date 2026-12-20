@@ -19,10 +19,10 @@ CONFIGURATION_UNITS = {
 }
 
 
-def configuration_unit(path, scenario):
+def configuration_unit(path, snapshot):
     """Порядок компонентов совпадает с design matrix EopObservationEngine."""
     if len(path) == 3 and path[:2] in (["science", "parameter_scales"], ["science", "true_parameter_offsets"]):
-        count = len(scenario.config.get("stations", []))
+        count = len(snapshot.config.get("stations", []))
         units = ["rad", "rad", "s", *(["s"] * max(count - 1, 0)),
                  *(["1"] * max(count - 1, 0)), *(["m"] * count)]
         index = path[2]

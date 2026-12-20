@@ -10,7 +10,7 @@ def test_information_curve_matches_final_science_and_renders(evaluated):
     _, _, _, data, science = evaluated
     configured = data.clone()
     names = ("sigma_xp_rad", "sigma_yp_rad", "sigma_ut1_s")
-    configured.scenario.config["science"]["eop_sigma_thresholds"] = {key: science.metrics[key] * 1.1 for key in names}
+    configured.snapshot.config["science"]["eop_sigma_thresholds"] = {key: science.metrics[key] * 1.1 for key in names}
     result = FisherScienceEngine().infer(configured)
     curve = result.inference["information_accumulation"]
     assert curve["status"] == "reached"

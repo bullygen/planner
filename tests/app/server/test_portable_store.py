@@ -5,10 +5,9 @@ import zipfile
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
-from aps_app.deploy.storage import migrate
 
 
-def test_move_old_git_then_open_zip_without_original(tmp_path, monkeypatch):
+def test_open_zip_with_git_without_original(tmp_path, monkeypatch):
     monkeypatch.delenv('APS_DATABASE_URL', raising=False)
     old = tmp_path/'old'
     def app_at(root):
@@ -29,17 +28,7 @@ def test_move_old_git_then_open_zip_without_original(tmp_path, monkeypatch):
                     headers={'Idempotency-Key':'article'}).raise_for_status()
         cookies = dict(client.cookies)
     app.state.jobs.queue.database.close()
-    # Recreate the previous physical layout; the SQL identities stay the same.
-    project_dir = old/'projects'/project_id
-    for current, previous in [(project_dir/'.aps/git/docs.git', old/'services/docs'/(project_id+'.git')),
-                              (project_dir/'.aps/git/workspaces'/(source['id']+'.git'),
-                               old/'services/workspaces'/(source['id']+'.git')),
-                              (old/'aps.sqlite', old/'system/jobs.sqlite')]:
-        previous.parent.mkdir(parents=True, exist_ok=True)
-        current.rename(previous)
-    root = tmp_path/'aps'
-    assert migrate(old,root)['other_entries'] == []
-    assert migrate(root,root)['projects'] == [project_id]
+    root = old
     assert {p.name for p in root.iterdir()} == {'aps.sqlite','projects'}
     package = tmp_path/'transfer.zip'
     with zipfile.ZipFile(package,'w') as archive:
@@ -56,23 +45,3 @@ def test_move_old_git_then_open_zip_without_original(tmp_path, monkeypatch):
         assert client.get(ws+'/file',params={'path':'analysis.py'}).raise_for_status().json()['text'] == '# мой файл\n'
         assert client.get(base+'/docs/antenna.md').raise_for_status().json()['markdown'] == '# Антенна\n'
     reopened.state.jobs.queue.database.close()
-
-
-def test_table_migration_updates_only_links_to_original_catalogue(tmp_path, monkeypatch):
-    monkeypatch.delenv('APS_DATABASE_URL', raising=False)
-    root = tmp_path/'old'
-    files = root/'system/simulators/soap/Files'
-    files.mkdir(parents=True)
-    (files/'test.dat').write_bytes(b'table contents')
-    runtime = tmp_path/'installed'
-    monkeypatch.setenv('MISSION_PLANNER_SOAP_ROOT',str(runtime))
-    for folder in ('source','previous/source'):
-        path = runtime/folder
-        path.mkdir(parents=True)
-        (path/'Files').symlink_to(files, target_is_directory=True)
-    new = tmp_path/'archive'
-    assert migrate(root,new)['other_entries']==[]
-    expected = new/'projects/model-inputs/models/soap/Files'
-    for folder in ('source','previous/source'):
-        link = runtime/folder/'Files'
-        assert link.resolve()==expected and (link/'test.dat').read_bytes()==b'table contents'

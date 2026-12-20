@@ -20,7 +20,7 @@ def main():
     parser.add_argument('--paired-submit', action='store_true', help='Admit the first two branch job requests together')
     parser.add_argument('--run-options', action='store_true')
     parser.add_argument('--no-worker', action='store_true')
-    parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for scenario calculations')
+    parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for snapshot calculations')
     parser.add_argument('--script-environment', action='store_true')
     parser.add_argument('--docker-image', help='Publish the installed environment for a separate local Docker script worker')
     parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
@@ -70,7 +70,7 @@ def main():
                 capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})
         (args.output / 'script-environment.json').write_text(json.dumps(manifest))
     if args.offline_pool and not args.resume:
-        app.state.jobs.queue.resources.configure_pool('scenario-process',executor='process',
+        app.state.jobs.queue.resources.configure_pool('snapshot-process',executor='process',
             capacity={'cpu_count':1,'rss_bytes':620000000,'max_jobs':1})
     if args.run_options and not args.resume:
         from copy import deepcopy

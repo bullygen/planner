@@ -16,7 +16,7 @@ from planner.plugins.experiment.data_transport.reception import receiver_admissi
 def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiver_id="a"):
     sender = plan_with_clock(step)
     ground, original = receiver_plan()
-    station = ground.scenario.config["stations"][0]
+    station = ground.snapshot.config["stations"][0]
     sender.actions[-1].parameters.update(
         channel_ids=list(channels),
         channel_rates_bps=[160.0] * len(channels),
@@ -27,15 +27,15 @@ def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiv
     )
     import numpy as np
 
-    rotation = earth_matrix(ground.scenario.epoch_utc, 0.0, *eop_values(ground.scenario.config)).T
+    rotation = earth_matrix(ground.snapshot.epoch_utc, 0.0, *eop_values(ground.snapshot.config)).T
     raw = original.to_dict()
     raw["positions_m"] = [
         (rotation @ np.array([7378137.0, 500000.0 + 10.0 * t, 120000.0])).tolist() for t in (0.0, 30.0)
     ]
     raw["velocities_m_s"] = [(rotation @ np.array([0.0, 10.0, 0.0])).tolist()] * 2
     orbit = SampledTrajectory(**(raw | {"provenance": {"schedule_hash": schedule_hash(sender)}}))
-    ground.scenario.horizon_s = 6.0
-    ground.scenario.time_quantum_s = 0.5
+    ground.snapshot.horizon_s = 6.0
+    ground.snapshot.time_quantum_s = 0.5
     action = ground.actions[1]
     action.start_s, action.duration_s = 3.0, end - 3.0
     ground.actions = [action]
@@ -51,7 +51,7 @@ def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiv
         )
     )
     direction = TrajectoryDirection(
-        orbit, station, ground.scenario.epoch_utc, eop_values(ground.scenario.config)
+        orbit, station, ground.snapshot.epoch_utc, eop_values(ground.snapshot.config)
     )
     station["initial_state"] = dict(zip(("az_deg", "el_deg"), direction(0.0), strict=True))
     checked = check_schedule(ground)

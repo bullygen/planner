@@ -34,19 +34,19 @@ def test_action_help_is_scoped_to_spacecraft_plugins_and_describes_missing_model
         for path in (('kind',), ('parameters', 'soap', 'kind'))}
     expected.add(('operation:edit', ('changes', '*', 'patch', 'parameters', 'soap', 'kind')))
     rows = [row for row in configuration_help()['entries'] if (row['owner'], tuple(row['path'])) in expected
-            and row['scenarios'] == ['spacecraft', 'svlbi']]
+            and row['domains'] == ['spacecraft', 'svlbi']]
     assert len(rows) == 5
     assert all(row['guide'] == 'L2_scheduler/spacecraft/observations.md' for row in rows)
     assert {(row['owner'], tuple(row['path'])) for row in rows} == expected
-    assert all(row['scenarios'] == ['spacecraft', 'svlbi'] for row in rows)
+    assert all(row['domains'] == ['spacecraft', 'svlbi'] for row in rows)
     assert all('cooling_recovery' in row['description'] for row in rows if row['path'] == ['kind'])
 
 
-@pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_cooling_recovery_is_rejected_at_routine_compilation(scenario):
+@pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
+def test_cooling_recovery_is_rejected_at_routine_compilation(snapshot):
     from tests.fixtures.procedures import routine_input as fixture
     from tests.fixtures.procedures import instantiate
-    intent, definition, registry = fixture(scenario)
+    intent, definition, registry = fixture(snapshot)
     definition.kind = 'cooling_recovery'
     before = intent.to_dict()
     with pytest.raises(PlannerError, match='COOLING_RECOVERY_UNSUPPORTED'):
@@ -96,7 +96,7 @@ def test_explicit_native_slew_needs_no_extra_transition_but_still_requires_physi
                     Violation(name='failure', code='LITERAL_INCOMPLETE_SLEW', message='fixture')]))
 
     twin = GivenOutcome()
-    callback = SpacecraftCallbacks(source.scenario, [goal], twin)
+    callback = SpacecraftCallbacks(source.snapshot, [goal], twin)
     request = gds.DurationRequest(); request.after = 0; request.start_seconds = 5.; request.state = [1.]
     transition = callback.transition(request)
     assert transition.status == gds.DurationStatus.FEASIBLE and transition.seconds == 0.

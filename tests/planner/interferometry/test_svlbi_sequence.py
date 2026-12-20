@@ -19,15 +19,22 @@ def test_explicit_service_and_calibration_use_real_durations_and_recording_balan
     schedule = plan(7)
     assert schedule.status == "FEASIBLE"
     assert [a.kind for a in schedule.actions[:8]] == ["service_scan", "science_scan"] * 3 + ["service_scan", "calibration_scan"]
-    assert len([a for a in schedule.actions if a.kind == "service_scan"]) == 9
+    assert len(schedule.actions) == 18
+    scans = [f"science-{i}" for i in range(7)]
+    expected = [*scans[:3], "calibration-0", *scans[3:6], "calibration-1", scans[6]]
+    for service, scan, key in zip(schedule.actions[::2], schedule.actions[1::2], expected, strict=True):
+        assert scan.name == f"svlbi-batch:{key}"
+        assert service.name == "service-for-" + scan.name and service.kind == "service_scan"
+        assert service.get_end_s() == scan.start_s
+    for index, position in enumerate((7, 15)):
+        group = [f"svlbi-batch:science-{i}" for i in range(3 * index, 3 * index + 3)]
+        assert schedule.actions[position].parameters["calibrates_goal_ids"] == group
+        assert all(schedule.goals.get(g).parameters["calibration_goal_id"] == schedule.actions[position].name for g in group)
+    assert "calibration_goal_id" not in schedule.actions[-1].parameters
     _, _, resources = spacecraft_resource_trace(schedule)
     # Nine 10 s recordings at 2 GB/s; service contributes power but no bytes.
     assert sum(resources["storage_used_bytes"]) == pytest.approx(180e9)
     assert not sequence_violations(schedule)
-
-
-
-
 
 
 def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calibration():
@@ -47,7 +54,7 @@ def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calib
     assert len(observer.generate(run).records) == 12
     run = execution(single)
     cal = single.actions[-1]
-    for station in run.schedule.scenario.config["stations"]:
+    for station in run.schedule.snapshot.config["stations"]:
         station["unavailable"] = [[cal.start_s, cal.get_end_s()]]
     assert observer.generate(run).records == []
 
@@ -55,7 +62,7 @@ def test_failed_support_removes_only_dependent_scans_and_l4_checks_station_calib
 def test_nested_block_remaps_all_batch_service_and_triplet_links_atomically():
     source = plan()
     empty = source.clone()
-    empty.actions, empty.goals, empty.scenario.config["constraints"] = [], Goals(name="empty"), []
+    empty.actions, empty.goals, empty.snapshot.config["constraints"] = [], Goals(name="empty"), []
     child = PlanNode(name="batch", level="block", actions=source.actions)
     parent = PlanNode(name="session", level="session", children=[child])
     placed = check_schedule(insert_block(empty, parent, 0., {}, name="placed", recheck=True))

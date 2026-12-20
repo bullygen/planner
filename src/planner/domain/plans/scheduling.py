@@ -6,7 +6,7 @@ from planner.errors import PlannerError
 
 def fixed_actions(source):
     """Protected records are part of the task even without a starting schedule."""
-    config = source.scenario.config
+    config = source.snapshot.config
     baseline = getattr(source, 'initial_schedule', source)
     past = config.get('past_until_s', 0.)
     fixed = {a.name:a.to_dict() for a in baseline.actions if a.locked or a.start_s < past} if baseline else {}
@@ -26,9 +26,9 @@ def _check_input(source, result, windows, derived, durations):
         retained = fixed_actions(result)
         if actual != fixed or any(retained.get(key) != row for key, row in fixed.items()):
             raise PlannerError('SCHEDULER_PROTECTED_CHANGED', 'L2 изменил прошлое или закреплённое действие')
-    before, after = source.scenario.to_dict(), result.scenario.to_dict()
+    before, after = source.snapshot.to_dict(), result.snapshot.to_dict()
     goals = result.goals.get_all()
-    program = 'system_program' in source.scenario.provenance
+    program = 'system_program' in source.snapshot.provenance
     if windows:
         # The previous window becomes the protected prefix. Only an unsuccessful run can stop early.
         horizon = after['horizon_s']
@@ -79,7 +79,7 @@ def checked_schedule_result(result, source, *, operation, revalidate_block_confi
     """Не принимать чужой тип, недействующую проверку и изменение защищённых действий."""
     if not isinstance(result, ScheduleCandidate):
         raise PlannerError('SCHEDULER_RESULT_INVALID', 'L2 должен вернуть ScheduleCandidate')
-    if result.scenario.scenario != source.scenario.scenario:
+    if result.snapshot.domain != source.snapshot.domain:
         raise PlannerError('SCHEDULER_RESULT_MISMATCH', 'Ответ относится к другой предметной задаче')
     if result.status == 'FEASIBLE':
         placed = {a.goal_id for a in result.actions}

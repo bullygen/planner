@@ -13,7 +13,7 @@ from planner.domain import (
     Goals,
     MissionProject,
     PlanEvaluation,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     ScienceEvaluation,
 )
@@ -56,9 +56,9 @@ def report_from_evaluation(planner, evaluation, *, name="my-eop-report"):
 
 
 def example():
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="saved-input",
-        scenario="antennaarray",
+        domain="antennaarray",
         frame="ICRF",
         epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=60.0,
@@ -66,7 +66,7 @@ def example():
         profile=EngineProfile(name="user-models"),
         config={},
     )
-    plan = ScheduleCandidate(name="saved-plan", scenario=scene, goals=Goals(name="goals"))
+    plan = ScheduleCandidate(name="saved-plan", snapshot=scene, goals=Goals(name="goals"))
     science = ScienceEvaluation(
         name="saved-science",
         metrics={"sigma_xp_rad": 1e-7},

@@ -16,7 +16,7 @@ def contract_inputs():
     def statistics(width):
         return {'count': 1, 'mean': [0.]*width, 'scale': [1.]*width, 'minimum': [0.]*width, 'maximum': [0.]*width}
     manifest = {'feature_schema': FEATURE_SCHEMA, 'action_schema': 'goal-order-1.0',
-        'supported_scenarios': ['laboratory'], 'constraint_types': [], 'type_vocabulary': ['goal', 'global'],
+        'supported_domains': ['laboratory'], 'constraint_types': [], 'type_vocabulary': ['goal', 'global'],
         'normalization': {key: statistics(width) for key, width in
                           [('node', len(NODE_FEATURES)), ('edge', len(EDGE_FEATURES)), ('state', 2*len(STATE_FEATURES))]},
         'target_normalization': {'fixture_metric': statistics(1)}}
@@ -27,10 +27,10 @@ def contract_inputs():
         'fixture_metric': source('fast', 'L2', 'fixture', 'literal', '1')}.items()}
     manifest.update(schema_version='planner-dataset-manifest-1.0', created_at='2026-01-01T00:00:00Z',
         instance_count=1, episode_count=1, expensive_rollout_count=0, sources={'fixture': 1}, splits={'train': 1},
-        domain_versions={'scenario_schema': ['1.0'], 'graph_schema': [FEATURE_SCHEMA]},
+        domain_versions={'model_schema': ['1.0'], 'graph_schema': [FEATURE_SCHEMA]},
         simulators=[{'kind': 'twin', 'engine_id': 'laboratory_twin', 'version': '1.0.0',
                      'implementation_digest': 'b'*64, 'contract_version': '1.0', 'selection': 'configured',
-                     'scenarios': ['laboratory'], 'splits': ['train']}], l4_generators=[],
+                     'domains': ['laboratory'], 'splits': ['train']}], l4_generators=[],
         random_seeds=[13], sampling_policy={'fixture': True},
         hashes={role: 'c'*64 for role in ('instances-index', 'episodes-index', 'prefix-index', 'ranking-index')})
     manifest['statistics'] = {'normalization': deepcopy(manifest['normalization']),
@@ -45,8 +45,28 @@ def contract_inputs():
         'identity': digest({'configuration': configuration, 'dataset': manifest['dataset_id'], 'versions': versions}),
         'weights_sha256': 'a'*64, 'versions': versions, 'selected': {'stage': 'gds_imitation_pretrain', 'epoch': 1},
         'simulator_requirements': {'engines': [{'simulator': 'laboratory_twin', 'adapter_min_version': '1.0.0',
-                                              'implementation_digest': 'b'*64, 'scenarios': ['laboratory']}]}}
+                                              'implementation_digest': 'b'*64, 'domains': ['laboratory']}]}}
     return manifest, configuration, arguments
+
+
+def check_model_label(manifest, head, *, missing, code):
+    """Model preserves the measured source. A valid checksum cannot hide a missing attribute."""
+    from planner.errors import PlannerError
+    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
+    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
+    from planner.storage.local_project_store import digest
+
+    _, _, args = contract_inputs()
+    args.update(heads=[head], head_usage={head: 2},
+        stages=[{'name': name, 'epochs': 1} for name in ('gds_imitation_pretrain', 'simulator_value_training')],
+        selected={'stage': 'simulator_value_training', 'epoch': 2})
+    model = build_model_contract(manifest, **args)
+    assert model['head_label_sources'][head]['label_source'] == manifest['head_label_sources'][head]['source']
+    bad = deepcopy(manifest)
+    del bad['head_label_sources'][head]['source'][missing]
+    bad['dataset_id'] = digest({key: value for key, value in bad.items() if key != 'dataset_id'})
+    with pytest.raises(PlannerError, match=code):
+        validate_dataset_manifest(bad)
 
 
 def complete_contract(**overrides):
@@ -71,10 +91,15 @@ def registry_fixture(tmp_path):
     manifest, configuration, arguments = contract_inputs()
     weights = store.put_artifact(planner.project.name, b'opaque fixture: not a trained model', role='model-weights')
     contract = build_model_contract(manifest, **{**arguments, 'weights_sha256': weights.sha256})
+    from planner.plugins.training.graph_transformer.workflow.results import begin_training_context
+    context = begin_training_context(planner, NS(name='fixture-dataset'), configuration, contract['versions'], {'device': 'fixture_cpu'})
+    context['run_metadata']['started_at'] = '2026-01-01T00:00:00Z'
+    context['run_metadata']['finished_at'] = '2026-01-01T00:00:01Z'
     def training_run(change=None):
         value = deepcopy(contract)
         if change: change(value)
         return TrainingRun(name='fixture-run', state='COMPLETE', config=configuration, dataset_manifest=manifest,
+            provenance={'training_result_context': deepcopy(context)},
             metrics={'history': [{'epoch': 1, 'stage': 'gds_imitation_pretrain', 'train': {'label_counts': {'policy': 1}}}]},
             artifacts=[weights, publish_json(planner, 'model-contract', value), publish_json(planner, 'dataset-manifest', manifest)])
     return planner, training_run
@@ -101,7 +126,6 @@ def result_fixture(registry_fixture, monkeypatch):
     from planner.domain import BenchmarkRun
     from planner.plugins.training.core.storage import by_role, publish_json, read_json
     from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
-    from planner.plugins.training.graph_transformer.workflow.results import begin_training_context
 
     from planner.runtime import provenance
     planner, make_run = registry_fixture
@@ -117,10 +141,6 @@ def result_fixture(registry_fixture, monkeypatch):
         'parameters': contract['parameter_count'], 'wall_s': 0.5, 'best': {'gds_imitation_pretrain': {'epoch': 1, 'loss': 1.1}}}
     resume = planner.artifact_store.put_artifact(planner.project.name, b'opaque resume fixture', role='training-resume')
     run.artifacts += [resume, publish_json(planner, 'training-metrics', run.metrics)]
-    context = begin_training_context(planner, NS(name='fixture-dataset'), run.config, versions, {'device': 'fixture_cpu'})
-    context['run_metadata']['started_at'] = '2026-01-01T00:00:00Z'
-    context['run_metadata']['finished_at'] = '2026-01-01T00:00:01Z'
-    run.provenance = {'training_result_context': context}
     planner.project.add_item(run)
     run = planner.project.get_item(run.name)
     def benchmark(role, *, passed=True, fresh=True, summary=True):

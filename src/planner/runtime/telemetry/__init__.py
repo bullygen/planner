@@ -29,20 +29,20 @@ def trace_context(entity, *, plugins=None, rows=None):
             rows = getattr(schedule, "state_trace", [])
         violations = getattr(schedule, "violations", [])
         success = None  # state_trace сам по себе не является успешным TwinRunResult.
-    scenario = getattr(schedule, "scenario", None)
-    view = telemetry_view(scenario, plugins)
+    snapshot = getattr(schedule, "snapshot", None)
+    view = telemetry_view(snapshot, plugins)
     if twin is None and view is not None and view.augment_schedule_rows is not None:
-        rows = view.augment_schedule_rows(rows, scenario)
+        rows = view.augment_schedule_rows(rows, snapshot)
     if view is not None and view.project_rows is not None:
-        rows = view.project_rows(rows, scenario)
-    return rows, scenario, violations, success
+        rows = view.project_rows(rows, snapshot)
+    return rows, snapshot, violations, success
 
 
-def _description(field, scenario, view):
+def _description(field, snapshot, view):
     description = {"field": field, "label": field, "unit": None, "zero_limit": False,
                    "time_note": "", "time_field": "time_s", "status_field": None}
     if view is not None:
-        description.update(view.describe(field, scenario))
+        description.update(view.describe(field, snapshot))
     return description
 
 
@@ -79,8 +79,8 @@ def telemetry_summary(entity, *, plugins=None):
     Не вычисляет рейтинг безопасности, общую нормировку запасов или интерполяцию.
     Минимум/максимум каждого векторного канала сохраняется отдельно.
     """
-    rows, scenario, violations, success = trace_context(entity, plugins=plugins)
-    view = telemetry_view(scenario, plugins)
+    rows, snapshot, violations, success = trace_context(entity, plugins=plugins)
+    view = telemetry_view(snapshot, plugins)
     excluded = set(view.excluded_fields) if view else _COORDINATES
     fields, descriptions = {}, {}
     rejected_rows = 0
@@ -90,7 +90,7 @@ def telemetry_summary(entity, *, plugins=None):
             continue
         for field in row.keys() - excluded:
             if field not in descriptions:
-                descriptions[field] = _description(field, scenario, view)
+                descriptions[field] = _description(field, snapshot, view)
             time = row.get(descriptions[field]["time_field"])
             if not _number(time):
                 continue
@@ -123,24 +123,24 @@ def telemetry_summary(entity, *, plugins=None):
         description["groups"] = sorted(description["groups"].values(), key=lambda g: g["label"])
         description["model_status"] = sorted(description["model_status"])
         output.append(description)
-    return {"fields": output, "epoch_utc": getattr(scenario, "epoch_utc", None),
+    return {"fields": output, "epoch_utc": getattr(snapshot, "epoch_utc", None),
             "default_field": next((key for key in (view.preferred_fields if view else ()) if key in fields), output[0]["field"] if output else None),
-            "scenario": getattr(scenario, "scenario", None), "twin_success": success,
+            "domain": getattr(snapshot, "domain", None), "twin_success": success,
             "rejected_rows": rejected_rows, "violations_total": len(violations),
             "violations": [v.to_dict() for v in violations[:100]]}
 
 
 def telemetry_fields(entity, *, plugins=None, rows=None):
     """Discover displayable fields in a row stream without retaining samples or groups."""
-    rows, scenario, _, _ = trace_context(entity, plugins=plugins, rows=rows)
-    view = telemetry_view(scenario, plugins)
+    rows, snapshot, _, _ = trace_context(entity, plugins=plugins, rows=rows)
+    view = telemetry_view(snapshot, plugins)
     excluded = set(view.excluded_fields) if view else _COORDINATES
     fields = {}
     for row in rows:
         if not _number(row.get('time_s')):
             continue
         for field in row.keys() - excluded - fields.keys():
-            description = _description(field, scenario, view)
+            description = _description(field, snapshot, view)
             if _number(row.get(description['time_field'])) and next(_samples(row, field), None) is not None:
                 fields[field] = description
     return [fields[key] for key in sorted(fields)]
@@ -148,11 +148,11 @@ def telemetry_fields(entity, *, plugins=None, rows=None):
 
 def telemetry_points(entity, field, *, plugins=None, rows=None, include_gaps=False):
     """Yield the same recorded points, labels and physical clocks used by telemetry_series."""
-    rows, scenario, _, _ = trace_context(entity, plugins=plugins, rows=rows)
-    view = telemetry_view(scenario, plugins)
+    rows, snapshot, _, _ = trace_context(entity, plugins=plugins, rows=rows)
+    view = telemetry_view(snapshot, plugins)
     if field in (view.excluded_fields if view else _COORDINATES):
         raise PlannerError('PLOT_EMPTY', 'Поле не является числовым каналом', field=field)
-    description = _description(field, scenario, view)
+    description = _description(field, snapshot, view)
     def points():
         for row in rows:
             if not _number(row.get('time_s')):

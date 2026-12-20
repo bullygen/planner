@@ -12,7 +12,7 @@ def test_exactly_adjacent_required_actions_have_the_same_feasible_set():
     for goal in source.goals.get_items():
         goal.windows = []
     constraints = [rule('scan-0', 'scan-2', max_gap_s=0.)]
-    source.scenario.config['constraints'] = constraints
+    source.snapshot.config['constraints'] = constraints
     original, goals = GdsScheduler(physical_checks=False).compile(source)
     compiled = original.compile()
     groups, expand = contiguous_problem(original, compiled, goals, constraints)
@@ -32,7 +32,7 @@ def test_exactly_adjacent_required_actions_have_the_same_feasible_set():
 def test_free_gap_or_branch_stays_with_the_original_gds(constraints):
     from planner.plugins.scheduler.optimization.contiguous import contiguous_problem
     source = intent(3)
-    source.scenario.config['constraints'] = constraints
+    source.snapshot.config['constraints'] = constraints
     original, goals = GdsScheduler(physical_checks=False).compile(source)
     assert contiguous_problem(original, original.compile(), goals, constraints) is None
 
@@ -41,7 +41,7 @@ def test_invalid_group_order_is_rejected_before_expensive_dynamics():
     from planner.plugins.scheduler.optimization.contiguous import contiguous_problem
     source = intent(3)
     constraints = [rule('scan-0','scan-1', max_gap_s=0.),dict(rule('scan-1','scan-2'),name='next')]
-    source.scenario.config['constraints'] = constraints
+    source.snapshot.config['constraints'] = constraints
     original, goals = GdsScheduler(physical_checks=False).compile(source)
     compiled = original.compile()
     class Probe:
@@ -97,7 +97,7 @@ def test_world_registers_observations_with_their_own_preparations_after_json_rou
 
 def test_explicit_native_greedy_places_only_free_starts_of_adjacent_goals():
     source = intent(3)
-    source.scenario.config['constraints'] = [rule('scan-0', 'scan-2', max_gap_s=0.)]
+    source.snapshot.config['constraints'] = [rule('scan-0', 'scan-2', max_gap_s=0.)]
     solver = GdsScheduler(physical_checks=False).with_solver_method('greedy')
     result = solver.plan(source)
     assert result.diagnostics.get('contiguous_actions') == ['scan-0 + scan-2', 'scan-1']
@@ -111,7 +111,7 @@ def test_adjacent_actions_keep_the_nested_blocks_local_preference():
 
     source = intent(2)
     nested(source, preference(goal_ids=['local0'], source='1 / (1 + abs(start - 2))'))
-    source.scenario.config['constraints'] = [rule(max_gap_s=0.)]
+    source.snapshot.config['constraints'] = [rule(max_gap_s=0.)]
     for goal in source.goals.get_items():
         goal.windows[0].start_s = 1.
     result = GdsScheduler(physical_checks=False).with_solver_method('greedy').plan(source)

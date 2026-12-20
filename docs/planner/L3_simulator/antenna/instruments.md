@@ -8,7 +8,7 @@
 
 `attach_observing_instrument` из
 `planner.plugins.experiment.antenna.instruments` возвращает копию входа,
-добавляя запись в `scenario.config.system_instruments`. Исходный объект
+добавляя запись в `snapshot.config.system_instruments`. Исходный объект
 и параметры движения остаются прежними. Пользователь задаёт:
 
 | Поле | Значение |

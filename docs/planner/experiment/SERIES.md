@@ -5,7 +5,7 @@
 ## Задать критерии
 
 Критерий должен сообщать, что измеряется, в каких единицах и в какую сторону
-улучшать значение. Например, в `scenario.config['objectives']`:
+улучшать значение. Например, в `snapshot.config['objectives']`:
 
 <!-- example: runnable objectives -->
 ```python

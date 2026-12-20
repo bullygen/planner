@@ -1,13 +1,13 @@
-// One scenario per bounded Chromium run. Measures the published manual assembly route.
+// One snapshot per bounded Chromium run. Measures the published manual assembly route.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
-const scenario=process.argv[2];
+const snapshot=process.argv[2];
 const prefix=process.argv[3] || 'http://127.0.0.1:8080';
 const networks=['S03','S06','S07'];
 const fleets=['S04','S05','S09'];
-assert.match(scenario ?? '',/^S0[1-9]$/);
+assert.match(snapshot ?? '',/^S0[1-9]$/);
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1600,height:1000}});
 page.setDefaultTimeout(5000);
@@ -33,7 +33,7 @@ try {
   await page.getByLabel('Имя пользователя').fill('composition-'+id);
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await button('Зарегистрироваться').click();
-  const title='Ручная сборка '+scenario+' '+id;
+  const title='Ручная сборка '+snapshot+' '+id;
   await page.getByLabel('Название проекта').fill(title);
   await button('Создать проект').click();
   const project=page.locator('.project-list li').filter({hasText:title});
@@ -46,10 +46,10 @@ try {
   await page.evaluate(()=>{window.assemblyClicks=0;document.addEventListener('click',()=>window.assemblyClicks++,true);});
   const started=Date.now();
   await palette(); await button('Создать мир').click();
-  const carrier=networks.includes(scenario)?['antenna','antenna','antenna']:fleets.includes(scenario)?['spacecraft','spacecraft','antenna']:scenario==='S01'?['spacecraft','antenna']:['spacecraft'];
-  const sharesStation=fleets.includes(scenario);
+  const carrier=networks.includes(snapshot)?['antenna','antenna','antenna']:fleets.includes(snapshot)?['spacecraft','spacecraft','antenna']:snapshot==='S01'?['spacecraft','antenna']:['spacecraft'];
+  const sharesStation=fleets.includes(snapshot);
   const detectors=sharesStation?2:carrier.length;
-  const components=[...carrier,...Array(detectors).fill('instrument'),...(sharesStation?['transmitter','transmitter','receiver']:[]),'sky_source',...(scenario==='S02'?['sky_source']:[])];
+  const components=[...carrier,...Array(detectors).fill('instrument'),...(sharesStation?['transmitter','transmitter','receiver']:[]),'sky_source',...(snapshot==='S02'?['sky_source']:[])];
   for (const kind of components) await button('+ '+labels[kind]).click();
   await expect(page.locator('.world-component-menu')).toBeVisible();
   const relations=[];
@@ -114,7 +114,7 @@ try {
   assert.equal(world.data.connections.length,relations.filter(row=>row[0]==='link-out').length);
   assert.equal(branch.active_workflow,r.request().postDataJSON().entity.name);
   assert.equal(Object.keys(branch.project.items[branch.active_workflow].steps).length,3);
-  console.log(JSON.stringify({scenario,revision,sketchSeconds, codeSeconds,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
+  console.log(JSON.stringify({snapshot,revision,sketchSeconds, codeSeconds,clicks:await page.evaluate(()=>window.assemblyClicks),...counts}));
  } catch(error) {
   console.error('Экран при ошибке:',(await page.locator('body').innerText()).slice(0,1600));
   throw error;

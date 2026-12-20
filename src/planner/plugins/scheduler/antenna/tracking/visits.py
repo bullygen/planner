@@ -13,22 +13,22 @@ from planner.errors import PlannerError
 from planner.plugins.scheduler.optimization.statistics import count_gds
 
 
-def install_visit_validator(problem, scenario, goals, *, origin_s=0., quantum_s=None, window=None):
+def install_visit_validator(problem, snapshot, goals, *, origin_s=0., quantum_s=None, window=None):
     """Сохранённые действия до/после окна и completed history входят в правило."""
-    if not any(r.get('expression', {}).get('kind') == 'antenna_visit' for r in scenario.config.get('constraints', [])):
+    if not any(r.get('expression', {}).get('kind') == 'antenna_visit' for r in snapshot.config.get('constraints', [])):
         return
     from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-    fixed = completed_history_actions(scenario) if scenario.scenario == 'antennaarray' else []
+    fixed = completed_history_actions(snapshot) if snapshot.domain == 'antennaarray' else []
     if window:
         local = window.local_goals()
         fixed.extend(a for a in window.preserved if a.goal_id not in local)
     fixed_visits = tuple(visits_from_actions(fixed))
     selected = {g.target_id for g in goals if g.kind == 'science_scan'} | {v.source_id for v in fixed_visits}
-    rules = compile_visit_rules(scenario, selected_source_ids=selected)
+    rules = compile_visit_rules(snapshot, selected_source_ids=selected)
     if not hasattr(problem, 'set_schedule_validator'):
         raise PlannerError('GDS_CAPABILITY_MISSING', 'Для правил посещений нужен закреплённый GDS с set_schedule_validator')
     import gds
-    quantum = scenario.time_quantum_s if quantum_s is None else quantum_s
+    quantum = snapshot.time_quantum_s if quantum_s is None else quantum_s
     indices = {g.name: index for index, g in enumerate(goals)}
     members = {r.name: [i for i, g in enumerate(goals) if g.kind == 'science_scan' and g.target_id in r.members] for r in rules}
     all_scans = [i for i, g in enumerate(goals) if g.kind == 'science_scan']
@@ -41,7 +41,7 @@ def install_visit_validator(problem, scenario, goals, *, origin_s=0., quantum_s=
             if not place.omitted and goal.kind == 'science_scan':
                 visits.append(ScanVisit(goal.name, goal.target_id, origin_s + place.start * quantum))
         answer = []
-        for issue in sequence_issues(rules, visits, scenario.horizon_s):
+        for issue in sequence_issues(rules, visits, snapshot.horizon_s):
             violation = gds.Violation()
             violation.kind, violation.message = issue['code'], issue['message']
             affected = {indices[name] for name in issue['activity_ids'] if name in indices}

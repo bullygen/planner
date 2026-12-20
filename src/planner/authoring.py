@@ -1,5 +1,6 @@
 """Build the observing world from the physical inputs selected by the author."""
 from copy import deepcopy
+from math import isfinite
 from pathlib import Path
 
 from planner.domain import Action, DataProduct, ExperimentIntent, MissionProject, ObservationGoal
@@ -7,7 +8,7 @@ from planner.domain.plans import (
     _apply_changes, available_goals, calendar_block, edit_schedule as edit_schedule, move_block, protected_actions,
     repeat_constraints, schedule_approximation, validate_calendar_changes,
 )
-from planner.plugins.experiment.world.files import input_file
+from planner.plugins.experiment.world.files import input_file, world_headers
 from planner.plugins.experiment.world.measurements import mounted_receiver
 from planner.plugins.experiment.world import program
 from planner.plugins.experiment.world.program import Exposure, MountedReceiver as MountedReceiver, WorldComponent
@@ -45,7 +46,7 @@ class _Placements:
         if key == 'spacecraft':
             return self._component(model, name or key, key, title or 'Космический телескоп', key, key)
         kind, label = ('ground_antenna', 'станции') if key == 'station' else ('sky_source', 'источника')
-        catalog = model.scenario.config[key + 's']
+        catalog = model.snapshot.config[key + 's']
         entry = next((row for row in catalog if row[key + '_id'] == native), None)
         if entry is None:
             raise PlannerError('SYSTEM_BINDING_OBJECT_MISSING', f'В модели «{model.name}» нет {label} «{native}»')
@@ -56,7 +57,7 @@ class _Placements:
         """Use the installed receiver and its measured or declared mounting in this model."""
         self._require(on, 'carrier')
         model = on.model
-        config = model.scenario.config
+        config = model.snapshot.config
         entry = config.get('system_instruments', {}).get(instrument)
         array_feed = config.get('svlbi_receivers', {}).get(instrument)
         if entry and entry.get('carrier_id', 'spacecraft') == on.native:
@@ -84,7 +85,7 @@ class World(_Placements):
     @staticmethod
     def draft(name=None, *, inputs=None, source=None):
         """Start a world whose physical bindings or observing requests can still be incomplete."""
-        return WorldSketch(name, inputs=inputs, source=source)
+        return WorldSketch(name, inputs=world_headers(inputs) if isinstance(inputs, dict) else inputs, source=source)
 
     @staticmethod
     def exposure_seconds(exposure):
@@ -124,7 +125,7 @@ class World(_Placements):
     def build(self, *, observations=None, observation_edits=(), **options):
         """Return the native world accepted by MissionPlanner and the workbench."""
         from planner.domain.collection_overrides import apply_record_overrides
-        scene = self.model.scenario
+        scene = self.model.snapshot
         rows = self.definition['observations'] if observations is None else observations
         if observation_edits:
             rows = apply_record_overrides(rows, observation_edits)
@@ -182,8 +183,8 @@ class WorldSketch(_Placements):
             header = self._model_headers.get(name, {})
             profile = {'type':'EngineProfile', 'name':name, **header.get('profile', {}), **fields.pop('engines')}
             groups = {'type':'Goals', 'name':'goals', **header.get('collection', {}), 'items':{}}
-            snapshot = {'type':'ScenarioSnapshot', 'name':name, **header.get('scenario',{}),
-                        'scenario':fields.pop('kind'), 'profile':profile}
+            snapshot = {'type':'ModelSnapshot', 'name':name, **header.get('snapshot',{}),
+                        'domain':fields.pop('kind'), 'profile':profile}
             for key in ('epoch_utc','frame','time_scale','horizon_s','time_quantum_s','sandbox','config'):
                 snapshot[key] = fields.pop(key) if key in fields else self.definition[key]
             records = header.get('configuration', {})
@@ -191,8 +192,8 @@ class WorldSketch(_Placements):
                 for record, row, key in measurements.configuration_records(snapshot['config']):
                     if record in records:
                         row.setdefault(key, deepcopy(records[record]))
-            snapshot['seed'] = fields.pop('scenario_seed', fields.get('seed', 42))
-            fields = {'type':'ExperimentIntent', **header.get('model',{}), **fields, 'scenario':snapshot, 'goals':groups}
+            snapshot['seed'] = fields.pop('model_seed', fields.get('seed', 42))
+            fields = {'type':'ExperimentIntent', **header.get('model',{}), **fields, 'snapshot':snapshot, 'goals':groups}
             if 'sunshade' in fields:
                 screen = measurements.screen(fields.pop('sunshade'),snapshot['config'],authored=True)
                 if screen is None:
@@ -243,6 +244,8 @@ class WorldSketch(_Placements):
         model_name = self._model_name(model_name)
         targets = self.project.get_item(model_name).goals.get_all()
         for identity in goals:
+            if identity not in targets:
+                raise PlannerError('GOAL_UNKNOWN', 'Выберите цель из объявленной модели', goal=identity)
             goal = targets[identity]
             self.observe(id=identity, target_id=goal.target_id, duration_s=goal.duration_s, **fields)
 
@@ -298,6 +301,50 @@ class WorldSketch(_Placements):
             result[out_index][in_index] = coefficient
         return result
 
+    def _session_basis(self, model):
+        """Freeze only the equipment and scan properties inherited by a session."""
+        from planner.domain.content import digest
+
+        item = self.project.get_all().get(model) if isinstance(model, str) else None
+        if not isinstance(item, ExperimentIntent):
+            raise PlannerError('WORLD_SESSION_MODEL_MISSING', 'Укажите объявленную модель сеанса', model=model)
+        data = item.to_dict()
+        scene = data['snapshot']
+        scans = data['goals'].pop('items')
+        stations = scene['config'].get('stations')
+        if not stations or 'scan-1' not in scans:
+            raise PlannerError('WORLD_SESSION_TEMPLATE_MISSING', 'Для сеанса нужны станции и образец скана scan-1')
+        scan = {k:v for k,v in scans['scan-1'].items() if k not in ('duration_s', 'target_id', 'name')}
+        for row in stations:
+            row.pop('settle_s', None)
+        scene.pop('horizon_s')
+        scene.pop('seed')
+        data.pop('seed')
+        return data, scan, digest([data, scan])
+
+    def session(self, *, model, horizon_s, exposure_s, settle_s, targets, seed, name=None, basis=None):
+        """Create an independent scan series from a named instrument, with its own clock and targets."""
+        data, scan, actual = self._session_basis(model)
+        if basis is not None and actual != basis:
+            raise PlannerError('WORLD_SESSION_BASIS_CHANGED', 'Изменилось общее оборудование сеансов. '
+                'Отделите сеансы на доске или явно обновите их основу в Python', model=model)
+        if not isinstance(targets, list) or not targets or not all(isinstance(t, str) and t.strip() for t in targets):
+            raise PlannerError('WORLD_SESSION_TARGETS_INVALID', 'Перечислите имена источников в порядке сканов')
+        if type(seed) is not int:
+            raise PlannerError('WORLD_SESSION_SEED_INVALID', 'Укажите целое начальное значение генератора')
+        for field, value in (('horizon_s', horizon_s), ('exposure_s', exposure_s), ('settle_s', settle_s)):
+            if (not (type(value) is int or type(value) is float and isfinite(value))
+                    or value < 0 or value == 0 and field != 'settle_s'):
+                raise PlannerError('WORLD_SESSION_TIME_INVALID', 'Проверьте длительность в секундах', field=field)
+        data['name'] = model if name is None else name
+        data['seed'] = seed
+        data['snapshot'].update(horizon_s=horizon_s, seed=seed)
+        for row in data['snapshot']['config']['stations']:
+            row['settle_s'] = settle_s
+        data['goals']['items'] = {f'scan-{i}': dict(deepcopy(scan), name=f'scan-{i}', duration_s=exposure_s,
+                                                     target_id=target) for i, target in enumerate(targets, 1)}
+        return data
+
     def input_file(self, name):
         """Select a registered measurement file by its project name, without opening a host path."""
         return input_file(self._input_files, name)
@@ -318,7 +365,7 @@ class WorldSketch(_Placements):
         self.definition['components'].append(fields)
 
     def _carrier_id(self, model_name, instrument):
-        config = self.project.get_item(model_name).scenario.config
+        config = self.project.get_item(model_name).snapshot.config
         return config.get('system_instruments', {}).get(instrument, {}).get('carrier_id')
 
     def place(self, *, model_name=None, station=None, source=None, instrument=None, on=None, name=None, title=None):
@@ -409,7 +456,7 @@ def point_receiver(world, model, receiver, *, quaternion_wxyz, title, measuremen
                 if b['input_ref'] == model.name and b['object_id'] == 'instrument:' + receiver]
     component, = [row for row in definition['components'] if row['id'] == binding['component_id']]
     mounting, = [row for row in definition['mounts'] if row['instrument_id'] == binding['component_id']]
-    instruments = model.scenario.config['system_instruments']
+    instruments = model.snapshot.config['system_instruments']
     detector = deepcopy(instruments[receiver])
     detector.update(title=title, pointing_frame='mounted', measurement_model=deepcopy(measurement))
     detector['mount']['quaternion_wxyz'] = list(quaternion_wxyz)
@@ -424,7 +471,7 @@ def _program_requests(plan, program):
     from planner.domain.mission.program_origin import validate_program_origin
 
     validate_program_origin(plan)
-    stamp = plan.scenario.provenance.get('system_program')
+    stamp = plan.snapshot.provenance.get('system_program')
     raw = program.to_dict() if isinstance(program, DataProduct) else program
     if (not isinstance(stamp, dict) or not isinstance(raw, dict) or raw.get('type') != 'DataProduct'
             or raw.get('name') != stamp.get('system_name') or digest(raw.get('data')) != stamp.get('system_hash')):
@@ -444,7 +491,7 @@ def _requests_by_goal(stamp):
 def calendar_locked_actions(plan):
     """Return the names of actions that the operator cannot move individually."""
 
-    stamp = plan.scenario.provenance.get('system_program')
+    stamp = plan.snapshot.provenance.get('system_program')
     requests = _requests_by_goal(stamp) if stamp is not None else None
     locked = protected_actions(plan)
     locked.update(a.name for a in plan.actions if a.block_id is not None
@@ -454,7 +501,7 @@ def calendar_locked_actions(plan):
 
 def _observation_templates(plan, raw, requests):
     observations = {row['id']: row for row in raw['data']['observations']}
-    mapping = plan.scenario.provenance['system_program']['observation_goals']
+    mapping = plan.snapshot.provenance['system_program']['observation_goals']
     return {key: observations[name] for key, names in requests.items() if len(names) == 1
             for name in names if name in observations and len(mapping[name]) == 1}
 
@@ -463,7 +510,7 @@ def schedule_slots(plan, *, program=None, blocks=None):
     """Offer unplaced goals or repeatable observations from the selected world."""
     from planner.runtime.system.timing import request_windows
     if program is None:
-        if 'system_program' in plan.scenario.provenance:
+        if 'system_program' in plan.snapshot.provenance:
             raise PlannerError('CALENDAR_PROGRAM_SOURCE_MISSING', 'Откройте исходную программу наблюдений')
         goals = available_goals(plan)
     else:
@@ -500,7 +547,7 @@ def _add_observations(plan, raw, requests, changes):
         goal = change['insert'].get('goal_id')
         if goal not in templates or key in used:
             raise PlannerError('INPUT_INVALID', 'Выберите наблюдение и новое имя заявки')
-        if patch['start_s'] < plan.scenario.config.get('past_until_s', 0.):
+        if patch['start_s'] < plan.snapshot.config.get('past_until_s', 0.):
             raise PlannerError('LOCKED_PLAN', 'Прошедшее время закрыто для вставки')
         yield dict(id=key,request_id=templates[goal]['id'],start_s=patch['start_s'],
                    duration_s=patch.get('duration_s',plan.goals.get(goal).duration_s))
@@ -516,22 +563,22 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
     validate_calendar_changes('preview', changes)
     base = schedule_approximation(plan)
     source = next((a for a in base.actions if a.name == action_id), None)
-    past = plan.scenario.config.get('past_until_s', 0.)
+    past = plan.snapshot.config.get('past_until_s', 0.)
     locked = protected_actions(plan)
     if source and action_id in locked:
         raise PlannerError('LOCKED_PLAN', 'Закреплённое действие или прошлое менять нельзя')
     placements = {c['action_id'] for c in changes if 'block_name' in c.get('insert', {})}
     edits = changes if program is None else [c for c in changes if 'insert' not in c]
     draft, templates = _apply_changes(plan if placements else base, edits, name='preview', blocks=blocks)
-    step = draft.scenario.time_quantum_s
+    step = draft.snapshot.time_quantum_s
     movable, grid_errors = [], []
     if program is not None:
         raw, requests = _program_requests(plan, program)
         rows = {r['id']:r for r in [*raw['data']['observations'], *raw['data']['transfers']]}
         for addition in _add_observations(plan, raw, requests, changes):
             key, request = addition['id'], addition['request_id']
-            goal = draft.goals.get(plan.scenario.provenance['system_program']['observation_goals'][request][0]).clone()
-            repeat_constraints(draft.scenario.config.get('constraints', []), goal.name, key,
+            goal = draft.goals.get(plan.snapshot.provenance['system_program']['observation_goals'][request][0]).clone()
+            repeat_constraints(draft.snapshot.config.get('constraints', []), goal.name, key,
                                goal.parameters.get('predicates', {}))
             goal.name = key
             draft.goals.add(goal)
@@ -567,7 +614,7 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
         windows = [[w.start_s,w.end_s] for w in draft.goals.get(target.goal_id).windows]
         duration = target.duration_s
         members, goals = {action_id}, {target.goal_id}
-    preferences = soft_preferences(draft.scenario, draft.goals.get_items(), draft.blocks)
+    preferences = soft_preferences(draft.snapshot, draft.goals.get_items(), draft.blocks)
     related = {r.reference: r.name for r in preferences if not goals.isdisjoint(r.goal_ids)}
     draft_rules = {soft_preferences: preferences}
 
@@ -587,7 +634,7 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
                 'conflicts':conflicts[:20], 'conflict_count':len(violations)+len(extra)}
 
     center = target.start_s
-    if not past <= center <= draft.scenario.horizon_s:
+    if not past <= center <= draft.snapshot.horizon_s:
         raise PlannerError('HORIZON', 'Укажите начало внутри горизонта')
     # Always include the requested instant, even between grid points. Never round the edit.
     index = round(center / step)
@@ -599,7 +646,7 @@ def preview_reschedule(plan, *, action_id, changes, program=None, blocks=None):
         times.update((math.ceil(left/step)*step, math.floor((right-duration)/step)*step))
     starts = []
     for t in sorted(times):
-        if past <= t <= draft.scenario.horizon_s:
+        if past <= t <= draft.snapshot.horizon_s:
             if action_id in placements:
                 if not any(left <= t and t+duration <= right+1e-8 for left, right in windows):
                     continue
@@ -619,7 +666,7 @@ def revise_observations(plan, program, *, name, changes, movable=None):
     validate_calendar_changes(name, changes)
     raw, requests = _program_requests(plan, program)
     actions = {a.name:a for a in plan.actions}
-    past = plan.scenario.config.get('past_until_s', 0)
+    past = plan.snapshot.config.get('past_until_s', 0)
     locked = protected_actions(plan)
     timings = {}
     additions = list(_add_observations(plan, raw, requests, changes))

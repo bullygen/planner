@@ -78,8 +78,10 @@ class TrainingArchive:
         return json.loads(self.store.read_artifact(self.project.name, ArtifactRef.from_dict(reference)))
 
     def episode_index(self, dataset):
-        index, = [ref for ref in dataset.artifacts if ref.role == 'episodes-index']
-        return index
+        indices = [ref for ref in dataset.artifacts if ref.role == 'episodes-index']
+        if len(indices) != 1:
+            raise PlannerError('ARCHIVE_EPISODE_INDEX_INVALID', 'В манифесте нужна одна ссылка episodes-index')
+        return indices[0]
 
     def episodes(self, dataset, *, split):
         seen = set()
@@ -94,7 +96,7 @@ class TrainingArchive:
                 family = sample['family_id']
                 if (dataset.manifest['family_splits'].get(family) != split or sample['split'] != split
                         or sample['instance_id'] != row['instance_id'] or name != row['episode_id'] or name in seen):
-                    raise ValueError(f'Нарушена привязка эпизода «{name}» к семейству «{family}»')
+                    raise PlannerError('ARCHIVE_EPISODE_FAMILY_MISMATCH', f'Нарушена привязка эпизода «{name}» к семейству «{family}»')
                 seen.add(name)
                 if not sample['evaluation_ref']:
                     yield Episode(sample, {}, {}, {})
@@ -105,11 +107,11 @@ class TrainingArchive:
                 if (evidence['provenance']['plan_ref'] != sample['plan_ref'] or plan['instance_ref'] != sample['instance_ref']
                         or instance['instance_id'] != sample['instance_id'] or instance['split'] != split
                         or instance['instance_family_id'] != family or plan['plan_id'] != name):
-                    raise ValueError(f'План, исходные условия и оценка эпизода «{name}» расходятся')
+                    raise PlannerError('ARCHIVE_EVALUATION_MISMATCH', f'План, исходные условия и оценка эпизода «{name}» расходятся')
                 if evidence.get('execution_ref'):
                     execution = self._read(evidence['execution_ref'])
                     if execution['success'] is not evidence['simulation_success']:
-                        raise ValueError(f'Метка эпизода «{name}» расходится с физическим исполнением')
+                        raise PlannerError('ARCHIVE_LABEL_MISMATCH', f'Метка эпизода «{name}» расходится с физическим исполнением')
                 yield Episode(sample, evidence, plan, instance)
 
     def comparison_cases(self, benchmark, *, splits):
@@ -120,13 +122,13 @@ class TrainingArchive:
             instance = self._read(row['instance_ref'])
             if (row['split'] not in splits or row['instance_id'] != instance['instance_id']
                     or row['family_id'] != instance['instance_family_id'] or row['split'] != instance['split']):
-                raise ValueError('Проверка требует отдельного контрольного семейства')
+                raise PlannerError('ARCHIVE_HOLDOUT_REQUIRED', 'Проверка требует отдельного контрольного семейства')
             plan_ref = row['learned']['plan_ref']
             original = self._read(plan_ref)
             native = restore_intent(instance).to_dict()
-            if (_scenario_identity(original['scenario']) != _scenario_identity(native['scenario'])
+            if (_domain_identity(original['snapshot']) != _domain_identity(native['snapshot'])
                     or original['goals'] != native['goals'] or original['blocks'] != native['blocks']):
-                raise ValueError(f'План сравнения расходится с контрольным сеансом «{row["instance_id"]}»')
+                raise PlannerError('ARCHIVE_CONTROL_PLAN_MISMATCH', f'План сравнения расходится с контрольным сеансом «{row["instance_id"]}»')
             if base is None:
                 base = native
             choice = {key: original[key] for key in ('actions', 'status', 'violations', 'name')}
@@ -142,7 +144,7 @@ class TrainingArchive:
                 'dataset_id': benchmark.dataset_hash}
 
 
-def _scenario_identity(scene):
+def _domain_identity(scene):
     # GDS stores an empty list of locks even for an unlocked source.
     value = deepcopy(scene)
     value['config'].setdefault('locked_actions', [])

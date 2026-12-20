@@ -7,8 +7,8 @@ import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/tes
 import {readJson} from './browser-read.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 
-const [scenario,root,c04]=process.argv.slice(2);
-assert.ok(['S01','S03','S09'].includes(scenario) && root && c04,'Укажите опыт, адрес APS и исходный каталог C04');
+const [snapshot,root,c04]=process.argv.slice(2);
+assert.ok(['S01','S03','S09'].includes(snapshot) && root && c04,'Укажите опыт, адрес APS и исходный каталог C04');
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:1600,height:1060}});
 page.setDefaultTimeout(7500);
@@ -20,8 +20,8 @@ try{
   await page.getByLabel('Имя пользователя').fill('tables-'+randomBytes(8).toString('hex'));
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('base64url'));
   await btn('Зарегистрироваться').click();
-  await btn('Загрузить готовый сценарий').click();const creating=posted('/api/v1/projects');
-  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+scenario+'\\.')}).click();
+  await btn('Открыть учебный пример').click();const creating=posted('/api/v1/projects');
+  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+snapshot+'\\.')}).click();
   const made=await (await creating).json();
   await expect(btn('Мир и модели')).toBeVisible();
   const base='/api/v1/projects/'+made.project_id+'/branches/'+made.branch_id;
@@ -29,9 +29,9 @@ try{
   assert.equal(original.active_workflow,made.graph);
   const start=before[made.world];
   function references(world,items){
-    if(scenario==='S09')return world.data.joint_science.config.delay_model.file_refs;
-    const owner=world.data.model_bindings.find(binding=>items[binding.input_ref]?.scenario?.config?.science?.delay_model);
-    return items[owner.input_ref].scenario.config.science.delay_model.file_refs;
+    if(snapshot==='S09')return world.data.joint_science.config.delay_model.file_refs;
+    const owner=world.data.model_bindings.find(binding=>items[binding.input_ref]?.snapshot?.config?.science?.delay_model);
+    return items[owner.input_ref].snapshot.config.science.delay_model.file_refs;
   }
   const old=references(start,before);assert.equal(Object.keys(old).length,5);
   // Add a distinct, correctly formatted alternative, shifting DUT1 at this epoch by 15 ms.
@@ -48,7 +48,7 @@ try{
   await btn('Сменить проект').click();
   const card=page.locator('[data-project-id="'+made.project_id+'"]');
   await card.getByRole('button',{name:'Входные файлы',exact:true}).click();
-  const paste=scenario==='S01', morning='Утро/C04.cat', logical=paste?'Вечер/C04.cat':'Измерения/C04.cat';
+  const paste=snapshot==='S01', morning='Утро/C04.cat', logical=paste?'Вечер/C04.cat':'Измерения/C04.cat';
   async function register(name,buffer){
     await page.getByLabel('Научный файл').setInputFiles({name:'C04.cat',mimeType:'text/plain',buffer});
     await page.getByLabel('Имя файла в проекте').fill(name);
@@ -80,11 +80,11 @@ try{
   const palette=page.locator('#edge-palette');
   await palette.getByLabel('Мир проекта',{exact:true}).selectOption(made.world);
   let properties=palette;
-  if(scenario==='S03'){
+  if(snapshot==='S03'){
     await objects.click();
     const canvas=page.locator('.world-canvas');
     await canvas.locator('.react-flow__controls-fitview').click();
-    const owner=start.data.model_bindings.find(binding=>before[binding.input_ref]?.scenario?.config?.science?.delay_model);
+    const owner=start.data.model_bindings.find(binding=>before[binding.input_ref]?.snapshot?.config?.science?.delay_model);
     await canvas.locator('.react-flow__node[data-id="model:'+owner.input_ref+'"]').click();
     properties=page.locator('#edge-inspector');
   }
@@ -176,14 +176,14 @@ try{
     await page.getByRole('link',{name:'Скачать файл'}).click();
     assert.deepEqual(await readFile(await (await download).path()),Buffer.from(content+'\n'));
   }
-  const measured={scenario,selected:logical,otherRolesPreserved:4,graph,pythonFile:'world.py',epoch:start.data.epoch_utc,dut1Shift_s:.015};
+  const measured={snapshot,selected:logical,otherRolesPreserved:4,graph,pythonFile:'world.py',epoch:start.data.epoch_utc,dut1Shift_s:.015};
   const evidence=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
   if(evidence){
     await mkdir(evidence,{recursive:true,mode:0o700});
     const receipt={...measured,project:made.project_id,branch:made.branch_id,world:newWorld,workspace:box.id,
       originalFiles:old,selectedFiles:references(after[newWorld],after)};
-    await writeFile(join(evidence,scenario+'-file-choice.json'),JSON.stringify(receipt),{mode:0o600});
-    await writeFile(join(evidence,scenario+'-session.json'),JSON.stringify(await page.context().storageState()),{mode:0o600});
+    await writeFile(join(evidence,snapshot+'-file-choice.json'),JSON.stringify(receipt),{mode:0o600});
+    await writeFile(join(evidence,snapshot+'-session.json'),JSON.stringify(await page.context().storageState()),{mode:0o600});
   }
   console.log(JSON.stringify(measured));
 }finally{await browser.close();}

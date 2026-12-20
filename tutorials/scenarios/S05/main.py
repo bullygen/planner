@@ -1,3 +1,5 @@
+"""Группировка аппаратов"""
+
 from planner import experiment
 
 

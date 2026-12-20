@@ -1,11 +1,9 @@
 (async () => {
-const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/forms/input-model.js');
-const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/forms/module-model.js');
-const context={InputFormEditor,ModuleSelector};
+const {inputModel:editor}=await import('../../../src/app/web/src/forms/input-model.js');
+const {moduleModel}=await import('../../../src/app/web/src/forms/module-model.js');
 'use strict';
 const fs=require('fs'),assert=require('assert');
 const {value,project,catalogue,rule}=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-const editor=context.InputFormEditor;
 const variable=rule.properties.variables.items;
 const initial=editor.initial(variable);
 assert.strictEqual(initial.kind,'parameter');
@@ -29,17 +27,17 @@ target.input_ref='missing';assert(editor.parameterChoices(value,path,targetRule,
 const source=variable.properties.targets.items.properties.input_ref;
 assert.strictEqual(editor.choices(value,source).length,1);
 assert(!editor.choices(value,variable.properties.component_id).some(row=>row.value==='source'));
-let dynamic=context.ModuleSelector.settingsSchema(rule,{engine:'nsga',mode:'pareto'},catalogue);
+let dynamic=moduleModel.settingsSchema(rule,{engine:'nsga',mode:'pareto'},catalogue);
 assert(dynamic.properties.engine.enum.includes('nsga'));
 assert.strictEqual(dynamic.properties.parameters.properties.population.default,24);
-catalogue.engines.push({kind:'outer',plugin_id:'external',scenarios:['system-design'],capabilities:{
+catalogue.engines.push({kind:'outer',plugin_id:'external',domains:['system-design'],capabilities:{
  optimizer_modes:{pareto:{type:'object',properties:{attempts:{type:'integer',minimum:1,default:7,title:'Число проб'}}}}}});
-dynamic=context.ModuleSelector.settingsSchema(rule,{engine:'external',mode:'pareto'},catalogue);
+dynamic=moduleModel.settingsSchema(rule,{engine:'external',mode:'pareto'},catalogue);
 assert.strictEqual(dynamic.properties.parameters.properties.attempts.default,7);
 assert(!dynamic.properties.parameters.properties.population);
-catalogue.engines.push({kind:'outer',plugin_id:'sensitivity-only',scenarios:['system-design'],
+catalogue.engines.push({kind:'outer',plugin_id:'sensitivity-only',domains:['system-design'],
  capabilities:{optimizer_modes:{sensitivity:{type:'object',properties:{}}}}});
-dynamic=context.ModuleSelector.settingsSchema(rule,{engine:'nsga',mode:'pareto'},catalogue);
+dynamic=moduleModel.settingsSchema(rule,{engine:'nsga',mode:'pareto'},catalogue);
 assert(!dynamic.properties.engine.enum.includes('sensitivity-only'));
 console.log('Design form choices and module schema: passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -35,7 +35,7 @@ def test_targeted_http_hydration_never_loads_ensemble_samples_or_twin_telemetry(
     assert saved.samples==[] and saved.summary['inference']['error_distributions']['parameters']=={}
     assert hydrate(saved,store,project.name).to_dict()==ensemble.to_dict()
     project.add_item(saved)
-    data=linear_data();plan=ScheduleCandidate(name='plan',scenario=data.scenario,goals=Goals(name='empty'),state_trace=[{'must_not_load':'old'}])
+    data=linear_data();plan=ScheduleCandidate(name='plan',snapshot=data.snapshot,goals=Goals(name='empty'),state_trace=[{'must_not_load':'old'}])
     evaluation=PlanEvaluation(name='science',schedule=plan,feasible=True,science=FisherScienceEngine().infer(data),
         twin=TwinRunResult(name='twin',schedule=plan.clone(),success=True,feedback=DynamicConstraintFeedback(name='ok'),telemetry=[{'must_not_load':'L3'}]))
     project.add_item(externalize(evaluation,store,project.name,threshold_bytes=1));store.save(project.name,project)

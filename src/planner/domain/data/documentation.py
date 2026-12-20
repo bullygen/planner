@@ -33,12 +33,12 @@ def model_field_descriptions():
     return result
 
 
-def section(owner, prefix, *, scenarios=(), formats=(), layer, guide, fields):
+def section(owner, prefix, *, domains=(), formats=(), layer, guide, fields):
     """Развернуть описания соседних полей, сохранив явную область применимости."""
     rows = []
     for key, (description, unit) in fields.items():
         path = (prefix + "." + key).strip(".")
         rows.append({"owner": owner, "path": path.split(".") if path else [],
-                     "scenarios": list(scenarios), "formats": list(formats), "layer": layer, "guide": guide,
+                     "domains": list(domains), "formats": list(formats), "layer": layer, "guide": guide,
                      "description": description, "unit": unit})
     return rows

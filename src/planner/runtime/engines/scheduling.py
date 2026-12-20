@@ -54,9 +54,9 @@ def run_scheduler(engine, operation, source, *args, **options):
         revalidate_block_configuration=options.get('revalidate_block_configuration', False))
 
 
-def planning_engine(planner, scenario, *, method=None):
+def planning_engine(planner, snapshot, *, method=None):
     """Use the same method selection for an initial schedule and a repair."""
-    engine = selected_scheduler(planner.registry, scenario)
+    engine = selected_scheduler(planner.registry, snapshot)
     if method is None or method == 'auto':
         return engine
     if method not in engine.spec.capabilities.get('solver_methods', ()):
@@ -64,15 +64,15 @@ def planning_engine(planner, scenario, *, method=None):
     return engine.with_solver_method(method)
 
 
-def selected_scheduler(registry, scenario):
-    return scheduler_binding(registry, scenario)[0]
+def selected_scheduler(registry, snapshot):
+    return scheduler_binding(registry, snapshot)[0]
 
 
-def scheduler_binding(registry, scenario, *, inputs=None):
+def scheduler_binding(registry, snapshot, *, inputs=None):
     """Bind L2 once. A check also needs the selected L3 and the input identities."""
     from planner.runtime.runs.runtime_inputs import bind_inputs
 
-    engine = registry.resolve('scheduler', scenario)
+    engine = registry.resolve('scheduler', snapshot)
     physical = engine.spec.capabilities.get('physical_checks')
     if physical is False:
         if inputs:
@@ -83,14 +83,14 @@ def scheduler_binding(registry, scenario, *, inputs=None):
         if physical or inputs:
             raise PlannerError('SCHEDULER_BINDING_REQUIRED',
                                'Физический планировщик должен принимать выбранный L3 через with_twin')
-        twin = registry.resolve('twin', scenario) if inputs is not None else None
+        twin = registry.resolve('twin', snapshot) if inputs is not None else None
         return engine, twin, {}
-    twin, identities = bind_inputs(registry.resolve('twin', scenario), inputs)
+    twin, identities = bind_inputs(registry.resolve('twin', snapshot), inputs)
     bound = binder(twin)
     spec = getattr(bound, 'spec', None)
     if (bound is engine or not isinstance(spec, EngineSpec)
             or spec.kind != engine.spec.kind or spec.plugin_id != engine.spec.plugin_id
-            or scenario.scenario not in spec.scenarios):
+            or snapshot.domain not in spec.domains):
         raise PlannerError('SCHEDULER_BINDING_INVALID',
                            'with_twin должен вернуть отдельный экземпляр того же планировщика')
     return bound, twin, identities
@@ -100,7 +100,7 @@ def check_candidate(registry, candidate, inputs, **options):
     """Check user and external proposals with the very model bound to the scheduler."""
     from planner.runtime.runs.runtime_inputs import check_inputs, input_provenance
 
-    engine, twin, identities = scheduler_binding(registry, candidate.scenario, inputs=inputs)
+    engine, twin, identities = scheduler_binding(registry, candidate.snapshot, inputs=inputs)
     result = run_scheduler(engine, 'check', candidate, twin=twin, **options)
     check_inputs(inputs, identities)
     if inputs:

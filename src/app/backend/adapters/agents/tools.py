@@ -15,7 +15,7 @@ TOOLS = {**INITIAL_TOOLS,
     'read': INITIAL_TOOLS['read'] | {
         'article_history', 'authoring_library', 'check_connection', 'compare_revisions', 'describe_input',
         'export_schedule', 'get_workspace_run', 'inspect_workspace', 'list_inputs', 'list_project_branches',
-        'list_reviews', 'list_runs', 'list_scenarios', 'list_script_inputs', 'list_workspace_runs',
+        'list_reviews', 'list_runs', 'list_examples', 'list_script_inputs', 'list_workspace_runs',
         'operator_guide', 'preview_schedule', 'preview_workflow', 'preview_world', 'project_events',
         'read_article_draft', 'read_catalogue', 'read_generator', 'read_input', 'read_merge_file',
         'read_parameters', 'read_preparation', 'read_project_draft', 'read_published_revision', 'read_run_log',

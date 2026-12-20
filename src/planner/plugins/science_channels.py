@@ -5,8 +5,6 @@ retain the physical timeline, do not repeat L3 and keep separate metrics/units.
 """
 
 from copy import deepcopy
-from typing import ClassVar
-
 from jsonschema import Draft202012Validator
 
 from planner.domain import DataProduct, SyntheticDataset
@@ -15,7 +13,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.intent_experiment import science_check
 from planner.ports.execution.measurements import measure_engine_calls
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask, project_task
 from planner.storage.local_project_store import digest
 
 FORMAT = 'science-channel-result-1.0'
@@ -40,17 +38,17 @@ def validate_channels(channels, *, primary=None):
 def _configure_channel(scene, channel):
     scene.profile.observation, scene.profile.science = channel['observation'], channel['science']
     if 'domain' in channel:
-        scene.scenario = channel['domain']
+        scene.set({'domain': channel['domain']})
     if 'science_config' in channel:
         scene.config['science'] = deepcopy(channel['science_config'])
 
 
-def channel_engines(registry, scenario, channels):
+def channel_engines(registry, snapshot, channels):
     """Resolve all pairs before generating data; no Python entry points from JSON."""
     validate_channels(channels)
     engines = []
     for row in channels:
-        selection = scenario.clone()
+        selection = snapshot.clone()
         _configure_channel(selection, row)
         engines.append((registry.resolve('observation', selection), registry.resolve('science', selection)))
     return engines
@@ -80,7 +78,7 @@ def execution_view(execution, channel, *, source_hash=None, plan_hash=None):
         result.executed_actions = [a for a in result.executed_actions if a.goal_id in ids]
         # These are data selections, not newly checked physical plans or block placements.
         result.schedule.blocks = []
-    _configure_channel(result.schedule.scenario, channel)
+    _configure_channel(result.schedule.snapshot, channel)
     result.provenance['analysis_selection'] = {'channel': deepcopy(channel),
         'parent_execution': execution.name, 'parent_execution_hash': source_hash or execution.fingerprint(),
         'parent_schedule_hash': plan_hash or schedule_hash(execution.schedule), 'physical_reexecution': False}
@@ -96,7 +94,7 @@ def read_channel_result(product):
     return value
 
 
-class AnalyzeExecutionChannels(ScenarioTask):
+class AnalyzeExecutionChannels(ProjectTask):
     """Оценить сохранённое исполнение несколькими L4 моделями без нового L3."""
 
     TASK = 'analyze_execution_channels'
@@ -119,19 +117,19 @@ class AnalyzeExecutionChannels(ScenarioTask):
         execution = getattr(obj, 'twin', obj)
         if execution is None:
             raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
-        cls.validate_for_scenario(context.registry, execution.schedule.scenario, attributes)
+        cls.validate_for_model(context.registry, execution.schedule.snapshot, attributes)
         selected = {name for row in attributes['channels'] for name in row.get('goal_ids', ())}
         if selected and not selected <= {goal.name for goal in execution.schedule.goals.get_items()}:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Выбрана неизвестная цель анализа')
 
     @classmethod
-    def validate_for_scenario(cls, registry, scenario, attributes):
+    def validate_for_model(cls, registry, snapshot, attributes):
         """Проверить выбранные L4 до расчёта программы конструктора."""
         if set(attributes) - {'channels','seed'} or 'channels' not in attributes:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите channels и необязательный seed')
         if 'seed' in attributes and (type(attributes['seed']) is not int or attributes['seed'] < 0):
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Seed должен быть неотрицательным целым')
-        channel_engines(registry, scenario, attributes['channels'])
+        channel_engines(registry, snapshot, attributes['channels'])
 
     def run_twinrunresult(self, obj, attributes):
         """Для оценки и отдельного исполнения читаем один сохранённый результат L3."""
@@ -140,7 +138,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
         execution = getattr(value, 'twin', value)
         if execution is None:
             raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
-        scene = execution.schedule.scenario
+        scene = execution.schedule.snapshot
         seed = attributes.get('seed', scene.seed)
         if type(seed) is not int or seed < 0:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Seed должен быть неотрицательным целым')
@@ -162,10 +160,10 @@ class AnalyzeExecutionChannels(ScenarioTask):
                 raise PlannerError('SCIENCE_CHANNEL_OUTPUT_INVALID', 'Observer должен вернуть данные выбранной области исполнения')
             # The derived dataset records this L4 selection. The original
             # execution, physical inputs and telemetry remain unchanged.
-            data.scenario = data.scenario.clone()
-            data.scenario.profile.observation = channel['observation']
-            data.scenario.profile.science = channel['science']
-            self.planner.registry.resolve('science', data.scenario)
+            data.set({'snapshot': data.snapshot.clone()})
+            data.snapshot.profile.observation = channel['observation']
+            data.snapshot.profile.science = channel['science']
+            self.planner.registry.resolve('science', data.snapshot)
             data.provenance['analysis_channel'] = {**channel, 'source_execution_name': execution.name,
                 'source_execution_hash': source_hash, 'source_schedule_hash': plan_hash, 'seed': seed,
                 'analysis_schedule_hash': analysis_hash,
@@ -174,7 +172,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
             saved = self.keep(data)
             self.planner.engine_context.check()
             science = self.planner.materialize(self.planner.infer(saved))
-            eligibility = getattr(estimator, 'evaluation_status', lambda scenario, result: {})(data.scenario, science)
+            eligibility = getattr(estimator, 'evaluation_status', lambda snapshot, result: {})(data.snapshot, science)
             science_hash = science.fingerprint()
             check = science_check(science, 'science:' + science.name + ':' + science_hash, evaluation_status=eligibility)
             supported = getattr(observer.generate, '__aps_measured_stage__', None) == 'l4_synthetic_runs'
@@ -202,16 +200,11 @@ class AnalyzeExecutionChannels(ScenarioTask):
     run_planevaluation = run_twinrunresult
 
 
-class ScienceChannelsView(ScenarioTask):
+@project_task('science_channels_view', ('dataproduct',), (dict,), read_only=True,
+    input_formats={'dataproduct': (FORMAT,)})
+def ScienceChannelsView(context, obj, attributes):
     """Прочитать сохранённые результаты каналов без повторного вычисления."""
-
-    TASK = 'science_channels_view'
-    RESULT_TYPES = (dict,)
-    READ_ONLY = True
-    INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
-
-    def run_dataproduct(self, obj, attributes):
-        return read_channel_result(self.planner.materialize(obj))
+    return read_channel_result(context.planner.materialize(obj))
 
 
 TASKS = (AnalyzeExecutionChannels, ScienceChannelsView)

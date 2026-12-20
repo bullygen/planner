@@ -54,7 +54,7 @@ def _validated(value):
     if not isinstance(value, dict):
         raise PlannerError("EXPERIMENT_PROTOCOL_INVALID", "Нужен JSON объект протокола")
     expected_hash = value.pop("protocol_hash", None)
-    validate_science_data(value, packaged_validator(__package__, PROTOCOL_FORMAT),
+    validate_science_data(value, packaged_validator('planner.domain.data', PROTOCOL_FORMAT),
         code="EXPERIMENT_PROTOCOL_INVALID", invalid_json="Протокол должен быть конечными JSON данными",
         invalid_schema="Протокол не соответствует схеме")
     if type(value["revision"]) is not int:
@@ -206,7 +206,7 @@ def protocol_product(protocol, *, name="experiment-protocol", provenance=None):
     """Сохранить определение штатным DataProduct; поля конфигурации не исполняются."""
     protocol = _protocol(protocol)
     return DataProduct(name=name, format_id=PROTOCOL_FORMAT, data=protocol.to_dict(),
-        data_schema=deepcopy(packaged_validator(__package__, PROTOCOL_FORMAT).schema), provenance={**deepcopy(provenance or {}),
+        data_schema=deepcopy(packaged_validator('planner.domain.data', PROTOCOL_FORMAT).schema), provenance={**deepcopy(provenance or {}),
             "protocol_hash": protocol.content_hash, "validity_scope": "structural"})
 
 

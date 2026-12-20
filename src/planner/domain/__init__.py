@@ -13,7 +13,7 @@ DOMAIN_TYPES = [*BASE_DOMAIN_TYPES, DataProduct, CandidateSearchResult, MissionA
 
 def configurable_types():
     """MSB types that an author can create through MissionPlanner.configure."""
-    from planner.domain.models import (ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode,
-                                       RoutineDefinition, ScenarioGeneratorConfig, ScheduleCandidate)
-    return {cls.__name__: cls for cls in (ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode,
-                                          PipelineDefinition, ScenarioGeneratorConfig, DataProduct, ScheduleCandidate)}
+    from planner.domain.models import (ModelSnapshot, ConstraintSpec, ExperimentIntent, PipelineDefinition, PlanNode,
+                                       RoutineDefinition, GenerationConfig, ScheduleCandidate)
+    return {cls.__name__: cls for cls in (ModelSnapshot, ExperimentIntent, ConstraintSpec, RoutineDefinition, PlanNode,
+                                          PipelineDefinition, GenerationConfig, DataProduct, ScheduleCandidate)}

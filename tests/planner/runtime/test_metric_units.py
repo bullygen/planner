@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, ExperimentIntent, Goals,
-    MissionProject, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
+    MissionProject, PlanEvaluation, ModelSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from planner.domain.mission.objectives import checked_evaluation, objective_units
 from planner.errors import PlannerError
-from planner.operations.workflow import Evaluate, objective_values
+from planner.operations.workflow import objective_values
 from planner.physics.units import convert_value, converted_values, physical_unit
 from planner.plugins.outer.optimization.nsga import EvaluationCache
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
@@ -22,10 +22,10 @@ from planner.storage.local_project_store import atomic_json, digest
 def objects(*, source="science", metric="duration", unit="min", **extra):
     """Один формальный интервал; физическая пригодность здесь не утверждается."""
     spec = dict(name="target", source=source, metric=metric, unit=unit, direction="min", **extra)
-    scene = ScenarioSnapshot(frame="ICRF", name="units", scenario="antennaarray", epoch_utc="2020-01-01T00:00:00Z",
+    scene = ModelSnapshot(frame="ICRF", name="units", domain="antennaarray", epoch_utc="2020-01-01T00:00:00Z",
         horizon_s=600., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="fixture"), config={"objectives": [spec]})
     action = Action(name="a", goal_id="g", kind="scan", target_id="source", start_s=0., duration_s=120.)
-    plan = ScheduleCandidate(name="plan", scenario=scene, goals=Goals(name="goals"), actions=[action])
+    plan = ScheduleCandidate(name="plan", snapshot=scene, goals=Goals(name="goals"), actions=[action])
     twin = TwinRunResult(name="execution", schedule=plan.clone(), success=True, executed_actions=[action.clone()],
         telemetry=[{"charge": 2.}, {"charge": 1.}], telemetry_units={"charge": "A h"},
         feedback=DynamicConstraintFeedback(name="feedback"))
@@ -70,7 +70,7 @@ def test_other_plugins_global_equivalencies_cannot_relax_contract(source, target
 def test_all_objective_sources_use_declared_units_without_changing_raw_data():
     plan, science, twin = objects()
     assert objective_values(plan, science, twin) == {"target": 2.}
-    plan.scenario.config["objectives"] = [
+    plan.snapshot.config["objectives"] = [
         dict(name="charge", source="telemetry", metric="charge", reduction="min", direction="max", unit="C"),
         dict(name="exposure", source="execution", metric="completed_exposure_s", direction="max", unit="min"),
         dict(name="actions", source="execution", metric="completed_actions", direction="max", unit="1"),
@@ -111,18 +111,19 @@ def test_absent_or_nonscalar_science_stays_unavailable():
 
 def test_preflight_rejects_units_and_duplicate_names_before_domain_work(tmp_path):
     plan, _, _ = objects(unit="unknown_unit")
-    intent = ExperimentIntent(name="intent", scenario=plan.scenario, goals=plan.goals)
-    operation = object.__new__(Evaluate)
-    operation.planner = NS(schedule=lambda _: pytest.fail("L2 must not run"))
+    intent = ExperimentIntent(name="intent", snapshot=plan.snapshot, goals=plan.goals)
+    from planner import MissionPlanner
+    planner = NS(schedule=lambda _: pytest.fail("L2 must not run"))
+    operation = MissionPlanner.operation_implementations()['evaluate'](planner)
     with pytest.raises(PlannerError, match="UNIT_INVALID"):
         operation._evaluate_experimentintent(intent, {})
     with pytest.raises(PlannerError, match="UNIT_INVALID"):
         OuterOptimizer(version_provider=lambda: {}).optimize(intent, [], lambda _: pytest.fail("L1 evaluator"), tmp_path / "run")
     assert not (tmp_path / "run").exists()
-    intent.scenario.config["objectives"][0]["unit"] = "s"
-    intent.scenario.config["objectives"] *= 2
+    intent.snapshot.config["objectives"][0]["unit"] = "s"
+    intent.snapshot.config["objectives"] *= 2
     with pytest.raises(PlannerError, match="OBJECTIVE_INVALID"):
-        objective_units(intent.scenario)
+        objective_units(intent.snapshot)
 
 
 def test_engineering_margins_convert_before_subtracting_bounds():
@@ -140,7 +141,7 @@ def test_units_survive_msb_and_normalization_does_not_copy_large_execution():
     original = PlanEvaluation(name="result", schedule=plan, feasible=True, science=science, twin=twin,
                               objectives={"target": 120.}, objective_units={"target": "s"},
                               objective_uncertainty={"target": [60., 180.]})
-    normalized = checked_evaluation(original, plan.scenario)
+    normalized = checked_evaluation(original, plan.snapshot)
     assert normalized.objectives == {"target": 2.} and normalized.objective_units == {"target": "min"}
     assert normalized.twin is twin and normalized.science is science
     assert normalized.objective_uncertainty == {"target": [1., 3.]}
@@ -156,7 +157,7 @@ def test_units_survive_msb_and_normalization_does_not_copy_large_execution():
 
 def test_cache_checks_custom_evaluator_and_saved_unit_metadata(tmp_path):
     plan, science, twin = objects()
-    intent = ExperimentIntent(name="intent", scenario=plan.scenario, goals=plan.goals)
+    intent = ExperimentIntent(name="intent", snapshot=plan.snapshot, goals=plan.goals)
     result = PlanEvaluation(name="result", schedule=plan, feasible=True, science=science, twin=twin,
                             objectives={"target": 120.}, objective_units={"target": "s"})
     cache, calls = EvaluationCache(tmp_path, versions={}), []
@@ -173,11 +174,11 @@ def test_cache_checks_custom_evaluator_and_saved_unit_metadata(tmp_path):
     assert len(calls) == 1
 
 
-def test_builtin_l3_units_are_scenario_specific(monkeypatch):
+def test_builtin_l3_units_are_snapshot_specific(monkeypatch):
     from planner.plugins.twin.antenna import antennaarray
     from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
     plan, _, _ = objects()
-    plan.scenario.scenario = 'antennaarray'
+    plan.snapshot.domain = 'antennaarray'
     monkeypatch.setattr(antennaarray, "require_checked", lambda _: None)
     monkeypatch.setattr(antennaarray, "antenna_trace", lambda _, **kwargs: ([], [{"elevation_margin_deg": 10.}], {}, []))
     result = antennaarray.AntennaTwin().simulate_nominal(plan)
@@ -193,8 +194,8 @@ def test_builtin_l3_units_are_scenario_specific(monkeypatch):
 def test_eop_output_converts_true_parameter_units_and_empty_output_has_contract():
     from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     plan, _, twin = objects(metric="sigma_ut1_s", unit="ms")
-    plan.scenario.config["science"] = {}
-    data = SyntheticDataset(name="eop", scenario=plan.scenario, schedule_hash="fixture", records=[{}] * 3,
+    plan.snapshot.config["science"] = {}
+    data = SyntheticDataset(name="eop", snapshot=plan.snapshot, schedule_hash="fixture", records=[{}] * 3,
         arrays={"design": np.eye(3).tolist(), "residual": [0., 0., 0.], "covariance": np.eye(3).tolist(),
                 "parameter_scales": [1e-8, 2e-8, .001], "truth_scaled": [0., 0., 0.],
                 "parameter_names": ["xp", "yp", "ut1"]})
@@ -213,7 +214,7 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
     plan, science, twin = objects(source="robustness", metric="success_probability", unit="%")
     # Здесь проверяется общий контракт единиц. У fixture нет антенной сети;
     # её обязательный отчёт доступности не должен подменять проверяемый путь.
-    plan.scenario.scenario = twin.schedule.scenario.scenario = 'laboratory'
+    plan.snapshot.domain = twin.schedule.snapshot.domain = 'laboratory'
     plan.status = "FEASIBLE"
     monkeypatch.setattr(uncertainty, "require_checked", lambda _: None)
     monkeypatch.setattr(uncertainty, "fault_variant", lambda *args, **kwargs: plan)
@@ -221,7 +222,7 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
     from planner.domain.plans import schedule_hash
     observation = NS(spec=EngineSpec(name='fixture', kind='observation', plugin_id='eop',
         plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
-        generate=lambda execution, seed: SyntheticDataset(name='units', scenario=execution.schedule.scenario.clone(),
+        generate=lambda execution, seed: SyntheticDataset(name='units', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule)))
     engines = {"twin": NS(spec=spec, simulate_nominal=lambda *args, **kwargs: twin), "observation": observation,
                "science": NS(spec=EngineSpec(name='fixture', kind='science', plugin_id='fisher',
@@ -241,13 +242,13 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
 
 def test_outer_front_and_resume_use_converted_evaluator_values(tmp_path):
     plan, _, _ = objects()
-    plan.scenario.config["x"] = .5
-    intent = ExperimentIntent(name="intent", scenario=plan.scenario, goals=plan.goals)
+    plan.snapshot.config["x"] = .5
+    intent = ExperimentIntent(name="intent", snapshot=plan.snapshot, goals=plan.goals)
     calls = []
     def evaluate(candidate):
         calls.append(True)
         return PlanEvaluation(name="evaluation", schedule=plan, feasible=True,
-            objectives={"target": 60. * candidate.scenario.config["x"]}, objective_units={"target": "s"})
+            objectives={"target": 60. * candidate.snapshot.config["x"]}, objective_units={"target": "s"})
     optimizer = OuterOptimizer(version_provider=lambda: {})
     variables = [{"kind": "config", "path": ["x"], "bounds": [.1, 1.]}]
     first = optimizer.optimize(intent, variables, evaluate, tmp_path, generations=1, population=4)

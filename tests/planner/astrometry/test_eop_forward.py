@@ -11,7 +11,7 @@ from planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
 @pytest.fixture(scope='module')
 def observed():
     run = execution()
-    run.schedule.scenario.config['science']['true_parameter_offsets'][:3] = [1e-8,-2e-8,1e-4]
+    run.schedule.snapshot.config['science']['true_parameter_offsets'][:3] = [1e-8,-2e-8,1e-4]
     return run, EopObservationEngine().generate(run, seed=42)
 
 
@@ -23,8 +23,8 @@ def test_full_native_mean_and_derivatives_are_used_for_each_baseline(observed):
     assert all(c['model'] == 'Interferometer_Delay_Model' and c['settings']['tropo'] for c in calls)
     assert all(c['upstream_commit'] == '1eb9cb7688c433254627fb32331122c5ac2b3c6a' for c in calls)
     assert data.arrays['forward_model'] == 'ariadna' and len(data.records) == 3
-    program = AriadnaEopProgram(run.schedule.scenario, run.executed_actions)
-    true = program.calculate(run.schedule.scenario.config['science']['true_parameter_offsets'][:3])
+    program = AriadnaEopProgram(run.schedule.snapshot, run.executed_actions)
+    true = program.calculate(run.schedule.snapshot.config['science']['true_parameter_offsets'][:3])
     for record in data.records:
         expected = program.delay(true, record['source_id'], record['station_a'], record['station_b'], record['time_s'])
         assert record['expected_delay_s'] == expected
@@ -49,7 +49,7 @@ def test_generating_data_does_not_modify_catalogues_or_execution(observed):
 
 def test_arbitrary_clock_truth_is_not_replaced_with_a_local_model():
     run = execution()
-    run.schedule.scenario.config['science']['true_parameter_offsets'][3] = 1e-9
+    run.schedule.snapshot.config['science']['true_parameter_offsets'][3] = 1e-9
     with pytest.raises(PlannerError, match='DELAY_MODEL_PARAMETER_UNSUPPORTED'):
         EopObservationEngine().generate(run)
 
@@ -59,7 +59,7 @@ def test_no_delay_configuration_means_no_scientific_generator():
     from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='DELAY_MODEL_REQUIRED'):
-        EopObservationEngine().generate(SimpleNamespace(schedule=SimpleNamespace(scenario=intent.scenario)))
+        EopObservationEngine().generate(SimpleNamespace(schedule=SimpleNamespace(snapshot=intent.snapshot)))
 
 
 def test_ground_receipt_must_match_pinned_inputs(tmp_path, monkeypatch):
@@ -71,7 +71,7 @@ def test_ground_receipt_must_match_pinned_inputs(tmp_path, monkeypatch):
     from planner.storage.local_project_store import ProjectStore
 
     run = execution()
-    scene = run.schedule.scenario
+    scene = run.schedule.snapshot
     model = scene.config['science']['delay_model']
     store = ProjectStore(tmp_path / 'projects')
     store.create('test')

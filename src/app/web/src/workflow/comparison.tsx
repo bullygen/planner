@@ -1,13 +1,12 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {ApiError, branchUrl, projectUrl, request, useBranchRuns, type Branch, type Job} from '../api.ts';
-import {distinctTitles, runTitle, shownJson, when} from '../presentation.ts';
+import {diagnosticText,distinctTitles, runTitle, shownJson, when} from '../presentation.ts';
 import {comparisonResults, type Saved} from './graph.ts';
 import {comparisonEnvironment, type EnvironmentChoice, type RunOptions} from './submission.ts';
 
 type Workspace = {id:string; base_revision:string; version:number; files:Record<string,unknown>};
 type Applied = {workspace_version:number; script_request:string; revision:string};
-export type {Saved} from './graph.ts';
 type Receipt = {workspace:string; job:string; reference:string};
 type Report = Record<string,unknown>;
 
@@ -81,21 +80,21 @@ function CompareRuns({branch,job,saved,options,choice,canRun,storageKey,onPublis
       const url=root+'/'+encodeURIComponent(receipt!.workspace)+'/jobs/'+encodeURIComponent(receipt!.job);
       const state=await request<Job>(url);
       if(state.status==='COMPLETE')return (await request<{analysis_report:Report}>(url+'?result=true')).analysis_report;
-      if(['FAILED','CANCELLED'].includes(state.status))throw new Error('Сравнение остановлено. Проверьте команды и измерения в обоих сеансах.');
+      if(['FAILED','CANCELLED'].includes(state.status))throw new Error(diagnosticText('1961_UI_COMPARISON_STOPPED: Сравнение остановлено. Проверьте команды и измерения в обоих сеансах.'));
       return null;
     },refetchInterval:q=>q.state.error || q.state.data?false:1500});
   const env=comparisonEnvironment(options,choice);
   async function publish(results:Record<string,unknown>){
     const box=await request<Workspace>(root,{branch_id,revision:branch.revision,graph_name:obj});
-    if(box.base_revision!==branch.revision)throw new Error('Согласуйте изменения ветви с IDE и повторите сравнение.');
+    if(box.base_revision!==branch.revision)throw new Error(diagnosticText('1958_UI_COMPARISON_BRANCH_STALE: Согласуйте изменения ветви с IDE и повторите сравнение.'));
     const base=root+'/'+box.id;
     let version=box.version, file='variants.py';
     if(custom){
-      if(!Object.hasOwn(box.files,file))throw Error('Сохраните свой variants.py в IDE или выберите скрипт из библиотеки.');
+      if(!Object.hasOwn(box.files,file))throw Error(diagnosticText('1960_UI_COMPARISON_SCRIPT_REQUIRED: Сохраните свой variants.py в IDE или выберите скрипт из библиотеки.'));
     }else{
       const entries=await request<{compare:boolean;value:string}[]>('/api/v1/authoring-library/analysis');
       const template=entries.find(e=>e.compare);
-      if(!template)throw Error('В библиотеке отсутствует скрипт сравнения экранов.');
+      if(!template)throw Error(diagnosticText('1962_UI_COMPARISON_TEMPLATE_MISSING: В библиотеке отсутствует скрипт сравнения экранов.'));
       for(let i=2;Object.hasOwn(box.files,file);i++)file='variants_'+i+'.py';
       version=(await request<Workspace>(base+'/files',{version,changes:{[file]:template.value}},'template-'+job+'-'+version)).version;
     }
@@ -126,7 +125,7 @@ function CompareRuns({branch,job,saved,options,choice,canRun,storageKey,onPublis
       sessionStorage.setItem(storageKey,JSON.stringify(next));
     } catch(e) {
       if(e instanceof ApiError && e.status<500)setRetry(null);
-      setError(e instanceof ApiError && e.status===409?'Ветка изменилась. Согласуйте файлы в IDE.':String(e));
+      setError(e instanceof ApiError && e.status===409?diagnosticText('1958_UI_COMPARISON_BRANCH_STALE: Ветка изменилась. Согласуйте файлы в IDE.', e.body.code):String(e));
     }
     finally{setBusy(false);}
   }
@@ -149,7 +148,7 @@ function CompareRuns({branch,job,saved,options,choice,canRun,storageKey,onPublis
         custom?'Скрипт получит аргумент --compare-saved и результаты двух расчётов.':
         'Скрипт из библиотеки сохранится отдельным файлом. Для сравнения нужны одинаковые команды и интервалы.'}</small>
       {problem?<p role="alert">{String(problem)}</p>:other && !ready && !jobs.isFetching && !reference.isFetching &&
-        !screen.pending && <p role="alert">Выберите расчёт одного экрана с измерениями и оценкой.</p>}
+        !screen.pending && <p role="alert">{diagnosticText('1959_UI_COMPARISON_RESULT_INVALID: Выберите расчёт одного экрана с измерениями и оценкой.')}</p>}
     </>}
     {(error || report.error) && <p role="alert">{error || String(report.error)}</p>}
     {(busy || waiting) && <p role="status">{busy?'Подготовка сравнения…':'Сравнение в очереди или выполняется…'}</p>}

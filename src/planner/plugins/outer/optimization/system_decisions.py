@@ -3,7 +3,7 @@
 from typing import ClassVar
 
 from planner.errors import PlannerError
-from planner.plugins.experiment.design.variables import DESIGN_KEY, DESIGN_SCENARIO, quantized_value
+from planner.plugins.experiment.design.variables import DESIGN_KEY, DESIGN_DOMAIN, quantized_value
 
 
 class SystemParameter:
@@ -15,9 +15,9 @@ class SystemParameter:
         selected = [spec for spec in variables if spec.get("kind") == "system_parameter"]
         if not selected:
             return
-        if intent.scenario.scenario != DESIGN_SCENARIO:
+        if intent.snapshot.domain != DESIGN_DOMAIN:
             raise PlannerError("SYSTEM_DESIGN_INVALID", "Переменная относится к поиску по общему составу")
-        definitions = {row["name"]: row for row in intent.scenario.config[DESIGN_KEY]["variables"]}
+        definitions = {row["name"]: row for row in intent.snapshot.config[DESIGN_KEY]["variables"]}
         for spec in selected:
             if (
                 spec.get("name") not in definitions
@@ -27,9 +27,9 @@ class SystemParameter:
 
     def apply(self, intent, spec, value):
         definition = next(
-            row for row in intent.scenario.config[DESIGN_KEY]["variables"] if row["name"] == spec["name"]
+            row for row in intent.snapshot.config[DESIGN_KEY]["variables"] if row["name"] == spec["name"]
         )
-        intent.scenario.config[DESIGN_KEY]["values"][spec["name"]] = quantized_value(definition, value)
+        intent.snapshot.config[DESIGN_KEY]["values"][spec["name"]] = quantized_value(definition, value)
 
     def repaired(self, spec, evaluation, requested):
         try:

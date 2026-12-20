@@ -1,7 +1,7 @@
 import {inspectMenu,captureMenu} from './menu-icons.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 import {readJson} from './browser-read.mjs';
-// Inspect the actual text and options shown in the selected scenario. Request values retain their identity.
+// Inspect the actual text and options shown in the selected example. Request values retain their identity.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -51,16 +51,16 @@ try {
   await inspectMenu(page,'.project-groups button',true);
   await inspectMenu(page,'.project-home > button,.project-home > form button');
   await inspect('Проекты');
-  await btn('Загрузить готовый сценарий').click();await inspect('Список опытов');
-  await expect(page.locator('.scenario-picker li')).toHaveCount(9);
-  await inspectMenu(page,'.scenario-picker button');
-  await captureMenu(page,'scenarios');
+  await btn('Открыть учебный пример').click();await inspect('Список опытов');
+  await expect(page.locator('.example-picker li')).toHaveCount(9);
+  await inspectMenu(page,'.example-picker button');
+  await captureMenu(page,'examples');
   const prepared=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+id+'\\.')}).click();
-  const response=await prepared;assert.ok(response.ok(),await response.text());const scenario=await response.json();
+  const response=await prepared;assert.ok(response.ok(),await response.text());const example=await response.json();
   await expect(btn('Вычисления')).toBeVisible();
-  const branch=await readJson(page,'/api/v1/projects/'+scenario.project_id+'/branches/'+scenario.branch_id);
-  assert.equal(branch.active_workflow,scenario.graph);
+  const branch=await readJson(page,'/api/v1/projects/'+example.project_id+'/branches/'+example.branch_id);
+  assert.equal(branch.active_workflow,example.graph);
   await expect(page.getByRole('textbox',{name:'Название графа',exact:true})).toHaveCount(0);
   for(const name of ['Новый граф','Создать копию графа','Сохранить граф'])await expect(btn(name)).toHaveCount(0);
   const world=page.locator('.world-canvas');
@@ -173,7 +173,7 @@ try {
     await expect(btn('К этапам')).toBeVisible();
   }
   await page.locator('.canvas .react-flow__controls-fitview').click();
-  for(const [key,row] of Object.entries(branch.project.items[scenario.graph].steps)){
+  for(const [key,row] of Object.entries(branch.project.items[example.graph].steps)){
     if(operations.has(row.operation))continue;
     operations.add(row.operation);
     if(await tab('Настройки').getAttribute('aria-selected')==='true')await tab('Настройки').click();
@@ -203,7 +203,7 @@ try {
   await inspectMenu(page,'.ide-commandbar [role=toolbar] :is(button,a)',true);
   await captureMenu(page,'ide');
   await btn('Сменить проект').click();
-  const project=page.locator('.project-list li[data-project-id="'+scenario.project_id+'"]');
+  const project=page.locator('.project-list li[data-project-id="'+example.project_id+'"]');
   for(const name of ['История проекта','Участники и доступ','Входные файлы']){
     await project.getByRole('button',{name,exact:true}).click();
     await expect(btn('К проектам')).toBeVisible();
@@ -217,7 +217,7 @@ try {
       }
     }
     if(name==='История проекта'){
-      await page.getByLabel('Ветвь проекта').selectOption(scenario.branch_id);
+      await page.getByLabel('Ветвь проекта').selectOption(example.branch_id);
       await btn('Снимок конфигурации').click();
       const code=page.getByText('Код вычислений',{exact:true});
       await code.click();
@@ -251,6 +251,6 @@ try {
   await expect(page.getByRole('heading',{name:'Проекты APS'})).toBeVisible();
   await expect(project).toHaveCount(0);
   inspected.push('Удаление собственного проекта');
-  console.log(JSON.stringify({scenario:id,inspected,measurements}));
+  console.log(JSON.stringify({example:id,inspected,measurements}));
   assert.equal(labelsToFix.size,0,[...labelsToFix].map(([label,where])=>where+', '+label).join('\n'));
 } finally {await browser.close();}

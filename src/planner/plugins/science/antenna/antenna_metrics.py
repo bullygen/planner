@@ -45,14 +45,14 @@ def observation_target(config):
 
 def observation_speed(execution, records):
     """Показатели на сутки нормируются по горизонту, а не обещают суточный результат."""
-    horizon = execution.schedule.scenario.horizon_s
-    target, unit = observation_target(execution.schedule.scenario.config)
+    horizon = execution.schedule.snapshot.horizon_s
+    target, unit = observation_target(execution.schedule.snapshot.config)
     ids = {row["scan_id"] for row in records}
     physical = [a for a in execution.executed_actions if a.kind == 'science_scan']
     physical_ids = {a.name for a in physical}
     scans = sorted((a for a in physical if a.name in ids), key=lambda a: a.start_s)
     from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-    planned = [a for a in [*completed_history_actions(execution.schedule.scenario), *execution.schedule.actions] if a.kind == 'science_scan']
+    planned = [a for a in [*completed_history_actions(execution.schedule.snapshot), *execution.schedule.actions] if a.kind == 'science_scan']
     starts = [a.start_s for i, a in enumerate(scans) if i == 0 or a.target_id != scans[i - 1].target_id]
     switches = np.diff(starts)
     network_slew = {}
@@ -94,7 +94,7 @@ def eop_information_curve(data, *, noise_factor=None, whitened_design=None, reta
     строки не используются. Суммировать независимые baseline weights вместо
     полного C здесь нельзя. Отдельно проверяется достижение порога одним prior.
     """
-    thresholds = data.scenario.config["science"].get("eop_sigma_thresholds")
+    thresholds = data.snapshot.config["science"].get("eop_sigma_thresholds")
     if type(retain_curve) is not bool:
         raise PlannerError('EOP_CURVE_INVALID', 'retain_curve должен быть boolean')
     names = ("sigma_xp_rad", "sigma_yp_rad", "sigma_ut1_s")
@@ -123,7 +123,7 @@ def eop_information_curve(data, *, noise_factor=None, whitened_design=None, reta
         factor = cholesky(covariance[np.ix_(order, order)], lower=True)
     whitened = (whitened_design if whitened_design is not None and np.array_equal(order, np.arange(len(order)))
                 else solve_triangular(factor, design, lower=True))
-    science = data.scenario.config['science']
+    science = data.snapshot.config['science']
     prior = science.get("prior_covariance_scaled")
     size = design.shape[1]
     prior_root, _ = gaussian_prior_root(size, covariance=prior, precision=science.get('prior_precision_scaled'),

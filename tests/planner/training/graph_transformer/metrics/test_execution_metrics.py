@@ -4,18 +4,18 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from planner.plugins.training.core.evaluation import execution_summary
 from planner.plugins.training.graph_transformer.metrics.execution_metrics import (
     ExecutionAccumulator,
-    execution_summary,
     measured_outcomes,
     size_strata,
 )
 
 
-def fixture(scenario="spacecraft", success=True):
+def fixture(domain="spacecraft", success=True):
     goals = [NS(name="a", parameters={}), NS(name="b", parameters={}),
              NS(name="slew", parameters={"generated_transition": True})]
-    plan = NS(scenario=NS(scenario=scenario, config={}), goals=NS(get_items=lambda: goals), status="FEASIBLE")
+    plan = NS(snapshot=NS(domain=domain, config={}), goals=NS(get_items=lambda: goals), status="FEASIBLE")
     execution = NS(success=success, executed_actions=[NS(goal_id="a"), NS(goal_id="a"), NS(goal_id="slew")],
                    telemetry=[], final_state={}, provenance={"engine": {"plugin_id": "soap"}})
     return plan, execution
@@ -63,15 +63,15 @@ def test_antenna_has_station_metrics_and_no_spacecraft_soap_or_resources():
     assert result["minimum_margins"]["station:A:elevation_margin_deg"]["value"] == 5
 
 
-@pytest.mark.parametrize("scenario", ["spacecraft", "svlbi", "laboratory"])
-def test_training_summary_does_not_drop_extra_rotors_or_assume_a_spacecraft(scenario):
+@pytest.mark.parametrize("snapshot", ["spacecraft", "svlbi", "laboratory"])
+def test_training_summary_does_not_drop_extra_rotors_or_assume_a_spacecraft(snapshot):
     """Учебная сводка читает все роторы L3, не распространяя модель КА на иной прибор."""
-    plan, execution = fixture(scenario)
+    plan, execution = fixture(snapshot)
     execution.telemetry = [{"rw_12": -5, "wheel_12_margin_nms": 2},
                            {"rw_12": -8, "wheel_12_margin_nms": -1}]
     execution.final_state = {"rw_12": -8, "wheel_12_margin_nms": -1}
     result = execution_summary(plan, execution)
-    if scenario == "laboratory":
+    if snapshot == "laboratory":
         assert result["trajectory"] == result["minimum_margins"] == {}
         assert result["final_state"]["rw_12"]["unit"] is None
     else:

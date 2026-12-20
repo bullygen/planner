@@ -54,15 +54,15 @@ def register(app, tool, principal, invoke, check_paths):
             await run_in_threadpool(upload.close)
 
     @tool()
-    async def list_scenarios(ctx: Context, components: bool = False) -> dict[str, Any]:
-        """List installed scenarios. Include component collections to use with authoring_library."""
-        from aps_app.projects.inputs.scenarios import catalogue
+    async def list_examples(ctx: Context, components: bool = False) -> dict[str, Any]:
+        """List installed examples. Include component collections to use with authoring_library."""
+        from aps_app.projects.inputs.examples import catalogue
         await principal(ctx)
-        return {'scenarios': catalogue(components=components)}
+        return {'examples': catalogue(components=components)}
 
     @tool()
     async def authoring_library(ctx: Context, collection: str, offset: int = 0, limit: int = 32768) -> dict[str, Any]:
-        """Read models and blocks by scenario ID, or analysis scripts with collection='analysis'.
+        """Read models and blocks by example ID, or analysis scripts with collection='analysis'.
         For paged JSON continue at next_offset until truncated is false."""
         from aps_app.projects.inputs.authoring_library import profiles
         await principal(ctx)

@@ -6,11 +6,9 @@ export default function GeneratorFiles({project,encoded,saved,disabled,change}:
   {project:string;encoded:string;saved:Record<string,unknown>;disabled:boolean;change:(text:string)=>void}) {
   const [name,setName]=useState(''),[selected,setSelected]=useState('');
   const {files,choices}=useProjectInputs(project);
-  let inputs:Record<string,FileRef>;
-  try {
-    inputs=JSON.parse(encoded);
-    if(!inputs || Array.isArray(inputs) || typeof inputs!=='object')throw Error();
-  } catch {
+  let inputs:Record<string,FileRef>|null;
+  try { inputs=JSON.parse(encoded); } catch { inputs=null; }
+  if(!inputs || Array.isArray(inputs) || typeof inputs!=='object'){
     return <button disabled={disabled} onClick={()=>change(JSON.stringify(saved))}>Восстановить входные файлы программы</button>;
   }
   const file=choices.find(choice=>choice.reference.sha256===selected);

@@ -1,7 +1,8 @@
+import { startServer } from './browser-server.mjs';
 // Real browser, installed app and planner, existing queue and a child executor.
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -10,11 +11,7 @@ const [python, destination, mode] = process.argv.slice(2);
 if (!python || !destination) throw new Error('usage: node route.mjs INSTALLED_PYTHON FRESH_OUTPUT');
 const output = path.resolve(destination);
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output,
-  ...(mode === '--submission' ? ['--run-options'] : []), ...(mode === '--concurrent' ? ['--paired-submit'] : [])], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '';
-child.stdout.on('data', data => { serverLog += data; });
-child.stderr.on('data', data => { serverLog += data; });
+const fixtureServer = startServer(python, output, mode === '--submission' ? ['--run-options'] : mode === '--concurrent' ? ['--paired-submit'] : []);
 let browser;
 const problems = [];
 const requests = [];
@@ -28,16 +25,7 @@ let lossError;
 const lossComplete = new Promise(resolve => { finishLoss = resolve; });
 const start = performance.now();
 try {
-  let url;
-  for (let index = 0; index < 100; index++) {
-    if (child.exitCode !== null) throw new Error('Server exited: ' + serverLog);
-    try {
-      url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      const response = await fetch(url + '/health'); if (response.ok) break;
-    } catch { /* server not listening yet */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  if (!url) throw new Error('Server did not announce a URL');
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage();
@@ -405,11 +393,5 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 7000))]);
-  // The fixture's process group includes its supervisor; close inherited pipes
-  // only after the whole fixture has been told to stop.
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server.log'), serverLog);
+  await fixtureServer.stop();
 }

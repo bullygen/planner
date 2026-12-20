@@ -1,4 +1,4 @@
-"""Просмотр сохранённых ансамблей всех сценариев через общий read-only task.
+"""Просмотр сохранённых ансамблей всех вариантов через общий read-only task.
 
 Spacecraft §33 и svlbi §26 используют ту же проекцию, что и новый прибор.
 Представление не читает samples/телеметрию и не запускает модели.
@@ -12,7 +12,7 @@ from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
 from planner.ports.operation import object_schema
 from planner.ports.schema import finite_number
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 
 
 def _integer(value, field, maximum=None):
@@ -44,7 +44,7 @@ def comparison_view(summary, identity, *, source, offset=0, limit=20, metric=Non
     if saved.get('schedule_hash') != identity:
         raise PlannerError('REPORT_SOURCE_MISMATCH', 'Сравнение относится к другой версии расписания')
     method = saved.get('method')
-    if method not in ('stratified_monte_carlo', 'finite_weighted_event_scenarios'):
+    if method not in ('stratified_monte_carlo', 'finite_weighted_events'):
         raise PlannerError('COMPARISON_DATA_INVALID', 'Неизвестный метод ансамбля')
     definitions = saved.get('metrics')
     if not isinstance(definitions, list):
@@ -62,11 +62,11 @@ def comparison_view(summary, identity, *, source, offset=0, limit=20, metric=Non
         raise PlannerError('COMPARISON_PAGE_INVALID', 'Нет такой метрики в сохранённом сравнении', metric=metric)
     groups = saved.get('groups')
     if not isinstance(groups, list):
-        raise PlannerError('COMPARISON_DATA_INVALID', 'Нет сценариев сравнения')
+        raise PlannerError('COMPARISON_DATA_INVALID', 'Нет вариантов сравнения')
     rows = []
     for group in groups[offset:offset+limit]:
         if not isinstance(group, dict) or not isinstance(group.get('name'), str) or not group['name']:
-            raise PlannerError('COMPARISON_DATA_INVALID', 'Нужно имя сценария')
+            raise PlannerError('COMPARISON_DATA_INVALID', 'Нужно имя варианта')
         count = _integer(group.get('samples'), 'samples')
         states = group.get('status_counts', {})
         state_names = ('success', 'execution_success', 'observation_success') if method == 'stratified_monte_carlo' else ('repair_success','execution_success','observation_success')
@@ -108,8 +108,8 @@ def comparison_view(summary, identity, *, source, offset=0, limit=20, metric=Non
                    'metrics': deepcopy(definitions), 'selected_metric': deepcopy(selected)}
 
 
-class FailureComparison(ScenarioTask):
-    """Сравнить готовые сценарии отказов; входы независимы от типа прибора."""
+class FailureComparison(ProjectTask):
+    """Сравнить готовые варианты отказов; входы независимы от типа прибора."""
 
     TASK = 'failure_comparison'
     PARAMETERS_SCHEMA = object_schema({

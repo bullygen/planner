@@ -110,7 +110,7 @@ function skyFixture() {
     observations:[{id:'obs',target_id:'sky',instrument_ids:['receiver'],duration_s:12},
       {id:'again',target_id:'sky',instrument_ids:['receiver'],duration_s:6}],
     constraints:[{name:'prior',kind:'hard',expression:{kind:'formula',source:'start >= 0'}}]}};
-  const items={model:{name:'model',type:'ExperimentIntent',scenario:{scenario:'spacecraft',time_quantum_s:1,
+  const items={model:{name:'model',type:'ExperimentIntent',snapshot:{domain:'spacecraft',time_quantum_s:1,
     config:{sources:[{source_id:'qso',frame:'ICRF',ra_rad:1,dec_rad:0,mode:'point',provenance:{synthetic:true}}]}}}};
   return {world,items};
 }
@@ -122,10 +122,10 @@ test('world source coordinates resolve by binding, preserve the original and nev
   const position=sourceDirections(world,next.models).get('sky');
   assert.equal(position.ra,180);
   assert.ok(Math.abs(position.dec+30)<1e-10);
-  assert.equal(items.model.scenario.config.sources[0].ra_rad,1);
+  assert.equal(items.model.snapshot.config.sources[0].ra_rad,1);
   assert.throws(()=>directionChange(world,items,'sky',360,0));
   assert.throws(()=>directionChange(world,{},'sky',22,4));
-  Object.assign(items.model.scenario.config.sources[0].provenance,{science_catalogue:{}});
+  Object.assign(items.model.snapshot.config.sources[0].provenance,{science_catalogue:{}});
   assert.throws(()=>directionChange(world,items,'sky',12,12));
 });
 
@@ -141,8 +141,8 @@ test('generated rows respect wrapped RA, seeded equal area, collision-free bindi
   assert.deepEqual(change,generateSources(world,items,'sky',spec));
   const other=generateSources(world,items,'sky',{...spec,distribution:'coordinates',count:3,exposure:2});
   assert.equal(other.world.data.observations.length,5);
-  assert.notDeepEqual(other.models.model.scenario.config.sources[1].dec_rad,change.models.model.scenario.config.sources[1].dec_rad);
-  assert.equal(items.model.scenario.config.sources.length,1);
+  assert.notDeepEqual(other.models.model.snapshot.config.sources[1].dec_rad,change.models.model.snapshot.config.sources[1].dec_rad);
+  assert.equal(items.model.snapshot.config.sources.length,1);
   assert.equal(world.data.components.length,1);
   assert.throws(()=>generateSources(world,items,'sky',{...spec,count:1,exposure:1.5}));
   assert.throws(()=>generateSources(other.world,other.models,'sky',{...spec,count:1}));

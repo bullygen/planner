@@ -1,5 +1,5 @@
 import { requestId } from '../request-id.ts';
-import { shownJson } from '../presentation.ts';
+import { diagnosticText, shownJson } from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import ModelTimingRow from '../world/model-timing.tsx';
 import type { ModelTiming } from '../world/model-timing.tsx';
@@ -74,7 +74,7 @@ export default function AgentChat({ project, user, branch, context, profile, mod
     live.current = value; setLocal(value);
     try { sessionStorage.setItem(storage, JSON.stringify(value)); }
     catch {
-      const message = 'Не удалось сохранить черновик вкладки. Освободите место перед отправкой.';
+      const message = diagnosticText('1954_UI_CHAT_DRAFT_NOT_SAVED: Не удалось сохранить черновик вкладки. Освободите место перед отправкой.');
       if (required) throw new Error(message);
       setError(message);
     }

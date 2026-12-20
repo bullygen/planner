@@ -8,7 +8,7 @@ import argparse
 import json
 from pathlib import Path
 from planner import MissionPlanner
-from planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ModelSnapshot
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -17,8 +17,8 @@ def build_input(epoch_utc, window_s):
     # из своего каталога; этот фильтр использует геоцентрическую проекцию базы.
     source = {"source_id": "M87", "ra_rad": 3.276086511413598, "dec_rad": 0.216265896885356,
               "frame": "ICRF", "enabled": True}
-    return ExperimentIntent(name="orbit-search-input", goals=Goals(name="user-program"), scenario=ScenarioSnapshot(
-        name="orbit-search-world", scenario="svlbi", frame="ICRF", epoch_utc=epoch_utc,
+    return ExperimentIntent(name="orbit-search-input", goals=Goals(name="user-program"), snapshot=ModelSnapshot(
+        name="orbit-search-world", domain="svlbi", frame="ICRF", epoch_utc=epoch_utc,
         horizon_s=window_s, time_quantum_s=1., sandbox=True, profile=EngineProfile(name="orbit", twin="soap"),
         config={"sources": [source], "science": {"sky_model": {"source_id": source["source_id"]}},
                 # Это только выход поиска орбиты. Для simulate заполните геометрию,
@@ -42,9 +42,9 @@ def main(args):
         selected = planner.run_task(search, candidate_index=args.candidate_index,
             soap_step_s=args.soap_step_s, max_rows=100_000, task="materialize_orbit_window")
         store.save(project.name, project)
-    assert selected.scenario.config["prepared_orbit"]["artifact"]["sha256"]
+    assert selected.snapshot.config["prepared_orbit"]["artifact"]["sha256"]
     print(json.dumps({"search": search.name, "candidate_count": len(search.candidates),
-                      "intent": selected.name, "epoch_utc": selected.scenario.epoch_utc}, ensure_ascii=False))
+                      "intent": selected.name, "epoch_utc": selected.snapshot.epoch_utc}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

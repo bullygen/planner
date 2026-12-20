@@ -36,8 +36,8 @@ def require_graph_schema(graph):
 
 
 def build_graph(intent, *, plugins=None):
-    """Применить установленный encoder общей схемы независимо от scenario ID."""
-    graph = training_domain(intent.scenario.scenario, plugins=plugins).build_graph(intent)
+    """Применить установленный encoder общей схемы независимо от model_state ID."""
+    graph = training_domain(intent.snapshot.domain, plugins=plugins).build_graph(intent)
     require_graph_schema(graph)
     return graph
 
@@ -45,32 +45,32 @@ def build_graph(intent, *, plugins=None):
 def common_graph(intent):
     """Построить сериализуемый graph и словарь типов; здесь нет обученных весов."""
     from planner.physics.astrometry.geometry import unit_direction
-    scenario, goals = intent.scenario, intent.goals.get_items()
+    model_state, goals = intent.snapshot, intent.goals.get_items()
     if not goals:
         raise PlannerError("TRAINING_GRAPH_EMPTY", "Граф должен содержать хотя бы одну цель")
-    sources = {s["source_id"]: s for s in scenario.config.get("sources", [])}
+    sources = {s["source_id"]: s for s in model_state.config.get("sources", [])}
     nodes, types, goal_ids, groups = [], [], [], []
     for goal in goals:
         source = sources.get(goal.target_id)
         target = unit_direction(source["ra_rad"], source["dec_rad"]).tolist() if source else [0., 0., 0.]
         windows = goal.windows
         parameters = goal.parameters
-        nodes.append([goal.duration_s, goal.duration_s / scenario.horizon_s, goal.priority,
-                      min((w.start_s for w in windows), default=0.), max((w.end_s for w in windows), default=scenario.horizon_s),
-                      sum(w.end_s - w.start_s for w in windows) if windows else scenario.horizon_s, len(windows),
+        nodes.append([goal.duration_s, goal.duration_s / model_state.horizon_s, goal.priority,
+                      min((w.start_s for w in windows), default=0.), max((w.end_s for w in windows), default=model_state.horizon_s),
+                      sum(w.end_s - w.start_s for w in windows) if windows else model_state.horizon_s, len(windows),
                       len(goal.resources), float(goal.optional), float(source.get("enabled", True)) if source else 1., *target,
                       float(source is not None), float(parameters.get("additional_power_w", 0.)), float("additional_power_w" in parameters),
                       float(parameters.get("propellant_flow_kg_s", 0.)), float("propellant_flow_kg_s" in parameters),
                       len(parameters.get("bands", [])), 0., 0., 0., 0., 0., 0., 0.])
-        types.append(f"{scenario.scenario}:{goal.kind}")
+        types.append(f"{model_state.domain}:{goal.kind}")
         goal_ids.append(goal.name)
         groups.append(goal.kind)
     resources = sorted({r for goal in goals for r in goal.resources})
-    stations = {s["station_id"]: s for s in scenario.config.get("stations", [])}
+    stations = {s["station_id"]: s for s in model_state.config.get("stations", [])}
     checkpoint = None
-    if scenario.scenario == "antennaarray":
+    if model_state.domain == "antennaarray":
         from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
-        checkpoint = execution_checkpoint(scenario)
+        checkpoint = execution_checkpoint(model_state)
     hubs = {}
     for resource in resources:
         hubs[resource] = len(nodes)
@@ -85,10 +85,10 @@ def common_graph(intent):
             row[NODE_FEATURES.index("resource_initial_el_velocity_deg_s")] = state.get("el_velocity_deg_s", 0.)
             row[NODE_FEATURES.index("resource_state_time_s")] = state.get("ready_s", 0.)
         nodes.append(row)
-        types.append(f"{scenario.scenario}:resource")
+        types.append(f"{model_state.domain}:resource")
     global_node = len(nodes)
     nodes.append([0.] * len(NODE_FEATURES))
-    types.append(f"{scenario.scenario}:global")
+    types.append(f"{model_state.domain}:global")
     edges, attributes = [], []
 
     def add(source, target, kind, gap=0.):
@@ -110,7 +110,7 @@ def common_graph(intent):
             add(hubs[resource], index, "resource_incidence")
     ids = {goal.name: index for index, goal in enumerate(goals)}
     constraint_types = set()
-    for constraint in scenario.config.get("constraints", []):
+    for constraint in model_state.config.get("constraints", []):
         expression = constraint["expression"]
         constraint_types.add(expression["kind"])
         if expression["kind"] == "precedence":
@@ -121,16 +121,16 @@ def common_graph(intent):
         raise PlannerError("TRAINING_FEATURE_INVALID", "В graph есть неконечные числовые признаки")
     return {"schema": FEATURE_SCHEMA, "node_features": nodes, "node_types": types, "edges": edges, "edge_features": attributes,
             "goal_ids": goal_ids, "goal_groups": groups, "global_node": global_node,
-            "constraint_types": sorted(constraint_types), "scenario": scenario.scenario,
-            "domain_version": "1.0", "horizon_s": scenario.horizon_s}
+            "constraint_types": sorted(constraint_types), 'domain': model_state.domain,
+            "domain_version": "1.0", "horizon_s": model_state.horizon_s}
 
 
 def prefix_state(intent, prefix, telemetry=(), *, plugins=None):
     """Последние известные значения + missing flags; будущее состояние не угадывается."""
-    adapter = training_domain(intent.scenario.scenario, plugins=plugins)
-    initial = dict(adapter.initial_features(intent.scenario))
+    adapter = training_domain(intent.snapshot.domain, plugins=plugins)
+    initial = dict(adapter.initial_features(intent.snapshot))
     initial_time = initial.get("elapsed_s", 0.)
-    if isinstance(initial_time, bool) or not isinstance(initial_time, (int, float)) or not math.isfinite(initial_time) or not 0 <= initial_time <= intent.scenario.horizon_s:
+    if isinstance(initial_time, bool) or not isinstance(initial_time, (int, float)) or not math.isfinite(initial_time) or not 0 <= initial_time <= intent.snapshot.horizon_s:
         raise PlannerError("TRAINING_FEATURE_INVALID", "Время исходного состояния должно лежать внутри горизонта")
     elapsed = max(initial_time, max((a.get_end_s() for a in prefix), default=initial_time))
     values = initial if elapsed == initial_time else {}
@@ -139,8 +139,8 @@ def prefix_state(intent, prefix, telemetry=(), *, plugins=None):
             continue  # История до исходного snapshot не заменяет его состояние.
         if row.get("time_s", 0.) > elapsed:
             break
-        values.update(adapter.measured_features(intent.scenario, row))
-    values.update(elapsed_s=elapsed, remaining_s=intent.scenario.horizon_s - elapsed,
+        values.update(adapter.measured_features(intent.snapshot, row))
+    values.update(elapsed_s=elapsed, remaining_s=intent.snapshot.horizon_s - elapsed,
                   selected_fraction=len(prefix) / max(1, len(intent.goals.get_items())))
     output = []
     for key in STATE_FEATURES:

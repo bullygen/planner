@@ -28,12 +28,12 @@ def seal_execution(record):
     return record
 
 
-def execution_checkpoint(scenario, *, require_history=False):
+def execution_checkpoint(model_state, *, require_history=False):
     """Проверить целостность сериализованного checkpoint до использования L2/L3."""
-    value = scenario.config.get("antenna_execution")
+    value = model_state.config.get("antenna_execution")
     if value is None:
         return None
-    if scenario.scenario != "antennaarray" or not isinstance(value, dict) or value.get("schema") != SCHEMA:
+    if model_state.domain != "antennaarray" or not isinstance(value, dict) or value.get("schema") != SCHEMA:
         raise PlannerError("ANTENNA_HISTORY_INVALID", "Checkpoint предназначен только для antennaarray")
     if value.get("sha256") != digest(execution_identity(value)):
         raise PlannerError("ANTENNA_HISTORY_MODIFIED", "История исполнения или checkpoint изменены")
@@ -54,15 +54,15 @@ def execution_checkpoint(scenario, *, require_history=False):
             raise ValueError("time")
         if not 0 <= value["at_s"] <= value["resume_s"]:
             raise ValueError("order")
-        station_ids = {station["station_id"] for station in scenario.config["stations"]}
+        station_ids = {station["station_id"] for station in model_state.config["stations"]}
         if set(value["resume_states"]) != station_ids or set(value["stop_profiles"]) != station_ids:
             raise ValueError("stations")
         from planner.physics.antenna.antenna_counters import long_slew_count
         from planner.physics.antenna.antenna_counters import long_slew_threshold
-        thresholds = {s["station_id"]: long_slew_threshold(s) for s in scenario.config["stations"]}
+        thresholds = {s["station_id"]: long_slew_threshold(s) for s in model_state.config["stations"]}
         if value.get("long_slew_thresholds_deg", dict.fromkeys(station_ids)) != thresholds:
             raise ValueError("long slew definition changed")
-        for station in scenario.config["stations"]:
+        for station in model_state.config["stations"]:
             state = value["resume_states"][station["station_id"]]
             count = long_slew_count(station, state)
             if long_slew_count(station, value["snapshot"]["states"][station["station_id"]]) != count:
@@ -79,9 +79,9 @@ def execution_checkpoint(scenario, *, require_history=False):
     return value
 
 
-def completed_history_actions(scenario):
+def completed_history_actions(model_state):
     """Прошлые полные scans для L4; прерванный scan хранится отдельно без success."""
-    checkpoint = execution_checkpoint(scenario, require_history=True)
+    checkpoint = execution_checkpoint(model_state, require_history=True)
     if checkpoint is None:
         return []
     from planner.domain.models import Action

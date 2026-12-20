@@ -74,14 +74,14 @@ def test_calibration_does_not_count_as_independent_science_and_svlbi_requires_bl
 @pytest.mark.parametrize('count', [0, 1, 2, 5, 6])
 def test_calendar_accepts_the_user_selected_number_of_external_sessions(count):
     intent = demo_intent(exposure_s=3., scan_count=1)
-    intent.scenario.sandbox = False
-    intent.scenario.horizon_s = 120.
+    intent.snapshot.sandbox = False
+    intent.snapshot.horizon_s = 120.
     sessions = [{'window_id':str(index), 'mission_year':1, 'start_s':20.+10.*index,
                  'end_s':25.+10.*index, 'locked':True} for index in range(count)]
-    intent.scenario.config['reserved_windows'] = sessions
+    intent.snapshot.config['reserved_windows'] = sessions
     windows = [dict(window_id='science', campaign_id='cold', mission_year=1,
                     start_s=0., end_s=10., quantum_s=1., allowed_modes=['point'])]
     before = intent.to_dict()
     assert validate_calendar(intent, windows)[0]['start_s'] == 0.
-    assert intent.scenario.config['reserved_windows'] == sessions
+    assert intent.snapshot.config['reserved_windows'] == sessions
     assert intent.to_dict() == before

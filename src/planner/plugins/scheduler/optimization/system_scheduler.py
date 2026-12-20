@@ -21,7 +21,7 @@ from planner.domain.plans import intent_from_schedule, placed_action
 from planner.domain.precedence import snapshot_precedences
 from planner.domain.preferences import soft_preferences
 from planner.errors import PlannerError
-from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO, validate_system_goals
+from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action
 from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, last_start_slot, precedence_bounds
@@ -101,7 +101,7 @@ class StationFailure:
 class SystemScheduler:
     """Общий поиск времён с ресурсами участников и независимой физической проверкой."""
 
-    SCENARIOS = (SYSTEM_SCENARIO,)
+    DOMAINS = (SYSTEM_DOMAIN,)
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
         **GDS_FILES,
@@ -168,7 +168,7 @@ class SystemScheduler:
         )
 
     def repair(self, schedule, feedback):
-        if any(action.locked for action in schedule.actions) or schedule.scenario.config.get(
+        if any(action.locked for action in schedule.actions) or schedule.snapshot.config.get(
             "past_until_s", 0
         ):
             raise PlannerError(
@@ -183,7 +183,7 @@ class SystemScheduler:
     def plan(self, intent):
         if self.twin is None:
             raise PlannerError("TWIN_REQUIRED", "Нужен общий исполнитель физических моделей")
-        scene, goals = intent.scenario, intent.goals.get_items()
+        scene, goals = intent.snapshot, intent.goals.get_items()
         validate_system_goals(scene, intent.goals)
         formulas = snapshot_formulas(scene, goals)
         precedences = snapshot_precedences(scene, goals)
@@ -208,7 +208,7 @@ class SystemScheduler:
             raise PlannerError("COMPUTE_BUDGET_EXHAUSTED", "Общая сетка превышает бюджет")
 
         def schedule(name, **fields):
-            return ScheduleCandidate(name=name, scenario=scene.clone(), goals=intent.goals.clone(), **fields)
+            return ScheduleCandidate(name=name, snapshot=scene.clone(), goals=intent.goals.clone(), **fields)
 
         # A receipt for an entire product cannot precede the end of its exposure.
         deadlines = {}

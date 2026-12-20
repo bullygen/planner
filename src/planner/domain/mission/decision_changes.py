@@ -83,8 +83,8 @@ L3 хранится отдельно в PlanEvaluation. Несколько де�
     for spec in intent.provenance.get('decision_variables', []):
         if spec['kind'] == 'config':
             path = spec['path']
-            compare(['scenario', 'config', *path], _path(intent.scenario.config, path),
-                    _path(schedule.scenario.config, path))
+            compare(['snapshot', 'config', *path], _path(intent.snapshot.config, path),
+                    _path(schedule.snapshot.config, path))
     return {'schema': 'decision-changes-1.0', 'intent_ref': intent.name,
             'schedule_hash': schedule_hash(schedule), 'schedule_status': schedule.status,
             'scope': 'requested_semantic_decisions_to_final_l2_candidate',

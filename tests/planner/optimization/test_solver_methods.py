@@ -11,7 +11,7 @@ from tests.fixtures.gds_inputs import intent, plan, rule
 @pytest.mark.parametrize('method', ['greedy', 'min_conflicts', 'solve_gds'])
 def test_named_method_and_native_suitability(method):
     task = intent()
-    task.scenario.config['constraints'] = [rule(source='0.25 + 0.05 * start', goal_ids=['scan-0'])]
+    task.snapshot.config['constraints'] = [rule(source='0.25 + 0.05 * start', goal_ids=['scan-0'])]
     scheduler = GdsScheduler(physical_checks=False).with_solver_method(method)
     result = scheduler.plan(task)
     assert result.diagnostics['solver_calls'] == [method]

@@ -20,7 +20,7 @@ GEOMETRY_BATCH_SIZE = 4096
 
 def geometry_trace(schedule, rows):
     """Проверить все опубликованные точки; grid resolution остаётся в provenance."""
-    config, errors = schedule.scenario.config, []
+    config, errors = schedule.snapshot.config, []
 
     def fail(code, message, row=None, action=None, observed=None):
         """Причина и время используются execution mask и L2 repair."""
@@ -44,10 +44,10 @@ def geometry_trace(schedule, rows):
         fail(error.code, error.message)
         return errors
     provenance = orientation.get("provenance", {})
-    if not schedule.scenario.sandbox and (not isinstance(provenance, dict) or provenance.get("shield_geometry_confirmed") is not True
+    if not schedule.snapshot.sandbox and (not isinstance(provenance, dict) or provenance.get("shield_geometry_confirmed") is not True
                                           or not orientation["shield_face_constraints"]):
         fail("1195_SHIELD_GEOMETRY_UNCONFIRMED", "Production требует подтверждённой геометрии асимметричного экрана")
-    if not schedule.scenario.sandbox and any(value > 80 for value in orientation["max_anti_body_angle_deg"].values()):
+    if not schedule.snapshot.sandbox and any(value > 80 for value in orientation["max_anti_body_angle_deg"].values()):
         fail("0843_ORIENTATION_INPUT_INVALID", "Проектные пределы Sun/Earth/Moon не могут быть ослаблены выше 80° в production")
         return errors
     eop = eop_values(config)
@@ -67,7 +67,7 @@ def geometry_trace(schedule, rows):
             fail("0847_ORIENTATION_TELEMETRY_INVALID", "Нужны конечные время/координаты и единичные native кватернионы")
             continue
         try:
-            values = orientation_margins_batch(quaternions, positions, schedule.scenario.epoch_utc, offsets, orientation, dut1_s=eop[2])
+            values = orientation_margins_batch(quaternions, positions, schedule.snapshot.epoch_utc, offsets, orientation, dut1_s=eop[2])
         except (PlannerError, ValueError) as error:
             fail("0847_ORIENTATION_TELEMETRY_INVALID", "Не удалось определить геометрию по native отсчётам", observed=str(error))
             continue
@@ -83,8 +83,8 @@ def geometry_trace(schedule, rows):
             for link_index, link in enumerate(links):
                 try:
                     views = virk_geometry_batch(quaternions[selected], positions[selected], link["station_ecef_m"],
-                        schedule.scenario.epoch_utc, offsets[selected], eop, link["mount"])
-                    if not schedule.scenario.sandbox and views[0]["max_direction_rate_deg_s"] > .25:
+                        schedule.snapshot.epoch_utc, offsets[selected], eop, link["mount"])
+                    if not schedule.snapshot.sandbox and views[0]["max_direction_rate_deg_s"] > .25:
                         raise PlannerError("VIRK_CONFIGURATION_INVALID", "Production предел направления ВИРК-М не может превышать 0.25 deg/s")
                 except (KeyError, TypeError, ValueError, PlannerError) as error:
                     fail("1624_VIRK_CONFIGURATION_INVALID", "Неверная геометрия или пределы ВИРК-М", action=action, observed=str(error))
@@ -121,7 +121,7 @@ def geometry_trace(schedule, rows):
                     fail("0740_MOUNT_DIRECTION_RATE_LIMIT", "Требуемая средняя скорость направления ВИРК-М уже превышает предел", row, action, view)
                     errors[-1].time_range = view["direction_rate_interval_s"]
                 # Механическая геометрия не подтверждает неизвестный привод.
-                if not schedule.scenario.sandbox:
+                if not schedule.snapshot.sandbox:
                     fail("0742_MOUNT_DYNAMICS_UNKNOWN", "Динамический запас привода ВИРК-М не подтверждён", row, action)
     if downlinks:
         from planner.plugins.twin.spacecraft.radio.transmitter_axes import tracker_trace

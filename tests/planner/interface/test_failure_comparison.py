@@ -91,7 +91,7 @@ def test_real_mc_aggregation_and_recovery_publish_compact_comparison_without_phy
     plan, registry, config = laboratory()
     result = assess_recovery(plan,registry,config)
     view = comparison_view(result,schedule_hash(plan),source='recovery')
-    assert view['method'] == 'finite_weighted_event_scenarios'
+    assert view['method'] == 'finite_weighted_events'
     assert all(row['conditional_success_interval'] is None for row in view['rows'])
     assert view['rows'][1]['status_counts']['repair_success'] == {'known':1,'successes':1}
     assert view['rows'][1]['science']['signed_loss_mean'] == pytest.approx(2000.)

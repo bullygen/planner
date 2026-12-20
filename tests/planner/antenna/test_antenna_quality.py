@@ -16,7 +16,7 @@ from tests.fixtures.antenna import quality_fixture as fixture
 
 def test_network_scans_not_baselines_define_occupancy_and_all_stations_define_balance(monkeypatch):
     execution, records, calls = fixture(monkeypatch)
-    before = deepcopy(execution.schedule.scenario.config)
+    before = deepcopy(execution.schedule.snapshot.config)
     result = antenna_quality(execution, records)
     metrics, sky = result['metrics'], result['sky_coverage']
     assert result['station_scan_counts'] == {'A': 3, 'B': 3, 'C': 3, 'unused': 0}
@@ -38,12 +38,12 @@ def test_network_scans_not_baselines_define_occupancy_and_all_stations_define_ba
     assert sky['windows'][0]['stations']['A']['samples'] == 1
     assert 'unused' not in sky['windows'][0]['stations']
     assert len(calls) == 9 and {t for _, t in calls} == {10., 50., 90.}
-    assert execution.schedule.scenario.config == before
+    assert execution.schedule.snapshot.config == before
 
 
 def test_sparse_high_resolution_has_no_full_sky_array_and_no_empty_window_expansion(monkeypatch):
     execution, records, _ = fixture(monkeypatch, nside=2**25)
-    execution.schedule.scenario.horizon_s = 1e12
+    execution.schedule.snapshot.horizon_s = 1e12
     result = antenna_quality(execution, records)['sky_coverage']
     assert result['npix'] == 12*(2**25)**2
     assert len(result['celestial']['pixel_ids']) == 2
@@ -52,7 +52,7 @@ def test_sparse_high_resolution_has_no_full_sky_array_and_no_empty_window_expans
 
 def test_window_statistics_measure_each_station_not_only_total_sky(monkeypatch):
     execution, records, _ = fixture(monkeypatch)
-    config = execution.schedule.scenario.config
+    config = execution.schedule.snapshot.config
     config['stations'] = config['stations'][:3]
     config['science']['sky_coverage']['window_s'] = 40.
     result = antenna_quality(execution, records)
@@ -63,8 +63,8 @@ def test_window_statistics_measure_each_station_not_only_total_sky(monkeypatch):
 
 def test_optional_coverage_and_missing_quality_do_not_invent_values(monkeypatch):
     execution, records, calls = fixture(monkeypatch)
-    execution.schedule.scenario.config['science'].pop('sky_coverage')
-    execution.schedule.scenario.config['sources'][0]['quality']['custom_weight'] = None
+    execution.schedule.snapshot.config['science'].pop('sky_coverage')
+    execution.schedule.snapshot.config['sources'][0]['quality']['custom_weight'] = None
     result = antenna_quality(execution, records)
     assert result['metrics']['mean_source_quality_weight'] is None
     assert result['source_quality']['missing_scans'] == 2
@@ -93,13 +93,13 @@ def test_invalid_coverage_rejected_before_data_generation(settings):
     with pytest.raises(PlannerError, match='SKY_COVERAGE_INVALID'):
         coverage_configuration(config)
     with pytest.raises(PlannerError, match='SKY_COVERAGE_INVALID'):
-        EopObservationEngine().generate(NS(schedule=NS(scenario=NS(config=config))))
+        EopObservationEngine().generate(NS(schedule=NS(snapshot=NS(config=config))))
 
 
 @pytest.mark.parametrize('weight', [-1., float('inf'), True, '2'])
 def test_invalid_policy_weight_is_not_a_physical_measurement(monkeypatch, weight):
     execution, records, _ = fixture(monkeypatch)
-    execution.schedule.scenario.config['sources'][0]['quality']['custom_weight'] = weight
+    execution.schedule.snapshot.config['sources'][0]['quality']['custom_weight'] = weight
     with pytest.raises(PlannerError, match='ANTENNA_QUALITY_INVALID'):
         antenna_quality(execution, records)
 
@@ -113,13 +113,13 @@ def test_one_synthetic_scan_flows_from_l3_through_real_delay_generator():
     from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
     from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent()
-    intent.scenario.config['science']['sky_coverage'] = {'nside': 2, 'window_s': 60.}
-    for source in intent.scenario.config['sources']:
+    intent.snapshot.config['science']['sky_coverage'] = {'nside': 2, 'window_s': 60.}
+    for source in intent.snapshot.config['sources']:
         source['quality'] = {'custom_weight': 2.}
     goal = intent.goals.get('scan-0')
     action = Action(name='scan-0', goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                     start_s=60., duration_s=25., resources=goal.resources)
-    plan = check_schedule(ScheduleCandidate(name='one-scan', scenario=intent.scenario, goals=intent.goals, actions=[action]))
+    plan = check_schedule(ScheduleCandidate(name='one-scan', snapshot=intent.snapshot, goals=intent.goals, actions=[action]))
     twin = AntennaTwin().simulate_nominal(plan)
     assert twin.success
     data = EopObservationEngine().generate(twin)

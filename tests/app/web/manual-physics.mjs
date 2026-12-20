@@ -12,10 +12,10 @@ import {resolve,sep} from 'node:path';
 const buildOnly=process.env.APS_BUILD_ONLY==='1';
 const continueInEditor=process.env.APS_EDIT_SKETCH==='1';
 const [profile,root='http://127.0.0.1:8080',width='1366']=process.argv.slice(2);
-const scenario=profile.split('-')[0];
-const variant=profile!==scenario;
+const example=profile.split('-')[0];
+const variant=profile!==example;
 assert.ok(['1366','1920'].includes(width));
-assert.match(scenario,/^S0[1-9]$/);
+assert.match(example,/^S0[1-9]$/);
 const recipe=JSON.parse(execFileSync('python3',['tests/app/web/manual-physics-recipe.py',profile],{encoding:'utf8'}));
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({deviceScaleFactor:screenshots?2:1,viewport:width==='1366'?{width:1366,height:768}:{width:1920,height:1080}});
@@ -32,11 +32,11 @@ if(buildOnly){
 const btn=name=>page.getByRole('button',{name,exact:true});
 const palette=page.locator('#edge-palette'), inspect=page.locator('#edge-inspector');
 const lib=palette.locator('.authoring-library');
-const metrics={scenario,profile,width,models:0,components:0,worldRows:0,steps:0,links:0,settings:0};
+const metrics={example,profile,width,models:0,components:0,worldRows:0,steps:0,links:0,settings:0};
 const blocked=[];let action='';
 page.on('request',req=>{
   if(buildOnly && req.method()==='POST' && new URL(req.url()).pathname.endsWith('/jobs'))blocked.push('постановка в очередь');
-  if(req.method()==='POST' && new URL(req.url()).pathname==='/api/v1/projects' && req.postDataJSON()?.scenario)blocked.push('готовый проект');
+  if(req.method()==='POST' && new URL(req.url()).pathname==='/api/v1/projects' && req.postDataJSON()?.example)blocked.push('готовый проект');
 });
 await page.addInitScript(()=>{window.jsonEdits=[];window.numericEdits=0;window.authoringClicks=0;window.choices=0;window.textFields=0;
 document.addEventListener('change',event=>{if(event.target instanceof HTMLSelectElement)window.choices++;},true);document.addEventListener('click',()=>window.authoringClicks++,true);document.addEventListener('input',event=>{
@@ -71,7 +71,7 @@ try {
   await page.getByLabel('Имя пользователя').fill(account.username);
   await page.getByLabel('Пароль',{exact:true}).fill(account.password);
   await btn('Зарегистрироваться').click();
-  const title='Постановка '+scenario+(variant?' — '+({'S05-three':'три цикла','S09-separate':'раздельные станции','S09-shared':'общая станция'})[profile]:'');
+  const title='Постановка '+example+(variant?' — '+({'S05-three':'три цикла','S09-separate':'раздельные станции','S09-shared':'общая станция'})[profile]:'');
   await page.getByLabel('Название проекта').fill(title);
   const create=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await btn('Создать проект').click();const project=(await (await create).json()).project_id;
@@ -171,21 +171,21 @@ try {
       const params=lib.getByLabel('Параметры модели');
       if(await params.count()){
         const choices=await params.locator('option').allTextContents();
-        const section=scenario==='S08'?'Геометрия SOAP':choices.includes('Радиометрия')?'Радиометрия':choices.find(k=>k.startsWith('Станция '))??choices[0];
+        const section=example==='S08'?'Геометрия SOAP':choices.includes('Радиометрия')?'Радиометрия':choices.find(k=>k.startsWith('Станция '))??choices[0];
         await params.selectOption(section);
         const field=lib.locator('input[type=number]:visible').first();
         if(await field.count()){
-          const before=Number(await field.inputValue()),after=Number((before+(scenario==='S08'?0.001:Math.max(Math.abs(before)*1e-8,0.001))).toPrecision(14));
+          const before=Number(await field.inputValue()),after=Number((before+(example==='S08'?0.001:Math.max(Math.abs(before)*1e-8,0.001))).toPrecision(14));
           const label=await field.evaluate(el=>el.closest('label').textContent);await field.fill(String(after));
           const path=JSON.parse(await field.getAttribute('data-model-path'));changed.push({name,field:label,path,before,after});
         }
       }
     }
-    if(!buildOnly && scenario==='S02'){
+    if(!buildOnly && example==='S02'){
       await lib.getByLabel('Параметры модели').selectOption({label:'Скан point-0'});
       await lib.getByLabel('Экспозиция, с',{exact:true}).fill('3');
     }
-    if(!buildOnly && scenario==='S08' && name==='telescope-trial'){
+    if(!buildOnly && example==='S08' && name==='telescope-trial'){
       await lib.getByLabel('Параметры модели').selectOption('Размеры секций экрана');
       const width=lib.getByLabel('Ширина секции (м)',{exact:true});
       await expect(width).toHaveValue('1.6');await width.fill('1.75');
@@ -212,7 +212,7 @@ try {
           await expect(field).toHaveValue(id);
           await expect(field).toBeFocused();
         }
-        if(!buildOnly && scenario==='S02' && kind==='observations' && id==='point-0'){
+        if(!buildOnly && example==='S02' && kind==='observations' && id==='point-0'){
           const values=lib.locator('details.physical-values').first();
           await expand(values);
           const exposure=values.getByLabel('Экспозиция, с',{exact:true});
@@ -249,7 +249,7 @@ try {
     if(await active.count())await active.click();
     await page.locator('.canvas .react-flow__node[data-id="'+names[row.id]+'"]').click();
       const settings=inspect.locator('.authoring-library');await expand(settings);
-      await settings.getByLabel('Коллекция').selectOption(scenario);
+      await settings.getByLabel('Коллекция').selectOption(example);
       await settings.getByLabel('Запись библиотеки').selectOption(key('','operation',row.id));
       await settings.getByRole('button',{name:'Применить к шагу'}).click();metrics.settings++;
   }
@@ -264,8 +264,8 @@ try {
   assert.deepEqual(Object.values(current).filter(item=>item.type==='PipelineDefinition').map(item=>item.name),[graph]);
   if(!buildOnly && !variant)assert.ok(changed.length,'Физическое значение введено самостоятельно');
   for(const field of changed)assert.equal(field.path.reduce((row,key)=>row[key],current[field.name]),field.after,field.field);
-  if(!buildOnly && scenario==='S08'){
-    const areas=name=>current[name].scenario.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
+  if(!buildOnly && example==='S08'){
+    const areas=name=>current[name].snapshot.config.soap_payload.geometry.polygons.parameters.slice(0,2).map(row=>row.area);
     assert.deepEqual(areas('telescope-trial'),[3.5,3.5]);
     assert.equal(Object.keys(createdWorlds).length,1);
   }
@@ -276,13 +276,13 @@ try {
         assert.deepEqual(current[name].data[field],recipe.worlds[old][field],old+' '+field);
     }
     for(const group of ['components','observations','mounts','connections','transfers','model_bindings','constraints','state_conditions'])
-      if(!buildOnly && scenario==='S02' && group==='model_bindings'){
+      if(!buildOnly && example==='S02' && group==='model_bindings'){
         const receiver=current[name].data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
         assert.notEqual(receiver.input_ref,'spacecraft-demo');
         assert.deepEqual(current[name].data[group],recipe.worlds[old][group].map(row=>({...row,input_ref:receiver.input_ref})));
       }else assert.deepEqual(current[name].data[group]??[],recipe.worlds[old][group]??[],old+' '+group);
   }
-  if(!buildOnly && scenario==='S02'){
+  if(!buildOnly && example==='S02'){
     const world=current[Object.values(createdWorlds)[0]];
     const receiver=world.data.model_bindings.find(row=>row.object_id==='instrument:radiometer');
     assert.equal(current[receiver.input_ref].goals.items['point-0'].duration_s,5);
@@ -347,12 +347,12 @@ try {
     if(!buildOnly){
       const temporary=join(directory,'.login-'+nonce);
       await writeFile(temporary,JSON.stringify(account),{flag:'wx',mode:0o600});
-      await rename(temporary,join(directory,scenario+'-login.json'));
-      const sessionPath=join(directory,scenario+'-session.json');
+      await rename(temporary,join(directory,example+'-login.json'));
+      const sessionPath=join(directory,example+'-session.json');
       await writeFile(sessionPath,JSON.stringify(await page.context().storageState()),{mode:0o600});
       await chmod(sessionPath,0o600);
     }
-    await writeFile(join(directory,(buildOnly?profile:scenario)+'-project.json'),JSON.stringify(receipt,null,2),{mode:0o600});
+    await writeFile(join(directory,(buildOnly?profile:example)+'-project.json'),JSON.stringify(receipt,null,2),{mode:0o600});
   }
   console.log(JSON.stringify(receipt));
 }catch(error){

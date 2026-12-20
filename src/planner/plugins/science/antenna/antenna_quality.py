@@ -66,10 +66,10 @@ def antenna_quality(execution, records):
     Нулевые станции входят в статистику участия. Quality берётся исключительно
     из заданного quality.custom_weight; пропуск не заменяется средним или нулём.
     """
-    scenario = execution.schedule.scenario
-    if scenario.scenario != "antennaarray":
-        raise PlannerError("ENGINE_SCENARIO_MISMATCH", "Метрики наземной сети доступны только antennaarray")
-    config = scenario.config
+    snapshot = execution.schedule.snapshot
+    if snapshot.domain != "antennaarray":
+        raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', "Метрики наземной сети доступны только antennaarray")
+    config = snapshot.config
     settings = coverage_configuration(config)
     stations = {row["station_id"]: row for row in config["stations"]}
     sources = {row["source_id"]: row for row in config["sources"]}
@@ -113,7 +113,7 @@ def antenna_quality(execution, records):
         windows.setdefault(window_id, Counter())[pixel] += 1
         station_window = local_windows.setdefault(window_id, {})
         for key in members:
-            az, el = az_el(source, stations[key], scenario.epoch_utc, midpoint, eop)
+            az, el = az_el(source, stations[key], snapshot.epoch_utc, midpoint, eop)
             if not all(math.isfinite(x) for x in (az, el)) or not -90 <= el <= 90:
                 raise PlannerError("ANTENNA_QUALITY_INVALID", "Неконечное или недопустимое горизонтальное направление")
             local_pixel = int(hp.lonlat_to_healpix((az % 360.) * u.deg, el * u.deg))
@@ -130,7 +130,7 @@ def antenna_quality(execution, records):
     sky = {"status": "not_configured"}
     if hp is not None:
         npix = int(hp.npix)
-        number_windows = math.ceil(scenario.horizon_s / settings["window_s"])
+        number_windows = math.ceil(snapshot.horizon_s / settings["window_s"])
         sky = {"status": "computed", "algorithm": "HEALPix", "order": "nested", **settings,
                "npix": npix, "pixel_area_sr": float(hp.pixel_area.to_value(u.sr)),
                "sample_time": "scan_midpoint", "weight": "one_per_successful_scan", "entropy_base": "e",
@@ -140,7 +140,7 @@ def antenna_quality(execution, records):
                "stations": {key: _histogram(value, npix) for key, value in local.items()},
                "window_count": number_windows, "empty_window_count": number_windows - len(windows),
                "windows": [{"index": key, "start_s": key * settings["window_s"],
-                            "end_s": min((key + 1) * settings["window_s"], scenario.horizon_s),
+                            "end_s": min((key + 1) * settings["window_s"], snapshot.horizon_s),
                             **_histogram(value, npix),
                             "stations": {station: _histogram(hist, npix) for station, hist in local_windows[key].items()}}
                            for key, value in sorted(windows.items())]}

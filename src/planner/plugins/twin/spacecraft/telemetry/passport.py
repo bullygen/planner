@@ -39,13 +39,13 @@ def configuration_value(config, path):
     return current
 
 
-def binding_report(scenario, registry):
+def binding_report(snapshot, registry):
     """Сверить единицы и значения перед привязкой; не запускать баланс или SOAP."""
-    return _compare(scenario, registry, scenario.config.get("parameter_registry"))
+    return _compare(snapshot, registry, snapshot.config.get("parameter_registry"))
 
 
-def _compare(scenario, registry, previous=None):
-    if scenario.scenario not in {"spacecraft", "svlbi"}:
+def _compare(snapshot, registry, previous=None):
+    if snapshot.domain not in {"spacecraft", "svlbi"}:
         raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Этот адаптер привязки относится к КА/КРСДБ")
     if previous is not None:
         old = ParameterRegistry.from_dict(previous)
@@ -59,7 +59,7 @@ def _compare(scenario, registry, previous=None):
                            "reason": "Нет тождественного числового входа этой модели"})
             continue
         path, unit = binding.path, binding.unit
-        current = configuration_value(scenario.config, path)
+        current = configuration_value(snapshot.config, path)
         row = {"parameter_id": record.parameter_id, "path": list(path), "model_unit": unit, "model_value": current}
         if current is None:
             report.append({**row, "status": "model_input_missing"})
@@ -86,15 +86,15 @@ def _compare(scenario, registry, previous=None):
     return report
 
 
-def validate_attached_passport(scenario):
+def validate_attached_passport(snapshot):
     """Отклонить повреждённую привязку и противоречие новых настроек прежнему паспорту."""
-    return checked_passport(scenario)[1]
+    return checked_passport(snapshot)[1]
 
 
-def checked_passport(scenario):
+def checked_passport(snapshot):
     """Вернуть проверенные параметры и отчёт для одного расчёта текущей модели."""
-    raw = scenario.config.get("parameter_registry")
-    binding = scenario.config.get("parameter_registry_binding")
+    raw = snapshot.config.get("parameter_registry")
+    binding = snapshot.config.get("parameter_registry_binding")
     if raw is None and binding is None:
         return None, None
     if raw is None or not isinstance(binding, dict):
@@ -102,4 +102,4 @@ def checked_passport(scenario):
     registry = ParameterRegistry.from_dict(raw)
     if binding.get("registry_hash") != registry.content_hash:
         raise PlannerError("PARAMETER_REGISTRY_CHANGED", "Паспорт изменился после привязки к эксперименту")
-    return registry, _compare(scenario, registry)
+    return registry, _compare(snapshot, registry)

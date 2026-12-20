@@ -1,16 +1,16 @@
 """Literal saved results for runtime/telemetry tests; no claimed physical execution."""
 
-from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, Goals, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, TwinRunResult)
+from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, EngineSpec, Goals, PlanEvaluation, ModelSnapshot, ScheduleCandidate, ScienceEvaluation, TwinRunResult)
 from planner.domain.plans import schedule_hash
 
 
 def svlbi_evaluation():
     """Числа заданы буквально: тест экспорта не изображает научный эксперимент."""
-    scenario = ScenarioSnapshot(name='fixture', scenario='svlbi', frame='ICRF',
+    snapshot = ModelSnapshot(name='fixture', domain='svlbi', frame='ICRF',
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1., seed=17,
         profile=EngineProfile(name='fixture'), config={})
     action = Action(name='scan', goal_id='scan', target_id='q', kind='science_scan', start_s=0., duration_s=5.)
-    schedule = ScheduleCandidate(name='plan', scenario=scenario, goals=Goals(name='goals'),
+    schedule = ScheduleCandidate(name='plan', snapshot=snapshot, goals=Goals(name='goals'),
         actions=[action], status='FEASIBLE', diagnostics={'check_level': 'dynamics'},
         state_trace=[{'must_not_load': 'state'}])
     schedule.checked_hash = schedule_hash(schedule)
@@ -37,13 +37,13 @@ def svlbi_evaluation():
 
 
 def antenna_evaluation():
-    scenario = ScenarioSnapshot(frame="ICRF", name='fixture', scenario='antennaarray', epoch_utc='2026-01-01T00:00:00Z',
+    snapshot = ModelSnapshot(frame="ICRF", name='fixture', domain='antennaarray', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=30., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name='antenna'), seed=7,
         config={'science': {'parameter_scales': [1e-6, 2e-6, .001], 'sky_coverage': {'nside': 2, 'window_s': 30.}},
                 'observation_unit': 'network_scan', 'target_observations_per_day': 1400})
     actions = [Action(name='a'+str(i), goal_id='g'+str(i), target_id='q'+str(i), kind='science_scan',
                        start_s=10.*i, duration_s=5., resources=['A', 'B', 'C']) for i in range(3)]
-    schedule = ScheduleCandidate(name='plan', scenario=scenario, goals=Goals(name='goals'), actions=actions,
+    schedule = ScheduleCandidate(name='plan', snapshot=snapshot, goals=Goals(name='goals'), actions=actions,
         status='FEASIBLE', repaired_decisions={'preferred_starts_s': {'g0': 0.}}, diagnostics={'check_level': 'dynamics'})
     schedule.checked_hash = schedule_hash(schedule)
     metrics = {'scans_total': 3, 'successful_scans': 2, 'successful_baseline_delays': 5,
@@ -68,8 +68,8 @@ def antenna_evaluation():
 def spacecraft_evaluation():
     """Буквальные значения с разными единицами, смешанная наука не суммируется."""
     result = svlbi_evaluation()
-    result.schedule.scenario.scenario = 'spacecraft'
-    result.schedule.scenario.config = {'catalogue_ref': 'catalogue-version-3', 'sources': [{'source_id': 'q'}]}
+    result.schedule.snapshot.domain = 'spacecraft'
+    result.schedule.snapshot.config = {'catalogue_ref': 'catalogue-version-3', 'sources': [{'source_id': 'q'}]}
     result.schedule.checked_hash = schedule_hash(result.schedule)
     result.twin.schedule = result.schedule.clone()
     result.twin.metrics.update(idle_time_s=2500., fuel_used_kg=500., minimum_propellant_reserve_margin_kg=4.)
@@ -114,7 +114,7 @@ def failure_snapshot(identity="fixture"):
 def delivery(source, *, product='p', generated=2.0, received=4.0, size=20.0, initial=0.0, receiver='earth'):
     from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
 
-    scene = ScenarioSnapshot(name=source, scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z', horizon_s=10.0, time_quantum_s=1.0, profile=EngineProfile(name='delivery', science='data_freshness'))
+    scene = ModelSnapshot(name=source, domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z', horizon_s=10.0, time_quantum_s=1.0, profile=EngineProfile(name='delivery', science='data_freshness'))
     context = {'schema_version': 'delivery-observations-1.0', 'receiver_id': receiver, 'start_s': 0.0, 'end_s': 10.0, 'units': {'time': 's', 'volume': 'byte'}, 'receipt_history_complete': True, 'streams': [{'stream_id': 'images', 'initial_generated_at_s': initial, 'source_ref': 'initial:' + source}], 'products': [{'product_id': product, 'stream_id': 'images', 'generated_at_s': generated, 'size_bytes': size, 'deadline_s': 9.0, 'source_ref': 'acquisition:' + product}]}
     data = delivery_dataset(scene, context=context, receipts=[{'product_id': product, 'received_at_s': received, 'usable': True, 'source_ref': 'link:' + source}], schedule_hash='literal-schedule', source_ref=source, source_kind='synthetic')
     data.name = source

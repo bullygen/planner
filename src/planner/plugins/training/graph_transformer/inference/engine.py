@@ -64,7 +64,7 @@ def _load_bundle(planner, entry, **limits):
 
 def value_preferences(contract, intent, configuration):
     """Заданные пользователем objectives, доступные measured heads и направления."""
-    directions = {"objective:" + item["name"]: item["direction"] for item in intent.scenario.config.get("objectives", [])}
+    directions = {"objective:" + item["name"]: item["direction"] for item in intent.snapshot.config.get("objectives", [])}
     preference = configuration.get("objective_preference")
     # Проверить настройки отдельно от прогнозов, до первого вызова solver/сети.
     preference_score({"metrics": dict.fromkeys(directions, 0.)}, preference, directions)
@@ -152,9 +152,9 @@ class ModelBundle:
         """Схемы/типы, train features и validation size; score относится только к features."""
         reasons, score, finite_score = [], 0., True
         contract = self.contract
-        if graph["scenario"] not in contract["supported_scenarios"]:
-            reasons.append("1615_UNSUPPORTED_SCENARIO")
-        if graph["schema"] != contract["input_schema"] or graph["domain_version"] != contract["domain_versions"]["scenario_schema"]:
+        if graph['domain'] not in contract['supported_domains']:
+            reasons.append('2214_UNSUPPORTED_DOMAIN')
+        if graph["schema"] != contract["input_schema"] or graph["domain_version"] != contract["domain_versions"]['model_schema']:
             reasons.append("0319_DOMAIN_VERSION_MISMATCH")
         from planner.plugins.training.graph_transformer.inference.graph_size_ood import (
             assess_graph_size,
@@ -357,9 +357,9 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
     config = dict(configuration)
     if config.get("mode") not in MODES:
         raise PlannerError("INFERENCE_MODE_UNKNOWN", "Неизвестный режим learned planner")
-    if entry.state in ("RETIRED", "REJECTED") or (entry.state != "PRODUCTION" and not (benchmark or intent.scenario.sandbox)):
-        raise PlannerError("MODEL_NOT_APPROVED", "Для рабочего сценария нужна PRODUCTION модель; experimental доступна в sandbox/benchmark")
-    scheduler = runtime_scheduler(planner, intent.scenario) if scheduler is None else scheduler
+    if entry.state in ("RETIRED", "REJECTED") or (entry.state != "PRODUCTION" and not (benchmark or intent.snapshot.sandbox)):
+        raise PlannerError("MODEL_NOT_APPROVED", "Для рабочего варианта нужна PRODUCTION модель; experimental доступна в sandbox/benchmark")
+    scheduler = runtime_scheduler(planner, intent.snapshot) if scheduler is None else scheduler
     started = time.monotonic()
     tolerance = float(config.get("ood_range_tolerance", 0.))
     if tolerance < 0 or not math.isfinite(tolerance):
@@ -372,7 +372,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
             objective_definitions,
             production_approval,
         )
-        reason = production_approval(planner, entry, "l2", config, definitions=objective_definitions(intent.scenario))
+        reason = production_approval(planner, entry, "l2", config, definitions=objective_definitions(intent.snapshot))
     admission_failed = bool(reason)
     if not reason:
         from planner.domain.block_decisions import prepare_block_candidate
@@ -484,7 +484,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                 result = None
                 for proposal in proposals[:limit]:
                     control_progress(planner, stage="neural_repair", completed=stats["repair_calls"])
-                    plan = ScheduleCandidate(name="neural-proposal", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
+                    plan = ScheduleCandidate(name="neural-proposal", snapshot=intent.snapshot.clone(), goals=intent.goals.clone(),
                         blocks=[block.clone() for block in intent.blocks], provenance={"action_schema": "goal-order-1.0"},
                         actions=proposal["actions"], repaired_decisions=deepcopy(intent.decisions))
                     stats["solver_calls"] += 1

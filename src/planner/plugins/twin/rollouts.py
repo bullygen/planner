@@ -54,7 +54,7 @@ def recovery_observation(schedule, registry, seed, control, recorder, evidence, 
     context = {'phase': 'recovery_nominal', 'changes': []}
     if case is not None:
         context.update(phase='recovery', case=case)
-    scene = schedule.scenario
+    scene = schedule.snapshot
     with rollout_scope(recorder, schedule, seed, context, evidence=evidence) as run:
         execution = run.call(registry.resolve('twin', scene), 'simulate_nominal', schedule, seed=seed)
         if not execution.success:

@@ -200,7 +200,7 @@ delivery_summary(context, receipts, *, segment_sink=None, control_check=None)
 ```python
 from copy import deepcopy
 from astropy.time import Time
-from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.domain import EngineProfile, ModelSnapshot
 from planner.plugins.science.data_transport.delivery_metrics import (
     delivery_summary, delivery_dataset, read_delivery_dataset,
     DataFreshnessScienceEngine,
@@ -230,7 +230,7 @@ assert report['metrics']['deadline_success_fraction'] == 0.5
 assert report['metrics']['pending_deadlines'] == 1
 assert report['metrics']['worst_stream_mean_age_s'] == 7.25
 
-scene = ScenarioSnapshot(name='delivery-example', scenario='data_delivery',
+scene = ModelSnapshot(name='delivery-example', domain='data_delivery',
     epoch_utc=Time(51544.5, format='mjd', scale='utc').isot + 'Z',
     horizon_s=20, time_quantum_s=1,
     profile=EngineProfile(name='delivery', science='data_freshness'), sandbox=True)
@@ -254,7 +254,7 @@ assert partial['status'] == 'UNKNOWN'
 <!-- example: signature planner.plugins.science.data_transport.delivery_metrics:delivery_dataset,read_delivery_dataset,DataFreshnessScienceEngine,DataFreshnessScienceEngine.infer -->
 ```python
 delivery_dataset(
-    scenario, *, context, receipts, schedule_hash, source_ref, source_kind,
+    snapshot, *, context, receipts, schedule_hash, source_ref, source_kind,
 )
 read_delivery_dataset(dataset)
 DataFreshnessScienceEngine().infer(dataset)

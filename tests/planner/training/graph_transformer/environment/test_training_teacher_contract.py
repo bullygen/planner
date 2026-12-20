@@ -39,7 +39,7 @@ class ReadyTeacher:
         actions = [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
                           start_s=float(index), duration_s=goal.duration_s)
                    for index, goal in enumerate(intent.goals.get_items())]
-        return ScheduleCandidate(name='ready', scenario=intent.scenario.clone(), goals=intent.goals.clone(),
+        return ScheduleCandidate(name='ready', snapshot=intent.snapshot.clone(), goals=intent.goals.clone(),
                                  actions=actions, status='FEASIBLE')
 
     def check(self, schedule, *, twin, revalidate_block_configuration=False):
@@ -82,7 +82,7 @@ def test_msb_teacher_uses_plugin_and_keeps_all_restarts_without_l3(teacher_fixtu
     assert all(row['label_scope'] == 'structural_only' for row in plans)
     assert all('gds' not in row['generator_parameters'] for row in plans)
     assert data.intent.to_dict() == original
-    assert all(call['scenario']['config'] == original['scenario']['config'] for call in data.engine.calls)
+    assert all(call['snapshot']['config'] == original['snapshot']['config'] for call in data.engine.calls)
     assert all(row['teacher_provenance']['engine_inputs'] == {'variant': 'first'} for row in plans)
     assert any('solve_teacher' in str(row) for row in data.planner.journal.entries)
 
@@ -116,19 +116,19 @@ def test_resume_reuses_only_same_teacher_and_immutable_input(teacher_fixture, mo
         row['plan_id'] for row in plan_records(data.planner, second))
 
 
-@pytest.mark.parametrize('damage', ['physical_input', 'seed', 'scope', 'generator', 'parameters', 'engine_kind', 'engine_scenario'])
+@pytest.mark.parametrize('damage', ['physical_input', 'seed', 'scope', 'generator', 'parameters', 'engine_kind', 'engine_snapshot'])
 def test_bad_adapter_contract_is_rejected_before_solver(teacher_fixture, monkeypatch, damage):
     data = teacher_fixture
     original = LaboratoryDomain.teacher
     def bad(self, planner, intent, **kwargs):
         result = original(self, planner, intent, **kwargs)
-        if damage == 'physical_input': result.intent.scenario.config['initial_temperature_k'] += 1
+        if damage == 'physical_input': result.intent.snapshot.config['initial_temperature_k'] += 1
         elif damage == 'seed': result.intent.seed += 1
         elif damage == 'scope': result = replace(result, label_scope='physical')
         elif damage == 'generator': result = replace(result, generator_id='invented')
         elif damage == 'parameters': result = replace(result, parameters={'bad': float('nan')})
         elif damage == 'engine_kind': result.engine.spec.kind = 'twin'
-        else: result.engine.spec.scenarios = ['other']
+        else: result.engine.spec.domains = ['other']
         return result
     monkeypatch.setattr(LaboratoryDomain, 'teacher', bad)
     before = deepcopy(data.intent.to_dict())
@@ -137,14 +137,14 @@ def test_bad_adapter_contract_is_rejected_before_solver(teacher_fixture, monkeyp
     assert not data.engine.calls and data.intent.to_dict() == before
 
 
-@pytest.mark.parametrize('damage', ['type', 'scenario'])
+@pytest.mark.parametrize('damage', ['type', 'snapshot'])
 def test_invalid_teacher_result_not_published_or_cached(teacher_fixture, monkeypatch, damage):
     data = teacher_fixture
     original = data.engine.plan
     def bad(intent):
         if damage == 'type': return {'status': 'FEASIBLE'}
         result = original(intent)
-        result.scenario.scenario = 'other'
+        result.snapshot.domain = 'other'
         return result
     monkeypatch.setattr(data.engine, 'plan', bad)
     with pytest.raises(PlannerError, match='TEACHER_CONTRACT_INVALID'):
@@ -167,18 +167,18 @@ def test_builtin_teacher_owns_gds_seed_handling_and_passes_requested_mode(teache
     data = teacher_fixture
     data.planner.registry.plugins = (ApplicationPlugin(name='builtin-fixture', training_domains={'laboratory': AntennaTrainingDomain()}),)
     modes = []
-    def factory(*, physical_checks=True, spacecraft_twin=None):
+    def factory(*, physical_checks=True, twin=None):
         modes.append(physical_checks)
         if physical_checks:
-            assert spacecraft_twin is data.planner.registry.resolve('twin', data.intent.scenario)
+            assert twin is data.planner.registry.resolve('twin', data.intent.snapshot)
         return data.engine
     monkeypatch.setattr(gds_adapter, 'GdsScheduler', factory)
-    data.intent.scenario.config['gds'] = {'seed': 999, 'iterations': 7}
+    data.intent.snapshot.config['gds'] = {'seed': 999, 'iterations': 7}
     before = deepcopy(data.intent.to_dict())
     first, metadata = prepare_teacher(data.planner, data.intent, seed=17, physical_checks=False)
     second, physical = prepare_teacher(data.planner, data.intent, seed=18, restart=1, physical_checks=True)
     assert modes == [False, True] and not data.engine.calls
-    assert first.intent.scenario.config['gds'] == {'iterations': 7}
+    assert first.intent.snapshot.config['gds'] == {'iterations': 7}
     assert metadata['generator_id'] == 'GDS' and physical['generator_id'] == 'GDS_RANDOM_RESTART'
     assert metadata['parameters']['gds'] == {'iterations': 7}
     assert second.label_scope == 'physical'
@@ -254,7 +254,7 @@ def test_aggregation_uses_same_registered_teacher_and_preserves_metadata(teacher
 def test_perturbations_of_physical_teacher_use_the_selected_twin(teacher_fixture, monkeypatch):
     data = teacher_fixture
     teachers = solve_teacher(data.planner, data.instances(), restarts=1, physical_checks=True)
-    twin = data.planner.registry.resolve('twin', data.intent.scenario)
+    twin = data.planner.registry.resolve('twin', data.intent.snapshot)
     checks = []
 
     def check(schedule, *, twin, revalidate_block_configuration=False):

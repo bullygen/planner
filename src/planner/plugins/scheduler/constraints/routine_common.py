@@ -17,7 +17,7 @@ def require_condition_capability(goal, twin):
         raise PlannerError("ENGINE_CAPABILITY_MISSING", "Выбранный twin не поддерживает условия процедур")
 
 
-def recompile_bound_goal(compiler, definition, goal, scenario, *, engines):
+def recompile_bound_goal(compiler, definition, goal, snapshot, *, engines):
     """Проверить физический контракт прежней цели тем же компилятором.
 
     Условия берутся из сохранённых ConstraintSpec, а не из нового окружения.
@@ -32,12 +32,12 @@ def recompile_bound_goal(compiler, definition, goal, scenario, *, engines):
                 raise PlannerError('ROUTINE_CONDITION_INVALID', 'Разные определения одноимённого условия')
             constraints[item.name] = item
     return compiler.compile(definition, {'duration_s': goal.duration_s,
-        'resources': list(goal.resources), 'action_parameters': physical}, scenario, engines=engines,
+        'resources': list(goal.resources), 'action_parameters': physical}, snapshot, engines=engines,
         name=goal.name, target_id=goal.target_id, windows=[w.clone() for w in goal.windows],
         priority=goal.priority, optional=goal.optional, constraints=constraints)
 
 
-def build_goal(definition, parameters, scenario, *, name, target_id, windows, priority, optional,
+def build_goal(definition, parameters, snapshot, *, name, target_id, windows, priority, optional,
                constraints, model_refs, state_sources=(), state_validators=None):
     """Длительность задаётся в SI-секундах; динамику эффектов выполняет L3."""
     for field, expected in model_refs.items():
@@ -61,7 +61,7 @@ def build_goal(definition, parameters, scenario, *, name, target_id, windows, pr
         rules = []
         for ref in references:
             rule = constraints[ref].to_dict()
-            _, expression, _, _ = condition_spec(rule, sandbox=scenario.sandbox)
+            _, expression, _, _ = condition_spec(rule, sandbox=snapshot.sandbox)
             source = expression.get("state_source", "clock")
             if source not in ("clock", *state_sources):
                 raise PlannerError("ROUTINE_STATE_SOURCE_UNSUPPORTED", "Источник состояния не поддерживается этим обработчиком", state_source=source)

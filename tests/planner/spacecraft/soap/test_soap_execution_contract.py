@@ -74,7 +74,7 @@ def test_twin_changes_only_execution_epoch_horizon_and_commands_before_adapter()
     from tests.planner.spacecraft.test_spacecraft_thermal_contract import plan
     candidate = plan()
     before = deepcopy(candidate.to_dict())
-    base = deepcopy(candidate.scenario.config['soap_payload'])
+    base = deepcopy(candidate.snapshot.config['soap_payload'])
     captured = {}
     class ReachedAdapter(Exception): pass
     class Capture:
@@ -88,11 +88,11 @@ def test_twin_changes_only_execution_epoch_horizon_and_commands_before_adapter()
     assert twin.last_native_result is None
     assert candidate.to_dict() == before
     expected = deepcopy(base)
-    expected['simulation']['start_time'] = candidate.scenario.epoch_utc.removesuffix('Z')
-    expected['simulation']['interval'] = candidate.scenario.horizon_s
+    expected['simulation']['start_time'] = candidate.snapshot.epoch_utc.removesuffix('Z')
+    expected['simulation']['interval'] = candidate.snapshot.horizon_s
     assert captured['payload'] == expected
     captured['payload']['spacecraft']['inertia_tensor'][0] += 1.
-    assert candidate.scenario.config['soap_payload'] == base
+    assert candidate.snapshot.config['soap_payload'] == base
 
 
 def test_native_result_available_when_postprocessing_raises(monkeypatch):
@@ -119,7 +119,7 @@ def test_invalid_wheel_limits_do_not_launch_native_or_mutate_plan(limits):
     from tests.planner.spacecraft.test_spacecraft_thermal_contract import plan
     from planner.plugins.scheduler.checker import check_schedule
     candidate = plan()
-    candidate.scenario.config['wheel_momentum_limits_nms'] = limits
+    candidate.snapshot.config['wheel_momentum_limits_nms'] = limits
     candidate = check_schedule(candidate)
     before = candidate.to_dict()
     class NoNative:
@@ -136,7 +136,7 @@ def test_missing_wheel_input_is_a_configuration_error_before_native(missing):
     from tests.planner.spacecraft.test_spacecraft_thermal_contract import plan
     from planner.plugins.scheduler.checker import check_schedule
     candidate = plan()
-    parent = candidate.scenario.config
+    parent = candidate.snapshot.config
     if missing == 'reaction_wheels':
         parent = parent['soap_payload']['control_systems']
     del parent[missing]

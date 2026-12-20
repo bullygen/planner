@@ -25,7 +25,7 @@ class TwinFixture:
 
     def simulate_nominal(self, plan, seed=42):
         actions = sorted(plan.actions, key=lambda a: a.start_s)
-        quaternion = actions[-1].parameters["target_quaternion_wxyz"] if actions else plan.scenario.config["soap_payload"]["spacecraft"]["quaternion"]
+        quaternion = actions[-1].parameters["target_quaternion_wxyz"] if actions else plan.snapshot.config["soap_payload"]["spacecraft"]["quaternion"]
         failed = any(a.target_id == self.reject_source for a in actions)
         return TwinRunResult(name="protocol-fixture", schedule=plan, success=not failed, executed_actions=[] if failed else actions,
             final_state={"quaternion_wxyz": quaternion, "angular_velocity_body_rad_s": [0., 0., 0.]},
@@ -38,8 +38,8 @@ def planned(*, scientific=False):
     if scientific:
         from tests.fixtures.svlbi_cases import scientific_execution
         reference = scientific_execution(station_count=3)
-        intent.scenario.profile.observation, intent.scenario.profile.science = 'visibility', 'image'
-        intent.scenario.config['science'] = deepcopy(reference.schedule.scenario.config['science'])
+        intent.snapshot.profile.observation, intent.snapshot.profile.science = 'visibility', 'image'
+        intent.snapshot.config['science'] = deepcopy(reference.schedule.snapshot.config['science'])
     return GdsScheduler(TwinFixture()).plan(intent)
 
 
@@ -47,9 +47,9 @@ def test_calibrator_catalogue_needs_no_proposed_scan_windows():
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     goal.windows = []
-    for contract in intent.scenario.config['svlbi_calibration']['contracts'].values():
+    for contract in intent.snapshot.config['svlbi_calibration']['contracts'].values():
         contract.pop('windows_s')
-    options, _ = calibration_options(intent.scenario, intent.goals, goal)
+    options, _ = calibration_options(intent.snapshot, intent.goals, goal)
     assert {row['goal'].target_id for row in options} == {'synthetic-near', 'synthetic-far'}
     for row in options:
         assert not row['goal'].windows
@@ -61,9 +61,9 @@ def test_selected_calibration_recomputes_recording_bus_demand():
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     apply_recording_bus(goal, 'shared_bus')
-    for contract in intent.scenario.config['svlbi_calibration']['contracts'].values():
+    for contract in intent.snapshot.config['svlbi_calibration']['contracts'].values():
         contract['recording_streams'][0]['streams'] += 1
-    options, _ = calibration_options(intent.scenario, intent.goals, goal)
+    options, _ = calibration_options(intent.snapshot, intent.goals, goal)
     assert options
     for option in options:
         selected = option['goal']
@@ -84,7 +84,7 @@ def test_selection_roundtrip_canonical_catalogue_and_separate_service():
     cal = next(a for a in result.actions if a.kind == "calibration_scan")
     service = next(a for a in result.actions if a.goal_id == cal.parameters["service_goal_id"])
     assert cal.target_id == service.target_id == "synthetic-near"
-    assert cal.target_id not in {s["source_id"] for s in result.scenario.config["sources"]}
+    assert cal.target_id not in {s["source_id"] for s in result.snapshot.config["sources"]}
     assert service.get_end_s() == cal.start_s
     assert service.parameters["target_quaternion_wxyz"] == cal.parameters["target_quaternion_wxyz"]
     report = result.diagnostics["svlbi_calibration_selection"]
@@ -111,12 +111,12 @@ def test_physical_oracle_rejection_continues_to_next_catalogue_source():
 def test_manual_recheck_and_l4_cannot_bypass_calibration_requirements(mutation, code):
     from tests.fixtures.svlbi_cases import visibility_settings
     result = planned()
-    result.scenario.profile.observation, result.scenario.profile.science = 'visibility', 'image'
+    result.snapshot.profile.observation, result.snapshot.profile.science = 'visibility', 'image'
     # Complete instrument/sky settings reach the sequence gate. There is no
     # delay model: invalid calibration must be rejected before native science.
-    result.scenario.config['science'] = visibility_settings('synthetic-image-source')
+    result.snapshot.config['science'] = visibility_settings('synthetic-image-source')
     cal = next(a for a in result.actions if a.kind == "calibration_scan")
-    config = result.scenario.config
+    config = result.snapshot.config
     if mutation == "power":
         cal.parameters["additional_power_w"] = 0.
     elif mutation == "request":
@@ -143,10 +143,10 @@ def test_measurement_validity_clips_windows_and_fixed_selection_still_checks_qua
     intent = catalogue_demo_intent()
     goal = next(g for g in intent.goals.get_items() if g.kind == "calibration_scan")
     goal.parameters["calibration_request"]["max_measurement_age_days"] = 100. / 86400
-    options, _ = calibration_options(intent.scenario, intent.goals, goal)
+    options, _ = calibration_options(intent.snapshot, intent.goals, goal)
     assert len(options) == 2 and all(o["goal"].windows[0].end_s == 100 for o in options)
     goal.parameters["calibration_request"]["source_id"] = "synthetic-variable"
-    options, rejected = calibration_options(intent.scenario, intent.goals, goal)
+    options, rejected = calibration_options(intent.snapshot, intent.goals, goal)
     assert not options and any("variability:GP3" in r["reasons"] for r in rejected)
 
 
@@ -160,14 +160,14 @@ def test_local_repair_preserves_science_and_locked_pairs_are_not_reassigned():
     require_checked(result)
     assert next(a for a in result.actions if a.kind == "calibration_scan").target_id == "synthetic-far"
     assert [a.to_dict() for a in first.actions if a.start_s < 36.] == [a.to_dict() for a in result.actions if a.start_s < 36.]
-    intent = ExperimentIntent(name="locked", scenario=result.scenario.clone(), goals=result.goals.clone())
-    intent.scenario.config["locked_actions"] = [a.to_dict() for a in result.actions if a.goal_id in pair]
+    intent = ExperimentIntent(name="locked", snapshot=result.snapshot.clone(), goals=result.goals.clone())
+    intent.snapshot.config["locked_actions"] = [a.to_dict() for a in result.actions if a.goal_id in pair]
     assert not calibration_targets(intent)
 
 
 def test_budget_and_structure_teacher_do_not_claim_physical_selection():
     intent = catalogue_demo_intent()
-    intent.scenario.config["svlbi_calibration"]["max_combinations"] = 1
+    intent.snapshot.config["svlbi_calibration"]["max_combinations"] = 1
     result = GdsScheduler(TwinFixture()).plan(intent)
     require_checked(result)
     assert not result.diagnostics["svlbi_calibration_selection"]["searched_all_assignments"]
@@ -185,7 +185,7 @@ def test_production_and_explicit_catalogue_require_request():
 
 def test_station_without_required_band_is_not_treated_as_participating():
     intent = catalogue_demo_intent()
-    intent.scenario.config["stations"][0]["sefd_jy"] = {}
+    intent.snapshot.config["stations"][0]["sefd_jy"] = {}
     with pytest.raises(PlannerError, match="SVLBI_CALIBRATION_REQUEST_INVALID"):
         GdsScheduler(TwinFixture()).plan(intent)
 
@@ -205,7 +205,7 @@ def test_catalogue_calibration_accepts_user_selected_observation_counts(count):
     calibration.parameters['calibrates_goal_ids'] = [g.name for g in observations[:count]]
     calibration.parameters['user_measurement_label'] = 'my-calibration'
     calibration.parameters.pop('service_goal_id')
-    options, _ = calibration_options(intent.scenario, intent.goals, calibration)
+    options, _ = calibration_options(intent.snapshot, intent.goals, calibration)
     assert options and all(o['service'] is None for o in options)
     assert all(len(o['goal'].parameters['calibrates_goal_ids']) == count for o in options)
     assert all(o['goal'].parameters['user_measurement_label'] == 'my-calibration' for o in options)
@@ -216,12 +216,12 @@ def test_calibrator_must_satisfy_angular_limit_for_every_selected_source():
     intent = catalogue_demo_intent()
     calibration = next(g for g in intent.goals.get_items() if g.kind == 'calibration_scan')
     observations = [g for g in intent.goals.get_items() if g.kind == 'science_scan']
-    remote = deepcopy(intent.scenario.config['sources'][0])
+    remote = deepcopy(intent.snapshot.config['sources'][0])
     remote.update(source_id='other-science-source', ra_rad=(remote['ra_rad'] + math.pi) % (2 * math.pi))
-    intent.scenario.config['sources'].append(remote)
+    intent.snapshot.config['sources'].append(remote)
     observations[1].target_id = remote['source_id']
     calibration.parameters['calibrates_goal_ids'] = [g.name for g in observations[:2]]
-    options, rejected = calibration_options(intent.scenario, intent.goals, calibration)
+    options, rejected = calibration_options(intent.snapshot, intent.goals, calibration)
     assert not options and any('angular_separation' in row['reasons'] for row in rejected)
 
 
@@ -235,7 +235,7 @@ def test_catalogue_planning_does_not_insert_unrequested_service():
         if goal.name != service_id:
             remaining.add(goal)
     intent.goals = remaining
-    intent.scenario.config['constraints'] = [rule for rule in intent.scenario.config['constraints']
+    intent.snapshot.config['constraints'] = [rule for rule in intent.snapshot.config['constraints']
         if service_id not in (rule['expression']['before'], rule['expression']['after'])]
     result = GdsScheduler(TwinFixture()).plan(intent)
     require_checked(result)

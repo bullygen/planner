@@ -7,7 +7,7 @@ from planner.errors import PlannerError
 
 def array_objects(intent):
     """Ground coordinates describe a carrier; the named feed owns its receiving band."""
-    config = intent.scenario.config
+    config = intent.snapshot.config
     stations = {row['station_id']: row for row in config['stations']}
     objects = [{'id': 'station:' + sid, 'title': row.get('name') or sid, 'roles': ['carrier'],
                 'stateful': 'ground_drive' in config, 'identity': {'ecef_m': deepcopy(row['ecef_m'])}} for sid, row in stations.items()]
@@ -39,7 +39,7 @@ def prepare_array_program(source, context):
     scans = {g.name for g in goals.values() if g.kind in {'science_scan', 'calibration_scan'}}
     if {row['id'] for row in system['observations']} != scans:
         raise PlannerError('SYSTEM_PROGRAM_COVERAGE', 'Для каждого скана требуется его объявленная программа наведения и калибровки')
-    receivers = source.scenario.config['svlbi_receivers']
+    receivers = source.snapshot.config['svlbi_receivers']
     mounts = {row['instrument_id']: row for row in system['mounts']}
     # A change of target needs a declared native pointing for that direction.
     pointings = {}

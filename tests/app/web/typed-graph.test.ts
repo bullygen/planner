@@ -47,7 +47,7 @@ test('snapping a line rejects cycles and known incompatible data while respectin
   assert.equal(canWire(edges,'a','c',{...value,formats:['x']},{...base,format_variants:{Value:['y']}},types),false);
 });
 
-test('the main ports describe the data exchanged in a scenario',()=>{
+test('the main ports describe the data exchanged in a snapshot',()=>{
   assert.equal(portLabel({types:['ScheduleCandidate']}),'Вариант расписания');
   assert.equal(portLabel({types:['SyntheticDataset']}),'Синтетические измерения');
 });

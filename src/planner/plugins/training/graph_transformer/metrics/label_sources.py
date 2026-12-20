@@ -118,24 +118,10 @@ def require_physical_origin(head, descriptor):
             raise PlannerError('LABEL_SOURCE_INVALID', 'Путь или единица physical head не соответствуют producer', head=head)
 
 
-def label_groups(episode):
-    """Явные быстрые поля и ссылки на дорогие результаты без копий телеметрии."""
-    fast = {name.removeprefix('objective:'): value for name, value in episode['metrics'].items()
-            if name.startswith('objective:') and episode['label_sources'][name]['tier'] == 'fast'}
-    return {'fast_labels': {'l2_feasible': episode['structural_feasible'], 'constraint_score': None,
-                'estimated_duration': episode['metrics']['duration_s'], 'estimated_objectives': fast},
-            'expensive_labels': {'simulation_success': episode['simulation_success'],
-                'physical_outcome': ({'reference': episode['evaluation_ref'], 'field': 'physical_outcome'}
-                                     if episode['simulation'] is not None else None),
-                'robustness': episode.get('robustness_ref'), 'l4_science': episode['science_evaluation']}}
-
-
 def validate_sources(episode, manifest=None):
     """Fast/expensive и proxy/full нельзя подменить до выделения tensors."""
     if episode.get('label_sources') != episode_sources(episode):
         raise PlannerError('LABEL_SOURCE_INVALID', 'Источники targets не соответствуют сохранённым результатам')
-    if any(episode.get(key) != value for key, value in label_groups(episode).items()):
-        raise PlannerError('LABEL_SOURCE_INVALID', 'Fast/expensive labels противоречат исходным полям')
     if manifest is not None:
         for head, origin in episode['label_sources'].items():
             entry = manifest.get('head_label_sources', {}).get(head)

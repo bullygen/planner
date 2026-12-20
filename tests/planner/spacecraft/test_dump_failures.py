@@ -46,7 +46,7 @@ def test_named_ensemble_dispatch_changes_configuration_without_changing_commands
     parent = check_schedule(plan(duration=84.)); before = parent.to_dict()
     variant = fault_variant(parent, [], failures=[fault()], registry=default_registry())
     assert schedule_hash(variant) != schedule_hash(parent)
-    assert variant.scenario.config['dump_stabilization_failures'] == [fault()]
+    assert variant.snapshot.config['dump_stabilization_failures'] == [fault()]
     assert [a.to_dict() for a in variant.actions] == [a.to_dict() for a in parent.actions]
     assert dump_feedback(variant, telemetry(variant))[1] == {'recovery:stabilize': 3600.}
     assert parent.to_dict() == before
@@ -61,20 +61,20 @@ def test_named_ensemble_dispatch_changes_configuration_without_changing_commands
 def test_fault_needs_explicit_known_dump_ids(bad):
     parent = plan(); before = parent.to_dict()
     with pytest.raises(PlannerError, match='DUMP_FAULT_INVALID'):
-        compile_failures(parent.scenario, [bad], schedule=parent)
+        compile_failures(parent.snapshot, [bad], schedule=parent)
     assert parent.to_dict() == before
 
 
 def test_duplicate_or_past_fault_and_raw_override_are_rejected():
     parent = plan()
     with pytest.raises(PlannerError, match='DUMP_FAULT_INVALID'):
-        compile_failures(parent.scenario, [fault(), fault()], schedule=parent)
-    parent.scenario.config['past_until_s'] = 2.
+        compile_failures(parent.snapshot, [fault(), fault()], schedule=parent)
+    parent.snapshot.config['past_until_s'] = 2.
     with pytest.raises(PlannerError, match='DUMP_FAULT_INVALID'):
-        compile_failures(parent.scenario, [fault()], schedule=parent)
-    parent.scenario.config['past_until_s'] = 0.
+        compile_failures(parent.snapshot, [fault()], schedule=parent)
+    parent.snapshot.config['past_until_s'] = 0.
     with pytest.raises(PlannerError, match='FAULT_PARAMETER_CONFLICT'):
-        validate_named_failures(parent.scenario, None, {'fault_strata': [{'failures': [fault()],
+        validate_named_failures(parent.snapshot, None, {'fault_strata': [{'failures': [fault()],
             'changes': [{'path': ['dump_stabilization_failures'], 'value': []}]}]}, schedule=parent)
 
 
@@ -93,13 +93,13 @@ def test_long_duration_does_not_replace_missing_native_impulse_or_residual_check
 
 class DumpTwin:
     """Табличный oracle состояния; время не интегрируется и физика SOAP не имитируется."""
-    SCENARIOS = ('spacecraft',)
+    DOMAINS = ('spacecraft',)
     def __init__(self):
         self.spec = engine_spec(type(self), 'twin', 'soap')
 
     def simulate_nominal(self, schedule, seed):
         dumps = [a for a in schedule.actions if a.kind == 'momentum_dump']
-        times = sorted({0., schedule.scenario.horizon_s, *(t for a in schedule.actions for t in (a.start_s, a.get_end_s()))})
+        times = sorted({0., schedule.snapshot.horizon_s, *(t for a in schedule.actions for t in (a.start_s, a.get_end_s()))})
         rows = []
         for t in times:
             finished = sum(a.get_end_s() <= t for a in dumps)
@@ -111,30 +111,30 @@ class DumpTwin:
         errors, durations, measured = dump_feedback(schedule, rows)
         return TwinRunResult(name='fixture', schedule=schedule, success=not errors, telemetry=rows,
             executed_actions=[a.clone() for a in schedule.actions] if not errors else [],
-            final_state={'quaternion_wxyz': schedule.scenario.config['soap_payload']['spacecraft']['quaternion'],
+            final_state={'quaternion_wxyz': schedule.snapshot.config['soap_payload']['spacecraft']['quaternion'],
                 'angular_velocity_body_rad_s': [0., 0., 0.], 'momentum_dumps': measured},
             feedback=DynamicConstraintFeedback(name='feedback', violations=errors, realized_durations=durations))
 
 
 def fixture():
     parent = plan(duration=120.)
-    parent.scenario.horizon_s, parent.scenario.time_quantum_s = 3900., 60.
-    parent.scenario.config['transition'].update(duration_grid_s=[60.], max_native_evaluations=80)
-    parent.scenario.config['gds'].update(iterations=20, restarts=1, repair_steps=20)
+    parent.snapshot.horizon_s, parent.snapshot.time_quantum_s = 3900., 60.
+    parent.snapshot.config['transition'].update(duration_grid_s=[60.], max_native_evaluations=80)
+    parent.snapshot.config['gds'].update(iterations=20, restarts=1, repair_steps=20)
     parent.actions[0].start_s = 0.; parent.actions[0].duration_s = 60.
     parent.goals.get(parent.actions[0].goal_id).duration_s = 60.
     parent.actions[1].start_s = 60.
     parameters = {k: deepcopy(parent.actions[1].parameters[k]) for k in ('soap', 'target_quaternion_wxyz', 'pointing_tolerance_rad')}
     parameters.update(produces_observations=True, partial_science_allowed=False, bands=[], recording_streams=[])
-    target_id = parent.scenario.config['sources'][0]['source_id']
+    target_id = parent.snapshot.config['sources'][0]['source_id']
     goal = ObservationGoal(name='science', target_id=target_id, kind='point', duration_s=60., resources=['spacecraft'], parameters=parameters)
     parent.goals.add(goal)
     parent.actions.append(Action(name='science', goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
         start_s=180., duration_s=60., resources=goal.resources, parameters=goal.parameters))
-    parent.scenario.config['constraints'].append({'name': 'science-after-recovery', 'kind': 'hard', 'approval_state': 'released',
+    parent.snapshot.config['constraints'].append({'name': 'science-after-recovery', 'kind': 'hard', 'approval_state': 'released',
         'expression': {'kind': 'precedence', 'before': 'recovery:stabilize', 'after': 'science', 'min_gap_s': 0.}})
     twin = DumpTwin()
-    parent = check_schedule(parent, dynamics=True, spacecraft_twin=twin)
+    parent = check_schedule(parent, dynamics=True, twin=twin)
     require_checked(parent)
     return parent, twin
 
@@ -156,7 +156,7 @@ def test_real_gds_expands_recovery_and_moves_dependent_science():
         'window_s': [at, 3900.], 'goal_ids': ['science']}
     second = repair_case(result, craft_registry(twin), next_case)
     assert second.status != 'FEASIBLE'  # Обязательная наука потеряна.
-    assert second.scenario.config['dump_stabilization_failures'] == [fault()]
+    assert second.snapshot.config['dump_stabilization_failures'] == [fault()]
 
 
 def test_repair_cannot_expand_protected_future_and_fault_cannot_rewrite_started_dump():

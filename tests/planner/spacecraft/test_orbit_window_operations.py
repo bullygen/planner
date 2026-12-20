@@ -22,8 +22,8 @@ def workflow(tmp_path):
     source = store.project_path(project.name) / "files" / "orbit.oem"
     source.write_bytes((tmp_path / "original.oem").read_bytes())
     intent = demo_intent(scan_count=1)
-    intent.scenario.horizon_s = 10.
-    intent.scenario.config["objectives"] = [{"name": "image", "source": "planning", "metric": "target_count", "unit": "1", "direction": "max"},
+    intent.snapshot.horizon_s = 10.
+    intent.snapshot.config["objectives"] = [{"name": "image", "source": "planning", "metric": "target_count", "unit": "1", "direction": "max"},
                                              {"name": "cost", "source": "execution", "metric": "cost", "unit": "1", "direction": "min"}]
     project.add_item(intent)
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / "run")
@@ -37,13 +37,13 @@ def test_search_and_materialize_preserve_template_and_store_portable_orbit(workf
     planner, store, intent, search = workflow
     before = intent.to_dict()
     assert len(search.candidates) == 3
-    assert not intent.scenario.profile.observation and not intent.scenario.profile.science
+    assert not intent.snapshot.profile.observation and not intent.snapshot.profile.science
     assert search.parameters['source_id'] == search.context['source_id']
     variant = planner.run_task(search, candidate_index=1, soap_step_s=1., task='materialize_orbit_window')
-    assert variant.scenario.epoch_utc == search.candidates[1]["epoch_utc"]
+    assert variant.snapshot.epoch_utc == search.candidates[1]["epoch_utc"]
     assert variant.goals.to_dict() == intent.goals.to_dict() and intent.to_dict() == before
-    assert variant.scenario.config["sources"] == intent.scenario.config["sources"]
-    config = variant.scenario.config
+    assert variant.snapshot.config["sources"] == intent.snapshot.config["sources"]
+    config = variant.snapshot.config
     assert "orbit_file" not in config["soap_payload"]["simulation"]
     assert "path" not in config["prepared_orbit"]
     assert config["soap_payload"]["forces"]["gravity_force"] is False
@@ -52,7 +52,7 @@ def test_search_and_materialize_preserve_template_and_store_portable_orbit(workf
     assert ExperimentIntent.from_dict(variant.to_dict()).to_dict() == variant.to_dict()
 
 
-def test_export_import_relocates_orbit_without_changing_scenario(workflow, tmp_path):
+def test_export_import_relocates_orbit_without_changing_snapshot(workflow, tmp_path):
     planner, store, _, search = workflow
     variant = planner.run_task(search, candidate_index=0, soap_step_s=1., task='materialize_orbit_window')
     store.save(planner.project.name, planner.project)
@@ -60,22 +60,27 @@ def test_export_import_relocates_orbit_without_changing_scenario(workflow, tmp_p
     destination = ProjectStore(tmp_path / "server-data")
     imported = destination.import_bundle("server-copy", bundle)
     restored = imported.get_item(variant.name)
-    assert restored.scenario.to_dict() == variant.scenario.to_dict()
-    config = restored.scenario.config
+    assert restored.snapshot.to_dict() == variant.snapshot.to_dict()
+    config = restored.snapshot.config
     payload = artifact_orbit_payload(config["soap_payload"], config["prepared_orbit"], destination, imported.name)
     assert str(tmp_path / "server-data") in payload["simulation"]["orbit_file"]
     assert destination.verify(imported.name)["ok"]
 
 
 def test_shared_registry_binds_twin_and_both_schedulers_to_project(workflow):
-    planner, store, _, _ = workflow
+    from planner.runtime.engines.scheduling import selected_scheduler
+    planner, store, intent, _ = workflow
     registry = default_registry()
     bound = MissionPlanner(planner.project, registry=registry, artifact_store=store).registry
     twin = bound.get("twin", "soap")
     assert twin.artifact_store is store and twin.project_id == planner.project.name
-    assert bound.get("scheduler", "gds").spacecraft_twin is twin
-    assert bound.get("scheduler", "windowed_gds").twin is twin
-    assert bound.get("scheduler", "windowed_gds").local.spacecraft_twin is twin
+    for name in ('gds', 'windowed_gds'):
+        model = intent.snapshot.clone()
+        model.profile.scheduler = name
+        scheduler = selected_scheduler(bound, model)
+        local = scheduler.local if name == 'windowed_gds' else scheduler
+        assert local.twin is twin
+        assert scheduler is not bound.get('scheduler', name)
     assert registry.get("twin", "soap").artifact_store is None
 
 
@@ -91,8 +96,6 @@ def test_hash_and_relative_path_are_checked(workflow):
 
 
 def test_short_comparison_uses_objectives_excludes_failure_and_resumes_cache(workflow, monkeypatch):
-    from planner.operations.workflow import Evaluate
-
     planner, _, _, search = workflow
     calls = []
     def protocol_evaluator(self, obj, attributes):
@@ -100,11 +103,11 @@ def test_short_comparison_uses_objectives_excludes_failure_and_resumes_cache(wor
         index = obj.provenance["candidate_index"]
         calls.append(index)
         return self.keep(PlanEvaluation(name="fixture-evaluation", feasible=index != 2,
-            schedule=ScheduleCandidate(name="fixture-plan-" + str(index), scenario=obj.scenario, goals=obj.goals),
+            schedule=ScheduleCandidate(name="fixture-plan-" + str(index), snapshot=obj.snapshot, goals=obj.goals),
             science=ScienceEvaluation(name="fixture-science", fidelity="protocol_fixture"),
             objectives={"image": float(index + 1), "cost": float(index + 1)} if index != 2 else {},
             objective_units={"image": "1", "cost": "1"} if index != 2 else {}))
-    monkeypatch.setattr(Evaluate, "_evaluate_experimentintent", protocol_evaluator)
+    monkeypatch.setattr(planner.operation_implementations()["evaluate"], "_evaluate_experimentintent", protocol_evaluator)
     first = planner.run_task(search, candidate_indices=[0, 1, 2], soap_step_s=1., task='compare_orbit_windows')
     assert calls == [0, 1, 2]
     assert first.results["feasible_count"] == 2

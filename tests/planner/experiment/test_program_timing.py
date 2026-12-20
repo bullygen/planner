@@ -2,8 +2,7 @@
 from copy import deepcopy
 
 import pytest
-from planner.presets.tracking import make_experiment
-from tests.fixtures.observing_system import observing_system, order, preference
+from tests.fixtures.observing_system import observing_system, order, preference, delivery_network
 from tests.planner.spacecraft.system_program_cases import spacecraft_pair_system
 
 from planner.runtime.system.programs import compile_system_program
@@ -11,13 +10,13 @@ from planner.domain.mission.program_origin import validate_program_origin
 from planner.errors import PlannerError
 from planner.plugins.experiment.design.bindings import bind_system
 from planner.plugins.experiment.design.programs import model_programs
-from planner.plugins.experiment.composition import revise_program_time
+from planner.plugins.experiment.composition import revise_program_times
 
 
 def test_calendar_revision_preserves_original_window_and_rebuilds_checked_goals():
     planner, _, original = observing_system()
     before = original.to_dict()
-    revised = revise_program_time(original, name='later', request_id='common-first', start_s=65., duration_s=25.)
+    revised = revise_program_times(original, name='later', timings={'common-first': (65.0, 25.0)})
     saved = planner.configure(planner.project, entity=revised.to_dict())
     assert original.to_dict() == before
     assert saved.data['observations'][0]['window_s'] == original.data['observations'][0]['window_s']
@@ -32,8 +31,8 @@ def test_calendar_revision_preserves_original_window_and_rebuilds_checked_goals(
 
 def test_releasing_chosen_time_keeps_the_edited_duration_and_restores_allowed_window():
     planner, _, original = observing_system()
-    selected = revise_program_time(original, name='selected', request_id='common-first', start_s=65., duration_s=25.)
-    released = revise_program_time(selected, name='released', request_id='common-first', start_s=None)
+    selected = revise_program_times(original, name='selected', timings={'common-first': (65.0, 25.0)})
+    released = revise_program_times(selected, name='released', timings={'common-first': (None, None)})
     assert 'start_s' not in released.data['observations'][0]
     intent = compile_system_program(planner, bind_system(planner, released))
     goal = intent.goals.get('common-first')
@@ -66,7 +65,7 @@ def test_insert_observation_rebuilds_rules_and_checks_all_scans():
     validate_program_origin(program)
     goal = program.goals.get('repeat')
     assert goal.priority == 7. and [(w.start_s,w.end_s) for w in goal.windows] == [(85.,110.)]
-    rules = {rule['name']:rule['expression'] for rule in program.scenario.config['constraints']}
+    rules = {rule['name']:rule['expression'] for rule in program.snapshot.config['constraints']}
     assert rules['preferred']['goal_ids'] == [first, 'repeat']
     new_order, = goal.parameters['predicates']['urgency']
     assert rules[new_order] == rules['order'] | {'before':'repeat'}
@@ -100,9 +99,9 @@ def test_insert_observation_only_accepts_new_ids_and_timing_in_the_source_window
 
 def test_common_chosen_time_reaches_both_spacecraft_and_the_coordinator():
     planner, _, original = spacecraft_pair_system()
-    revised = revise_program_time(original, name='shared-time', request_id='common-exposure', start_s=3.)
+    revised = revise_program_times(original, name='shared-time', timings={'common-exposure': (3.0, None)})
     intent = compile_system_program(planner, bind_system(planner, revised))
-    programs = [intent, *[native for native, _ in model_programs(intent.scenario).values()]]
+    programs = [intent, *[native for native, _ in model_programs(intent.snapshot).values()]]
     for program in programs:
         goal = program.goals.get('common-exposure')
         assert [(w.start_s,w.end_s) for w in goal.windows] == [(3.,5.)]
@@ -114,14 +113,14 @@ def test_invalid_calendar_times_do_not_change_the_original(start, duration):
     _, _, original = observing_system()
     before = original.to_dict()
     with pytest.raises(PlannerError):
-        revise_program_time(original, name='bad', request_id='common-first', start_s=start, duration_s=duration)
+        revise_program_times(original, name='bad', timings={'common-first': (start, duration)})
     assert original.to_dict() == before
 
 
 def test_off_grid_time_is_rejected_at_save_before_running_physics():
     planner, physical, original = observing_system()
-    step = physical.scenario.time_quantum_s
-    revised = revise_program_time(original, name='off-grid', request_id='common-first', start_s=original.data['observations'][0]['window_s'][0]+step/2)
+    step = physical.snapshot.time_quantum_s
+    revised = revise_program_times(original, name='off-grid', timings={'common-first': (original.data['observations'][0]['window_s'][0] + step / 2, None)})
     before = planner.project.to_dict()
     result = planner.configure(planner.project, entity=revised.to_dict(), raise_on_error=False)
     assert not result.ok and '1462_SYSTEM_TIME_GRID' in result.error
@@ -130,7 +129,7 @@ def test_off_grid_time_is_rejected_at_save_before_running_physics():
 
 def test_selected_time_is_used_by_the_existing_scheduler():
     planner, _, original = observing_system()
-    revised = revise_program_time(original, name='scheduled-later', request_id='common-first', start_s=65., duration_s=25.)
+    revised = revise_program_times(original, name='scheduled-later', timings={'common-first': (65.0, 25.0)})
     result = planner.run_task(revised, task='evaluate_experiment_system', repair_limit=0)
     assert result.feasible and result.twin.success
     action = next(action for action in result.schedule.actions if action.goal_id == 'common-first')
@@ -156,16 +155,16 @@ def test_selected_time_never_widens_a_native_models_window():
 
 def test_transmission_time_is_shared_by_the_sender_and_receiver():
     from planner.plugins.experiment.composition import revise_program_times
-    planner,original=make_experiment()
+    planner,original=delivery_network()
     baseline=compile_system_program(planner,bind_system(planner,original))
     request=original.data['transfers'][0];duration=baseline.goals.get(request['id']).duration_s
     assert not baseline.goals.get(request['id']).windows
     start = request['deadline_s'] - duration
-    revised=revise_program_time(original,name='contact-time',request_id=request['id'],start_s=start,duration_s=duration)
+    revised=revise_program_times(original, name='contact-time', timings={request['id']: (start, duration)})
     program=compile_system_program(planner,bind_system(planner,revised))
     assert [(w.start_s,w.end_s) for w in program.goals.get(request['id']).windows]==[(start,start+duration)]
     count=0
-    for native,mapping in model_programs(program.scenario).values():
+    for native,mapping in model_programs(program.snapshot).values():
         if request['id'] not in mapping:continue
         count+=1
         goal=native.goals.get(mapping[request['id']][0])
@@ -186,13 +185,13 @@ def test_observation_without_window_uses_the_whole_horizon_on_both_spacecraft():
     del request['window_s']
     system = system_product('from-catalogue', definition)
     program = compile_system_program(planner, bind_system(planner, system))
-    for intent in [program, *(native for native, _ in model_programs(program.scenario).values())]:
+    for intent in [program, *(native for native, _ in model_programs(program.snapshot).values())]:
         assert intent.initial_schedule is None
         assert intent.goals.get(request['id']).windows == []
     result = planner.schedule(program)
     assert result.status == 'FEASIBLE'
     domain, = result.diagnostics['gds_search_view']['goals']
-    assert domain['size'] == 1 + int((program.scenario.horizon_s - request['duration_s']) / program.scenario.time_quantum_s)
+    assert domain['size'] == 1 + int((program.snapshot.horizon_s - request['duration_s']) / program.snapshot.time_quantum_s)
     chosen = domain['values'][domain['selected']]
     assert result.actions[0].start_s == chosen['start_s']
 
@@ -204,17 +203,17 @@ def test_native_preparation_precedes_a_shared_scan_in_the_coordinator():
     model = planner.project.get_item('second-spacecraft')
     model.goals.add(ObservationGoal(name='prepare', target_id='spacecraft', kind='slew', duration_s=1.,
                                    resources=['spacecraft'], parameters={'produces_observations': False}))
-    model.scenario.config['system_support_goal_ids'] = ['prepare']
-    model.scenario.config['constraints'] = [{'name':'ready', 'kind':'hard', 'approval_state':'draft',
+    model.snapshot.config['system_support_goal_ids'] = ['prepare']
+    model.snapshot.config['constraints'] = [{'name':'ready', 'kind':'hard', 'approval_state':'draft',
         'expression':{'kind':'precedence', 'before':'prepare', 'after':'common-exposure', 'max_gap_s':0.}}]
     program = compile_system_program(planner, bind_system(planner, system))
-    rule, = program.scenario.config['constraints']
+    rule, = program.snapshot.config['constraints']
     assert rule['expression'] == {'kind':'precedence', 'before':'second-spacecraft/prepare',
                                    'after':'common-exposure', 'max_gap_s':0.}
 
 
 def test_full_product_delivery_rules_out_exposures_ending_after_its_deadline():
-    planner, world = make_experiment()
+    planner, world = delivery_network()
     program = compile_system_program(planner, bind_system(planner, world))
     result = planner.schedule(program)
     request, = world.data['transfers']

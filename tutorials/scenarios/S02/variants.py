@@ -23,16 +23,16 @@ def make_variant(*, wheel_dumps=True, seed=None, on_off=True, spectrum=True):
     project = load_world_project(__file__)
     intent = world_input(project, 'spacecraft')
     if seed is not None:
-        intent.seed = intent.scenario.seed = seed
+        intent.seed = intent.snapshot.seed = seed
     world = world_input(project).data
     if not wheel_dumps or not on_off:
         without_unloads(intent, world)
     if not on_off:
         short_program(intent, world)
-        world["horizon_s"] = intent.scenario.horizon_s
-        intent.scenario.config['constraints'] = []
+        world["horizon_s"] = intent.snapshot.horizon_s
+        intent.snapshot.config['constraints'] = []
     elif not spectrum:
-        intent.scenario.config['science']['radiometer'].pop('line_spectrum', None)
+        intent.snapshot.config['science']['radiometer'].pop('line_spectrum', None)
     return project
 
 

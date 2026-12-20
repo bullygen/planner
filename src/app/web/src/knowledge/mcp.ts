@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 export type Client = 'Codex' | 'Claude Code';
 export const scopeNames: Record<string, string> = { read: 'Читать', fork: 'Создавать ветви', 'fork.project': 'Копировать в отдельный проект',
   edit: 'Редактировать', run: 'Запускать задания', 'docs.edit': 'Редактировать статьи' };
@@ -65,7 +66,7 @@ export async function copyText(value: string, message: string, report: (text: st
     field.remove();
     if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
   }
-  report('Браузер запретил копирование. Откройте нужное поле, выделите текст и скопируйте вручную.');
+  report(diagnosticText('1955_UI_CLIPBOARD_DENIED: Браузер запретил копирование. Откройте нужное поле, выделите текст и скопируйте вручную.'));
 }
 
 async function connect(token: string, path: string, tool: string) {
@@ -76,33 +77,33 @@ async function connect(token: string, path: string, tool: string) {
       headers: {Authorization:'Bearer ' + token, Accept:'application/json, text/event-stream',
         'Content-Type':'application/json', 'MCP-Protocol-Version':protocolVersion},
       body: JSON.stringify({jsonrpc:'2.0', id:notification ? undefined : ++id, method, params})});
-    if (response.status === 401) throw Error('Токен недействителен. Создайте новый.');
-    if (response.status === 403) throw Error('Проверьте доступ к проекту.');
-    if (!response.ok) throw Error('HTTP ' + response.status);
+    if (response.status === 401) throw Error(diagnosticText('2115_UI_MCP_TOKEN_INVALID: Токен недействителен. Создайте новый.'));
+    if (response.status === 403) throw Error(diagnosticText('0942_PROJECT_FORBIDDEN: Проверьте доступ к проекту.'));
+    if (!response.ok) throw Error(diagnosticText('2111_UI_MCP_HTTP_FAILURE: HTTP ') + response.status);
     if (notification) return;
     const reply = await response.json();
-    if (reply.id !== id || !reply.result || reply.result.isError) throw Error('Не удалось выполнить ' + method);
+    if (reply.id !== id || !reply.result || reply.result.isError) throw Error(diagnosticText('2110_UI_MCP_CALL_FAILED: Не удалось выполнить ') + method);
     return reply.result;
   }
   const server = await rpc('initialize', {protocolVersion, capabilities:{}, clientInfo:{name:'aps-browser-check', version:'1'}});
-  if (server.serverInfo?.name !== 'APS') throw Error('Сервер APS не подтвердил протокол.');
+  if (server.serverInfo?.name !== 'APS') throw Error(diagnosticText('2113_UI_MCP_PROTOCOL_MISMATCH: Сервер APS не подтвердил протокол.'));
   protocolVersion = server.protocolVersion;
   await rpc('notifications/initialized', {}, true);
   const {tools} = await rpc('tools/list');
-  if (!tools?.some((item: {name: string}) => item.name === tool)) throw Error('Чтение проектов недоступно.');
+  if (!tools?.some((item: {name: string}) => item.name === tool)) throw Error(diagnosticText('2114_UI_MCP_READER_UNAVAILABLE: Чтение проектов недоступно.'));
   return rpc;
 }
 
 export async function verifyDesktop(token: string) {
   const rpc = await connect(token, desktopPath, 'list_projects');
   const result = await rpc('tools/call', {name:'list_projects', arguments:{}});
-  if (!Array.isArray(result.structuredContent?.projects)) throw Error('Список проектов недоступен.');
+  if (!Array.isArray(result.structuredContent?.projects)) throw Error(diagnosticText('2112_UI_MCP_PROJECTS_UNAVAILABLE: Список проектов недоступен.'));
 }
 
 export async function verifyAccess(token: string, project: string, branch: string) {
   const rpc = await connect(token, '/mcp/', 'inspect_project');
   const result = await rpc('tools/call', {name:'inspect_project', arguments:{branch_id:branch, limit:1}});
   const content = result.structuredContent;
-  if (content?.project_id !== project || content.branch_id !== branch) throw Error('Проверьте выбранную ветвь проекта.');
+  if (content?.project_id !== project || content.branch_id !== branch) throw Error(diagnosticText('2109_UI_MCP_BRANCH_MISMATCH: Проверьте выбранную ветвь проекта.'));
   return content.access.capabilities as string[];
 }

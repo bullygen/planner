@@ -54,8 +54,8 @@ def test_invalid_mount_cannot_silently_pass(key, value):
 def test_trace_checks_resultant_across_batch_boundary_and_keeps_links_separate(monkeypatch):
     monkeypatch.setattr('planner.plugins.twin.spacecraft.equipment.geometry.GEOMETRY_BATCH_SIZE', 4)
     intent = demo_intent(exposure_s=2., scan_count=1)
-    intent.scenario.horizon_s = 8.
-    config = intent.scenario.config
+    intent.snapshot.horizon_s = 8.
+    config = intent.snapshot.config
     config['orientation'].update(max_anti_body_angle_deg=dict(Sun=180., Earth=180., Moon=180.),
                                   shield_face_constraints=[], safety_buffer_deg=0.)
     station, position = [6378137., 0., 0.], np.array([1e9, 0., 0.])
@@ -66,12 +66,12 @@ def test_trace_checks_resultant_across_batch_boundary_and_keeps_links_separate(m
     rows = []
     for t in range(9):
         desired = ray(0., 0.) if t < 4 else ray(.2, .2) if t < 6 else ray(45., 0.)
-        los = earth_matrix(intent.scenario.epoch_utc, float(t), *eop_values(config)).T @ station - position
+        los = earth_matrix(intent.snapshot.epoch_utc, float(t), *eop_values(config)).T @ station - position
         los /= np.linalg.norm(los)
         q = Rotation.align_vectors([los], [desired])[0].as_quat(scalar_first=True)
         rows.append({'time_s': float(t), **dict(zip(('quat_' + a for a in 'wxyz'), q)),
                      **dict(zip(('coord_' + a for a in 'xyz'), position / 1000.))})
-    plan = ScheduleCandidate(name='fixture', scenario=intent.scenario, goals=intent.goals, actions=actions)
+    plan = ScheduleCandidate(name='fixture', snapshot=intent.snapshot, goals=intent.goals, actions=actions)
     issues = geometry_trace(plan, rows)
     errors = [v for v in issues if v.severity == 'hard']
     assert [(v.code, v.activity_ids, v.observed['link_index']) for v in issues if v.severity == 'unknown'] == [

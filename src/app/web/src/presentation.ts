@@ -1,7 +1,7 @@
 import type {RJSFSchema} from '@rjsf/utils';
 import type {Edge, Node} from '@xyflow/react';
 import {distinctTitles, readableName} from '../../ide_extension/presentation.cjs';
-export {distinctTitles, projectLabels, readableName, technicalField, shownJson} from '../../ide_extension/presentation.cjs';
+export {diagnosticText, distinctTitles, projectLabels, readableName, technicalField, shownJson} from '../../ide_extension/presentation.cjs';
 
 export function stepLabel(id: unknown, fallback = 'Шаг') {
   const match = typeof id === 'string' && /^@?step_([1-9]\d*)$/.exec(id);

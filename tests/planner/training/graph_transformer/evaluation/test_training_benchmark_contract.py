@@ -60,7 +60,7 @@ def test_public_benchmark_keeps_pre_model_rejection_and_resumes_records(runtime_
     rejections = []
     def reject(intent):
         rejections.append(intent.name)
-        return ScheduleCandidate(name='rejected-' + intent.name, scenario=intent.scenario.clone(), goals=intent.goals.clone(),
+        return ScheduleCandidate(name='rejected-' + intent.name, snapshot=intent.snapshot.clone(), goals=intent.goals.clone(),
             status='INFEASIBLE', violations=[Violation(name='literal', code='BLOCK_DECISION_INVALID', message='Заданный отрицательный исход')])
     monkeypatch.setattr(data.solver, 'plan', lambda self, intent: reject(intent))
     from planner.domain import block_decisions

@@ -13,13 +13,13 @@ from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.science_channels import execution_view
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from planner.runtime.engines.science import run_science, science_contract
 from planner.domain.content import digest
 
 
-def measurement_definition(scenario, instrument_id):
-    definitions = scenario.config.get('system_instruments', {})
+def measurement_definition(snapshot, instrument_id):
+    definitions = snapshot.config.get('system_instruments', {})
     if not isinstance(definitions, dict) or instrument_id not in definitions:
         raise PlannerError('INSTRUMENT_NOT_FOUND', 'Прибор не объявлен в физическом входе')
     definition = definitions[instrument_id]
@@ -61,11 +61,11 @@ def instrument_execution(execution, instrument_id, model):
         seen.add(action.name)
     result = execution_view(execution, {'channel_id': 'instrument:' + instrument_id,
         'observation': model['observation'], 'science': model.get('science', ''), 'goal_ids': ids})
-    result.schedule.scenario = measurement_scene(result.schedule.scenario, model)
+    result.schedule.set({'snapshot': measurement_scene(result.schedule.snapshot, model)})
     return result
 
 
-class SynthesizeInstrument(ScenarioTask):
+class SynthesizeInstrument(ProjectTask):
     """Получить измерения выбранного прибора из сохранённого исполнения его носителя."""
 
     TASK = 'synthesize_instrument'
@@ -78,7 +78,7 @@ class SynthesizeInstrument(ScenarioTask):
     RESULT_TYPES = (SyntheticDataset,)
 
     @classmethod
-    def validate_for_scenario(cls, registry, scenario, attributes):
+    def validate_for_model(cls, registry, snapshot, attributes):
         if not set(cls.PARAMETERS_SCHEMA['required']) <= attributes.keys() <= cls.PARAMETERS_SCHEMA['properties'].keys():
             raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны instrument_id, seed и необязательный input_ref')
         if (not isinstance(attributes['instrument_id'], str) or not attributes['instrument_id'].strip()
@@ -88,12 +88,12 @@ class SynthesizeInstrument(ScenarioTask):
             if not isinstance(attributes['input_ref'], str) or not attributes['input_ref']:
                 raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Нужен ID подготовленного входа')
             from planner.plugins.experiment.design.programs import model_programs
-            programs = model_programs(scenario)
+            programs = model_programs(snapshot)
             if attributes['input_ref'] not in programs:
                 raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Выбранный вход не входит в общее исполнение')
-            scenario = programs[attributes['input_ref']][0].scenario
-        _, model = measurement_definition(scenario, attributes['instrument_id'])
-        selected = measurement_scene(scenario, model)
+            snapshot = programs[attributes['input_ref']][0].snapshot
+        _, model = measurement_definition(snapshot, attributes['instrument_id'])
+        selected = measurement_scene(snapshot, model)
         observer = registry.resolve('observation', selected)
         if observer.spec.capabilities.get('instrument_selection') is not True:
             raise PlannerError('INSTRUMENT_MODEL_UNSUPPORTED', 'Генератор не объявил поддержку выбора отдельного прибора')
@@ -103,7 +103,7 @@ class SynthesizeInstrument(ScenarioTask):
 
     @classmethod
     def validate_parameters(cls, obj, attributes, context):
-        cls.validate_for_scenario(context.registry, obj.schedule.scenario, attributes)
+        cls.validate_for_model(context.registry, obj.schedule.snapshot, attributes)
 
     def run_twinrunresult(self, obj, attributes):
         original = self.planner.materialize(obj)
@@ -112,12 +112,12 @@ class SynthesizeInstrument(ScenarioTask):
             from planner.runtime.system_science import iter_system_executions
             _, execution, _ = next(iter_system_executions(self.planner, original, input_refs=[attributes['input_ref']]))
         identity = attributes['instrument_id']
-        definition, model = measurement_definition(execution.schedule.scenario, identity)
+        definition, model = measurement_definition(execution.schedule.snapshot, identity)
         view = instrument_execution(execution, identity, model)
         selection = {'instrument_id': identity, 'carrier_id': definition.get('carrier_id'),
             'definition_hash': digest(definition), 'source_execution_name': original.name, 'input_ref': attributes.get('input_ref')}
         view.provenance['instrument_selection'] = selection.copy()
-        observer = self.planner.registry.resolve('observation', view.schedule.scenario)
+        observer = self.planner.registry.resolve('observation', view.schedule.snapshot)
         dataset = run_science(observer, 'generate', view, seed=attributes['seed'])
         # A dataset is one instrument's stream. Preserve the provider's records
         # and schema instead of adding undeclared fields to arbitrary records.

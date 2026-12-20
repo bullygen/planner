@@ -79,34 +79,34 @@ class GeometryObservationEngine(VisibilityObservationEngine):
 
     def exposure_actions(self, schedule):
         """Выбирать science scans заданной цели без обязательной sky model."""
-        source = geometry_configuration(schedule.scenario.config)['source_id']
+        source = geometry_configuration(schedule.snapshot.config)['source_id']
         return [a.name for a in schedule.actions if a.kind == 'science_scan' and a.target_id == source]
 
     def generate(self, execution, seed=42):
         """Детерминированная geometry-only запись: visibility/sigma остаются null."""
-        scenario = execution.schedule.scenario
-        config = geometry_configuration(scenario.config)
+        snapshot = execution.schedule.snapshot
+        config = geometry_configuration(snapshot.config)
         records, _, arrays = observation_geometry(execution, geometry=config, artifact_store=self.artifact_store, project_id=self.project_id)
         selected = self.exposure_actions(execution.schedule)
         intervals = {action.name: masks.intersect(
             masks.union((r['start_s'], r['end_s']) for r in records if r['scan_id'] == action.name and r['band'] == band)
             for band in action.parameters['bands'])
             for action in execution.schedule.actions if action.name in selected}
-        return SyntheticDataset(name='uv-' + execution.name, scenario=scenario.clone(),
+        return SyntheticDataset(name='uv-' + execution.name, snapshot=snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule), records=records, arrays=arrays, fidelity='geometry_only',
             provenance={'engine': self.spec.clone(), 'delay_model': arrays.pop('delay_model_provenance'), 'records_schema': RECORD_SCHEMA, 'record_units': dict(RECORD_UNITS),
                 'sampling': {'location': 'interval_midpoint', 'maximum_interval_s': config['sample_interval_s'],
                              'time_bandwidth_smearing': 'not_modeled'},
                 'calibration_scope': 'executed_service_and_calibration_same_station; no_flux_snr_quality_claim',
-                'ground_array': {'array_id': scenario.config['array_id'],
-                                 'station_ids': [s['station_id'] for s in scenario.config['stations']]},
+                'ground_array': {'array_id': snapshot.config['array_id'],
+                                 'station_ids': [s['station_id'] for s in snapshot.config['stations']]},
                 'observation_assessment': masks.assessment(execution.schedule, selected, intervals)})
 
 
 class GeometryScienceEngine:
     """UV и point-source response без sky/noise/Fisher/reconstruction claims."""
 
-    SCENARIOS = ('svlbi',)
+    DOMAINS = ('svlbi',)
     IMPLEMENTATION_FILES = {**GeometryObservationEngine.IMPLEMENTATION_FILES, 'label_sources': 'label_sources.py'}
     configuration_unit = VisibilityObservationEngine.configuration_unit
     METRIC_UNITS = {key: '1' for key in ('observations', 'min_projected_baseline_lambda', 'max_projected_baseline_lambda')}
@@ -118,10 +118,10 @@ class GeometryScienceEngine:
         """Результат помечен fast_estimate; переключение fidelity не создаёт научную метку."""
         if data.fidelity != 'geometry_only':
             raise PlannerError('SCIENCE_PROFILE_MISMATCH', 'uv_beam принимает только geometry_only')
-        settings = geometry_configuration(data.scenario.config)
+        settings = geometry_configuration(data.snapshot.config)
         from planner.plugins.science.astrometry.ground_array import validate_ground_array
-        validate_ground_array(data.scenario, require_sensitivity=False)
-        validate_spectral_configuration(data.scenario.config, geometry_only=True)
+        validate_ground_array(data.snapshot, require_sensitivity=False)
+        validate_spectral_configuration(data.snapshot.config, geometry_only=True)
         coordinates = np.asarray(data.arrays.get('uvw_lambda', []), dtype=float)
         if len(data.records) > settings['max_samples'] or (data.records and (
                 coordinates.shape != (len(data.records), 3) or not np.isfinite(coordinates).all())) or (not data.records and coordinates.size):

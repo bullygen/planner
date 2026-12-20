@@ -23,13 +23,13 @@ def prepare_target_event(schedule, event, *, window_s, goal_ids=None):
     Известные ограничения видимости можно передать в windows_s.
     """
     require_checked(schedule)
-    if schedule.scenario.scenario != "spacecraft" or not isinstance(event, dict) or event.get("type") != "add_target_of_opportunity":
-        raise PlannerError("MISSION_EVENT_UNSUPPORTED", "Эта операция добавляет ToO в сценарий spacecraft")
+    if schedule.snapshot.domain != "spacecraft" or not isinstance(event, dict) or event.get("type") != "add_target_of_opportunity":
+        raise PlannerError("MISSION_EVENT_UNSUPPORTED", "Эта операция добавляет ToO в вариант spacecraft")
     if schedule.diagnostics.get("check_level") != "dynamics":
         raise PlannerError("EVENT_STATE_UNAVAILABLE", "Сначала выполните физическую проверку исходного расписания")
     try:
-        timestamp = datetime.fromisoformat(event["at_utc"].replace("Z", "+00:00"))
-        epoch = datetime.fromisoformat(schedule.scenario.epoch_utc.replace("Z", "+00:00"))
+        timestamp = datetime.fromisoformat(event["at_utc"])
+        epoch = datetime.fromisoformat(schedule.snapshot.epoch_utc)
         if timestamp.tzinfo is None or epoch.tzinfo is None or timestamp.utcoffset().total_seconds() != 0:
             raise ValueError("UTC required")
         at_s = (timestamp - epoch).total_seconds()
@@ -39,7 +39,7 @@ def prepare_target_event(schedule, event, *, window_s, goal_ids=None):
             raise ValueError("leap-second interval")
     except (KeyError, TypeError, ValueError) as exc:
         raise PlannerError("MISSION_EVENT_TIME_INVALID", "Задайте ISO UTC с Z; интервал с leap second пока не поддержан SOAP") from exc
-    if not schedule.scenario.config.get("past_until_s", 0.) <= at_s < schedule.scenario.horizon_s:
+    if not schedule.snapshot.config.get("past_until_s", 0.) <= at_s < schedule.snapshot.horizon_s:
         raise PlannerError("MISSION_EVENT_TIME_INVALID", "Событие должно находиться в незавершённой части горизонта")
     samples = [deepcopy(row) for row in schedule.state_trace
                if math.isclose(row.get("time_s", -math.inf), at_s, rel_tol=0, abs_tol=1e-7)]
@@ -57,16 +57,16 @@ def prepare_target_event(schedule, event, *, window_s, goal_ids=None):
             raise ValueError("low-priority ToO must be optional")
         windows = [TimeWindow(name=f"too-window-{i}", start_s=a, end_s=b)
                    for i, (a, b) in enumerate(target.get("windows_s", []))]
-        if any(w.start_s < at_s or w.end_s > schedule.scenario.horizon_s for w in windows):
+        if any(w.start_s < at_s or w.end_s > schedule.snapshot.horizon_s for w in windows):
             raise ValueError("past/horizon")
         goal = observation_goal(source, duration_s=target["duration_s"], windows=windows,
                                 contract=target["contract"], orientation=target["orientation"],
-                                time_quantum_s=schedule.scenario.time_quantum_s, optional=target["optional"])
+                                time_quantum_s=schedule.snapshot.time_quantum_s, optional=target["optional"])
     except (KeyError, TypeError, ValueError) as exc:
         raise PlannerError("MISSION_EVENT_TARGET_INVALID", "Проверьте источник ToO, экспозицию и физический контракт. Для low-priority ToO разрешите пропуск") from exc
     if goal.name in {g.name for g in candidate.goals.get_items()}:
         raise PlannerError("MISSION_EVENT_DUPLICATE", "Цель уже зарегистрирована в этом плане")
-    catalogue = candidate.scenario.config["sources"]
+    catalogue = candidate.snapshot.config["sources"]
     matching = [s for s in catalogue if s["source_id"] == source["source_id"]]
     if matching and matching != [source]:
         raise PlannerError("MISSION_EVENT_SOURCE_CONFLICT", "Событие не может менять существующую запись каталога")

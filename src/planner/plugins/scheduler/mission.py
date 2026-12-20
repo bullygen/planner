@@ -24,7 +24,7 @@ def _control_constraints(previous):
     """Сохранить выведенные L2 ограничения связанной dump/stabilize пары."""
     if previous is None:
         return []
-    rules = [deepcopy(c) for c in previous.scenario.config.get("constraints", []) if c.get("generated_momentum_dump")]
+    rules = [deepcopy(c) for c in previous.snapshot.config.get("constraints", []) if c.get("generated_momentum_dump")]
     goals = previous.goals.get_all()
     for rule in rules:
         expression = rule.get("expression", {})
@@ -44,7 +44,7 @@ def _fixed_prefix(allocation, end_s, previous):
     blocks = [b.clone() for b in previous.blocks] if previous else []
     actions = [a.clone() for a in previous.actions] if previous else []
     goals = previous.goals.clone() if previous else Goals(name="mission-prefix-goals")
-    past = previous.scenario.horizon_s if previous else 0.
+    past = previous.snapshot.horizon_s if previous else 0.
     for action in actions:
         action.locked = True
     names = {b.name for b in blocks}
@@ -58,7 +58,7 @@ def _fixed_prefix(allocation, end_s, previous):
             continue
         if stop > end_s or placement.start_s < past or placement.node.mode not in ("FROZEN", "REFERENCE"):
             raise PlannerError("MISSION_FIXED_BLOCK_INVALID", "Блок пересекает границу уточнения, прошлое или не зафиксирован")
-        for action in template_actions_at_placement(placement, scenario=intent.scenario):
+        for action in template_actions_at_placement(placement, snapshot=intent.snapshot):
             if action.name in action_names or goals.has_item(action.goal_id):
                 raise PlannerError("MISSION_FIXED_BLOCK_INVALID", "Повторное действие или цель фиксированного блока")
             action_names.add(action.name)
@@ -88,11 +88,11 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     window = ordered[len(done)]
     previous = current.schedule
     controls = _control_constraints(previous)
-    expected_scenario = allocation.intent.scenario.clone()
-    existing_rules = expected_scenario.config.get("constraints", [])
+    expected_snapshot = allocation.intent.snapshot.clone()
+    existing_rules = expected_snapshot.config.get("constraints", [])
     controls = [rule for rule in controls if rule not in existing_rules]
     if controls:
-        expected_scenario.config["constraints"] = [*existing_rules, *controls]
+        expected_snapshot.config["constraints"] = [*existing_rules, *controls]
     from planner.domain.formula_constraints import snapshot_formulas, project_snapshot_constraints
     from planner.domain.preferences import soft_preferences
     from planner.domain.precedence import snapshot_precedences
@@ -102,31 +102,31 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     context_goals = source_goals
     if previous is not None:
         context_goals = source_goals + [g for g in previous.goals.get_items() if not allocation.intent.goals.has_item(g.name)]
-    snapshot_formulas(expected_scenario, context_goals)
-    snapshot_precedences(expected_scenario, context_goals)
-    soft_preferences(expected_scenario, context_goals)
-    if expected_scenario.scenario == 'spacecraft':
+    snapshot_formulas(expected_snapshot, context_goals)
+    snapshot_precedences(expected_snapshot, context_goals)
+    soft_preferences(expected_snapshot, context_goals)
+    if expected_snapshot.domain == 'spacecraft':
         from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
         from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
-        validate_predicate_bindings(allocation.intent.scenario, source_goals, allocation.intent.blocks)
-        retain_predicate_context(expected_scenario, source_goals)
+        validate_predicate_bindings(allocation.intent.snapshot, source_goals, allocation.intent.blocks)
+        retain_predicate_context(expected_snapshot, source_goals)
     if previous is not None:
-        previous_context = expected_scenario.clone()
+        previous_context = expected_snapshot.clone()
         if 'constraints' in previous_context.config:
             previous_context.config['constraints'] = project_snapshot_constraints(
                 previous_context.config['constraints'], previous.goals.get_all().keys())
         require_checked(previous)
-        if (previous.diagnostics.get("check_level") != "dynamics" or previous.scenario.horizon_s > window["start_s"]
-                or configuration_hash(previous.scenario) != configuration_hash(previous_context)):
+        if (previous.diagnostics.get("check_level") != "dynamics" or previous.snapshot.horizon_s > window["start_s"]
+                or configuration_hash(previous.snapshot) != configuration_hash(previous_context)):
             raise PlannerError("MISSION_PROGRESS_INVALID", "Исходный prefix требует совместимой физической проверки")
-    elif allocation.intent.scenario.config.get("past_until_s", 0.):
+    elif allocation.intent.snapshot.config.get("past_until_s", 0.):
         raise PlannerError("MISSION_PROGRESS_INVALID", "Программа с прошлым требует сохранённого проверенного prefix")
     actions, goals, blocks, past = _fixed_prefix(allocation, window["end_s"], previous)
     selected = allocation.assignments[window["window_id"]]
     group_for_goal = {g: group for group in allocation.groups for g in group["goal_ids"]}
     for goal_id in selected:
         goal = allocation.intent.goals.get(goal_id).clone()
-        if allocation.intent.scenario.scenario in ("spacecraft", "svlbi") and (
+        if allocation.intent.snapshot.domain in ("spacecraft", "svlbi") and (
                 goal.parameters.get("physical_contract_pending") or "soap" not in goal.parameters):
             raise PlannerError("OBSERVATION_CONTRACT_MISSING", "До уточнения окна заполните физический контракт цели", goal_id=goal_id)
         intersections = [(max(w.start_s, window["start_s"]), min(w.end_s, window["end_s"])) for w in goal.windows]
@@ -144,21 +144,21 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
                     raise PlannerError("SURVEY_GROUP_INVALID", "survey_id цели расходится с группой программы")
                 goal.parameters["survey_id"] = group_id
         goals.add(goal, copy_items=False)
-    scenario = expected_scenario
-    if 'constraints' in scenario.config:
-        scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], goals.get_all().keys())
-    scenario.horizon_s = window["end_s"]
-    scenario.config.update(past_until_s=past, locked_actions=[a.to_dict() for a in actions if a.locked])
-    candidate = ScheduleCandidate(name=f"campaign-{window['window_id']}", scenario=scenario, actions=actions,
+    snapshot = expected_snapshot
+    if 'constraints' in snapshot.config:
+        snapshot.config['constraints'] = project_snapshot_constraints(snapshot.config['constraints'], goals.get_all().keys())
+    snapshot.horizon_s = window["end_s"]
+    snapshot.config.update(past_until_s=past, locked_actions=[a.to_dict() for a in actions if a.locked])
+    candidate = ScheduleCandidate(name=f"campaign-{window['window_id']}", snapshot=snapshot, actions=actions,
                                    goals=goals, blocks=blocks, repaired_decisions=deepcopy(allocation.intent.decisions))
     candidate.repaired_decisions["refinement_scope"] = {
-        "full_horizon_s": allocation.intent.scenario.horizon_s, "window_s": [window["start_s"], window["end_s"]]}
+        "full_horizon_s": allocation.intent.snapshot.horizon_s, "window_s": [window["start_s"], window["end_s"]]}
     if selected:
         attempt = scheduler.repair(candidate, DynamicConstraintFeedback(name="campaign"),
             window_s=[window["start_s"], window["end_s"]], goal_ids=selected, quantum_s=window["quantum_s"],
             revalidate_block_configuration=True)
     else:
-        management = scenario.config.get("momentum_management", {})
+        management = snapshot.config.get("momentum_management", {})
         grid = management.get("start_grid_s", [])
         choices = allocation.intent.decisions.get("dump_start_indices", [])
         if any(type(i) is int and 0 <= i < len(grid) and window["start_s"] <= grid[i] < window["end_s"] for i in choices):
@@ -191,8 +191,8 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
                 message=reason, activity_ids=sorted(member_names), observed=span,
                 limit={"minimum_span_s": group["minimum_span_s"], "maximum_span_s": group.get("maximum_span_s")}))
             attempt.status, attempt.checked_hash = "INFEASIBLE", None
-    entry = {"window_id": window["window_id"], "status": attempt.status, "attempted_until_s": attempt.scenario.horizon_s,
-             "validated_until_s": attempt.scenario.horizon_s if attempt.status == "FEASIBLE" else previous.scenario.horizon_s if previous else 0.,
+    entry = {"window_id": window["window_id"], "status": attempt.status, "attempted_until_s": attempt.snapshot.horizon_s,
+             "validated_until_s": attempt.snapshot.horizon_s if attempt.status == "FEASIBLE" else previous.snapshot.horizon_s if previous else 0.,
              "planning_quantum_s": window["quantum_s"], "gds_grid_cells": attempt.diagnostics.get("gds_grid_cells", 0),
              "assigned_goal_ids": list(selected), "scheduled_goal_ids": [a.goal_id for a in attempt.actions if a.goal_id in selected_ids],
              "violations": [v.to_dict() for v in attempt.violations]}
@@ -208,6 +208,6 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     else:
         current.status = "REPAIR_REQUIRED"
     current.provenance = {"allocation_hash": expected_hash, "parent_progress": progress.name if progress else None,
-                          "history_mode": "full-prefix-replay", "mission_horizon_s": allocation.intent.scenario.horizon_s,
-                          "validated_until_s": current.schedule.scenario.horizon_s if current.schedule is not None else 0.}
+                          "history_mode": "full-prefix-replay", "mission_horizon_s": allocation.intent.snapshot.horizon_s,
+                          "validated_until_s": current.schedule.snapshot.horizon_s if current.schedule is not None else 0.}
     return current

@@ -41,14 +41,14 @@ def test_job_process_uses_snapshot_and_merges_only_results(tmp_path):
     def edit(current):
         """Пользовательская правка во время queued job."""
         current.get_item("metadata").title = "Новая рабочая версия"
-        current.get_item("antenna-demo").scenario.config["stations"][0]["available"] = False
+        current.get_item("antenna-demo").snapshot.config["stations"][0]["available"] = False
     store.mutate("jobs", edit)
     run_worker(tmp_path, once=True)
     finished = manager.get(job["id"])
     assert finished["status"] == "COMPLETE", finished
     reopened = store.open("jobs")
     assert reopened.get_item("metadata").title == "Новая рабочая версия"
-    assert not reopened.get_item("antenna-demo").scenario.config["stations"][0]["available"]
+    assert not reopened.get_item("antenna-demo").snapshot.config["stations"][0]["available"]
     assert reopened.get_item(finished["result_name"]).feasible
     manifest = json.loads((store.project_path("jobs") / "runs" / job["id"] / "manifest.json").read_text())
     assert manifest["state"] == "COMPLETE" and manifest["journal_sha256"]
@@ -199,3 +199,40 @@ def test_monitor_stops_native_session_but_preserves_unrelated_process(tmp_path):
         process.wait()
         other.terminate()
         other.wait()
+
+
+def test_unexpected_error_is_numbered_in_queue_and_trace(tmp_path, monkeypatch):
+    from aps_app.jobs import run_controller
+
+    store = ProjectStore(tmp_path)
+    project = store.create('test-error')
+    project.add_item(demo_intent(scan_count=2))
+    store.save(project.name, project)
+    jobs = JobManager(store)
+    job = jobs.enqueue(project.name, 'evaluate', 'antenna-demo', {}, 'test', project.fingerprint())
+    attempt = jobs.claim(job_id=job['id'])
+
+    def failed(*args):
+        raise RuntimeError('private-value')
+
+    monkeypatch.setattr(run_controller, 'invoke_request', failed)
+    run_controller.execute_job(tmp_path, job['id'], attempt['token'])
+    final = jobs.get(job['id'])
+    assert final['status'] == 'FAILED'
+    failure = json.loads((store.project_path(project.name) / 'runs' / job['id'] / 'error.json').read_bytes())
+    assert failure['code'] and failure['code'][5:] == 'JOB_EXECUTION_FAILED'
+    assert final['error'] == failure['error'] and final['error'].startswith(failure['code'] + ': ')
+    assert 'private-value' not in final['error'] and 'private-value' in failure['traceback']
+
+
+@pytest.mark.parametrize('args,symbol', [(['bootstrap-admin', '--password-file', 'absent'], 'FILE_NOT_FOUND'),
+    (['run', 'project', 'evaluate', 'intent', '--attributes', 'broken.json'], 'JSON_INVALID'),
+    (['invalid'], 'CLI_ARGUMENT_INVALID')])
+def test_cli_reports_rejections_without_a_traceback(tmp_path, monkeypatch, capsys, args, symbol):
+    from aps_app.adapters.cli import main
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'broken.json').write_text('{')
+    monkeypatch.setenv('MISSION_PLANNER_DATA', str(tmp_path))
+    with pytest.raises(SystemExit) as failure:
+        main(args)
+    assert failure.value.code == 2 and '_' + symbol + ': ' in capsys.readouterr().err

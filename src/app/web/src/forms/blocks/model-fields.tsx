@@ -2,8 +2,8 @@ import {useEffect,useState} from 'react';
 import type {DomainContext} from '../domain-fields.tsx';
 import {ModulePanel} from './module-panel.tsx';
 import ExperimentFields from '../experiment-fields.tsx';
-import {inputContract} from '../input-contracts.ts';
-import {readableName,shownJson} from '../../presentation.ts';
+import {canReadItem,inputContract,parseFieldJson} from '../input-contracts.ts';
+import {diagnosticText,readableName,shownJson} from '../../presentation.ts';
 import type {Entity} from '../../api.ts';
 import type {WorldActions} from '../../world/world-tools.tsx';
 import {FieldValue} from '../../world/authoring-library.tsx';
@@ -32,11 +32,11 @@ export function ModelFields({model,objectId,editable,commit,label,preview,contex
   const change=(next:unknown)=>{setDraft(inputContract.replace(data,path,next));setError('');};
   function parse(){
     try{
-      const changed=JSON.parse(json!);
+      const changed=parseFieldJson(json!);
       if(Array.isArray(changed)!==Array.isArray(value) || (value!==null && (changed===null || typeof changed!==typeof value)))
-        throw Error('Сохраните тип раздела.');
+        throw Error(diagnosticText('2155_UI_SECTION_TYPE_CHANGED: Сохраните тип раздела.'));
       change(changed);setJson(undefined);
-    }catch(reason){setError('Проверьте JSON. '+String(reason));}
+    }catch(reason){setError(String(reason));}
   }
   async function apply(){
     if(!draft || saving || !editable || json!==undefined)return;
@@ -75,9 +75,7 @@ export function ModelFields({model,objectId,editable,commit,label,preview,contex
 }
 
 export function canCopyModel(actions:WorldActions,name:string){
-  const path='/items/'+name.replace(/~/g,'~0').replace(/\//g,'~1');
-  return !!(actions.editable && !actions.privatePreview && actions.context?.readPaths.some(
-    scope=>!scope || scope===path || path.startsWith(scope+'/')));
+  return actions.editable && !actions.privatePreview && canReadItem(actions.context?.readPaths,name);
 }
 
 export function ConnectedFields({actions,input,objectId}:{actions:WorldActions;input?:Entity;objectId?:string}){

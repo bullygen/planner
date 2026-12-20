@@ -37,9 +37,9 @@ def configuration():
 
 def twin_fixture():
     twin = execution()
-    twin.schedule.scenario.config["science"] = {"radiometer": configuration()}
-    twin.schedule.scenario.profile.observation = "radiometer_observation"
-    twin.schedule.scenario.profile.science = "radiometer_gls"
+    twin.schedule.snapshot.config["science"] = {"radiometer": configuration()}
+    twin.schedule.snapshot.profile.observation = "radiometer_observation"
+    twin.schedule.snapshot.profile.science = "radiometer_gls"
     for goal in twin.schedule.goals.get_items():
         goal.parameters["bands"] = ["test-band"]
     for action in [*twin.schedule.actions, *twin.executed_actions]:
@@ -72,7 +72,7 @@ def test_executed_partial_exposure_changes_physical_precision_not_priority():
 
 def test_full_calibration_covariance_retains_shared_error_floor():
     twin = twin_fixture()
-    twin.schedule.scenario.config["science"]["radiometer"]["noise"] = {"type": "additive_covariance", "source_ref": "shared additive offset fixture",
+    twin.schedule.snapshot.config["science"]["radiometer"]["noise"] = {"type": "additive_covariance", "source_ref": "shared additive offset fixture",
         "unit": "Jy2", "observation_keys": [{"action_id": "g0", "band": "test-band"}, {"action_id": "g1", "band": "test-band"}],
         "covariance": [[4., 4.], [4., 4.]]}
     data, result = infer(twin)
@@ -84,7 +84,7 @@ def test_full_calibration_covariance_retains_shared_error_floor():
 def test_unknown_instrument_or_source_is_not_zero_noise_or_zero_flux():
     for parameter in ("sefd", "flux"):
         twin = twin_fixture()
-        config = twin.schedule.scenario.config["science"]["radiometer"]
+        config = twin.schedule.snapshot.config["science"]["radiometer"]
         raw = deepcopy(config["parameter_registry"])
         row = next(row for row in raw["parameters"] if row["parameter_id"] == parameter)
         row.update(value=None, source_kind="unknown", source_url_or_ref=None, unknown_reason="Unavailable instrument value")
@@ -97,7 +97,7 @@ def test_unknown_instrument_or_source_is_not_zero_noise_or_zero_flux():
 
 def test_ground_scope_requires_fifo_receipt_and_respects_partial_contract():
     twin = twin_fixture()
-    twin.schedule.scenario.config["science"]["radiometer"]["data_location"] = "ground"
+    twin.schedule.snapshot.config["science"]["radiometer"]["data_location"] = "ground"
     data, result = infer(twin)
     assert not data.records and not result.metrics["identifiable"]
     assert all(row["reason"] == "delivery_lineage_unavailable" for row in data.arrays["excluded"][:2])
@@ -144,7 +144,7 @@ def test_model_and_dataset_hashes_prevent_accidental_posthoc_change():
 
 def test_memory_rejection_precedes_covariance_and_random_draws(monkeypatch):
     twin = twin_fixture()
-    twin.schedule.scenario.config["science"]["radiometer"]["memory_budget_bytes"] = 1
+    twin.schedule.snapshot.config["science"]["radiometer"]["memory_budget_bytes"] = 1
     monkeypatch.setattr("planner.plugins.science.spacecraft.radiometer.gaussian_sample",
                         lambda *args: pytest.fail("No sampling before memory admission"))
     with pytest.raises(PlannerError, match="SCIENCE_MEMORY_BUDGET"):
@@ -172,7 +172,7 @@ def test_independent_synthetic_noise_ensemble_matches_formal_variance():
 
 def test_ground_delivery_does_not_relax_all_or_nothing_goal():
     twin = twin_fixture()
-    twin.schedule.scenario.config["science"]["radiometer"]["data_location"] = "ground"
+    twin.schedule.snapshot.config["science"]["radiometer"]["data_location"] = "ground"
     action = twin.executed_actions[0]
     action.parameters["recording_streams"] = [{"band": "test-band", "group_fractions": [1.]}]
     lineage = StorageLineage([0.], delivery_clock={'status': 'VALID', 'latency_s': 0., 'receiver_id': 'earth-fixture'})
@@ -186,7 +186,7 @@ def test_ground_delivery_does_not_relax_all_or_nothing_goal():
 
 def on_off_fixture():
     twin = twin_fixture()
-    config = twin.schedule.scenario.config['science']['radiometer']
+    config = twin.schedule.snapshot.config['science']['radiometer']
     records = config['parameter_registry']['parameters']
     flux = next(r for r in records if r['parameter_id'] == 'flux')
     records.append({**flux, 'parameter_id': 'reference_flux', 'value': 2.})
@@ -204,7 +204,7 @@ def on_off_fixture():
 
 def test_shared_off_reuses_one_draw_and_propagates_joint_covariance():
     twin = on_off_fixture()
-    config = twin.schedule.scenario.config['science']['radiometer']
+    config = twin.schedule.snapshot.config['science']['radiometer']
     # A common additive calibration fluctuation cancels in each difference.
     config['noise'] = {'type':'additive_covariance','source_ref':'common offset','unit':'Jy2',
         'observation_keys':[{'action_id':g,'band':'test-band'} for g in ('g0','g1','g2')], 'covariance':[[4.]*3 for _ in range(3)]}
@@ -234,6 +234,6 @@ def test_missing_reference_excludes_both_differences():
 @pytest.mark.parametrize('other', ['g0', 'g1', 'missing-goal'])
 def test_reference_must_be_declared_and_separate_from_on(other):
     twin = on_off_fixture()
-    twin.schedule.scenario.config['science']['radiometer']['on_off_pairs'][0]['off_goal'] = other
+    twin.schedule.snapshot.config['science']['radiometer']['on_off_pairs'][0]['off_goal'] = other
     with pytest.raises(PlannerError, match='RADIOMETER_CONFIG_INVALID'):
         infer(twin)

@@ -109,9 +109,9 @@ def test_l4_projection_uses_external_ariadna_and_declared_wavelength():
     dataset = VisibilityObservationEngine().generate(run)
     polynomials = PolynomialResult(dataset.arrays['delay_polynomials'], dataset.provenance['delay_model'])
     assert len(dataset.records) == 6
-    names = {key: value['name'] for key, value in run.schedule.scenario.config['science']['delay_model']['stations'].items()}
+    names = {key: value['name'] for key, value in run.schedule.snapshot.config['science']['delay_model']['stations'].items()}
     assert {row['ground_station_id'] for row in dataset.records} == set(names)
-    epoch = Time(run.schedule.scenario.epoch_utc)
+    epoch = Time(run.schedule.snapshot.epoch_utc)
     for row in dataset.records:
         mjd, utc, *_ = instant(epoch, row['time_s'])
         expected = polynomials.baseline(names[row['ground_station_id']], 'RASTRON', 'source0', mjd=mjd, utc=utc)

@@ -8,15 +8,15 @@ from planner.errors import PlannerError
 from planner.domain.content import digest
 
 
-def routine_execution_context(scenario):
+def routine_execution_context(snapshot):
     """Выбранные исполнители L3/L4; смена поискового алгоритма L1/L2 допустима."""
-    return {"scenario": scenario.scenario, "twin": scenario.profile.twin,
-            "observation": scenario.profile.observation}
+    return {"domain": snapshot.domain, "twin": snapshot.profile.twin,
+            "observation": snapshot.profile.observation}
 
 
-def routine_host_profile_hash(scenario):
+def routine_host_profile_hash(snapshot):
     """Исполнительный профиль составного плана; алгоритмы поиска не закрепляются."""
-    profile = scenario.profile.to_dict()  # Вложенные tagged profiles после MSB clone — Entity.
+    profile = snapshot.profile.to_dict()  # Вложенные tagged profiles после MSB clone — Entity.
     return digest({key: profile[key] for key in ('twin', 'observation', 'config')})
 
 
@@ -61,7 +61,7 @@ def _add_definitions(result, additions):
         if not isinstance(definition, dict) or definition.get("name") != name:
             raise PlannerError("ROUTINE_DEFINITION_INVALID", "Нужно определение процедуры с совпадающим именем", routine=name)
         if name in result and digest(result[name]) != digest(definition):
-            raise PlannerError("ROUTINE_VERSION_CONFLICT", "В блоке и сценарии разные версии одноимённой процедуры", routine=name)
+            raise PlannerError("ROUTINE_VERSION_CONFLICT", "В блоке и модели разные версии одноимённой процедуры", routine=name)
         result[name] = definition
 
 
@@ -98,28 +98,28 @@ def require_same_routine(source_goal, target_goal):
 
 def validate_routine_bindings(intent):
     """Изменённые определение, условия или исполнитель требуют новой компиляции."""
-    definitions = intent.scenario.config.get("routine_definitions", {})
+    definitions = intent.snapshot.config.get("routine_definitions", {})
     for goal in intent.goals.get_items():
         if _bound_definition(goal, definitions) is None:
             continue
-        if goal.provenance["routine"].get("execution_context") != routine_execution_context(intent.scenario):
-            raise PlannerError("ROUTINE_RECOMPILE_REQUIRED", "Изменены сценарий или исполнители процедуры", goal=goal.name)
+        if goal.provenance["routine"].get("execution_context") != routine_execution_context(intent.snapshot):
+            raise PlannerError("ROUTINE_RECOMPILE_REQUIRED", "Изменены модель или исполнители процедуры", goal=goal.name)
         binding = goal.provenance['routine']
-        if ('host_profile_hash' in binding and binding['host_profile_hash'] != routine_host_profile_hash(intent.scenario)
+        if ('host_profile_hash' in binding and binding['host_profile_hash'] != routine_host_profile_hash(intent.snapshot)
                 or 'clock_origin_s' in binding and binding['clock_origin_s'] != goal.parameters.get('routine_clock_origin_s', 0.)):
             raise PlannerError('ROUTINE_RECOMPILE_REQUIRED', 'Изменён профиль составного исполнения или начало отсчёта процедуры', goal=goal.name)
         from planner.domain.simulation.routine_conditions import condition_spec
         for rule in goal.parameters.get("routine_abort_conditions", []):
-            condition_spec(rule, sandbox=intent.scenario.sandbox)
+            condition_spec(rule, sandbox=intent.snapshot.sandbox)
         # Здесь проверяются форма и единицы. Ложь при start=0 не запрещает
         # размещение позже; пригодность каждого слота вычисляется отдельно.
-        routine_allowed(goal, 0., sandbox=intent.scenario.sandbox)
+        routine_allowed(goal, 0., sandbox=intent.snapshot.sandbox)
 
 
 def routine_allowed(goal, start_s, *, duration_s=None, sandbox=True):
     """Hard-предусловия времени: значения приводятся к единицам правила.
 
-Другие физические предусловия требуют сценарного обработчика. Неизвестная
+Другие физические предусловия требуют обработчика модели. Неизвестная
 переменная не получает выдуманного начального состояния/нулевого значения.
 """
     from planner.domain.simulation.routine_conditions import clock_origin, condition_spec, sample_value

@@ -1,15 +1,15 @@
 """Новый условный прибор: общий check, управление и worker без встроенных моделей."""
 
 from planner import MissionPlanner
-from planner.domain import EngineProfile, Goals, MissionProject, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import EngineProfile, Goals, MissionProject, ModelSnapshot, ScheduleCandidate
 from tests.fixtures.laboratory import PLUGIN
 
 
 def test_check_is_owned_by_selected_l2_and_uses_selected_twin():
     planner = MissionPlanner(MissionProject(name='new-instrument'), plugins=(PLUGIN,))
-    scene = ScenarioSnapshot(name='laboratory', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='laboratory', domain='laboratory', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=1., time_quantum_s=1., profile=EngineProfile(name='laboratory', scheduler='laboratory', twin='laboratory'))
-    plan = ScheduleCandidate(name='input', scenario=scene, goals=Goals(name='goals'))
+    plan = ScheduleCandidate(name='input', snapshot=scene, goals=Goals(name='goals'))
     result = planner.check(plan, revalidate_block_configuration=True)
     assert result.status == 'FEASIBLE' and plan.status == 'DRAFT'
     assert planner.registry.get('scheduler', 'laboratory').calls == [(planner.registry.get('twin', 'laboratory'), True)]
@@ -23,9 +23,9 @@ def test_failed_f1_uses_selected_checker_and_plugin_annotations():
     from planner.domain import DynamicConstraintFeedback, TwinRunResult
     plugin = replace(PLUGIN, assessment_annotations=(lambda result, scene: result | {"laboratory_limit": 7},))
     planner = MissionPlanner(MissionProject(name="new-instrument"), plugins=(plugin,))
-    scene = ScenarioSnapshot(name="laboratory", scenario="laboratory", epoch_utc="2026-01-01T00:00:00Z",
+    scene = ModelSnapshot(name="laboratory", domain="laboratory", epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=1., time_quantum_s=1., profile=EngineProfile(name="lab", scheduler="laboratory", twin="laboratory"))
-    plan = planner.check(ScheduleCandidate(name="input", scenario=scene, goals=Goals(name="goals")))
+    plan = planner.check(ScheduleCandidate(name="input", snapshot=scene, goals=Goals(name="goals")))
     twin = planner.registry.get("twin", "laboratory")
     twin.simulate_nominal = lambda plan, seed: TwinRunResult(name="failed", schedule=plan, success=False,
         feedback=DynamicConstraintFeedback(name="feedback"))

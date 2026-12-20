@@ -63,24 +63,24 @@ class RoutineRegistry:
         self.compilers = {}
 
     def register(self, compiler):
-        """Только установленный объект с ID, версией и областью сценариев."""
-        if not compiler.ID or not compiler.VERSION or not compiler.SCENARIOS:
-            raise PlannerError("ROUTINE_COMPILER_INVALID", "Обработчику нужны ID, VERSION и SCENARIOS")
+        """Только установленный объект с ID, версией и списком поддерживаемых моделей."""
+        if not compiler.ID or not compiler.VERSION or not compiler.DOMAINS:
+            raise PlannerError("ROUTINE_COMPILER_INVALID", "Обработчику нужны ID, VERSION и DOMAINS")
         if compiler.ID in self.compilers:
             raise PlannerError("ROUTINE_COMPILER_DUPLICATE", "Обработчик процедуры уже установлен", compiler=compiler.ID)
         self.compilers[compiler.ID] = compiler
 
     def provenance(self):
         """Исходник, helpers и пакеты обработчика входят в паспорт расчёта."""
-        return [{"id": key, "version": value.VERSION, "scenarios": list(value.SCENARIOS),
+        return [{"id": key, "version": value.VERSION, "domains": list(value.DOMAINS),
                  "implementation": implementation_manifest(type(value))}
                 for key, value in sorted(self.compilers.items())]
 
-    def rebind(self, goal, definition, *, source_scenario, target_scenario, execution_scenario,
+    def rebind(self, goal, definition, *, source_snapshot, target_snapshot, execution_snapshot,
                engines, clock_offset_s=0.):
         """Повторная компиляция неизменной процедуры в составном эксперименте.
 
-        Доверенный сценарный код задаёт фактический дочерний контекст L4.
+        Обработчик прибора задаёт фактический дочерний контекст L4.
         Установленный compiler обязан поддерживать recompile_bound; JSON
         проекта не может разрешить перенос сам. Исходная привязка сохраняется.
         """
@@ -88,19 +88,19 @@ class RoutineRegistry:
             raise PlannerError('ROUTINE_DEFINITION_INVALID', 'Нужны связанная цель и её RoutineDefinition')
         routine_definitions_for([goal], {definition.name: definition})
         binding = goal.provenance['routine']
-        if (binding.get('execution_context') != routine_execution_context(source_scenario)
-                or binding.get('host_profile_hash', routine_host_profile_hash(source_scenario)) != routine_host_profile_hash(source_scenario)
+        if (binding.get('execution_context') != routine_execution_context(source_snapshot)
+                or binding.get('host_profile_hash', routine_host_profile_hash(source_snapshot)) != routine_host_profile_hash(source_snapshot)
                 or 'clock_origin_s' in binding and binding['clock_origin_s'] != goal.parameters.get('routine_clock_origin_s', 0.)):
             raise PlannerError('ROUTINE_RECOMPILE_REQUIRED', 'Исходный исполнитель процедуры изменён')
         compiler = self.compilers.get(definition.compiler_id)
         if compiler is None or not callable(getattr(compiler, 'recompile_bound', None)):
             raise PlannerError('ROUTINE_TRANSFER_UNSUPPORTED', 'Установленный компилятор не поддерживает перенос связанной процедуры')
-        if (execution_scenario.scenario not in definition.scenarios or execution_scenario.scenario not in compiler.SCENARIOS
-                or execution_scenario.profile.twin != target_scenario.profile.twin):
-            raise PlannerError('ROUTINE_SCENARIO_MISMATCH', 'Дочерний контекст должен поддерживать определение и фактический twin')
+        if (execution_snapshot.domain not in definition.domains or execution_snapshot.domain not in compiler.DOMAINS
+                or execution_snapshot.profile.twin != target_snapshot.profile.twin):
+            raise PlannerError('ROUTINE_DOMAIN_MISMATCH', 'Дочерний контекст должен поддерживать определение и фактический twin')
         if type(clock_offset_s) not in (int, float) or not math.isfinite(clock_offset_s):
             raise PlannerError('ROUTINE_CLOCK_INVALID', 'Сдвиг начала отсчёта должен быть конечным числом секунд')
-        compiled = compiler.recompile_bound(definition, goal.clone(), execution_scenario, engines=engines)
+        compiled = compiler.recompile_bound(definition, goal.clone(), execution_snapshot, engines=engines)
         fields = ('name', 'target_id', 'kind', 'duration_s', 'resources', 'parameters', 'windows', 'priority', 'optional')
         before = goal.to_dict()
         if not isinstance(compiled, ObservationGoal) or any(compiled.to_dict()[field] != before[field] for field in fields):
@@ -113,9 +113,9 @@ class RoutineRegistry:
             result.parameters['routine_clock_origin_s'] = origin + clock_offset_s
         result.provenance['routine'] = {**deepcopy(binding),
             'compiler_version': compiler.VERSION, 'implementation': implementation_manifest(type(compiler)),
-            'execution_context': routine_execution_context(target_scenario),
-            'compiled_execution_context': routine_execution_context(execution_scenario),
-            'host_profile_hash': routine_host_profile_hash(target_scenario),
+            'execution_context': routine_execution_context(target_snapshot),
+            'compiled_execution_context': routine_execution_context(execution_snapshot),
+            'host_profile_hash': routine_host_profile_hash(target_snapshot),
             'clock_origin_s': origin + clock_offset_s, 'source_binding': deepcopy(binding)}
         return result
 
@@ -127,9 +127,9 @@ class RoutineRegistry:
         compiler = self.compilers.get(definition.compiler_id)
         if compiler is None:
             raise PlannerError("ROUTINE_COMPILER_UNAVAILABLE", "Обработчик процедуры не установлен", compiler=definition.compiler_id)
-        scenario = intent.scenario
-        if scenario.scenario not in definition.scenarios or scenario.scenario not in compiler.SCENARIOS:
-            raise PlannerError("ROUTINE_SCENARIO_MISMATCH", "Процедура не поддерживает выбранный сценарий")
+        snapshot = intent.snapshot
+        if snapshot.domain not in definition.domains or snapshot.domain not in compiler.DOMAINS:
+            raise PlannerError("ROUTINE_DOMAIN_MISMATCH", "Процедура не поддерживает выбранную модель")
         if not definition.version or not name or name in {g.name for g in intent.goals.get_items()}:
             raise PlannerError("ROUTINE_ID_INVALID", "Нужны версия процедуры и новое непустое имя цели")
         validate_parameters(definition.parameters_schema, parameters)
@@ -139,10 +139,10 @@ class RoutineRegistry:
             rule = constraints.get(reference)
             if not isinstance(rule, ConstraintSpec):
                 raise PlannerError("ROUTINE_CONSTRAINT_MISSING", "Нет условия процедуры", reference=reference)
-            if not scenario.sandbox and rule.approval_state != "released":
+            if not snapshot.sandbox and rule.approval_state != "released":
                 raise PlannerError("CONSTRAINT_UNRELEASED", "Production требует утверждённые условия процедуры")
             selected[reference] = rule.clone()
-        goal = compiler.compile(definition, deepcopy(parameters), scenario, engines=engines,
+        goal = compiler.compile(definition, deepcopy(parameters), snapshot, engines=engines,
             name=name, target_id=target_id, windows=[TimeWindow.from_dict(w) for w in windows],
             priority=priority, optional=optional, constraints=selected)
         if not isinstance(goal, ObservationGoal) or goal.name != name or goal.target_id != target_id:
@@ -150,7 +150,7 @@ class RoutineRegistry:
         definition_hash = digest(definition.to_dict())
         record = {"definition": definition.name, "definition_hash": definition_hash,
                   "compiler_id": compiler.ID, "compiler_version": compiler.VERSION,
-                  "execution_context": routine_execution_context(scenario),
+                  "execution_context": routine_execution_context(snapshot),
                   "preconditions_hash": digest(goal.parameters.get("routine_preconditions", [])),
                   "abort_conditions_hash": digest(goal.parameters.get("routine_abort_conditions", [])),
                   "implementation": implementation_manifest(type(compiler))}
@@ -158,13 +158,13 @@ class RoutineRegistry:
         result = intent.clone()
         result.name = name + "-intent"
         result.goals.add(goal)
-        definitions = deepcopy(result.scenario.config.get("routine_definitions", {}))
+        definitions = deepcopy(result.snapshot.config.get("routine_definitions", {}))
         previous = definitions.get(definition.name)
         if previous is not None and digest(previous) != definition_hash:
             raise PlannerError("ROUTINE_VERSION_CONFLICT", "Другая версия процедуры требует нового имени определения")
         definitions[definition.name] = definition.to_dict()
-        result.scenario.config = {**result.scenario.config, "routine_definitions": definitions}
-        result.scenario.name = "routine-scenario-" + digest(result.scenario.to_dict())[:20]
+        result.snapshot.config = {**result.snapshot.config, "routine_definitions": definitions}
+        result.snapshot.name = "routine-snapshot-" + digest(result.snapshot.to_dict())[:20]
         result.provenance = {**result.provenance, "parent_intent": intent.name, "routine_instantiation": record}
         return result
 

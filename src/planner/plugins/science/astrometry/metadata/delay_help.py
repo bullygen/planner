@@ -4,7 +4,7 @@ from planner.domain.data.documentation import section
 
 
 def entries():
-    common = dict(owner='ScenarioSnapshot', scenarios=('antennaarray', 'svlbi'), layer='L4',
+    common = dict(owner='ModelSnapshot', domains=('antennaarray', 'svlbi'), layer='L4',
                   guide='external_modules/ARIADNA.md')
     return [
         *section(**common, prefix='config.science.delay_model', fields={
@@ -23,15 +23,15 @@ def entries():
             'axis_offset_m': ('Явное смещение осей монтировки станции.', 'm'),
             'mount': ('Тип монтировки: AZEL, EQUA, XYEW либо XYNS.', None),
         }),
-        *section(**{**common, 'scenarios': ('antennaarray',)}, prefix='config.science.delay_model.derivative_steps', fields={
+        *section(**{**common, "domains": ('antennaarray',)}, prefix='config.science.delay_model.derivative_steps', fields={
             'xp_rad': ('Положительный шаг центральной производной по xp: две полные оценки ARIADNA.', 'rad'),
             'yp_rad': ('Положительный шаг центральной производной по yp: две полные оценки ARIADNA.', 'rad'),
             'ut1_s': ('Положительный шаг центральной производной по UT1: две полные оценки ARIADNA.', 's'),
         }),
-        *section(**{**common, 'scenarios': ('antennaarray',)}, prefix='config.science.delay_model', fields={
+        *section(**{**common, "domains": ('antennaarray',)}, prefix='config.science.delay_model', fields={
             'file_refs': ('Закреплённые ArtifactRef пяти файлов: ephemeris, eop, VLBI_ocload_40.cat, VLBI_atmload4_12.cat и antenna-info.cat.', None),
         }),
-        *section(**{**common, 'scenarios': ('svlbi',)}, prefix='config.science.delay_model', fields={
+        *section(**{**common, "domains": ('svlbi',)}, prefix='config.science.delay_model', fields={
             'orbit_frame': ('GCRS: геоцентрические небесные положения L3 передаются в API ARIADNA непосредственно.', None),
             'orbit_max_gap_s': ('Максимально допустимый промежуток между отсчётами орбиты. Экстраполяция запрещена.', 's'),
             'tropo': ('Включить тропосферные поправки полной внешней модели; по умолчанию true.', None),

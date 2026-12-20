@@ -4,18 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from aps_app.projects.inputs.scenarios import SCENARIOS
+from aps_app.projects.inputs.examples import EXAMPLES
 from tests.app.server.test_project_http import clients as clients
 
 
-@pytest.mark.parametrize('scenario', SCENARIOS)
-def test_empty_branch_builds_edited_program_directly_from_python(clients, scenario, tmp_path, monkeypatch):
+@pytest.mark.parametrize('snapshot', EXAMPLES)
+def test_empty_branch_builds_edited_program_directly_from_python(clients, snapshot, tmp_path, monkeypatch):
     _, sessions = clients
     owner = sessions['owner']
     models = tmp_path / 'projects/model-inputs/models'
     models.parent.mkdir(parents=True, exist_ok=True)
     models.symlink_to(Path('build/aps/projects/model-inputs/models').resolve(), target_is_directory=True)
-    created = owner.post('/api/v1/projects', json={'title': 'Author ' + scenario}).raise_for_status().json()
+    created = owner.post('/api/v1/projects', json={'title': 'Author ' + snapshot}).raise_for_status().json()
     base = '/api/v1/projects/' + created['project_id']
     start = {'revision': created['revision'], 'branch_id': 'work'}
     owner.post(base + '/branches', json=start).raise_for_status()
@@ -23,11 +23,11 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, scenar
     assert set(owner.get(branch).json()['project']['items']) == {'metadata'}
     box = owner.post(base + '/workspaces', json={**start, 'graph_name': ''}).raise_for_status().json()
     url = base + '/workspaces/' + box['id']
-    source = Path('tutorials/scenarios') / scenario
+    source = Path('tutorials/scenarios') / snapshot
     files = {name: (source/name).read_text() for name in ('main.py', 'world.py')}
     # No installed tutorial has this name or this execution seed.
     path = tmp_path / 'main.py'
-    name = 'locally-written-' + scenario
+    name = 'locally-written-' + snapshot
     text = files['main.py']
     name_start = text.index("@experiment('") + len("@experiment('")
     text = text[:name_start] + name + text[text.index("'", name_start):]
@@ -66,14 +66,14 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, scenar
     assert published['files'] == files
 
 
-def test_science_tables_are_selected_without_opening_a_scenario(monkeypatch):
-    from aps_app.projects.inputs import scenarios
+def test_science_tables_are_selected_without_opening_a_snapshot(monkeypatch):
+    from aps_app.projects.inputs import examples
     from planner.world_source import world_inputs_from_source
     world = Path('tutorials/scenarios/S03/world.py').read_text()
     tables = world_inputs_from_source(world)['input_files']
-    monkeypatch.setattr(scenarios, 'load', lambda *args: pytest.fail('Loaded a built-in scenario'))
+    monkeypatch.setattr(examples, 'load', lambda *args: pytest.fail('Loaded a built-in snapshot'))
     requested = {**tables, '../some-user-file': tables['eop']}
-    assert scenarios.installed_files(requested) == tables
+    assert examples.installed_files(requested) == tables
 
 
 def direct_program():
@@ -81,7 +81,7 @@ def direct_program():
     from planner.domain import EngineProfile, PipelineDefinition
     from aps_app.projects.code.physical_sources import board_program
     model = build_antenna_input(scan_count=1)
-    model.scenario.config['module_parameters'] = {'custom': {'slots_s': [61.25, 120.]}}
+    model.snapshot.config['module_parameters'] = {'custom': {'slots_s': [61.25, 120.]}}
     graph = PipelineDefinition(name='scheduling', profile=EngineProfile(name='selected'), steps={
         'plan': {'operation': 'schedule', 'obj': '@array', 'attributes': {}, 'after': []}}).to_dict()
     return board_program(graph, {'array': model.name}, read_input=lambda name: model.to_dict()), model
@@ -119,7 +119,7 @@ def test_import_and_version_direct_model_in_empty_branch(clients):
         box = owner.get(url).raise_for_status().json()
         items = owner.get(branch).raise_for_status().json()['project']['items']
         assert items[model.name] == model.to_dict()
-        assert items[target]['scenario']['config']['module_parameters']['custom']['slots_s'] == [value, 120.]
+        assert items[target]['snapshot']['config']['module_parameters']['custom']['slots_s'] == [value, 120.]
         published = owner.get(branch + '/workflow', params={'object_name': 'scheduling'}).raise_for_status().json()
         assert published['bindings']['array'] == target
         code = published['files']['main.py']
@@ -142,7 +142,7 @@ def test_direct_input_preview_in_both_directions():
     read = editor_projection(service, {}, {}, project, program.bindings)
     assert read['inputs']['array'] == model.to_dict()
     proposed = deepcopy(read['inputs'])
-    proposed['array']['scenario']['config']['module_parameters']['custom']['slots_s'][0] = 77.
+    proposed['array']['snapshot']['config']['module_parameters']['custom']['slots_s'][0] = 77.
     preview = board_projection(service, {}, {'inputs': proposed}, project, program.bindings)
     code = preview['files']['main.py']
     namespace = {}
@@ -248,8 +248,8 @@ def test_direct_method_selection_in_make_project():
     models = direct_models.read(program.manifest, files, program.bindings)
     assert models == {model.name: expected}
     assert direct_models.write(program.manifest, files, models) == files
-    parameters = models[model.name]['scenario']['config']['module_parameters']
-    parameters[expected['scenario']['profile']['scheduler']]['slots_s'] = [85.]
+    parameters = models[model.name]['snapshot']['config']['module_parameters']
+    parameters[expected['snapshot']['profile']['scheduler']]['slots_s'] = [85.]
     edited = direct_models.write(program.manifest, files, models)
     assert '# one slot' in edited['main.py']
     exec(edited['main.py'], namespace)

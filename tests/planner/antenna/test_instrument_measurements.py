@@ -72,7 +72,7 @@ def test_models_get_separate_parameters_and_keep_common_physical_provenance(monk
             assert origin['executed_action_ids'] == [execution.executed_actions[0].name]
             assert origin['carrier_id'] == execution.executed_actions[0].resources[0]
             assert origin['definition_hash'] and origin['observation_implementation']
-            assert product.scenario.profile.science == ''
+            assert product.snapshot.profile.science == ''
             assert set(product.records[0]) == {'action_id', 'sigma_jy', 'flux_jy'}
         assert execution.to_dict() == before
     finally:
@@ -108,7 +108,7 @@ def test_generic_observer_cannot_be_relabelled_as_instrument_model():
     from planner.plugins.science.instruments import SynthesizeInstrument
     source, _, project = instrument_system(models={'rx_a': {'observation': 'workflow_observation', 'parameters': {}}})
     with MissionPlanner(project) as planner, pytest.raises(PlannerError, match='INSTRUMENT_MODEL_UNSUPPORTED'):
-        SynthesizeInstrument.validate_for_scenario(planner.registry, source.scenario, {'instrument_id': 'rx_a', 'seed': 1})
+        SynthesizeInstrument.validate_for_model(planner.registry, source.snapshot, {'instrument_id': 'rx_a', 'seed': 1})
 
 
 def test_declared_instrument_model_requires_verified_selector_before_call(monkeypatch):
@@ -130,11 +130,11 @@ def test_direct_generator_rejects_changed_instrument_parameters():
     from planner.storage.local_project_store import digest
     planner, execution = setup()
     try:
-        definition, model = measurement_definition(execution.schedule.scenario, 'rx_a')
+        definition, model = measurement_definition(execution.schedule.snapshot, 'rx_a')
         view = instrument_execution(execution, 'rx_a', model)
         view.provenance['instrument_selection'] = {'instrument_id': 'rx_a',
             'carrier_id': definition['carrier_id'], 'definition_hash': digest(definition)}
-        view.schedule.scenario.config['module_parameters'][MODEL.name]['sefd_jy'] = 50.
+        view.schedule.snapshot.config['module_parameters'][MODEL.name]['sefd_jy'] = 50.
         with pytest.raises(PlannerError, match='INSTRUMENT_CONTEXT_CHANGED'):
             planner.registry.get('observation', MODEL.name).generate(view, seed=1)
     finally:
@@ -153,7 +153,7 @@ def test_instrument_measurements_select_the_saved_native_input_of_a_common_world
         native = source.clone()
         native.name = 'network-' + label
         if label == 'b':
-            native.scenario.config['stations'][0]['initial_state']['az_deg'] = 170.
+            native.snapshot.config['stations'][0]['initial_state']['az_deg'] = 170.
         project.add_item(native)
         def identity(name, prefix=label):
             return 'sky' if name == 'sky' else prefix + '-' + name
@@ -165,8 +165,8 @@ def test_instrument_measurements_select_the_saved_native_input_of_a_common_world
         bindings.extend({**row, 'component_id': identity(row['component_id']), 'input_ref': native.name}
                         for row in local.data['model_bindings'])
         instruments.extend(identity(name) for name in ('rx_a', 'rx_b'))
-    world = compose_experiment('common-world', system_id='two-carriers', epoch_utc=source.scenario.epoch_utc,
-        horizon_s=source.scenario.horizon_s, components=components, mounts=mounts, model_bindings=bindings,
+    world = compose_experiment('common-world', system_id='two-carriers', epoch_utc=source.snapshot.epoch_utc,
+        horizon_s=source.snapshot.horizon_s, components=components, mounts=mounts, model_bindings=bindings,
         observations=[{'id': 'joint', 'target_id': 'sky', 'instrument_ids': instruments, 'window_s': [60., 110.], 'duration_s': 20.}],
         objectives=[{'name': 'exposure', 'source': 'planning', 'metric': 'scheduled_time_s', 'direction': 'max', 'unit': 's'}],
         planning={'max_checks': 8, 'iterations': 30, 'restarts': 1, 'repair_steps': 10})

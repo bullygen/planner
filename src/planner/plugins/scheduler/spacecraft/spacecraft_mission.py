@@ -15,32 +15,32 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
 
 
-def spectral_survey_intent(scenario, sources, *, name, start_s, end_s, contracts, orientation):
+def spectral_survey_intent(snapshot, sources, *, name, start_s, end_s, contracts, orientation):
     """Выбранные пользователем точки с индивидуальными экспозициями в заданном окне.
 
-Времена абсолютны относительно scenario.epoch_utc. Эпоха/исходное состояние
+Времена абсолютны относительно snapshot.epoch_utc. Эпоха/исходное состояние
 не сдвигаются. Для mission schedule добавьте цели и используйте local repair;
 этот самостоятельный intent нужен для отдельного расчёта всего обзора.
 """
-    if scenario.scenario != "spacecraft" or not 0 <= start_s < end_s <= scenario.horizon_s:
+    if snapshot.domain != "spacecraft" or not 0 <= start_s < end_s <= snapshot.horizon_s:
         raise PlannerError("SURVEY_WINDOW_INVALID", "Окно должно находиться внутри горизонта модели")
     if not sources or len({s["source_id"] for s in sources}) != len(sources):
         raise PlannerError("SURVEY_POINTS_INVALID", "Выберите различные точки обзора")
-    catalogue = {s["source_id"]: s for s in scenario.config["sources"]}
+    catalogue = {s["source_id"]: s for s in snapshot.config["sources"]}
     goals = Goals(name=f"{name}-points")
     window = TimeWindow(name=name, start_s=start_s, end_s=end_s)
     for source in sources:
         if source["mode"] != "spectral_survey" or catalogue.get(source["source_id"]) != source:
-            raise PlannerError("SURVEY_POINTS_INVALID", "Точки обзора должны совпадать с candidates в каталоге сценария")
+            raise PlannerError("SURVEY_POINTS_INVALID", "Точки обзора должны совпадать с candidates в каталоге варианта")
         contract = contracts.get(source["source_id"])
         if contract is None or "required_exposure_s" not in contract:
             raise PlannerError("OBSERVATION_CONTRACT_MISSING", "Задайте экспозицию и контракт каждой точки обзора")
         goals.add(observation_goal(source, duration_s=contract["required_exposure_s"], windows=[window],
-                                   contract=contract, orientation=orientation, time_quantum_s=scenario.time_quantum_s,
+                                   contract=contract, orientation=orientation, time_quantum_s=snapshot.time_quantum_s,
                                    survey_id=name))
     if sum(g.duration_s for g in goals.get_items()) > end_s - start_s:
         raise PlannerError("SURVEY_EXPOSURE_OVERFLOW", "Сумма экспозиций превышает окно ещё до расчёта переходов")
-    return ExperimentIntent(name=name, scenario=scenario.clone(), goals=goals, seed=scenario.seed)
+    return ExperimentIntent(name=name, snapshot=snapshot.clone(), goals=goals, seed=snapshot.seed)
 
 
 def spectral_survey_block(schedule, survey_id, *, start_s, end_s):
@@ -50,9 +50,9 @@ EXPANDABLE защищает внутренности текущей версии
 для нового поиска порядка. Перенос инвалидирует старый rollout и требует L3.
 """
     require_checked(schedule)
-    if schedule.scenario.scenario != "spacecraft" or schedule.diagnostics.get("check_level") != "dynamics":
+    if schedule.snapshot.domain != "spacecraft" or schedule.diagnostics.get("check_level") != "dynamics":
         raise PlannerError("SURVEY_L3_REQUIRED", "Блок обзора требует динамической проверки расписания")
-    if not 0 <= start_s < end_s <= schedule.scenario.horizon_s:
+    if not 0 <= start_s < end_s <= schedule.snapshot.horizon_s:
         raise PlannerError("SURVEY_WINDOW_INVALID", "Окно должно находиться внутри горизонта модели")
     goals = schedule.goals.get_items()
     ids = {g.name for g in goals if g.parameters.get("survey_id") == survey_id}
@@ -93,7 +93,7 @@ EXPANDABLE защищает внутренности текущей версии
     node = PlanNode(name=survey_id, level="block", mode="EXPANDABLE", expansion_allowed=True,
                     children=children, contract=BlockContract(name=f"{survey_id}-contract",
                         duration={"nominal": actual_end - start_s},
-                        validated_config_hashes=[configuration_hash(schedule.scenario)],
+                        validated_config_hashes=[configuration_hash(schedule.snapshot)],
                         science_contract={"mode": "spectral_survey", "points": len(points), "completion": "completed_points"}))
     node.provenance = {"parent_schedule": schedule.name, "checked_hash": schedule.checked_hash,
                        "window_s": [start_s, actual_end], "check_level": "dynamics",
@@ -102,7 +102,7 @@ EXPANDABLE защищает внутренности текущей версии
     return node
 
 
-def plan_spectral_survey(schedule, survey, *, restarts=3, spacecraft_twin=None,
+def plan_spectral_survey(schedule, survey, *, restarts=3, twin=None,
                          control=None, progress=None):
     """Локальный GDS multistart; выбрать наименьший SOAP-подтверждённый slew.
 
@@ -116,9 +116,9 @@ schedule содержит существующую миссию; survey зада
 
     if type(restarts) is not int or restarts < 1:
         raise PlannerError("SURVEY_SEARCH_BUDGET", "Нужно положительное число явных рестартов")
-    if schedule.scenario.scenario != "spacecraft" or survey.scenario.scenario != "spacecraft":
-        raise PlannerError("SURVEY_SCENARIO_INVALID", "Спектральный обзор относится к spacecraft")
-    if schedule.scenario.to_dict() != survey.scenario.to_dict():
+    if schedule.snapshot.domain != "spacecraft" or survey.snapshot.domain != "spacecraft":
+        raise PlannerError('2213_SURVEY_MODEL_INVALID', "Спектральный обзор относится к spacecraft")
+    if schedule.snapshot.to_dict() != survey.snapshot.to_dict():
         raise PlannerError("SURVEY_CONTEXT_MISMATCH", "Обзор и миссия должны иметь одну эпоху, горизонт и конфигурацию")
     new_goals = survey.goals.get_items()
     ids = {g.name for g in new_goals}
@@ -136,9 +136,9 @@ schedule содержит существующую миссию; survey зада
         if control:
             control()
         if index == 0:
-            scheduler = GdsScheduler(spacecraft_twin=spacecraft_twin)
+            scheduler = GdsScheduler(twin=twin)
         candidate = schedule.clone()
-        candidate.scenario.seed = survey.seed + index
+        candidate.snapshot.seed = survey.seed + index
         for goal in new_goals:
             candidate.goals.add(goal.clone())
         result = scheduler.repair(candidate,
@@ -157,7 +157,7 @@ schedule содержит существующую миссию; survey зада
             cost = validated_block.provenance["slew_duration_s"]
             if cost < best_cost:
                 best, best_cost = result, cost
-        trials.append({"seed": candidate.scenario.seed, "status": result.status, "slew_duration_s": cost,
+        trials.append({"seed": candidate.snapshot.seed, "status": result.status, "slew_duration_s": cost,
                        "point_order": [a.goal_id for a in sorted(result.actions, key=lambda a: a.start_s) if a.goal_id in ids],
                        "violations": [v.to_dict() for v in result.violations]})
         if progress:

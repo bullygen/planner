@@ -56,7 +56,7 @@ def test_action_prediction_cannot_read_current_or_future_actions():
     import torch
     with torch.random.fork_rng(devices=[]),torch.inference_mode():
         torch.manual_seed(7)
-        model=dt.network().eval()
+        model=dt.network(slot_count=5).eval()
         states=[[v]*len(dt.FEATURES) for v in (0.,.1,.2)]
         baseline=dt.logits(model,states,[0,1,2],.35)
         changed=dt.logits(model,[states[0],states[1],[1.]*len(dt.FEATURES)],[0,4,0],.35)

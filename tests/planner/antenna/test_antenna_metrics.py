@@ -30,7 +30,7 @@ def test_record_order_and_prior_only_threshold():
     data.arrays["design"] = np.asarray(data.arrays["design"])[order].tolist()
     data.arrays["covariance"] = np.asarray(data.arrays["covariance"])[np.ix_(order, order)].tolist()
     assert eop_information_curve(data) == expected
-    data.scenario.config["science"]["eop_sigma_thresholds"] = {key: 11. for key in expected["thresholds"]}
+    data.snapshot.config["science"]["eop_sigma_thresholds"] = {key: 11. for key in expected["thresholds"]}
     result = eop_information_curve(data)
     assert result["prior_alone"] and result["time_to_threshold_s"] == 0.
 
@@ -38,10 +38,10 @@ def test_record_order_and_prior_only_threshold():
 def test_execution_metrics_exclude_failed_scans_and_do_not_double_count_stations():
     from planner.domain import Action, DynamicConstraintFeedback, ScheduleCandidate, TwinRunResult
     intent = demo_intent(scan_count=2)
-    intent.scenario.horizon_s = 200.
+    intent.snapshot.horizon_s = 200.
     actions = [Action(name=f"scan-{i}", goal_id=f"scan-{i}", target_id=f"source-{i}", kind="science_scan",
         start_s=50.+100*i, duration_s=25., resources=["A","B","C"]) for i in range(2)]
-    plan = ScheduleCandidate(name="fixture", scenario=intent.scenario, goals=intent.goals, actions=actions)
+    plan = ScheduleCandidate(name="fixture", snapshot=intent.snapshot, goals=intent.goals, actions=actions)
     execution = TwinRunResult(name="fixture", schedule=plan, success=False, executed_actions=actions[:1],
         feedback=DynamicConstraintFeedback(name="fixture"), telemetry=[
             {"action_id":"scan-0", "slew_start_s":0., "slew_duration_s":10.},
@@ -52,14 +52,14 @@ def test_execution_metrics_exclude_failed_scans_and_do_not_double_count_stations
     assert result["mean_slew_time_s"] == 20. and result["median_source_switch_interval_s"] is None
     assert result["observations_target_fraction"] == pytest.approx(432. / 1400.)
     before = execution.schedule.to_dict()
-    execution.schedule.scenario.config['observation_unit'] = 'baseline_delay'
+    execution.schedule.snapshot.config['observation_unit'] = 'baseline_delay'
     result = observation_speed(execution, [{"scan_id":"scan-0"}]*3)
     assert result['observations_target_fraction'] == pytest.approx(1296. / 1400.)
-    execution.schedule.scenario.config['target_observations_per_day'] = 1.
+    execution.schedule.snapshot.config['target_observations_per_day'] = 1.
     assert observation_speed(execution, [{"scan_id":"scan-0"}]*3)['observations_target_fraction'] == 1296.
     assert execution.schedule.actions == plan.actions
-    execution.schedule.scenario.config['observation_unit'] = 'network_scan'
-    execution.schedule.scenario.config['target_observations_per_day'] = 1400
+    execution.schedule.snapshot.config['observation_unit'] = 'network_scan'
+    execution.schedule.snapshot.config['target_observations_per_day'] = 1400
     assert execution.schedule.to_dict() == before
 
 
@@ -68,7 +68,7 @@ def test_observation_target_is_optional_and_never_a_hard_quota():
     from planner.plugins.science.antenna.antenna_metrics import observation_target
     assert observation_target({}) == (None, None)
     scene = NS(horizon_s=86400., config={'target_observations_per_day': 1., 'observation_unit': 'baseline_delay'})
-    twin = NS(schedule=NS(scenario=scene, actions=[]), executed_actions=[], telemetry=[])
+    twin = NS(schedule=NS(snapshot=scene, actions=[]), executed_actions=[], telemetry=[])
     assert observation_speed(twin, [])['observations_target_fraction'] == 0.
     scene.config = {}
     assert observation_speed(twin, [])['observations_target_fraction'] is None
@@ -91,7 +91,7 @@ def test_invalid_or_old_target_cannot_silently_select_a_different_observation(co
         observation_target(config)
     with pytest.raises(PlannerError, match='OBSERVATION_TARGET_INVALID'):
         configured = {**config, 'science': {'delay_model': {'engine': 'ariadna'}}}
-        EopObservationEngine().generate(NS(schedule=NS(scenario=NS(config=configured))))
+        EopObservationEngine().generate(NS(schedule=NS(snapshot=NS(config=configured))))
 
 
 @pytest.mark.parametrize("externalized", [False, True])
@@ -100,9 +100,9 @@ def test_unreached_selected_time_objective_excludes_candidate_without_fake_penal
     from planner.domain import MissionProject
     from tests.fixtures.ariadna_cases import scientific_intent
     intent = scientific_intent(scan_count=3)
-    intent.scenario.config["science"]["eop_sigma_thresholds"] = {
+    intent.snapshot.config["science"]["eop_sigma_thresholds"] = {
         "sigma_xp_rad": 1e-30, "sigma_yp_rad": 1e-30, "sigma_ut1_s": 1e-30}
-    intent.scenario.config["objectives"] = [{"name":"arrival", "source":"science",
+    intent.snapshot.config["objectives"] = [{"name":"arrival", "source":"science",
         "metric":"time_to_eop_information_threshold_s", "direction":"min", "unit":"s"}]
     from planner.storage import ProjectStore
     store = ProjectStore(tmp_path) if externalized else None

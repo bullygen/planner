@@ -40,23 +40,3 @@ def test_explicit_range_is_private_immutable_and_idempotent(workspace):
     service.projects.set_member(project, 'owner', 'other', role='editor')
     with pytest.raises(PlannerError, match='WORKSPACE_NOT_FOUND'):
         service.selection(project, 'other', ws['id'])
-
-
-def test_previous_workspace_keeps_git_head_and_has_no_inferred_selection(tmp_path):
-    from aps_app.db.database import Database, upgrade_schema
-    from sqlalchemy import text
-
-    database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
-    try:
-        with database.transaction(write=True) as connection:
-            upgrade_schema(connection, '0014_prepared_sources')
-            connection.execute(text("INSERT INTO code_workspaces (id,project_id,branch_id,user_id,base_revision,"
-                "head_commit,version,graph_name,applied_revision,applied_source_hash,created_at,updated_at) "
-                "VALUES ('w','p','work','owner','r','commit',7,'graph','r','hash',1,2)"))
-            previous = dict(connection.execute(text('SELECT * FROM code_workspaces')).mappings().one())
-        database.migrate()
-        with database.transaction() as connection:
-            row = dict(connection.execute(text('SELECT * FROM code_workspaces')).mappings().one())
-            assert row == previous | {'selection_id': None}
-    finally:
-        database.close()

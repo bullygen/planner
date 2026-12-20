@@ -85,5 +85,5 @@ def run_optimizer(engine, intent, attributes, evaluator, directory, *, control=N
     if control:
         control()
     result = method(*arguments, **kwargs)
-    validate_optimization_result(result, intent.scenario, mode)
+    validate_optimization_result(result, intent.snapshot, mode)
     return result

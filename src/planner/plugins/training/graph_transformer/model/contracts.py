@@ -16,7 +16,7 @@ STAGES = ("gds_imitation_pretrain", "simulator_value_training", "pairwise_rankin
 
 def validate_model_contract(contract):
     """Проверить полный контракт и размеры нормировки; не загружать torch/веса."""
-    validate_record(contract, packaged_validator(__package__, 'model-contract-1.0'),
+    validate_record(contract, packaged_validator('planner.domain.data', 'model-contract-1.0'),
         code='0698_MODEL_CONTRACT_INVALID', invalid_json='ModelContract должен быть конечным JSON',
         invalid_schema='Неполный или неверный ModelContract', all_paths=True)
     from planner.plugins.training.graph_transformer.inference.graph_size_ood import validate_ranges
@@ -77,11 +77,11 @@ def validate_model_contract(contract):
             raise PlannerError('MODEL_CONTRACT_INVALID', 'Нет нормировки выходной метрики', head=head)
     for head, value in contract['target_normalization'].items():
         statistics(value, 1, head)
-    supported = set(contract['supported_scenarios'])
+    supported = set(contract['supported_domains'])
     requirements = contract['simulator_requirements']['engines']
-    covered = {scenario for engine in requirements for scenario in engine['scenarios']}
+    covered = {snapshot for engine in requirements for snapshot in engine['domains']}
     if covered != supported:
-        raise PlannerError('MODEL_CONTRACT_INVALID', 'Требования симуляторов не покрывают supported_scenarios')
+        raise PlannerError('MODEL_CONTRACT_INVALID', 'Требования симуляторов не покрывают supported_domains')
     identities = [engine['simulator'] for engine in requirements]
     if len(identities) != len(set(identities)):
         raise PlannerError('MODEL_CONTRACT_INVALID', 'Повтор симулятора в требованиях модели')
@@ -99,15 +99,15 @@ def dataset_simulator_requirements(planner, dataset):
     for row in iter_records(planner, by_role(dataset, 'instances-index')):
         if row['split'] != 'train':
             continue
-        scene = read_json(planner, row['reference'])['intent']['scenario']
+        scene = read_json(planner, row['reference'])['intent']['snapshot']
         spec = planner.registry.get('twin', scene['profile']['twin']).spec
-        if scene['scenario'] not in spec.scenarios:
-            raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Twin не поддерживает сценарий train instance')
+        if scene['domain'] not in spec.domains:
+            raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Twin не поддерживает вариант train instance')
         requirement = selected.setdefault(spec.plugin_id, {'simulator': spec.plugin_id,
             'adapter_min_version': spec.plugin_version, 'implementation_digest': spec.implementation_digest,
-            'scenarios': set()})
-        requirement['scenarios'].add(scene['scenario'])
-    return {'engines': [{**selected[key], 'scenarios': sorted(selected[key]['scenarios'])} for key in sorted(selected)]}
+            'domains': set()})
+        requirement['domains'].add(scene['domain'])
+    return {'engines': [{**selected[key], 'domains': sorted(selected[key]['domains'])} for key in sorted(selected)]}
 
 
 def build_model_contract(manifest, *, architecture, parameter_count, heads, stages,
@@ -119,8 +119,8 @@ def build_model_contract(manifest, *, architecture, parameter_count, heads, stag
         'input_schema': manifest['feature_schema'], 'action_schema': manifest['action_schema'],
         'output_heads': ['policy', 'p_structural_feasible', 'p_simulation_success', *heads], 'regression_heads': heads,
         'trained_stages': [stage['name'] for stage in stages], 'hard_constraints_external': True,
-        'supported_scenarios': manifest['supported_scenarios'], 'constraint_types': manifest['constraint_types'],
-        'domain_versions': {'scenario_schema': '1.0', 'feature_schema': manifest['feature_schema']},
+        'supported_domains': manifest['supported_domains'], 'constraint_types': manifest['constraint_types'],
+        'domain_versions': {'model_schema': '1.0', 'feature_schema': manifest['feature_schema']},
         'type_vocabulary': manifest['type_vocabulary'], 'normalization': manifest['normalization'],
         'validation_graph_size': manifest.get('validation_graph_size'),
         'target_normalization': manifest['target_normalization'], 'training_dataset_id': manifest['dataset_id'],

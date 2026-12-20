@@ -6,14 +6,14 @@ from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.worker import run_worker
-from planner.plugins.experiment.composition import revise_program_time
+from planner.plugins.experiment.composition import revise_program_times
 
 
 
 
 def test_calendar_revision_runs_through_the_existing_http_configuration_and_queue(tmp_path):
     planner, _, original = observing_system()
-    changed = revise_program_time(original,name='calendar-version',request_id='common-first',start_s=65.,duration_s=25.)
+    changed = revise_program_times(original, name='calendar-version', timings={'common-first': (65.0, 25.0)})
     app=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver'])
     app.state.store.create(planner.project.name)
     app.state.store.save(planner.project.name,planner.project)

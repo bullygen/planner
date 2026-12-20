@@ -2,8 +2,9 @@
 
 from datetime import UTC, datetime
 
+from msb_arch.errors import HandlerError
 from planner import MissionPlanner
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 from planner.domain.content import digest
 
 
@@ -20,6 +21,30 @@ def operation_contract(descriptor):
     return {'id': descriptor.id, 'schema_id': descriptor.schema_id, 'contract_version': descriptor.contract_version,
             'provider_id': descriptor.provider_id, 'provider_version': descriptor.provider_version,
             'descriptor_sha256': digest(descriptor.describe())}
+
+
+def job_failure(error, stage):
+    """Never copy raw Python exceptions into a public queue record."""
+    if isinstance(error, PlannerError):
+        return error
+    code, message = {
+        'prepare': ('1891_JOB_PREPARATION_FAILED', 'Не удалось подготовить задание'),
+        'execute': ('1890_JOB_EXECUTION_FAILED', 'Прерван расчёт или публикация результата'),
+        'supervise': ('1895_JOB_SUPERVISION_FAILED', 'Прервано наблюдение за исполнителем'),
+        'recover': ('1893_JOB_RECOVERY_FAILED', 'Не удалось сверить состояние контейнера'),
+    }[stage]
+    source = getattr(error, 'code', None)
+    if isinstance(error, HandlerError):
+        # MSB preserves the original number in the text, without the exception object.
+        prefix, separator, _ = str(error).partition(': ')
+        if separator and error_code(prefix) == prefix:
+            source = prefix
+    if isinstance(source, str) and source:
+        code = source
+    return PlannerError(code, message + '. Проверьте журнал задания.')
+
+
+CONTROL_TIMEOUT = '1889_JOB_CONTROL_TIMEOUT: Исполнитель остановлен принудительно после периода сохранения состояния'
 
 
 class JobInterrupted(BaseException):

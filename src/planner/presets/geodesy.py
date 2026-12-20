@@ -2,6 +2,7 @@
 import math
 
 from astropy.time import Time
+from planner.errors import PlannerError
 from planner.plugins.science.astrometry.ariadna_cfx import eop_window
 
 
@@ -21,7 +22,7 @@ def c04_orientation(epoch, path, *, file_refs=None):
     day = math.floor(mjd)
     identity, _, rows = eop_window(path, [day])
     if file_refs is not None and identity['sha256'] != file_refs['eop']['sha256']:
-        raise ValueError('Геометрия и модель задержек требуют одного файла C04')
+        raise PlannerError('C04_REFERENCE_MISMATCH', 'Геометрия и модель задержек требуют одного файла C04')
     daily = {int(row[3]): row for row in rows}
     fraction = mjd - day
     x, y, dut1 = [(1. - fraction) * float(daily[day][i]) + fraction * float(daily[day + 1][i]) for i in (4, 5, 6)]

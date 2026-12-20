@@ -58,8 +58,14 @@ def implementation_manifest(engine_class):
     расширения. Дополнительные объявления не скрывают зависимости предков.
     Входной JSON проекта не определяет эти пути.
     """
+    from planner.ports.tasks import ProjectTask
+    if type(engine_class) is ProjectTask:
+        engine_class = engine_class.function
+        hierarchy = (engine_class, ProjectTask)
+    else:
+        hierarchy = engine_class.__mro__
     module = Path(inspect.getfile(engine_class)).resolve()
-    owner = next((base for base in engine_class.__mro__ if 'IMPLEMENTATION_FILES' in base.__dict__), None)
+    owner = next((base for base in hierarchy if 'IMPLEMENTATION_FILES' in base.__dict__), None)
     paths, packages = {'module': module}, set()
 
     def add(name, path):
@@ -67,7 +73,7 @@ def implementation_manifest(engine_class):
             raise PlannerError('ENGINE_PROVENANCE_INVALID', 'Повтор имени зависимости в иерархии классов', dependency=name)
         paths[name] = path
 
-    for base in engine_class.__mro__:
+    for base in hierarchy:
         if base is object:
             continue
         declared = base.__dict__.get('IMPLEMENTATION_FILES', {})
@@ -95,13 +101,14 @@ def implementation_manifest(engine_class):
             "packages": {name: metadata.version(name) for name in sorted(packages)}}
 
 
-def engine_spec(engine_class, kind: str, plugin_id: str, *, scenarios=None, **capabilities) -> EngineSpec:
-    """Зафиксировать код и версии; композиция может явно передать scenario IDs."""
-    scenarios = getattr(engine_class, "SCENARIOS", ()) if scenarios is None else scenarios
-    if not scenarios:
-        raise PlannerError("ENGINE_SCENARIOS_REQUIRED", "Плагин должен явно объявить SCENARIOS")
+def engine_spec(engine_class, kind: str, plugin_id: str, *, domains=None, **capabilities) -> EngineSpec:
+    """Зафиксировать код и версии; композиция может явно передать snapshot IDs."""
+    if domains is None:
+        domains = getattr(engine_class, "DOMAINS", ())
+    if not domains:
+        raise PlannerError("ENGINE_DOMAINS_REQUIRED", "Плагин должен явно объявить DOMAINS")
     return EngineSpec(name=plugin_id, kind=kind, plugin_id=plugin_id,
                       plugin_version=getattr(engine_class, "PLUGIN_VERSION", "0.1.0"),
                       implementation_digest=digest(implementation_manifest(engine_class)),
-                      scenarios=list(scenarios),
+                      domains=list(domains),
                       capabilities={"deterministic_if_seeded": True, **capabilities})

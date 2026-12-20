@@ -16,11 +16,11 @@ from planner.plugins.training.graph_transformer.model.graph import (
 def graph_fixture():
     goal = SimpleNamespace(name='goal', kind='science_scan', target_id='fixed', duration_s=1., priority=1.,
                            windows=[], parameters={}, resources=['A'], optional=False)
-    scenario = SimpleNamespace(scenario='antennaarray', horizon_s=10., config={
+    snapshot = SimpleNamespace(domain='antennaarray', horizon_s=10., config={
         'sources': [{'source_id': 'fixed', 'ra_rad': 0., 'dec_rad': 0.}],
         'stations': [{'station_id': 'A', 'initial_state': {'az_deg': 10., 'el_deg': 20.,
                                                         'az_velocity_deg_s': 2., 'el_velocity_deg_s': -.5}}]})
-    return build_graph(SimpleNamespace(scenario=scenario, goals=SimpleNamespace(get_items=lambda: [goal])))
+    return build_graph(SimpleNamespace(snapshot=snapshot, goals=SimpleNamespace(get_items=lambda: [goal])))
 
 
 def test_graph_retains_axis_velocities_with_versioned_feature_schema():

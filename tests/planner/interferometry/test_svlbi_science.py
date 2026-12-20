@@ -53,10 +53,10 @@ def test_positive_gls_reconstructs_complete_noiseless_dft():
               "covariance_jy2": np.eye(18).tolist()}
     vis = averaged_operator(arrays, model) @ image.ravel()
     arrays.update(observed_real=vis.real.tolist(), observed_imag=vis.imag.tolist())
-    scenario = demo_intent(exposure_s=3, scan_count=1).scenario
-    scenario.scenario = "svlbi"
-    scenario.config["science"] = {"sky_model": model, "reconstruction": {"ridge_precision_jy_minus2": 0., "tolerance": 1e-12, "max_iterations": 100}}
-    data = SyntheticDataset(name="exact", scenario=scenario, schedule_hash="fixture", arrays=arrays, records=[{}] * 9)
+    snapshot = demo_intent(exposure_s=3, scan_count=1).snapshot
+    snapshot.domain = "svlbi"
+    snapshot.config["science"] = {"sky_model": model, "reconstruction": {"ridge_precision_jy_minus2": 0., "tolerance": 1e-12, "max_iterations": 100}}
+    data = SyntheticDataset(name="exact", snapshot=snapshot, schedule_hash="fixture", arrays=arrays, records=[{}] * 9)
     result = VisibilityScienceEngine().infer(data)
     assert result.metric_units["image_nrmse"] == "1"
     assert result.metric_units["weighted_residual_chi2"] == "1"

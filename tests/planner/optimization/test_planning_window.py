@@ -16,8 +16,8 @@ def test_window_repair_uses_small_grid_and_preserves_past_and_suffix():
     plan = advance_horizon(plan, past, name="rolling")
     original = {a.name: a.to_dict() for a in plan.actions if a.goal_id != "scan-1"}
     edited = edit_schedule(plan, [{"action_id": "scan-1", "patch": {"start_s": 215.}}], name="manual")
-    edited.scenario.horizon_s = 365. * 86400.  # Календарный контекст не становится годовой GDS матрицей.
-    edited.scenario.config["max_gds_grid_cells"] = 30
+    edited.snapshot.horizon_s = 365. * 86400.  # Календарный контекст не становится годовой GDS матрицей.
+    edited.snapshot.config["max_gds_grid_cells"] = 30
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
         solver.repair(edited, DynamicConstraintFeedback(name="feedback"))
     repaired = solver.repair(edited, DynamicConstraintFeedback(name="feedback"), window_s=[120., 240.])
@@ -35,7 +35,7 @@ def test_precedence_across_window_boundaries_is_a_hard_domain():
     desired = 185.
     left_gap = desired - plan.actions[0].get_end_s()
     right_gap = plan.actions[2].start_s - desired - plan.actions[1].duration_s
-    plan.scenario.config["constraints"] = [
+    plan.snapshot.config["constraints"] = [
         {"kind": "hard", "expression": {"kind": "precedence", "before": "scan-0", "after": "scan-1", "min_gap_s": left_gap}},
         {"kind": "hard", "expression": {"kind": "precedence", "before": "scan-1", "after": "scan-2", "min_gap_s": right_gap}},
     ]
@@ -71,7 +71,7 @@ def test_window_rejects_cut_actions_and_cannot_change_locked_selection():
 def test_empty_optional_window_omits_goal_without_opening_the_whole_horizon():
     source = demo_intent(scan_count=2)
     source.goals.get("scan-1").optional = True
-    source.scenario.config["past_until_s"] = 250.
+    source.snapshot.config["past_until_s"] = 250.
     source.goals.get("scan-0").optional = True
     result = GdsScheduler(physical_checks=False).plan(source)
     assert result.status == "FEASIBLE" and not result.actions
@@ -88,7 +88,7 @@ def test_local_repair_preserves_frozen_prefix_and_full_block_contract():
     solver = GdsScheduler()
     source = solver.plan(demo_intent(scan_count=4))
     first = source.actions[0]
-    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.scenario)])
+    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.snapshot)])
     block = freeze_selection(source, [first.name], name="frozen-first", contract=contract)
     target = source.clone()
     target.actions = target.actions[1:]

@@ -21,23 +21,23 @@ def test_http_empty_project_save_reopen_new_version_and_failed_save(tmp_path):
         assert response.status_code == 200, response.text
         saved = response.json()['result']
         version = response.json()['fingerprint']
-        assert saved['scenario']['config']['stations'][0]['station_id'] == 'my-station'
+        assert saved['snapshot']['config']['stations'][0]['station_id'] == 'my-station'
         assert client.get(route).json()['project']['items'][saved['name']] == saved
         invalid = deepcopy(saved)
         invalid['name'] = 'missing-epoch'
-        invalid['scenario'].pop('epoch_utc')
+        invalid['snapshot'].pop('epoch_utc')
         rejected = client.post(route+'/operations/configure', json={'fingerprint': version, 'attributes': {'entity': invalid}})
         assert rejected.status_code == 400 and rejected.json()['code'] == '0510_INPUT_FORM_VALUE_INVALID'
         assert 'Начало сеанса' in rejected.json()['message']
         assert client.get(route).json()['fingerprint'] == version
         modified = deepcopy(saved)
         modified['name'] = 'longer-program'
-        modified['scenario']['horizon_s'] = 240.
+        modified['snapshot']['horizon_s'] = 240.
         response = client.post(route+'/operations/configure', json={'fingerprint': version, 'attributes': {'entity': modified}})
         assert response.status_code == 200, response.text
         reopened = client.get(route).json()['project']['items']
-        assert reopened[saved['name']]['scenario']['horizon_s'] == 180.
-        assert reopened['longer-program']['scenario']['horizon_s'] == 240.
+        assert reopened[saved['name']]['snapshot']['horizon_s'] == 180.
+        assert reopened['longer-program']['snapshot']['horizon_s'] == 240.
 
 
 def test_authenticated_physical_inputs_keep_one_program_and_prepare_adapter_fields(tmp_path):
@@ -57,8 +57,8 @@ def test_authenticated_physical_inputs_keep_one_program_and_prepare_adapter_fiel
             saved = response.json()['result']
             assert saved['goals']['items'] == {}
             if entity is body:
-                simulation = saved['scenario']['config']['soap_payload']['simulation']
-                assert simulation['interval'] == saved['scenario']['horizon_s']
-                assert simulation['start_time'] == saved['scenario']['epoch_utc'].removesuffix('Z')
+                simulation = saved['snapshot']['config']['soap_payload']['simulation']
+                assert simulation['interval'] == saved['snapshot']['horizon_s']
+                assert simulation['start_time'] == saved['snapshot']['epoch_utc'].removesuffix('Z')
         assert client.get('/api/jobs').json() == []
         assert {body['name'], ground['name']} <= set(client.get(route).json()['project']['items'])

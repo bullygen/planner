@@ -7,9 +7,9 @@
 from planner.errors import PlannerError
 
 
-def selected_model(scenario, registry):
+def selected_model(snapshot, registry):
     """Получить адаптер установленного twin; входной JSON не импортирует код."""
-    twin = registry.resolve('twin', scenario)
+    twin = registry.resolve('twin', snapshot)
     factory = getattr(twin, 'failure_model', None)
     if not callable(factory):
         raise PlannerError('FAULT_MODEL_NOT_AVAILABLE', 'Выбранный twin не предоставляет именованные модели отказов')
@@ -20,7 +20,7 @@ def selected_model(scenario, registry):
     return model
 
 
-def validate_faults(scenario, registry, configuration, *, schedule=None):
+def validate_faults(snapshot, registry, configuration, *, schedule=None):
     """Отсутствие именованных отказов не требует этого необязательного контракта."""
     if any(stratum.get('failures') for stratum in configuration.get('fault_strata', [])):
-        selected_model(scenario, registry).validate_named_failures(scenario, registry, configuration, schedule=schedule)
+        selected_model(snapshot, registry).validate_named_failures(snapshot, registry, configuration, schedule=schedule)

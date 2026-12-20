@@ -33,7 +33,7 @@ def attach_ground_receiver(intent, *, station_id, capacity_bps, capacity_source,
                            beam_deg=None, pointing_error_deg=None, pointing_source=None):
     """Добавить приём данных существующей станции без второго состояния её привода."""
     result = intent.clone()
-    selected = [row for row in result.scenario.config["stations"] if row["station_id"] == station_id]
+    selected = [row for row in result.snapshot.config["stations"] if row["station_id"] == station_id]
     if len(selected) != 1:
         raise PlannerError("SYSTEM_RECEIVER_INVALID", "Нужна единственная станция из этого входа")
     selected[0]["receiver"] = {"capacity_bps": capacity_bps, "capacity_source": capacity_source}
@@ -69,7 +69,7 @@ def prepare_transfers(source, context, goals):
             )
         station = rx["object_id"][8:]
         if not receiver_configuration(
-            next(row for row in source.scenario.config["stations"] if row["station_id"] == station)
+            next(row for row in source.snapshot.config["stations"] if row["station_id"] == station)
         ):
             raise PlannerError("SYSTEM_RECEIVER_INVALID", "У станции не объявлен приём данных")
         goals.add(
@@ -93,7 +93,7 @@ def station_limits(native, mapping, driver, dependencies):
     from planner.physics.astrometry.geometry import eop_values
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 
-    scene = native.scenario
+    scene = native.snapshot
     if type(unwrap(driver)) is not AntennaTwin or driver.trajectories or 'antenna_execution' in scene.config:
         return
     sources = {row['source_id']: row for row in scene.config['sources']}
@@ -123,27 +123,27 @@ def station_limits(native, mapping, driver, dependencies):
         yield max(0., earliest - DRIVE_TIME_TOLERANCE_S), settle, operations
 
 
-def contact_groups(scenario):
-    records = scenario.config.get('system_programs', {})
+def contact_groups(snapshot):
+    records = snapshot.config.get('system_programs', {})
     stations = {}
-    for identity, link in scenario.config.get('system_transfers', {}).items():
+    for identity, link in snapshot.config.get('system_transfers', {}).items():
         request = link['request']
         contacts = stations.setdefault((link['receiver'], link['station_id']), {})
-        contacts[identity] = (request.get('duration_s'), request.get('window_s', (0., scenario.horizon_s)))
+        contacts[identity] = (request.get('duration_s'), request.get('window_s', (0., snapshot.horizon_s)))
     for (receiver, station_id), contacts in stations.items():
-        scene = records[receiver]['intent']['scenario']
-        if scene['scenario'] == 'antennaarray' and scene['profile']['twin'] == 'antenna':
+        scene = records[receiver]['intent']['snapshot']
+        if scene['domain'] == 'antennaarray' and scene['profile']['twin'] == 'antenna':
             station = next(s for s in scene['config']['stations'] if s['station_id'] == station_id)
             yield station['settle_s'], contacts
 
 
-def install_contact_settling(problem, scenario, goal_indices, station_groups=None):
+def install_contact_settling(problem, snapshot, goal_indices, station_groups=None):
     """Require the physical settling time in either order of two uses of a station."""
     from itertools import combinations
 
-    quantum = scenario.time_quantum_s
+    quantum = snapshot.time_quantum_s
     pairs = {}
-    for settle, operations in contact_groups(scenario) if station_groups is None else station_groups:
+    for settle, operations in contact_groups(snapshot) if station_groups is None else station_groups:
         if settle <= DRIVE_TIME_TOLERANCE_S:
             continue
         present = sorted(operations.keys() & goal_indices.keys(), key=goal_indices.get)

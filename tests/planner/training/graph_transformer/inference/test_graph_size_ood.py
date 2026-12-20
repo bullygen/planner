@@ -14,9 +14,9 @@ from planner.plugins.training.graph_transformer.inference.graph_size_ood import 
 from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture
 
 
-def graph(*, nodes=3, edges=4, goals=2, scenario='laboratory'):
+def graph(*, nodes=3, edges=4, goals=2, domain='laboratory'):
     """Нули — заданные признаки; размеры малы и заданы каждым assertion."""
-    return {'scenario': scenario, 'schema': 'literal', 'domain_version': 'v1',
+    return {'domain': domain, 'schema': 'literal', 'domain_version': 'v1',
             'node_features': [[0.] for _ in range(nodes)], 'edge_features': [[0.] for _ in range(edges)],
             'node_types': ['goal'] * nodes, 'goal_ids': [str(i) for i in range(goals)], 'constraint_types': []}
 
@@ -30,8 +30,8 @@ def ranges():
 
 def bundle(reference):
     value = object.__new__(ModelBundle)  # Не грузить веса и не строить сеть.
-    value.contract = {'supported_scenarios': ['laboratory'], 'input_schema': 'literal',
-        'domain_versions': {'scenario_schema': 'v1'}, 'type_vocabulary': ['goal'], 'constraint_types': [],
+    value.contract = {'supported_domains': ['laboratory'], 'input_schema': 'literal',
+        'domain_versions': {'model_schema': 'v1'}, 'type_vocabulary': ['goal'], 'constraint_types': [],
         'normalization': {kind: {'minimum': [0.], 'maximum': [1.], 'scale': [1.]} for kind in ('node', 'edge')},
         'validation_graph_size': reference}
     return value
@@ -51,14 +51,14 @@ def test_graph_size_ood_does_not_depend_on_in_range_features_or_tolerance(sizes,
     assert result['graph_size']['status'] == 'outside_validation_range'
 
 
-def test_inclusive_ranges_are_separate_for_each_scenario():
-    value = ranges(); add_graph(value, graph(nodes=100, edges=100, scenario='other'))
+def test_inclusive_ranges_are_separate_for_each_snapshot():
+    value = ranges(); add_graph(value, graph(nodes=100, edges=100, domain='other'))
     for item in (graph(), graph(nodes=5, edges=8, goals=4)):
         assert not assess_graph_size(item, value)['reasons']
     assert assess_graph_size(graph(nodes=99), value)['reasons'] == ['NODES_COUNT_OUTSIDE_VALIDATION']
-    result = assess_graph_size(graph(scenario='unknown'), value)
+    result = assess_graph_size(graph(domain='unknown'), value)
     assert result['reasons'] == ['1619_VALIDATION_GRAPH_SIZE_MISSING']
-    assert value['by_scenario']['laboratory']['instance_count'] == 2
+    assert value['by_domain']['laboratory']['instance_count'] == 2
 
 
 @pytest.mark.parametrize('reference', [None, empty_ranges()])
@@ -70,7 +70,7 @@ def test_missing_validation_never_infers_a_range_from_train_features(reference):
 
 @pytest.mark.parametrize('damage', ['bool', 'reversed', 'negative', 'zero_count', 'one_instance', 'wrong_split', 'unknown_field'])
 def test_invalid_contract_range_is_rejected(damage):
-    value = ranges(); entry = value['by_scenario']['laboratory']
+    value = ranges(); entry = value['by_domain']['laboratory']
     if damage == 'bool': entry['nodes']['minimum'] = True
     elif damage == 'reversed': entry['nodes']['minimum'] = 9
     elif damage == 'negative': entry['edges']['minimum'] = -1
@@ -87,7 +87,7 @@ def test_dataset_counts_unique_retained_validation_instances_and_preserves_holdo
     planner, make = manifest_factory
     base, _ = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False, validation_attempts=2)
     observed = base.manifest['validation_graph_size']
-    assert observed == {'schema': 'validation-graph-size-1.0', 'split': 'validation', 'by_scenario': {
+    assert observed == {'schema': 'validation-graph-size-1.0', 'split': 'validation', 'by_domain': {
         'laboratory': {'instance_count': 1, 'nodes': {'minimum': 1, 'maximum': 1},
                       'edges': {'minimum': 1, 'maximum': 1}, 'goals': {'minimum': 0, 'maximum': 0}}}}
     assert base.manifest['splits']['validation'] == 2
@@ -108,9 +108,9 @@ def test_model_contract_copies_validation_reference_without_aliasing():
     manifest['validation_graph_size'] = ranges()
     contract = build_model_contract(manifest, **arguments)
     assert contract['validation_graph_size'] == manifest['validation_graph_size']
-    contract['validation_graph_size']['by_scenario']['laboratory']['instance_count'] = 4
-    assert manifest['validation_graph_size']['by_scenario']['laboratory']['instance_count'] == 2
-    contract['validation_graph_size']['by_scenario']['laboratory']['nodes']['minimum'] = True
+    contract['validation_graph_size']['by_domain']['laboratory']['instance_count'] = 4
+    assert manifest['validation_graph_size']['by_domain']['laboratory']['instance_count'] == 2
+    contract['validation_graph_size']['by_domain']['laboratory']['nodes']['minimum'] = True
     with pytest.raises(PlannerError, match='MODEL_CONTRACT_INVALID'):
         validate_model_contract(contract)
 
@@ -152,7 +152,7 @@ def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(
         assert 'candidate_selector' not in kwargs
         return {'front': []}
     monkeypatch.setattr(learned, 'OuterOptimizer', lambda **kwargs: NS(optimize=optimize))
-    data.intent.scenario.config['learned_outer'] = {'model_entry': data.entry.name,
+    data.intent.snapshot.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0.}
     result = learned.LearnedOuterOptimizer(data.planner).optimize(data.intent, [], None, tmp_path, bundle=model)
     assert result['learned_fallback'] == '0562_L1_INPUT_OOD' and len(calls) == 1

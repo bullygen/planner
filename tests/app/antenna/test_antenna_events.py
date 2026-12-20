@@ -26,24 +26,23 @@ def test_event_history_plot_distinguishes_interrupted_exposure(monkeypatch):
 
 def test_public_operation_serialization_and_worker_registration(monkeypatch, tmp_path):
     import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
-    from aps_app.jobs.job_manager import JobManager
     from planner import MissionPlanner
     from planner.domain import ScheduleCandidate
     from planner.storage.local_project_store import ProjectStore
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
-    parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
-    parent.scenario.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
+    parent.snapshot.config['sources'][0].update(ra_rad=0., dec_rad=0.)
+    parent.snapshot.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
     parent = check_schedule(parent, dynamics=True)
     store = ProjectStore(tmp_path)
     project = store.create('event-project')
     project.add_item(parent)
     planner = MissionPlanner(project, artifact_store=store, payload_threshold_bytes=1)
     result = planner.run_task(parent, event=outage(), task='apply_antenna_event')
-    assert result.status == 'FEASIBLE' and 'run_task' in JobManager.HEAVY_OPERATIONS
+    assert result.status == 'FEASIBLE'
     assert 'apply_antenna_event' in planner.registry.describe_tasks()
     assert planner.materialize(project.get_item(parent.name)).to_dict() == parent.to_dict()
     reopened = ScheduleCandidate.from_dict(result.to_dict())
-    assert execution_checkpoint(reopened.scenario) == execution_checkpoint(result.scenario)
-    assert execution_checkpoint(reopened.scenario)['history'] == {}
+    assert execution_checkpoint(reopened.snapshot) == execution_checkpoint(result.snapshot)
+    assert execution_checkpoint(reopened.snapshot)['history'] == {}
     assert antenna_state_at(planner.materialize(reopened), 11.05)['states']['A']['phase'] == 'braking'

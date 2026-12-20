@@ -10,7 +10,7 @@ LINK_FIELDS = ("service_goal_id", "services_goal_id", "receiver_mode", "calibrat
 def sequence_actions(schedule):
     """Select actions that declare observation dependencies, regardless of experiment ID."""
     return [action for action in schedule.actions if action.kind in KINDS and (
-        schedule.scenario.scenario == "svlbi" or any(key in action.parameters for key in LINK_FIELDS))]
+        schedule.snapshot.domain == "svlbi" or any(key in action.parameters for key in LINK_FIELDS))]
 
 
 def sequence_violations(schedule, *, allow_pending=False, geometry_only=False):

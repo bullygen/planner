@@ -35,13 +35,13 @@ def nested(intent, *, parallel=False):
             units={'start': 's', 'duration': 's'}, expression={'kind': 'formula', 'source': 'start <= 1'})])
     intent.blocks = [BlockPlacement(name='placed', start_s=2., node=PlanNode(name='parent', level='block', children=[child]),
         action_map={'child/' + source.name: source.name for source in sources}, goal_map={source.goal_id: source.goal_id for source in sources})]
-    return template_actions_at_placement(intent.blocks[0], scenario=intent.scenario)
+    return template_actions_at_placement(intent.blocks[0], snapshot=intent.snapshot)
 
 
 def block_move(intent, start):
     nested(intent)
     node = intent.blocks[0].node
-    node.contract = BlockContract(name='literal-contract', validated_config_hashes=[configuration_hash(intent.scenario)])
+    node.contract = BlockContract(name='literal-contract', validated_config_hashes=[configuration_hash(intent.snapshot)])
     node.mode = 'FROZEN'
     node.provenance = {'content_hash': node_hash(node)}
     intent.decisions['block_starts_s'] = {'placed': start}
@@ -59,15 +59,15 @@ def test_known_hard_violation_cannot_be_masked_in(input_factory, kind, reason):
     if kind == 'window': first.windows = [TimeWindow(name='late', start_s=10., end_s=11.)]
     elif kind == 'capacity':
         first.resources = ['r']; first.parameters = {'resource_demands': {'r': 2.}}
-        intent.scenario.config['concurrent_actions'] = {'resource_limits': {'r': {'capacity': 1., 'unit': '1'}}}
+        intent.snapshot.config['concurrent_actions'] = {'resource_limits': {'r': {'capacity': 1., 'unit': '1'}}}
     elif kind in ('compatibility', 'mutex'):
         if kind == 'mutex': first.resources = second.resources = ['exclusive']
-        else: intent.scenario.config['concurrent_actions'] = {'compatible_pairs': []}
-        intent.scenario.config['locked_actions'] = [action(second).to_dict()]
+        else: intent.snapshot.config['concurrent_actions'] = {'compatible_pairs': []}
+        intent.snapshot.config['locked_actions'] = [action(second).to_dict()]
     elif kind == 'formula':
-        intent.scenario.config['constraints'] = [{'name': 'start-rule', 'kind': 'hard', 'approval_state': 'released',
+        intent.snapshot.config['constraints'] = [{'name': 'start-rule', 'kind': 'hard', 'approval_state': 'released',
             'units': {'start': 's', 'duration': 's'}, 'expression': {'kind': 'formula', 'goal_ids': [first.name], 'source': 'start >= 4'}}]
-    elif kind == 'source': intent.scenario.config['sources'] = [{'source_id': first.target_id, 'enabled': False}]
+    elif kind == 'source': intent.snapshot.config['sources'] = [{'source_id': first.target_id, 'enabled': False}]
     else: kwargs['dynamic_forbidden'] = [first.name]
     original = deepcopy(intent.to_dict())
     result = builtin_hard_mask(intent, [], **kwargs)
@@ -79,7 +79,7 @@ def test_known_hard_violation_cannot_be_masked_in(input_factory, kind, reason):
 def test_precedence_requires_predecessor_and_actual_gap(input_factory):
     _, make = input_factory
     intent, _ = make()
-    intent.scenario.config['constraints'] = [{'name': 'order', 'kind': 'hard', 'approval_state': 'released',
+    intent.snapshot.config['constraints'] = [{'name': 'order', 'kind': 'hard', 'approval_state': 'released',
         'expression': {'kind': 'precedence', 'before': 'z', 'after': 'a', 'min_gap_s': 2., 'max_gap_s': 2.}}]
     initial = builtin_hard_mask(intent, [])
     assert initial['mask'] == [True, False, False]
@@ -94,7 +94,7 @@ def test_eos_cannot_drop_or_change_optional_locked_action(input_factory, damage)
     intent, _ = make()
     for goal in intent.goals.get_items(): goal.optional = True
     fixed = action(intent.goals.get('z'))
-    intent.scenario.config['locked_actions'] = [fixed.to_dict()]
+    intent.snapshot.config['locked_actions'] = [fixed.to_dict()]
     prefix = []
     if damage == 'changed':
         fixed.duration_s = 2.; prefix = [fixed]
@@ -106,22 +106,22 @@ def test_fixed_parallel_actions_are_allowed_only_by_external_resource_checker(in
     _, make = input_factory
     intent, _ = make()
     actions = [action(goal) for goal in intent.goals.get_items()]
-    intent.scenario.config['locked_actions'] = [a.to_dict() for a in actions]
+    intent.snapshot.config['locked_actions'] = [a.to_dict() for a in actions]
     first = builtin_hard_mask(intent, [])
     second = builtin_hard_mask(intent, [first['actions'][0]])
     assert second['mask'][1] and second['actions'][1].start_s == 0.
     assert builtin_hard_mask(intent, actions)['mask'][-1]
-    intent.scenario.config['concurrent_actions'] = {'compatible_pairs': []}
+    intent.snapshot.config['concurrent_actions'] = {'compatible_pairs': []}
     assert not builtin_hard_mask(intent, actions)['mask'][-1]
 
 
 def test_new_actions_start_after_frozen_past_but_locked_history_remains_selectable(input_factory):
     _, make = input_factory
     intent, _ = make()
-    intent.scenario.config['past_until_s'] = 3.
+    intent.snapshot.config['past_until_s'] = 3.
     assert builtin_hard_mask(intent, [])['actions'][0].start_s == 3.
     fixed = action(intent.goals.get('z'))
-    intent.scenario.config['locked_actions'] = [fixed.to_dict()]
+    intent.snapshot.config['locked_actions'] = [fixed.to_dict()]
     initial = builtin_hard_mask(intent, [])
     assert initial['mask'][0] and initial['actions'][0].start_s == 0.
     second = builtin_hard_mask(intent, [initial['actions'][0]])
@@ -159,7 +159,7 @@ def test_eos_cannot_omit_optional_block_members(input_factory):
 def test_soft_preference_never_removes_hard_masked_action_or_rescues_forbidden_one(input_factory):
     _, make = input_factory
     intent, _ = make()
-    intent.scenario.config['constraints'] = [{'name': 'preference', 'kind': 'soft', 'approval_state': 'released',
+    intent.snapshot.config['constraints'] = [{'name': 'preference', 'kind': 'soft', 'approval_state': 'released',
         'units': {'suitability': '1'}, 'expression': {'kind': 'formula', 'goal_ids': ['z'], 'source': 'start >= 8', 'unsatisfied_suitability': .01}}]
     assert builtin_hard_mask(intent, [])['mask'] == [True, True, False]
     intent.goals.get('z').windows = [TimeWindow(name='outside', start_s=10., end_s=11.)]
@@ -197,7 +197,7 @@ def test_dataset_restore_rechecks_nested_contract_and_applies_l1_block_start(inp
     else: nested(intent)
     original = deepcopy(intent.to_dict())
     prepared = prepare_block_starts(intent)
-    actions = template_actions_at_placement(prepared.blocks[0], scenario=prepared.scenario)
+    actions = template_actions_at_placement(prepared.blocks[0], snapshot=prepared.snapshot)
     if damage: actions[-1].start_s += 2.
     record = build_instance(planner, intent, instance_id='with-block', family_id='block-family', split='train')
     ref = publish_json(planner, 'training-instance', record)
@@ -216,7 +216,7 @@ def test_invalid_l1_block_placement_survives_restoration_as_negative_example(inp
     planner, make = input_factory
     intent, _ = make()
     block_move(intent, 20.)
-    original_actions = template_actions_at_placement(intent.blocks[0], scenario=intent.scenario)
+    original_actions = template_actions_at_placement(intent.blocks[0], snapshot=intent.snapshot)
     record = build_instance(planner, intent, instance_id='invalid-block', family_id='invalid-family', split='train')
     ref = publish_json(planner, 'training-instance', record)
     _, _, result = restore_plan(planner, {'instance_ref': ref.to_dict(), 'plan_id': 'literal',
@@ -232,7 +232,7 @@ def test_inference_materializes_l1_block_start_before_neural_search(runtime_fixt
     original = deepcopy(data.intent.to_dict())
     def proposals(planner, bundle, intent, graph, configuration):
         assert intent.blocks[0].start_s == 4.
-        return ([{'actions': template_actions_at_placement(intent.blocks[0], scenario=intent.scenario)}], {})
+        return ([{'actions': template_actions_at_placement(intent.blocks[0], snapshot=intent.snapshot)}], {})
     monkeypatch.setattr(inference, 'decode_proposals', proposals)
     monkeypatch.setattr(data.solver, 'repair', lambda engine, plan, feedback: check_schedule(plan))
     result = inference.infer_schedule(data.planner, data.entry, data.intent,
@@ -252,8 +252,8 @@ def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, m
     record = build_instance(data.planner, data.intent, instance_id='block', family_id='block-family', split='train')
     prepared = prepare_block_starts(data.intent)
     def teacher(intent):
-        return check_schedule(ScheduleCandidate(name='literal', scenario=prepared.scenario.clone(), goals=prepared.goals.clone(),
-            blocks=[b.clone() for b in prepared.blocks], actions=template_actions_at_placement(prepared.blocks[0], scenario=prepared.scenario)))
+        return check_schedule(ScheduleCandidate(name='literal', snapshot=prepared.snapshot.clone(), goals=prepared.goals.clone(),
+            blocks=[b.clone() for b in prepared.blocks], actions=template_actions_at_placement(prepared.blocks[0], snapshot=prepared.snapshot)))
     monkeypatch.setattr(data.engine, 'plan', teacher)
     entry = NS(state='EXPERIMENTAL', contract={'weights_sha256': 'a'*64, 'parameter_count': 1, 'regression_heads': [],
         'trained_stages': ['gds_imitation_pretrain', 'simulator_value_training', 'pairwise_ranking']})
@@ -261,7 +261,7 @@ def test_aggregation_keeps_blocks_in_checker_and_saved_record(teacher_fixture, m
     monkeypatch.setattr(inference, 'value_prediction', lambda *args, **kwargs: {'metrics': {}})
     def proposal(planner, bundle, intent, graph, configuration):
         assert intent.blocks[0].start_s == 4.
-        actions = template_actions_at_placement(intent.blocks[0], scenario=intent.scenario)
+        actions = template_actions_at_placement(intent.blocks[0], snapshot=intent.snapshot)
         actions[-1].start_s += 1.  # Нарушает frozen block; запись должна остаться отрицательной.
         return ([{'actions': actions}], {})
     monkeypatch.setattr(inference, 'decode_proposals', proposal)
@@ -320,10 +320,10 @@ def test_measured_dynamic_feedback_reaches_external_repair_before_final_validati
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))
-    data.intent.scenario.profile.scheduler = 'learned'
-    data.intent.scenario.profile.observation = 'fixture-observation'
-    data.intent.scenario.profile.science = 'fixture-science'
-    data.intent.scenario.config['learned_scheduler'] = {'model_entry': data.entry.name,
+    data.intent.snapshot.profile.scheduler = 'learned'
+    data.intent.snapshot.profile.observation = 'fixture-observation'
+    data.intent.snapshot.profile.science = 'fixture-science'
+    data.intent.snapshot.config['learned_scheduler'] = {'model_entry': data.entry.name,
         'search': {**GUIDED, **(TEACHER if mode == 'teacher_assist' else {}), 'mode': mode}}
     feedback = DynamicConstraintFeedback(name='measured-feedback', realized_durations={'z': 2.5},
         resource_profiles=[{'time_s': 1., 'literal_resource': 3.}], suggested_cuts=[{'kind': 'literal-cut', 'goal_id': 'z'}],
@@ -347,7 +347,7 @@ def test_measured_dynamic_feedback_reaches_external_repair_before_final_validati
     def generate(execution, seed):
         calls.append('L4')
         assert execution.success
-        return SyntheticDataset(name='literal-data', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='literal-data', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule))
     planner.registry.engines['twin', 'fixture-twin'].simulate_nominal = simulate
     planner.registry.engines['observation', 'fixture-observation'].generate = generate

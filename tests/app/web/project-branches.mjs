@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { registerAccount } from './snapshot-account.mjs';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
 const origin = process.argv[2] ?? 'http://127.0.0.1:8080';
@@ -11,14 +11,9 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   const button = name => page.getByRole('button', { name, exact: true });
   await page.goto(origin+'/workbench/');
-  await expect(page.getByRole('heading', { name: 'Вход в APS' })).toBeVisible();
-  await button('Создать аккаунт').click();
-  await page.getByLabel('Имя пользователя').fill('scenario-e2e-' + randomBytes(6).toString('hex'));
-  await page.getByLabel('Пароль', { exact: true }).fill(randomBytes(24).toString('hex'));
-  await button('Зарегистрироваться').click();
-  await expect(page.getByRole('heading', { name: 'Проекты APS' })).toBeVisible();
+  await registerAccount(page);
 
-  await button('Загрузить готовый сценарий').click();
+  await button('Открыть учебный пример').click();
   const created = page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/api/v1/projects'));
   await page.getByRole('button',{name:/^S02\./}).click();
   const project=await (await created).json();

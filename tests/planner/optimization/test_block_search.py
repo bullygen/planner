@@ -49,9 +49,9 @@ def test_all_placement_levels_move_as_a_whole_and_return_actual_genome(level):
     assert value.to_dict() == original
 
 
-@pytest.mark.parametrize('scenario', ['antennaarray', 'spacecraft', 'svlbi'])
-def test_nested_snapshot_shift_preserves_children_for_all_scenarios(scenario):
-    value = fixture(level='session', nested=True, scenario=scenario)
+@pytest.mark.parametrize('snapshot', ['antennaarray', 'spacecraft', 'svlbi'])
+def test_nested_snapshot_shift_preserves_children_for_all_domains(snapshot):
+    value = fixture(level='session', nested=True, domain=snapshot)
     candidate=DecisionCodec(value, [variable()]).decode([8.])
     shifted=prepare_block_starts(candidate)
     assert shifted.blocks[0].node.to_dict() == value.blocks[0].node.to_dict()
@@ -117,7 +117,7 @@ def test_bad_block_variable_rejected_before_search(spec,code):
 
 
 def test_past_free_conflicting_and_tampered_blocks_are_not_mutated():
-    value=fixture(); value.scenario.config['past_until_s']=2.
+    value=fixture(); value.snapshot.config['past_until_s']=2.
     with pytest.raises(PlannerError, match='LOCKED_PLAN'):
         DecisionCodec(value, [variable()])
     value=fixture(); value.blocks[0].node.mode='FREE'
@@ -129,7 +129,7 @@ def test_past_free_conflicting_and_tampered_blocks_are_not_mutated():
     with pytest.raises(PlannerError, match='DECISION_INVALID'):
         DecisionCodec(value, [variable(), variable()])
     value.decisions['block_starts_s']={'B':8.}
-    value.scenario.config['locked_actions'][0]['duration_s']=4.
+    value.snapshot.config['locked_actions'][0]['duration_s']=4.
     with pytest.raises(PlannerError, match='BLOCK_CONTENT_CHANGED'):
         GdsScheduler(physical_checks=False).plan(value)
 
@@ -190,7 +190,7 @@ def test_warm_start_never_serializes_old_trace_and_candidate_roundtrip_has_no_al
             pytest.fail('Полное исходное расписание с трассой не должно сериализоваться при копировании кандидата')
         return original(self)
     monkeypatch.setattr(ScheduleCandidate,'to_dict',forbid_trace)
-    shared=ExperimentIntent(name='shared',scenario=old.scenario,goals=old.goals,blocks=old.blocks,initial_schedule=old)
+    shared=ExperimentIntent(name='shared',snapshot=old.snapshot,goals=old.goals,blocks=old.blocks,initial_schedule=old)
     candidate=DecisionCodec(shared,[variable()]).decode([8.])
     assert candidate.initial_schedule.state_trace == []
     assert candidate.clone().to_dict() == candidate.to_dict()
@@ -231,7 +231,7 @@ def test_learned_scheduler_receives_materialized_locks_before_feature_extraction
     fake=ModuleType('planner.plugins.training.graph_transformer.inference.engine')
     def inspect_input(planner,entry,value,configuration,**kwargs):
         assert value.blocks[0].start_s==8.
-        assert [a['start_s'] for a in value.scenario.config['locked_actions']]==[8.,11.]
+        assert [a['start_s'] for a in value.snapshot.config['locked_actions']]==[8.,11.]
         return 'prepared-before-features'
     fake.infer_schedule=inspect_input
     monkeypatch.setitem(sys.modules,fake.__name__,fake)
@@ -262,14 +262,14 @@ def test_block_move_cannot_change_immutable_prefix_of_local_repair():
 
 
 def test_decimal_grid_uses_canonical_relative_starts_without_roundoff_drift():
-    value=intent(2); value.scenario.horizon_s=2.; value.scenario.time_quantum_s=.1
-    value.scenario.config['scan_duration_range_s']=[.05,.2]
+    value=intent(2); value.snapshot.horizon_s=2.; value.snapshot.time_quantum_s=.1
+    value.snapshot.config['scan_duration_range_s']=[.05,.2]
     for goal in value.goals.get_items():
         goal.duration_s=.1; goal.windows=[]
     source=check_schedule(plan(value,[0.,.1]))
     block=freeze_selection(source,[a.name for a in source.actions],name='decimal',
-        contract=BlockContract(name='contract',validated_config_hashes=[configuration_hash(value.scenario)]))
-    target=ScheduleCandidate(name='target',scenario=value.scenario.clone(),goals=Goals(name='empty'))
+        contract=BlockContract(name='contract',validated_config_hashes=[configuration_hash(value.snapshot)]))
+    target=ScheduleCandidate(name='target',snapshot=value.snapshot.clone(),goals=Goals(name='empty'))
     placed=insert_block(target,block,.3,{},name='placed')
     moved=move_block(placed,block.name,.1,{},name='moved')
     assert [a.start_s for a in moved.actions]==[.1,.2]
@@ -281,6 +281,6 @@ def test_decimal_grid_uses_canonical_relative_starts_without_roundoff_drift():
 
 
 def test_decimal_singleton_bounds_keep_the_only_legal_start():
-    value=fixture(); value.scenario.time_quantum_s=.1
+    value=fixture(); value.snapshot.time_quantum_s=.1
     codec=DecisionCodec(value,[variable(bounds=[.21,.3])])
     assert codec.decode([.3]).decisions['block_starts_s']['B']==.3

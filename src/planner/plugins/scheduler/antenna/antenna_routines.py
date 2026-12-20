@@ -8,25 +8,25 @@ from planner.plugins.scheduler.constraints.routine_common import require_conditi
 class AntennaScanRoutine:
     """Именованная процедура использует существующие приводы L3 и измерения ПВЗ L4."""
 
-    ID, VERSION, SCENARIOS = "antenna_scan", "1.1", ("antennaarray",)
+    ID, VERSION, DOMAINS = "antenna_scan", "1.1", ("antennaarray",)
     IMPLEMENTATION_FILES = {"common": '../constraints/routine_common.py', "registry": '../../../runtime/engines/routines.py',
                             "contract": '../../../domain/simulation/routines.py', "conditions": '../../../domain/simulation/routine_conditions.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)
 
-    def compile(self, definition, parameters, scenario, *, engines, **arguments):
+    def compile(self, definition, parameters, snapshot, *, engines, **arguments):
         """Поддерживаемые модели выбираются явно, а не выводятся из названия процедуры."""
         if (definition.kind != "science_scan" or definition.simulator_action != "antenna_track"
-                or definition.science_hook != "eop" or engines.resolve("twin", scenario).spec.plugin_id != "antenna"
-                or engines.resolve("observation", scenario).spec.plugin_id != "eop"):
+                or definition.science_hook != "eop" or engines.resolve("twin", snapshot).spec.plugin_id != "antenna"
+                or engines.resolve("observation", snapshot).spec.plugin_id != "eop"):
             raise PlannerError("ROUTINE_ADAPTER_MISMATCH", "antenna_scan требует antenna_track, twin antenna и science_hook eop")
-        goal = build_goal(definition, parameters, scenario, **arguments, state_sources=("antenna_station",),
+        goal = build_goal(definition, parameters, snapshot, **arguments, state_sources=("antenna_station",),
             state_validators={"antenna_station": validate_station_selector}, model_refs={
             "nominal_duration_model": "explicit_duration_s", "resource_effect_model": "station_occupancy",
             "state_effect_model": "antenna_drive_v3"})
-        stations = {s["station_id"] for s in scenario.config["stations"]}
+        stations = {s["station_id"] for s in snapshot.config["stations"]}
         if not set(goal.resources) <= stations:
-            raise PlannerError("ROUTINE_RESOURCE_INVALID", "Ресурс антенного скана должен быть станцией данного сценария")
-        require_condition_capability(goal, engines.resolve("twin", scenario))
+            raise PlannerError("ROUTINE_RESOURCE_INVALID", "Ресурс антенного скана должен быть станцией данного варианта")
+        require_condition_capability(goal, engines.resolve("twin", snapshot))
         return goal
 
 

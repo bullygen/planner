@@ -1,6 +1,6 @@
 // Pure InputForm data projection used by the React fields.
 import {engineOptions} from './module-model.js';
-import {projectLabels,technicalField} from '../../../ide_extension/presentation.cjs';
+import {diagnosticText,projectLabels,technicalField} from '../../../ide_extension/presentation.cjs';
 const clone = value => value === undefined ? undefined : structuredClone(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function variantSchema(rule,value) {
@@ -60,9 +60,9 @@ function choices(value, rule) {
 function parameterChoices(value,path,rule,project,catalogue) {
   const spec=rule['x-parameter-path'], target=read(value,path.slice(0,-1)), name=target?.[spec.input_field];
   const root=name?project?.items?.[name]:read(value,spec.system_path), policy=spec.policy;
-  if(!root)return {options:[],error:'Сначала выберите существующий вход.'};
+  if(!root)return {options:[],error:diagnosticText('2073_UI_INPUT_REQUIRED: Сначала выберите существующий вход.')};
   const form=name ? catalogue?.input_forms?.[root.provenance?.input_form] || Object.values(catalogue?.input_forms || {}).find(form=>
-    form.draft?.type===root.type && (root.scenario?.scenario?form.draft?.scenario?.scenario===root.scenario.scenario:form.draft?.format_id===root.format_id))
+    form.draft?.type===root.type && (root.snapshot?.domain?form.draft?.snapshot?.domain===root.snapshot.domain:form.draft?.format_id===root.format_id))
     : catalogue?.input_forms?.[value.provenance?.input_form];
   const schema=name ? form?.schema || (root.data_schema?{properties:{data:root.data_schema}}:{})
     : read(form?.schema,spec.system_path.flatMap(key=>['properties',key])) || {};
@@ -95,7 +95,7 @@ function parameterChoices(value,path,rule,project,catalogue) {
 }
 function inputAdapters(item, catalogue) {
   return Object.entries(catalogue?.system_inputs || {}).filter(([name,adapter])=>item &&
-    item.type===adapter.input_type && (!adapter.scenarios.length || adapter.scenarios.includes(item.scenario?.scenario)) &&
+    item.type===adapter.input_type && (!adapter.domains.length || adapter.domains.includes(item.snapshot?.domain)) &&
     (!adapter.formats.length || adapter.formats.includes(item.format_id)))
     .map(([name])=>({value:name,label:name}));
 }
@@ -127,7 +127,7 @@ function stateChoices(value,path,rule,project,description) {
     if(spec.kind!=='component' && binding.component_id!==selected)continue;
     const name=binding.input_ref;if(!project?.items?.[name])continue;
     const adapters=[...new Set(bindings.filter(row=>row.input_ref===name).map(row=>row.adapter).filter(Boolean))];
-    if(adapters.length>1){error='Для одного входа выберите один способ подключения.';continue;}
+    if(adapters.length>1){error=diagnosticText('2068_UI_INPUT_ADAPTER_CONFLICT: Для одного входа выберите один способ подключения.');continue;}
     const entry=description(name,adapters[0]);pending ||= !!entry?.pending;
     if(entry?.error){error=entry.error;continue;}
     const object=entry?.result?.objects?.find(item=>item.id===binding.object_id);
@@ -136,7 +136,7 @@ function stateChoices(value,path,rule,project,description) {
   if(spec.kind==='component')return {pending,error,options:[...new Map(sources.map(item=>{
     const component=components.find(row=>row.id===item.component);return [item.component,{value:item.component,label:component?.title || item.component}];})).values()]};
   if(!selected)return {pending:false,error:'',options:[]};
-  if(!pending && sources.length!==1)return {pending,error:error || 'Нужен один исполнитель с объявленными состояниями этого объекта.',options:[]};
+  if(!pending && sources.length!==1)return {pending,error:error || diagnosticText('2171_UI_STATE_PROVIDER_AMBIGUOUS: Нужен один исполнитель с объявленными состояниями этого объекта.'),options:[]};
   if(!sources.length)return {pending,error,options:[]};
   const declared=sources[0].object.state_sources;
   if(spec.kind==='source')return {pending,error,options:Object.entries(declared).map(([value,item])=>({value,label:item.title,hint:item.sampling}))};
@@ -145,7 +145,7 @@ function stateChoices(value,path,rule,project,description) {
 }
 function replace(value, path, next) {
   if (!path.length || path.some(part => ['__proto__','constructor','prototype'].includes(part)))
-    throw new Error('Недопустимый путь поля.');
+    throw new Error(diagnosticText('1983_UI_FIELD_PATH_INVALID: Недопустимый путь поля.'));
   const result = clone(value); let current = result;
   for (let i = 0; i < path.length - 1; i++) {
     const key = path[i];

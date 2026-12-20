@@ -1,4 +1,4 @@
-import { shownJson } from '../presentation.ts';
+import { diagnosticText, shownJson } from '../presentation.ts';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { projectUrl, request } from '../api.ts';
@@ -43,8 +43,8 @@ export default function AgentAccess(props: PanelProps) {
       mode === 'ollama' ? <OllamaAccess project={project} user={props.user} branch={branch} context={context} compact={compact} onArticle={props.onArticle} />
       : <ExternalAccess key={JSON.stringify([props.user, project, branch.branch_id])} {...props} />}
     <details><summary>Контекст проекта</summary>
-      {workspaceId && <p>{ide.error ? 'Выделение недоступно.' : ide.data?.selection && !ide.data.current
-        ? 'Файл или ветвь изменились. Передайте выделение из IDE повторно.' : !ide.data?.selection
+      {workspaceId && <p>{ide.error ? diagnosticText('1940_UI_AGENT_SELECTION_UNAVAILABLE: Выделение недоступно.', ide.error) : ide.data?.selection && !ide.data.current
+        ? diagnosticText('1939_UI_AGENT_SELECTION_STALE: Файл или ветвь изменились. Передайте выделение из IDE повторно.') : !ide.data?.selection
         ? 'Выделите фрагмент кода в IDE и передайте его агенту.' : 'Выделение из сохранённого файла IDE.'}</p>}
       <pre>{shownJson(context)}</pre>
       <MenuButton icon={Copy} label="Скопировать контекст" onClick={()=>void copyText(JSON.stringify(context,null,2),'Контекст скопирован.', setCopyStatus)}/>

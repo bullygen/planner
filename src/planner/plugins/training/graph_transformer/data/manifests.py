@@ -7,20 +7,20 @@ from datetime import datetime, timezone
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.core.storage import by_role, iter_records, read_json, require_storage
-from planner.plugins.training.graph_transformer.data.instance_contract import selected_engine_profiles as selected_engine_profiles, validate_instance
+from planner.plugins.training.graph_transformer.data.instance_contract import validate_instance
 from planner.storage.local_project_store import atomic_json, digest
 
 
 def _add_engine(index, entry):
     """Accumulate each input once and keep distinct implementations separate."""
-    fields = {key: value for key, value in entry.items() if key not in ("scenarios", "splits")}
-    item = index.setdefault(digest(fields), {**fields, "scenarios": set(), "splits": set()})
-    for key in ("scenarios", "splits"):
+    fields = {key: value for key, value in entry.items() if key not in ('domains', "splits")}
+    item = index.setdefault(digest(fields), {**fields, 'domains': set(), "splits": set()})
+    for key in ('domains', "splits"):
         item[key].update(entry[key])
 
 
 def _engines(result):
-    return [{**item, "scenarios": sorted(item["scenarios"]), "splits": sorted(item["splits"])}
+    return [{**item, 'domains': sorted(item['domains']), "splits": sorted(item["splits"])}
             for _, item in sorted(result.items())]
 
 
@@ -41,11 +41,11 @@ def source_metadata(planner, reference, *, validate_input=None):
                 raise PlannerError("DATASET_SOURCE_METADATA_INVALID", "Версия схемы должна быть непустой строкой")
             versions.setdefault(key, set()).add(value)
         validate_instance(instance, dataset=True)
-        scene = instance["intent"]["scenario"]
+        scene = instance["intent"]['snapshot']
         for kind, spec in instance["engine_profiles"].items():
             _add_engine(engines, {"kind": kind, "engine_id": spec["plugin_id"], "version": spec["plugin_version"],
                             "implementation_digest": spec["implementation_digest"], "contract_version": spec["contract_version"],
-                            "selection": "configured", "scenarios": [scene["scenario"]], "splits": [row["split"]]})
+                            "selection": "configured", 'domains': [scene['domain']], "splits": [row["split"]]})
         count += 1
     engines = _engines(engines)
     return {"instance_count": count, "domain_versions": {key: sorted(value) for key, value in sorted(versions.items())},
@@ -69,7 +69,7 @@ def merge_source_metadata(first, second):
 
 def validate_dataset_manifest(value):
     """Проверить конечный JSON, обязательные поля, counts и content identity."""
-    validate_record(value, packaged_validator(__package__, 'dataset-manifest-1.0'),
+    validate_record(value, packaged_validator('planner.domain.data', 'dataset-manifest-1.0'),
         code='0245_DATASET_MANIFEST_INVALID', invalid_json='Manifest должен быть конечным JSON',
         invalid_schema='Неполный или неверный DatasetManifest', all_paths=True)
     from planner.plugins.training.graph_transformer.inference.graph_size_ood import validate_ranges

@@ -15,7 +15,7 @@ from planner.domain import (
     ExperimentIntent,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     TeacherPlans,
 )
@@ -47,7 +47,7 @@ class FixtureTrainingDomain:
 
     def teacher(self, planner, intent, *, restart, physical_checks):
         from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
-        return PreparedTeacher(intent, planner.registry.resolve('scheduler', intent.scenario), 'REFERENCE_SOLVER',
+        return PreparedTeacher(intent, planner.registry.resolve('scheduler', intent.snapshot), 'REFERENCE_SOLVER',
                                {'restart': restart, 'physical_checks': physical_checks},
                                'physical' if physical_checks else 'structural_only')
 
@@ -60,17 +60,17 @@ class FixtureTrainingDomain:
 
     def build_graph(self, intent):
         ids = [goal.name for goal in intent.goals.get_items()]
-        return {'schema': FEATURE_SCHEMA, 'scenario': intent.scenario.scenario, 'goal_ids': ids,
-                'goal_groups': ['sample'] * len(ids), 'global_node': len(ids), 'horizon_s': intent.scenario.horizon_s,
+        return {'schema': FEATURE_SCHEMA, 'domain': intent.snapshot.domain, 'goal_ids': ids,
+                'goal_groups': ['sample'] * len(ids), 'global_node': len(ids), 'horizon_s': intent.snapshot.horizon_s,
                 'domain_version': '1.0',
                 'node_types': ['fixture'] * (len(ids) + 1), 'constraint_types': [],
                 'node_features': [[0.]*len(NODE_FEATURES) for _ in range(len(ids) + 1)],
                 'edges': [[0, 0]], 'edge_features': [[0.]*len(EDGE_FEATURES)]}
 
-    def initial_features(self, scenario):
+    def initial_features(self, snapshot):
         return {'temperature_k': 12.}
 
-    def measured_features(self, scenario, row):
+    def measured_features(self, snapshot, row):
         return {'temperature_k': row['temperature_k']} if 'temperature_k' in row else {}
 
     def hard_mask(self, intent, prefix, **kwargs):
@@ -83,15 +83,14 @@ class FixtureTrainingDomain:
 
 
 def fixture_registry(version='1.0'):
-    from planner.plugins.training.graph_transformer.workflow.operations import OPERATIONS
-    from planner.plugins.training.core.contracts import operation_contracts
+    from planner.plugins.training.graph_transformer.workflow.operations import training_operations
     def metadata_only(*args, **kwargs):
         raise AssertionError('Этот fixture объявляет происхождение; вычислитель должен быть задан тестом явно')
     registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', version='1.0', training_domains={'laboratory': FixtureTrainingDomain()},
-        operations=tuple(zip(OPERATIONS, operation_contracts(provider_id='fixture', provider_version='1.0'), strict=True))),))
+        operations=training_operations(provider_id='fixture', provider_version='1.0')),))
     for kind in ('scheduler', 'twin', 'observation', 'science'):
         registry.register(NS(spec=EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
-            implementation_digest=digest([kind, version]), scenarios=['laboratory']),
+            implementation_digest=digest([kind, version]), domains=['laboratory']),
             plan=metadata_only, check=metadata_only, repair=metadata_only, generate=metadata_only, infer=metadata_only))
     return registry
 
@@ -109,11 +108,11 @@ def manifest_factory(tmp_path, monkeypatch):
         instances, plans = [], []
         for index, split in enumerate((*splits, 'ood_test') if unused else splits):
             identity = prefix + str(index)
-            scene = ScenarioSnapshot(name=identity, scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
+            scene = ModelSnapshot(name=identity, domain='laboratory', epoch_utc='2026-01-01T00:00:00Z',
                 horizon_s=10., time_quantum_s=1., config={'fixture_id': identity},
                 profile=EngineProfile(name='fixture', **{kind: 'fixture-' + kind for kind in ('scheduler', 'twin', 'observation', 'science')}))
-            intent = ExperimentIntent(name=identity, scenario=scene, goals=Goals(name='empty'))
-            graph = {'schema': FEATURE_SCHEMA, 'scenario': 'laboratory', 'node_types': ['fixture'], 'constraint_types': [], 'goal_ids': [],
+            intent = ExperimentIntent(name=identity, snapshot=scene, goals=Goals(name='empty'))
+            graph = {'schema': FEATURE_SCHEMA, 'domain': 'laboratory', 'node_types': ['fixture'], 'constraint_types': [], 'goal_ids': [],
                 'node_features': [[float(index)]*len(NODE_FEATURES)], 'edge_features': [[float(index)]*len(EDGE_FEATURES)]}
             instance = build_instance(planner, intent, instance_id=identity, family_id=identity, split=split)
             instance['graph']['node_features'] = graph['node_features']
@@ -133,7 +132,7 @@ def manifest_factory(tmp_path, monkeypatch):
                     'structural_feasible': True, 'state_trace_summary': [[float(index), 1.]*len(STATE_FEATURES)],
                     'simulation_success': False if measured else None,
                     'simulation_summary': {'status': 'simulation_failure', 'full_native_calls': 0} if measured else None,
-                    'metrics': {'duration_s': float(index + 1)}, 'objective_directions': {}, 'objective_definitions': {},
+                    'metrics': {'duration_s': float(index + 1)}, 'objective_definitions': {},
                     'violations': [], 'provenance': {'label_scope': 'structural_only'}}
                 canonical_fields(episode, {'generator': {'plugin_version': version}, 'generator_parameters': {},
                     'actions': [{'name': 'service', 'goal_id': 'service', 'start_s': 0., 'duration_s': float(index + 1)}]},
@@ -152,24 +151,24 @@ class LaboratoryDomain(FixtureTrainingDomain):
     """Тестовый прибор использует только собственные явные физические поля."""
 
     def input_bindings(self, intent):
-        return [binding('initial_state', ['temperature_k'], ['scenario', 'config', 'initial_temperature_k']),
-                binding('resources', ['capacity'], ['scenario', 'config', 'capacity'])]
+        return [binding('initial_state', ['temperature_k'], ['snapshot', 'config', 'initial_temperature_k']),
+                binding('resources', ['capacity'], ['snapshot', 'config', 'capacity'])]
 
 
-def make_input(planner, scenario='laboratory', config=None, adapter=None):
+def make_input(planner, snapshot='laboratory', config=None, adapter=None):
     if adapter is None:
         adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
-                   'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[scenario]
-    planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={scenario: adapter}),)
+                   'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[snapshot]
+    planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={snapshot: adapter}),)
     for engine in planner.registry.engines.values():
-        engine.spec.scenarios = [scenario]
-    scene = ScenarioSnapshot(name='input', scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
+        engine.spec.domains = [snapshot]
+    scene = ModelSnapshot(name='input', domain=snapshot, epoch_utc='2026-01-01T00:00:00Z', horizon_s=10., time_quantum_s=1.,
         frame='fixture-frame', config=config or {'initial_temperature_k': 12., 'capacity': {'samples': 3}},
         profile=EngineProfile(name='profile', scheduler='fixture-scheduler', twin='fixture-twin'))
     goals = Goals(name='goals')
     for name in ('z', 'a'):
         goals.add(ObservationGoal(name=name, target_id=name, kind='sample', duration_s=1.))
-    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
+    intent = ExperimentIntent(name='input', snapshot=scene, goals=goals)
     record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
     return intent, record
 
@@ -188,16 +187,16 @@ def ready_episode(manifest_factory, monkeypatch):
 def episode_fixture(planner, monkeypatch):
     """План/маски/состояния задаются буквально; проверяем только их транспорт."""
     from planner.plugins.training.graph_transformer.data import episodes
-    scene = ScenarioSnapshot(name='laboratory', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='laboratory', domain='laboratory', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='fixture', scheduler='fixture-scheduler', twin='fixture-twin'), config={})
     goals = Goals(name='goals')
     for name in ('one', 'two'):
         goals.add(ObservationGoal(name=name, kind='sample', target_id=name, duration_s=1.))
-    intent = ExperimentIntent(name='input', scenario=scene, goals=goals)
+    intent = ExperimentIntent(name='input', snapshot=scene, goals=goals)
     actions = [Action(name='two', goal_id='two', target_id='two', kind='sample', start_s=2., duration_s=1.),
                Action(name='control', goal_id='control', target_id='control', kind='control', start_s=1., duration_s=1.),
                Action(name='one', goal_id='one', target_id='one', kind='sample', start_s=0., duration_s=1.)]
-    plan = ScheduleCandidate(name='plan', scenario=scene, goals=goals, actions=actions, status='FEASIBLE')
+    plan = ScheduleCandidate(name='plan', snapshot=scene, goals=goals, actions=actions, status='FEASIBLE')
     instance = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
     instance_ref = publish_json(planner, 'training-instance', instance)
     record = {'plan_id': 'plan', 'instance_id': 'input', 'family_id': 'family', 'split': 'train',

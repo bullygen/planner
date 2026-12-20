@@ -1,4 +1,4 @@
-import {readableName} from '../presentation.ts';
+import {diagnosticText,readableName} from '../presentation.ts';
 import { useQuery } from '@tanstack/react-query';
 import { branchUrl, projectUrl, request } from '../api.ts';
 import type { DomainContext } from './domain-fields.tsx';
@@ -15,7 +15,7 @@ export default function PreparedOrigin({ context, name }: { context: DomainConte
     placeholderData: (previous, query) => query?.queryKey[1] === context.projectId && query.queryKey[2] === context.branchId
       && query.queryKey[4] === name && JSON.stringify(query.queryKey[5]) === JSON.stringify(context.readPaths) ? previous : undefined,
     queryFn: () => request<Origin>(branchUrl(context.projectId, context.branchId) + '/preparation?' + new URLSearchParams({ object_name: name, revision: context.revision })) });
-  if (origin.error) return <p role="alert">Не удалось прочитать происхождение подготовленного снимка.</p>;
+  if (origin.error) return <p role="alert">{diagnosticText('2131_UI_PREPARATION_ORIGIN_READ: Не удалось прочитать происхождение подготовленного снимка.', origin.error)}</p>;
   if (origin.data?.status !== 'prepared_snapshot') return null;
   return <aside className="prepared-origin" aria-label="Происхождение подготовленного снимка">
     <p><strong>Подготовлено пользовательским Python</strong>: {origin.data.generator_id && <>генератор {origin.data.generator_id}, </>}{origin.data.entrypoint}</p>

@@ -28,9 +28,9 @@ import {DesktopButton} from './knowledge/desktop-access.tsx';
 import ProjectHistory, { branchPattern } from './projects/project-history.tsx';
 import ProjectMembers from './projects/project-members.tsx';
 import ProjectInputs from './projects/project-inputs.tsx';
-import ScenarioPicker, { type CreatedScenario } from './projects/scenario-picker.tsx';
+import ExamplePicker, { type CreatedExample } from './projects/example-picker.tsx';
 import { PublicCatalogue, PublishedProject } from './projects/project-publication.tsx';
-import { distinctTitles, readableName } from './presentation.ts';
+import { diagnosticText, distinctTitles, readableName } from './presentation.ts';
 import type { Published } from './projects/project-publication.tsx';
 import '@fontsource-variable/ibm-plex-sans/wght.css';
 import '@fontsource-variable/ibm-plex-sans/wght-italic.css';
@@ -110,14 +110,14 @@ function Application() {
     queries.removeQueries({predicate: query => query.queryKey[0] !== 'session'}); queries.setQueryData(['session'], value);
   }} />;
   const user = session.data.user;
-  function openScenario(value: CreatedScenario) {
+  function openModel(value: CreatedExample) {
     setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] });
     setOpened({ id: value.project_id, branch: value.branch_id });
   }
   function openCopy(id: string, branch: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch }); }
   if (opened) return <Suspense fallback={<p role="status">Открывается проект…</p>}>
     <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
-      user={user.user_id} onOpenScenario={openScenario} onCopy={openCopy} onBranch={branch=>setOpened({id:opened.id,branch})} onBack={() => setOpened(null)} />
+      user={user.user_id} onOpenModel={openModel} onCopy={openCopy} onBranch={branch=>setOpened({id:opened.id,branch})} onBack={() => setOpened(null)} />
   </Suspense>;
   if (history) return <ProjectHistory key={user.user_id + history.id} project={history.id} title={history.title} user={user.user_id}
     canPublish={history.is_owner} onCopy={openCopy}
@@ -177,7 +177,7 @@ function Application() {
     </nav>
     <label>Найти проект<input type="search" maxLength={256} placeholder="Название или ID" value={search} onChange={e => setSearch(e.target.value)} /></label>
     {filter === 'public' ? <PublicCatalogue search={term} onOpen={setPublication} /> : <>
-    <ScenarioPicker onOpen={openScenario} />
+    <ExamplePicker onOpen={openModel} />
     <form onSubmit={event => { event.preventDefault(); setBusy(true); setError('');
       void request('/api/v1/projects', { title }).then(() => { setTitle(''); setSearch(''); setFilter('own'); void queries.invalidateQueries({ queryKey: ['projects'] }); })
         .catch(reason => setError(String(reason))).finally(() => setBusy(false)); }}>
@@ -185,7 +185,7 @@ function Application() {
       <MenuButton icon={FolderPlus} label="Создать проект" disabled={busy}/>
     </form>
     <label>Рабочая ветвь<input value={branchName} required maxLength={80} pattern={branchPattern.source} onChange={event => setBranchName(event.target.value)} /></label>
-    {!validBranch && <p role="alert">Начните имя ветви с латинской буквы или цифры. Далее можно добавить дефис или подчёркивание.</p>}
+    {!validBranch && <p role="alert">{diagnosticText('0165_BRANCH_INVALID: Начните имя ветви с латинской буквы или цифры. Далее можно добавить дефис или подчёркивание.')}</p>}
     {error && <p role="alert">{error}</p>}{projects.error && <p role="alert">{String(projects.error)}</p>}
     <ul className="project-list">{listed.map(project => <li key={project.id} data-project-id={project.id} data-source-revision={project.source_revision}>
       <div className="project-name"><strong>{project.title}</strong>

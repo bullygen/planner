@@ -19,7 +19,7 @@ def test_http_lists_model_objects_and_worker_freezes_single_input(tmp_path):
         client.headers['x-csrf-token']=login.json()['csrf_token']
         root='/api/projects/'+planner.project.name
         catalogue=client.get('/api/catalogue').json()
-        assert catalogue['system_inputs']['antenna_input']['scenarios']==['antennaarray']
+        assert catalogue['system_inputs']['antenna_input']['domains']==['antennaarray']
         description=client.get(root+'/objects/'+source.name+'/tasks/inspect_system_input')
         assert description.status_code==200,description.text
         assert len(description.json()['objects'])==7

@@ -1,4 +1,4 @@
-export {stepFields} from '../forms/blocks/fields.ts';
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import { operationFor, outputPort, portMatch, type ConnectionContext } from './typed-graph.ts';
 import type { Edge, Node } from '@xyflow/react';
 import type { Branch, Entity } from '../api.ts';
@@ -36,20 +36,17 @@ export function missingBindings(bindings: Record<string,string>) {
   return Object.keys(bindings).filter(alias=>!bindings[alias]);
 }
 
-export function appendOperation(pipeline: Pipeline, bindings: Record<string,string>, operation: {operation:string;task?:string|null}, context?:ConnectionContext) {
+export function appendOperation(pipeline: Pipeline, bindings: Record<string,string>, operation: {operation:string;task?:string|null}, context:ConnectionContext = {}) {
   let index=1;
   while (pipeline.steps['step_'+index] || Object.hasOwn(bindings,'step_'+index)) index++;
   const id='step_'+index, steps=Object.entries(pipeline.steps);
   const parents=new Set(steps.flatMap(([,step])=>step.after ?? []));
   const last=steps.filter(([key])=>!parents.has(key));
   const previous=last.length===1 ? last[0][0] : undefined;
-  let input=previous ?? Object.keys(bindings)[0];
-  if (context) {
-    const port=operationFor(operation,context.operations ?? {})?.input_port;
-    const accepts=(key:string)=>portMatch(outputPort(key,pipeline,bindings,context),port,context.types)==='match';
-    const candidates=[...last.map(([key])=>key),...Object.keys(bindings)].filter(accepts);
-    input=context.selected && accepts(context.selected) ? context.selected : candidates.length===1 ? candidates[0] : '';
-  }
+  const port=operationFor(operation,context.operations ?? {})?.input_port;
+  const accepts=(key:string)=>portMatch(outputPort(key,pipeline,bindings,context),port,context.types)==='match';
+  const candidates=[...last.map(([key])=>key),...Object.keys(bindings)].filter(accepts);
+  const input=context.selected && accepts(context.selected) ? context.selected : candidates.length===1 ? candidates[0] : '';
   // The Python execution order is independent of the selected data port.
   const predecessor=previous ?? (input && pipeline.steps[input] ? input : undefined);
   const step={operation:operation.operation, obj:input ? '@'+input : null, after:predecessor ? [predecessor] : [],
@@ -60,7 +57,7 @@ export function appendOperation(pipeline: Pipeline, bindings: Record<string,stri
 export function editParameters(step: Step, values: Record<string, unknown>, keys = Object.keys(values)): Step {
   const edited = structuredClone(step);
   for (const key of keys) {
-    if (['operation', 'obj', 'after', 'attributes'].includes(key)) throw new Error('Reserved step field');
+    if (['operation', 'obj', 'after', 'attributes'].includes(key)) throw new Error(diagnosticText('2174_UI_STEP_FIELD_RESERVED: Имя параметра шага зарезервировано.'));
     if (values[key] === undefined) {
       delete edited[key];
       if (edited.attributes) delete edited.attributes[key];
@@ -89,13 +86,12 @@ export function projection(pipeline: Pipeline, bindings: Record<string, string>,
     type: 'input', data: { label: `${id}\n${entity || 'Выберите объект'}` }, position: positions[id] ?? { x: 30, y: 50 + nodes.length * 100 } });
   let previous = Object.keys(bindings).at(-1);
   for (const [index, [id, step]] of Object.entries(pipeline.steps).entries()) {
-    nodes.push({ id, data: { label: `${id}\n${step.operation}` },
+    const {operation, obj=previous ? '@'+previous : null, after=[], ...parameters} = step;
+    nodes.push({ id, data: { label: `${id}\n${operation}`, obj },
       position: positions[id] ?? { x: 340, y: 50 + index * 110 } });
-    const after = typeof step.after === 'string' ? [step.after] : (step.after ?? []);
-    const explicit = step.obj === undefined ? (previous ? `@${previous}` : null) : step.obj;
-    const dataSources = new Set(references([explicit, Object.fromEntries(Object.entries(step).filter(([key]) => !['obj', 'after', 'operation'].includes(key)))], known));
+    const dataSources = new Set(references([obj,parameters], known));
     for (const source of dataSources) if (known.has(source)) edges.push({ id: `data:${source}:${id}`, source, target: id, label: 'данные', deletable: false });
-    for (const raw of after) {
+    for (const raw of typeof after==='string' ? [after] : (after ?? [])) {
       const source = raw.replace(/^@/, '');
       if (known.has(source)) edges.push({ id: `order:${source}:${id}`, source, target: id,
         label: 'порядок', style: { strokeDasharray: '5 4' }, deletable: false });
@@ -187,15 +183,6 @@ function orderedDepths(nodes:Node[],edges:Edge[]) {
   return edges.some(e=>depth.get(e.source)!>=depth.get(e.target)!) ? null : depth;
 }
 
-export function comparisonSteps(pipeline:Pipeline, bindings:Record<string,string>) {
-  const graph=projection(pipeline,bindings,{});
-  const chains=sessions(pipeline,bindings,graph);
-  if(chains?.length!==1 || !orderedDepths(graph.nodes,graph.edges))return null;
-  const {input,members}=chains[0];
-  const [,,plan,execution,measurements,estimate]=members;
-  return {input,steps:{plan,execution,measurements,estimate}};
-}
-
 export type Saved = {revision:string; manifest:{pipeline:{obj:string;bindings:Record<string,string>}};
   result:{data:{steps:Record<string,{status:string}>}}};
 
@@ -205,12 +192,15 @@ export function comparisonResults(job:string,saved?:Saved,source?:Pick<Branch,'r
   const items=source.project.items;
   const pipeline=items?.[obj] as Pipeline | undefined;
   if(!pipeline?.steps || Object.values(pipeline.steps).filter(step=>step.operation==='prepare').length!==1)return null;
-  const session=comparisonSteps(pipeline,bindings);
-  if(!session)return null;
-  const world=items?.[bindings[session.input]]?.data as {optimization?:{variables?:{name:string}[]}}|undefined;
+  const graph=projection(pipeline,bindings,{});
+  const chain=sessions(pipeline,bindings,graph)?.[0];
+  if(!chain || !orderedDepths(graph.nodes,graph.edges))return null;
+  const world=items?.[bindings[chain.input]]?.data as {optimization?:{variables?:{name:string}[]}}|undefined;
   if(!world?.optimization?.variables?.some(v=>v.name==='right_y_m'))return null;
-  if(Object.values(session.steps).some(id=>saved.result.data.steps[id]?.status!=='COMPLETE'))return null;
-  return Object.fromEntries(Object.entries(session.steps).map(([name,step])=>
+  const [,,plan,execution,measurements,estimate]=chain.members;
+  const steps={plan,execution,measurements,estimate};
+  if(Object.values(steps).some(id=>saved.result.data.steps[id]?.status!=='COMPLETE'))return null;
+  return Object.fromEntries(Object.entries(steps).map(([name,step])=>
     [name,{job_id:job,revision:saved.revision,step,variant:null}]));
 }
 
@@ -333,10 +323,10 @@ export function graphWindow(graph: { nodes: Node[]; edges: Edge[] }, page: numbe
 // that source must be edited explicitly, never silently rewritten or dropped.
 export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:string) {
   const known=new Set([...Object.keys(pipeline.steps),...Object.keys(bindings)]);
-  if (!known.has(id)) throw Error('Выберите блок на доске.');
+  if (!known.has(id)) throw Error(diagnosticText('1947_UI_BOARD_BLOCK_REQUIRED: Выберите блок на доске.'));
   const output=pipeline.provenance?.python_return;
   if (output===id || Array.isArray(output) && output.includes(id))
-    throw Error('Блок возвращается из функции. Сначала измените выбор в разделе «Результат функции».');
+    throw Error(diagnosticText('2143_UI_RETURNED_BLOCK_IN_USE: Блок возвращается из функции. Сначала измените выбор в разделе «Результат функции».'));
   const steps={...pipeline.steps}, inputs={...bindings};
   const before=steps[id]?.after;
   const predecessors=typeof before==='string'?[before]:before ?? [];
@@ -349,7 +339,7 @@ export function removeBlock(pipeline:Pipeline,bindings:Record<string,string>,id:
     previous=key;
     if (key===id) continue;
     if (references([parameters,disconnect ? null : obj],known).includes(id))
-      throw Error('Блок используется в параметрах другого шага. Сначала измените ссылку в этом шаге.');
+      throw Error(diagnosticText('1946_UI_BLOCK_REFERENCED: Блок используется в параметрах другого шага. Сначала измените ссылку в этом шаге.'));
     const order=typeof after==='string'?[after]:after ?? [];
     const retained=order.filter(value=>value.replace(/^@/,'')!==id);
     if (disconnect || retained.length!==order.length)

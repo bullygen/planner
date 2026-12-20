@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 from planner.domain import (ConstraintSpec, EngineProfile, ExperimentIntent, Goals,
-    MissionProject, RoutineDefinition, ScenarioSnapshot, ScheduleCandidate, TimeWindow)
+    MissionProject, RoutineDefinition, ModelSnapshot, ScheduleCandidate, TimeWindow)
 from planner.domain.plans import schedule_hash
 from planner.runtime.engines.routines import default_routine_registry
 
@@ -14,19 +14,19 @@ SCHEMA = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "ob
     "required": ["duration_s"], "additionalProperties": False}
 
 
-def routine_input(scenario="antennaarray"):
+def routine_input(domain="antennaarray"):
     """Никакой генерации каталога, эфемерид или SOAP sandbox."""
-    antenna = scenario == "antennaarray"
+    antenna = domain == "antennaarray"
     profile = EngineProfile(name="profile", twin="antenna" if antenna else "soap",
         observation="eop" if antenna else "single_dish", science="fisher" if antenna else "single_dish_completion")
-    snapshot = ScenarioSnapshot(frame="ICRF", name="snapshot", scenario=scenario, epoch_utc="2026-10-09T00:00:00Z",
+    snapshot = ModelSnapshot(frame="ICRF", name="snapshot", domain=domain, epoch_utc="2026-10-09T00:00:00Z",
         horizon_s=10., time_quantum_s=1., profile=profile, config={"sources": [
             {"source_id": "target", "ra_rad": 0., "dec_rad": 0., "frame": "ICRF"}],
             "stations": [{"station_id": "station", "initial_state": {"az_deg": 0., "el_deg": 30.}}],
             "scan_duration_range_s": [1., 10.]})
-    intent = ExperimentIntent(name="intent", scenario=snapshot, goals=Goals(name="goals"))
+    intent = ExperimentIntent(name="intent", snapshot=snapshot, goals=Goals(name="goals"))
     routine = RoutineDefinition(name="routine", kind="science_scan" if antenna else "engineering_hold",
-        compiler_id="antenna_scan" if antenna else "soap_action", scenarios=[scenario], parameters_schema=SCHEMA,
+        compiler_id="antenna_scan" if antenna else "soap_action", domains=[domain], parameters_schema=SCHEMA,
         nominal_duration_model="explicit_duration_s", resource_effect_model="station_occupancy" if antenna else "spacecraft_resources",
         state_effect_model="antenna_drive_v3" if antenna else "soap_attitude",
         simulator_action="antenna_track" if antenna else "stop", science_hook="eop" if antenna else None,
@@ -48,12 +48,12 @@ def coverage_input():
     """Пустые метаданные; выставленный fixture check_level не запускает twin."""
     rule = ConstraintSpec(name="duration-rule", kind="hard", expression={"kind": "formula", "source": "duration > 0"},
                           owner="engineer", evidence_refs=["requirement:duration"], approval_state="released")
-    scenario = ScenarioSnapshot(frame="ICRF", name="original", scenario="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
+    snapshot = ModelSnapshot(frame="ICRF", name="original", domain="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="profile"),
         config={"constraints": [rule.to_dict()]})
     project = MissionProject(name="coverage")
-    project.add_item(scenario)
-    plan = ScheduleCandidate(name="plan", scenario=scenario.clone(), goals=Goals(name="goals"),
+    project.add_item(snapshot)
+    plan = ScheduleCandidate(name="plan", snapshot=snapshot.clone(), goals=Goals(name="goals"),
                              status="FEASIBLE", diagnostics={"check_level": "dynamics"})
     plan.checked_hash = schedule_hash(plan)
-    return project, scenario, rule, plan
+    return project, snapshot, rule, plan

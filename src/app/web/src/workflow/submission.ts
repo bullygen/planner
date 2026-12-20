@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 export type Budget = { wall_time_s: number; cpu_time_s: number; rss_bytes: number; cpu_count: number;
   simulator_calls: number; cancel_grace_s: number };
 export type EnvironmentChoice = { id: string; revision: number; manifest_digest: string } | null;
@@ -20,21 +21,21 @@ export const budgetFields = [
 ] as const;
 
 export function budgetErrors(budget: Budget | null, limits: Budget) {
-  if (!budget) return ['Бюджет ещё не выбран'];
+  if (!budget) return [diagnosticText('1950_UI_BUDGET_REQUIRED: Бюджет ещё не выбран')];
   return budgetFields.flatMap(({ key, label, integer }) => {
     const value = budget[key];
     if (!Number.isFinite(value) || value < 0 || (value === 0 && key !== 'simulator_calls') || (integer && !Number.isInteger(value))) {
-      return [label + ': нужно допустимое ' + (integer ? 'целое число' : 'число')];
+      return [diagnosticText('0213_COMPUTE_BUDGET_INVALID: ' + label + ': нужно допустимое ') + (integer ? 'целое число' : 'число')];
     }
-    return value > limits[key] ? [label + ': превышен текущий серверный предел'] : [];
+    return value > limits[key] ? [diagnosticText('1949_UI_BUDGET_EXCEEDED: ' + label + ': превышен текущий серверный предел')] : [];
   });
 }
 
 export function environmentError(choice: EnvironmentChoice, options: RunOptions) {
   if (!choice) return null;
   const row = options.environments.find(item => item.id === choice.id);
-  if (!row || row.revision !== choice.revision || row.manifest_digest !== choice.manifest_digest) return 'Окружение изменилось. Выберите его заново.';
-  return row.available ? null : row.reason === 'disabled' ? 'Окружение отключено администратором.' : 'Для этого окружения ещё нет подходящего исполнителя.';
+  if (!row || row.revision !== choice.revision || row.manifest_digest !== choice.manifest_digest) return diagnosticText('0386_ENVIRONMENT_REVISION_CONFLICT: Окружение изменилось. Выберите его заново.');
+  return row.available ? null : row.reason === 'disabled' ? diagnosticText('0378_ENVIRONMENT_DISABLED: Окружение отключено администратором.') : diagnosticText('1979_UI_ENVIRONMENT_WORKER_MISSING: Для этого окружения ещё нет подходящего исполнителя.');
 }
 
 // null uses the server sandbox. undefined means no eligible execution environment.
@@ -77,6 +78,6 @@ export function persistSubmission(storage: Storage, prefix: string, submission: 
   const key = prefix + submission.key;
   const existing = storage.getItem(key);
   const serialized = JSON.stringify(submission);
-  if (existing !== null && existing !== serialized) throw new Error('Нельзя менять уже подготовленную заявку');
+  if (existing !== null && existing !== serialized) throw new Error(diagnosticText('2181_UI_SUBMISSION_FROZEN: Нельзя менять уже подготовленную заявку'));
   storage.setItem(key, serialized); // A quota/storage failure prevents dispatch.
 }

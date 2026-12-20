@@ -18,9 +18,9 @@ def plot_saved(protocol, analysis, directory, formats, *, check=lambda: None):
     directory = Path(directory)
     formats = tuple(sorted(set(formats)))
     if not formats or not set(formats) <= {"svg", "pdf", "png"}:
-        raise ValueError("formats must contain svg, pdf or png")
+        raise ValueError("1933_PLOT_FORMAT_UNSUPPORTED: formats must contain svg, pdf or png")
     if analysis["protocol_hash"] != protocol["protocol_hash"]:
-        raise ValueError("analysis belongs to a different protocol")
+        raise ValueError("1934_PLOT_PROTOCOL_MISMATCH: analysis belongs to a different protocol")
     outputs = []
     metrics = {row["metric_id"]: row for row in protocol["metrics"]}
     with rc_context({"svg.hashsalt": analysis["protocol_hash"], "text.usetex": False,

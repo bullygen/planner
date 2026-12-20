@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import Trash2 from 'lucide-react/icons/trash-2';
@@ -14,7 +15,7 @@ export default function RemoveResult({project,job,revision,title,linked=false}:{
     const drafts=queries.getQueriesData<{changes:Record<string,string|null>}>({queryKey:['editor-draft']});
     if (drafts.some(([[,base],draft])=>String(base).startsWith(projectUrl(project)+'/workspaces/') &&
         [linkFile,'script.json'].some(file=>draft?.changes[file]?.includes(job)))) {
-      setError('В черновике IDE этот расчёт выбран для скрипта. Сначала отвяжите его и сохраните файлы.');
+      setError(diagnosticText('2142_UI_RESULT_IN_USE: В черновике IDE этот расчёт выбран для скрипта. Сначала отвяжите его и сохраните файлы.'));
       return;
     }
     wait(true);setError('');
@@ -28,7 +29,7 @@ export default function RemoveResult({project,job,revision,title,linked=false}:{
   return <span className="result-removal" data-job-id={job}>
     {confirm ? <span role="group" aria-label="Удаление результата">
       Удалить «{title}» со всеми выходными файлами и журналом? Исходный проект сохранится.
-      {linked ? <span role="alert">Сначала отвяжите результат от скрипта и сохраните файлы.</span> :
+      {linked ? <span role="alert">{diagnosticText('2142_UI_RESULT_IN_USE: Сначала отвяжите результат от скрипта и сохраните файлы.')}</span> :
         <button className="result-erase" disabled={busy} onClick={()=>void remove()}>Удалить безвозвратно</button>}
       <button disabled={busy} onClick={()=>{ask(false);setError('');}}>Отмена</button>
       {error && <span role="alert">{error}</span>}

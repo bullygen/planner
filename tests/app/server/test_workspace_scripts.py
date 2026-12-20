@@ -80,7 +80,7 @@ def test_analysis_step_variant_and_external_samples(rig):
     snapshot = store.open(project)
     intent = build_antenna_input(scan_count=1)
     ref = store.put_artifact(project, b'[{"time_s":7}]', role='ScheduleCandidate.state_trace')
-    plan = ScheduleCandidate(name='picked', scenario=intent.scenario, goals=intent.goals, payload_refs={'state_trace':ref})
+    plan = ScheduleCandidate(name='picked', snapshot=intent.snapshot, goals=intent.goals, payload_refs={'state_trace':ref})
     point = dict(schedule=plan.name, objectives={'duration':20.}, objective_units={'duration':'s'})
     front = OptimizationResult(name='search', mode='pareto', results={'front':[dict(schedule='lost'), point]})
     output = DataProduct(name='series', format_id=FORMAT, data={'steps':{

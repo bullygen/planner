@@ -32,13 +32,13 @@ def configuration(search, goal_count, prefix_count):
 def propose_request(planner, request, *, expected_intent=None):
     """Вернуть сохраняемый ScheduleCandidate; действия не дублируются в diagnostics."""
     validate_message(request, 'planner-inference-request-1.0')
-    intent = request_intent(request['scenario'], request['valid_action_mask']['goal_ids'], expected_intent, mask=True)
+    intent = request_intent(request['snapshot'], request['valid_action_mask']['goal_ids'], expected_intent, mask=True)
     from planner.plugins.training.graph_transformer.inference.inference_context import prepare_context
     prepared, context = prepare_context(planner, intent, request)
     config = configuration(request['search'], len(context['graph']['goal_ids']), len(context['actions']))
     entry = model_entry(planner, request['model_id'])
     from planner.plugins.training.graph_transformer.environment.runtime import runtime_scheduler
-    scheduler = runtime_scheduler(planner, prepared.scenario)
+    scheduler = runtime_scheduler(planner, prepared.snapshot)
     if request['fallback']['engine'] != scheduler.spec.plugin_id:
         raise PlannerError('INFERENCE_FALLBACK_MISMATCH', 'fallback.engine должен совпасть с классическим solver адаптера',
                            declared=request['fallback']['engine'], actual=scheduler.spec.plugin_id)

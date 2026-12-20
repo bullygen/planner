@@ -70,7 +70,7 @@ def test_failure_stops_running_callbacks_and_preserves_original_error(monkeypatc
     assert callback_stopped.is_set() and control.stopped.is_set()
 
 
-@pytest.mark.parametrize('mutation', ['scenario', 'action', 'preparation'])
+@pytest.mark.parametrize('mutation', ['snapshot', 'action', 'preparation'])
 def test_changed_worker_input_is_not_cached_or_published(ready_evaluation, monkeypatch, mutation):
     data = ready_evaluation
     source = rows(data, data.selected)
@@ -78,12 +78,12 @@ def test_changed_worker_input_is_not_cached_or_published(ready_evaluation, monke
     before = data.planner.project.to_dict()
     original = evaluation.invoke
     def invoke(component, record, method, schedule, seed, **kwargs):
-        if mutation == 'scenario': schedule.scenario.config['changed_by_twin'] = True
+        if mutation == 'snapshot': schedule.snapshot.config['changed_by_twin'] = True
         elif mutation == 'action': schedule.actions[0].duration_s += 1.
         return original(component, record, method, schedule, seed, **kwargs)
     monkeypatch.setattr(evaluation, 'invoke', invoke)
     if mutation == 'preparation':
-        def prepare(self, planner, twin, intent, validations, label): intent.scenario.config['changed_by_adapter'] = True
+        def prepare(self, planner, twin, intent, validations, label): intent.snapshot.config['changed_by_adapter'] = True
         monkeypatch.setattr(LaboratoryDomain, 'prepare_rollout', prepare, raising=False)
     response = data.planner.simulate_training(data.selected, workers=2, raise_on_error=False)
     assert not response.ok and '0953_PROVENANCE_INPUT_CHANGED' in response.error
@@ -99,7 +99,7 @@ def test_physical_failures_survive_parallel_batch_and_manifest_counts(ready_eval
     monkeypatch.setattr(episodes, 'episode_record', REAL_EPISODE_RECORD)
     original, seen, barrier = evaluation.invoke, [], threading.Barrier(2, timeout=3)
     def invoke(component, record, method, schedule, seed, **kwargs):
-        seen.append((id(component), id(schedule), id(schedule.scenario)))
+        seen.append((id(component), id(schedule), id(schedule.snapshot)))
         barrier.wait()
         return original(component, record, method, schedule, seed, **kwargs)
     monkeypatch.setattr(evaluation, 'invoke', invoke)

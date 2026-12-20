@@ -58,7 +58,7 @@ try {
     await page.getByLabel('Имя пользователя').fill('browser-ide');
     await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
     await button('Зарегистрироваться').click();
-    await button('Загрузить готовый сценарий').click();
+    await button('Открыть учебный пример').click();
     const creating = posted('/api/v1/projects');
     await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
     project = await (await creating).json();
@@ -122,7 +122,7 @@ try {
       {object_name:branch.active_workflow,revision:branch.revision});
     const items = branch.project.items;
     const detector = items[bindings.world].data.model_bindings.find(row=>row.object_id==='instrument:radiometer').input_ref;
-    const parameters = items[detector].scenario.config.science.radiometer.parameter_registry.parameters;
+    const parameters = items[detector].snapshot.config.science.radiometer.parameter_registry.parameters;
     expect(parameters.find(p=>p.parameter_id==='sefd').value).toBeCloseTo(1800);
     expect(await read('world.py')).toContain('# Комментарий физика');
     await button('Конструктор').click();

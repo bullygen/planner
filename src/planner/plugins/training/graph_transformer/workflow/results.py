@@ -9,16 +9,15 @@ import platform
 from copy import deepcopy
 from datetime import UTC, datetime
 
-from planner.domain import BenchmarkRun, DataProduct
+from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 from planner.plugins.training.core.storage import by_role, publish_json, read_json
 from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
-from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role
-from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import read_summary
+from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_summaries
 from planner.plugins.training.graph_transformer.model.contracts import validate_model_contract
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest
 
 
@@ -60,8 +59,6 @@ def _recommendation(results):
         row = results.get(role)
         if row is None:
             reasons.append('1820_BENCHMARK_MISSING:' + role)
-        elif row['status'] != 'recorded':
-            reasons.append('1821_BENCHMARK_SUMMARY_UNAVAILABLE:' + role)
         elif row['versions_current'] is not True:
             reasons.append('0134_BENCHMARK_VERSION_MISMATCH:' + role)
         else:
@@ -77,7 +74,7 @@ def _recommendation(results):
 
 def validate_training_result(value):
     """Структура, конечность JSON и связь итогового отчёта с ModelContract."""
-    validate_record(value, packaged_validator(__package__, 'training-run-result-1.0'),
+    validate_record(value, packaged_validator('planner.domain.data', 'training-run-result-1.0'),
         code='1554_TRAINING_RESULT_INVALID', invalid_json='Итог обучения должен быть конечным JSON',
         invalid_schema='Неполный или неверный TrainingRun result', all_paths=True)
     contract = validate_model_contract(value['model_contract'])
@@ -88,16 +85,11 @@ def validate_training_result(value):
             or value['run_metadata']['seeds'] != [value['training_config']['seed']]
             or value['artifacts']['model-weights']['sha256'] != contract['weights_sha256']):
         raise PlannerError('TRAINING_RESULT_INVALID', 'Версии, seed или веса не соответствуют контракту обучения')
-    if any(row.get('status') == 'recorded' and (row.get('model_hash') != contract['weights_sha256']
+    if any((row.get('model_hash') != contract['weights_sha256']
             or row.get('dataset_hash') != value['dataset_id']) for row in value['benchmark']['results'].values()):
         raise PlannerError('TRAINING_RESULT_INVALID', 'Benchmark относится к другой модели или датасету')
-    try:
-        recommendation, reasons = _recommendation(value['benchmark']['results'])
-    except (KeyError, TypeError) as error:
-        raise PlannerError('TRAINING_RESULT_INVALID', 'Неполное benchmark evidence') from error
-    # Reports saved before numbered diagnostics contain the same mnemonic and role.
-    archived_reasons = [reason.partition('_')[2] for reason in reasons]
-    if recommendation != value['promotion_recommendation'] or value['recommendation_reasons'] not in (reasons, archived_reasons):
+    recommendation, reasons = _recommendation(value['benchmark']['results'])
+    if recommendation != value['promotion_recommendation'] or value['recommendation_reasons'] != reasons:
         raise PlannerError('TRAINING_RESULT_INVALID', 'Рекомендация противоречит сохранённым критериям')
     dates = []
     for field in ('started_at', 'finished_at'):
@@ -125,25 +117,7 @@ def training_result(planner, run, *, benchmarks=()):
     manifest = validate_dataset_manifest(read_json(planner, by_role(run, 'dataset-manifest')))
     if manifest != run.dataset_manifest or by_role(run, 'model-weights').sha256 != contract['weights_sha256']:
         raise PlannerError('TRAINING_RESULT_SOURCE_MISMATCH', 'TrainingRun, dataset или веса не соответствуют контракту')
-    results = {}
-    current = None
-    for benchmark in benchmarks:
-        if not isinstance(benchmark, BenchmarkRun):
-            raise PlannerError('BENCHMARK_REQUIRED', 'Выберите сохранённый BenchmarkRun')
-        role = benchmark_role(benchmark.configuration)
-        if role in results:
-            raise PlannerError('BENCHMARK_ROLE_DUPLICATE', 'Для каждой роли нужен один benchmark')
-        if benchmark.model_hash != contract['weights_sha256'] or benchmark.dataset_hash != manifest['dataset_id']:
-            raise PlannerError('BENCHMARK_MODEL_MISMATCH', 'Benchmark относится к другой модели или датасету')
-        summary = read_summary(planner, benchmark, contract)
-        if summary is None:
-            results[role] = {'status': 'evidence_unavailable', 'name': benchmark.name}
-            continue
-        if current is None:
-            from planner.runtime.provenance import software_manifest
-            current = software_manifest(planner=planner)
-        fresh = summary['versions'] == current
-        results[role] = {'status': 'recorded', 'name': benchmark.name, 'versions_current': fresh, **summary}
+    results = benchmark_summaries(planner, contract, benchmarks)
     recommendation, reasons = _recommendation(results)
     artifacts = {}
     for reference in run.artifacts:
@@ -165,16 +139,13 @@ def training_result(planner, run, *, benchmarks=()):
     for split in ('test', 'ood_test'):
         fields = ('test_instances', 'test_families', 'algorithms', 'intervals') if split == 'test' else ('ood_instances', 'ood_algorithms')
         values = {role: {key: row['metrics'][key] for key in fields if key in row['metrics']}
-                  for role, row in results.items() if row['status'] == 'recorded'}
+                  for role, row in results.items()}
         metrics[split] = {'status': 'recorded' if any(values.values()) else 'not_recorded', 'benchmarks': values}
     context = run.provenance.get('training_result_context', {})
-    metadata = deepcopy(context.get('run_metadata', {}))
-    for key, default in {'code_commit': contract['versions'].get('application_source', {}).get('git_commit'),
-                         'seeds': [run.config['seed']], 'hardware': {}, 'started_at': None, 'finished_at': None}.items():
-        metadata.setdefault(key, default)
-    metadata.update(source_project_id=context.get('project_id'), pipeline_scope=context.get('pipeline_scope'),
-                    availability={key: 'recorded' if metadata[key] not in (None, {}) else 'not_recorded'
-                                  for key in ('code_commit', 'hardware', 'started_at', 'finished_at')})
+    if not context.get('pipeline_id') or not isinstance(context.get('run_metadata'), dict):
+        raise PlannerError('TRAINING_RESULT_INCOMPLETE', 'Укажите завершённый запуск с сохранёнными метаданными обучения')
+    metadata = deepcopy(context['run_metadata'])
+    metadata.update(source_project_id=context.get('project_id'), pipeline_scope=context.get('pipeline_scope'))
     value = {'schema_version': 'planner-training-run-result-1.0', 'training_run_id': contract['training_run_id'],
         'project_id': planner.project.name, 'pipeline_id': context.get('pipeline_id'), 'dataset_id': manifest['dataset_id'],
         'model_contract': contract, 'training_config': deepcopy(run.config),
@@ -196,20 +167,15 @@ def attach_training_result(planner, run):
     return run
 
 
-class TrainingResult(ScenarioTask):
+@project_task('training_result', ('trainingrun',), (DataProduct,),
+    parameters_schema=object_schema({'benchmarks': {'type': 'array', 'maxItems': 2,
+        'items': {'type': 'string', 'minLength': 1}}}, error_code='1018_REPORT_ARGUMENT_INVALID'))
+def TrainingResult(context, obj, attributes):
     """Сформировать итоговый отчёт обучения."""
-
-    TASK = 'training_result'
-    PARAMETERS_SCHEMA = object_schema({'benchmarks': {'type': 'array', 'maxItems': 2,
-        'items': {'type': 'string', 'minLength': 1}}}, error_code='1018_REPORT_ARGUMENT_INVALID')
-    RESULT_TYPES = (DataProduct,)
-
-    def run_trainingrun(self, obj, attributes):
-        """Явные имена benchmark; общий run_task сохраняет DataProduct и MSB journal."""
-        names = attributes.get('benchmarks', [])
-        value = training_result(self.planner, obj, benchmarks=[self.planner.project.get_item(name) for name in names])
-        reference = publish_json(self.planner, 'training-result', value)
-        return self.keep(DataProduct(name='training-result', format_id=value['schema_version'], data=value,
-            data_schema=deepcopy(packaged_validator(__package__, 'training-run-result-1.0').schema),
-            artifacts={'report': reference},
-            provenance={'training_run': obj.name, 'training_fingerprint': obj.fingerprint()}))
+    # Явные имена benchmark; общий run_task сохраняет DataProduct и MSB journal.
+    value = training_result(context.planner, obj, benchmarks=attributes.get('benchmarks', ()))
+    reference = publish_json(context.planner, 'training-result', value)
+    return context.keep(DataProduct(name='training-result', format_id=value['schema_version'], data=value,
+        data_schema=deepcopy(packaged_validator('planner.domain.data', 'training-run-result-1.0').schema),
+        artifacts={'report': reference},
+        provenance={'training_run': obj.name, 'training_fingerprint': obj.fingerprint()}))

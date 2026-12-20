@@ -35,9 +35,9 @@ def test_real_mujoco_is_used_in_planning_check_and_execution(module, monkeypatch
 
 def test_small_angle_native_motion_matches_independent_linear_limit(module):
     intent = module.example_intent()
-    parameters = intent.scenario.config['mechanism']
+    parameters = intent.snapshot.config['mechanism']
     parameters['initial_angle_rad'] = 1e-4
-    plan = ScheduleCandidate(name='free-motion', scenario=intent.scenario, goals=Goals(name='none'), actions=[])
+    plan = ScheduleCandidate(name='free-motion', snapshot=intent.snapshot, goals=Goals(name='none'), actions=[])
     plan = check_schedule(plan)
     require_checked(plan)
     result = module.MujocoTwin().simulate_nominal(plan)
@@ -57,7 +57,7 @@ def test_dynamic_limit_cannot_receive_a_feasible_certificate(module):
     first = intent.goals.get_items()[0]
     first.parameters['torque_nm'] = 20.0
     first.windows = [TimeWindow(name='first-pulse', start_s=0.0, end_s=first.duration_s)]
-    intent.scenario.config['mechanism']['max_prefix_evaluations'] = 5
+    intent.snapshot.config['mechanism']['max_prefix_evaluations'] = 5
     planner = planner_for(module, intent)
     result = planner.schedule(intent)
     assert result.status != 'FEASIBLE' and result.checked_hash is None
@@ -67,7 +67,7 @@ def test_dynamic_limit_cannot_receive_a_feasible_certificate(module):
 
 def test_forecast_is_not_a_checked_execution_and_preserves_input(module):
     intent = module.example_intent()
-    plan = ScheduleCandidate(name='prefix-only', scenario=intent.scenario, goals=intent.goals, actions=[])
+    plan = ScheduleCandidate(name='prefix-only', snapshot=intent.snapshot, goals=intent.goals, actions=[])
     before = plan.to_dict()
     twin = module.MujocoTwin()
     result = twin.forecast_prefix(plan)
@@ -121,7 +121,7 @@ def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(modul
     planner = planner_for(module, intent)
     planner.registry.engines['scheduler', 'example-mujoco-gds'] = GdsScheduler(
         dynamics_adapter=GdsOracleAdapter(bridge, max_evaluations=30),
-        scenarios=(module.SCENARIO,), plugin_id='example-mujoco-gds')
+        domains=(module.MODEL,), plugin_id='example-mujoco-gds')
     result = planner.evaluate(intent)
     assert result.feasible and result.twin.success
     coasts = [action for action in result.schedule.actions if action.name.startswith('coast-')]
@@ -134,7 +134,7 @@ def test_oracle_cannot_confirm_an_operation_without_a_real_model_result(module):
     from planner.integration import GdsOracleAdapter
     intent = module.example_intent()
     adapter = GdsOracleAdapter(lambda query, context: context.decision(query.duration_s))
-    context = adapter.prepare(intent.scenario, intent.goals.get_items(), twin=module.MujocoTwin(),
+    context = adapter.prepare(intent.snapshot, intent.goals.get_items(), twin=module.MujocoTwin(),
         origin_s=0., planning_quantum_s=.05, prefix=None, forecast_end_s=1.,
         constraint_goals=intent.goals.get_items())
     with pytest.raises(PlannerError, match='ORACLE_RESULT_UNCONFIRMED'):

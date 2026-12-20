@@ -31,24 +31,20 @@ def test_canonical_report_uses_selected_epoch_and_marks_unmeasured_splits(result
     assert report['metrics']['test'] == {'status': 'not_recorded', 'benchmarks': {}}
     assert report['metrics']['ood_test'] == {'status': 'not_recorded', 'benchmarks': {}}
     assert report['promotion_recommendation'] == 'MANUAL_REVIEW'
-    legacy_reasons = ['BENCHMARK_MISSING:l1', 'BENCHMARK_MISSING:l2']
-    legacy_report = {**report, 'recommendation_reasons': legacy_reasons}
-    assert validate_training_result(legacy_report)['recommendation_reasons'] == legacy_reasons
-
+    assert report['recommendation_reasons'] == ['1820_BENCHMARK_MISSING:l1', '1820_BENCHMARK_MISSING:l2']
     assert report['run_metadata']['code_commit'] is None
-    assert report['run_metadata']['availability']['code_commit'] == 'not_recorded'
     assert {ref['role'] for ref in report['checkpoints']} == {'model-weights', 'training-resume'}
     assert report['pipeline_id'] == run.provenance['training_result_context']['pipeline_id']
     assert run.to_dict() == before
 
 
 @pytest.mark.parametrize('case,expected', [('both', 'VALIDATED'), ('one', 'MANUAL_REVIEW'),
-    ('failed', 'REJECTED'), ('old', 'MANUAL_REVIEW'), ('unavailable', 'MANUAL_REVIEW')])
+    ('failed', 'REJECTED'), ('old', 'MANUAL_REVIEW')])
 def test_recommendations_require_saved_current_evidence_for_each_role(result_fixture, monkeypatch, case, expected):
     planner, run, benchmark = result_fixture
     chosen = [benchmark('l2')]
     if case != 'one':
-        chosen.append(benchmark('l1', passed=case != 'failed', fresh=case != 'old', summary=case != 'unavailable'))
+        chosen.append(benchmark('l1', passed=case != 'failed', fresh=case != 'old'))
     original = planner.artifact_store.read_artifact
     def read(project, ref):
         assert ref.role != 'fixture-benchmark-results', 'Full benchmark JSON must not be loaded'
@@ -61,6 +57,9 @@ def test_recommendations_require_saved_current_evidence_for_each_role(result_fix
     assert result['metrics']['ood_test']['benchmarks']['l2']['ood_instances'] == 1
     assert planner.project.to_dict() == before
     assert bool(result['recommendation_reasons']) == (expected != 'VALIDATED')
+    result['benchmark']['results']['l2']['metrics'] = []
+    with pytest.raises(PlannerError, match='1554_TRAINING_RESULT_INVALID'):
+        validate_training_result(result)
 
 
 @pytest.mark.parametrize('damage,code', [('weights', '0125_BENCHMARK_MODEL_MISMATCH'), ('dataset', '0125_BENCHMARK_MODEL_MISMATCH'),
@@ -114,13 +113,13 @@ def test_train_operation_publishes_result_without_registration_or_promotion(resu
     assert not any(type(item).__name__ == 'ModelRegistryEntry' for item in planner.project.get_items())
 
 
-def test_archived_unknown_runtime_is_not_replaced_with_exporter_hardware(result_fixture):
-    planner, run, _ = result_fixture
+def test_incomplete_training_or_benchmark_cannot_generate_a_report(result_fixture):
+    planner, run, benchmark = result_fixture
+    with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_REQUIRED'):
+        training_result(planner, run, benchmarks=[benchmark('l2', summary=False)])
     run.provenance = {}
-    report = training_result(planner, run)
-    assert report['pipeline_id'] is None
-    assert report['run_metadata']['hardware'] == {}
-    assert report['run_metadata']['started_at'] is report['run_metadata']['finished_at'] is None
+    with pytest.raises(PlannerError, match='TRAINING_RESULT_INCOMPLETE'):
+        training_result(planner, run)
 
 
 def test_resume_metadata_preserves_first_start_and_records_each_device(result_fixture, tmp_path):
@@ -166,15 +165,7 @@ def test_cuda_hardware_metadata_uses_selected_device_only():
     assert value['cuda'] == {'index': 3, 'name': 'fixture GPU', 'total_memory_bytes': 123, 'compute_capability': [8, 0]}
 
 
-def test_result_requires_every_specification_field(result_fixture):
-    required = {
-        'schema_version', 'training_run_id', 'project_id', 'pipeline_id', 'dataset_id', 'model_contract',
-        'training_config', 'checkpoints', 'metrics', 'benchmark', 'simulator_provenance', 'artifacts',
-        'run_metadata', 'promotion_recommendation', 'recommendation_reasons',
-    }
-    with pytest.raises(PlannerError, match='1554_TRAINING_RESULT_INVALID') as error:
-        validate_training_result({})
-    assert sorted(error.value.details['paths']) == [[key] for key in sorted(required)]
+def test_report_lists_all_invalid_checkpoint_and_seed_paths(result_fixture):
     planner, run, _ = result_fixture
     value = training_result(planner, run)
     # Change only the checkpoint list, leaving the same references in artifacts intact.
@@ -189,7 +180,7 @@ def test_result_requires_every_specification_field(result_fixture):
     ]
 
 
-@pytest.mark.parametrize('change', ['id', 'seed', 'commit', 'weights', 'date', 'order', 'recommendation', 'nonfinite'])
+@pytest.mark.parametrize('change', ['id', 'seed', 'commit', 'weights', 'date', 'order', 'recommendation', 'reason_code', 'nonfinite'])
 def test_inconsistent_report_is_rejected(result_fixture, change):
     planner, run, _ = result_fixture
     value = deepcopy(training_result(planner, run))
@@ -200,6 +191,7 @@ def test_inconsistent_report_is_rejected(result_fixture, change):
     elif change == 'date': value['run_metadata']['started_at'] = '2026-02-30T00:00:00Z'
     elif change == 'order': value['run_metadata']['finished_at'] = '2025-01-01T00:00:00Z'
     elif change == 'recommendation': value['promotion_recommendation'] = 'VALIDATED'
+    elif change == 'reason_code': value['recommendation_reasons'] = ['BENCHMARK_MISSING:l1', 'BENCHMARK_MISSING:l2']
     else: value['training_summary']['wall_s'] = float('nan')
     with pytest.raises(Exception, match='TRAINING_RESULT_INVALID'):
         validate_training_result(value)

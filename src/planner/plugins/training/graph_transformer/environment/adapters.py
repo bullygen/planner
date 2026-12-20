@@ -18,7 +18,7 @@ def binding(field, path, source):
 
 def config_bindings(configuration, keys, field, *, prefix=()):
     """Сохранить только явно присутствующие значения, включая явный null."""
-    return [binding(field, [key], ['scenario', 'config', *prefix, key]) for key in keys if key in configuration]
+    return [binding(field, [key], ['snapshot', 'config', *prefix, key]) for key in keys if key in configuration]
 
 
 class BuiltinTrainingDomain:
@@ -27,7 +27,7 @@ class BuiltinTrainingDomain:
     VERSION = '1.0'
     perturbation_generator_id = 'GDS_PERTURBED'
     IMPLEMENTATION_FILES = {'graph': '../model/graph.py', 'masks': 'masks.py', 'checker': '../../../scheduler/checker.py',
-                            'input_contract': '../data/instance_contract.py', 'input_schema': '../data/schemas/training-instance-1.0.json',
+                            'input_contract': '../data/instance_contract.py', 'input_schema': '../../../../domain/data/schemas/training-instance-1.0.json',
                             'teachers': 'teachers.py', 'teacher_solver': '../../../scheduler/optimization/gds_adapter.py',
                             'antenna_features': 'antenna/features.py', 'spacecraft_features': 'spacecraft/features.py'}
 
@@ -37,26 +37,26 @@ class BuiltinTrainingDomain:
 
         from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
         from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
-        intent.scenario.config.get('gds', {}).pop('seed', None)
-        engine = self.runtime_scheduler(planner, intent.scenario) if physical_checks else GdsScheduler(physical_checks=False)
+        intent.snapshot.config.get('gds', {}).pop('seed', None)
+        engine = self.runtime_scheduler(planner, intent.snapshot) if physical_checks else GdsScheduler(physical_checks=False)
         return PreparedTeacher(intent, engine, 'GDS' if restart == 0 else 'GDS_RANDOM_RESTART',
             {'physical_checks': physical_checks, 'restart': restart,
-             'gds': deepcopy(intent.scenario.config.get('gds', {})),
-             'profile': deepcopy(intent.scenario.profile.config.get('scheduler', {}))},
+             'gds': deepcopy(intent.snapshot.config.get('gds', {})),
+             'profile': deepcopy(intent.snapshot.profile.config.get('scheduler', {}))},
             'physical' if physical_checks else 'structural_only')
 
-    def runtime_scheduler(self, planner, scenario, *, twin=None):
-        """Штатные сценарии используют GDS; конкретный L3 берётся из профиля."""
+    def runtime_scheduler(self, planner, snapshot, *, twin=None):
+        """Штатные варианты используют GDS; конкретный L3 берётся из профиля."""
         from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-        twin = planner.registry.resolve('twin', scenario) if twin is None else twin
-        return GdsScheduler(spacecraft_twin=twin)
+        twin = planner.registry.resolve('twin', snapshot) if twin is None else twin
+        return GdsScheduler(twin=twin)
 
     def native_calls(self, counted_twin):
         """Наземный twin исполняется в Python, без native процесса SOAP."""
         return 0
 
     def check_plan(self, planner, schedule):
-        """Штатный checker соответствующих сценариев; физический rollout отдельный."""
+        """Штатный checker соответствующих вариантов; физический rollout отдельный."""
         from planner.plugins.scheduler.checker import check_schedule
         return check_schedule(schedule)
 
@@ -69,23 +69,23 @@ class AntennaTrainingDomain(BuiltinTrainingDomain):
 
     def input_bindings(self, intent):
         """Сохранить station inventory и исходное либо подтверждённое resume state."""
-        config = intent.scenario.config
+        config = intent.snapshot.config
         rows = config_bindings(config, ('stations', 'resource_limits', 'resource_demands'), 'resources')
         checkpoint = config.get('antenna_execution')
         if checkpoint is not None:
-            rows += [binding('initial_state', [key], ['scenario', 'config', 'antenna_execution', key])
+            rows += [binding('initial_state', [key], ['snapshot', 'config', 'antenna_execution', key])
                      for key in ('resume_s', 'resume_states')]
         else:
             for index, station in enumerate(config['stations']):
                 rows.append(binding('initial_state', ['stations', station['station_id']],
-                                    ['scenario', 'config', 'stations', index, 'initial_state']))
+                                    ['snapshot', 'config', 'stations', index, 'initial_state']))
         return rows
 
-    def initial_features(self, scenario):
+    def initial_features(self, snapshot):
         """Ресурсы космического аппарата для наземной сети не импортируются."""
-        return antenna.state_features(scenario.config)
+        return antenna.state_features(snapshot.config)
 
-    def measured_features(self, scenario, row):
+    def measured_features(self, snapshot, row):
         """Наземные каналы не интерпретируются как ресурсные каналы КА."""
         return antenna.telemetry_features(row)
 
@@ -97,35 +97,35 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
 
     def input_bindings(self, intent):
         """Показать заданные состояния без интегрирования, преобразования единиц и defaults."""
-        config = intent.scenario.config
+        config = intent.snapshot.config
         rows = config_bindings(config, ('resources', 'resource_limits', 'resource_demands'), 'resources')
         body = config['soap_payload']['spacecraft']
-        rows += [binding('initial_state', ['spacecraft', key], ['scenario', 'config', 'soap_payload', 'spacecraft', key])
+        rows += [binding('initial_state', ['spacecraft', key], ['snapshot', 'config', 'soap_payload', 'spacecraft', key])
                  for key in ('state_vector', 'quaternion', 'angular_velocity') if key in body]
         wheels = config['soap_payload'].get('control_systems', {}).get('reaction_wheels', {}).get('parameters', [])
         rows += [binding('initial_state', ['reaction_wheels', str(index), 'initial_speed'],
-                         ['scenario', 'config', 'soap_payload', 'control_systems', 'reaction_wheels', 'parameters', index, 'initial_speed'])
+                         ['snapshot', 'config', 'soap_payload', 'control_systems', 'reaction_wheels', 'parameters', index, 'initial_speed'])
                  for index, wheel in enumerate(wheels) if 'initial_speed' in wheel]
         resources = config.get('resources', {})
         for group, field in (('battery', 'initial_charge_ah'), ('storage', 'initial_used_bytes'), ('thermal', 'initial_temperature_k')):
             if resources.get(group) is not None and field in resources[group]:
-                rows.append(binding('initial_state', [group, field], ['scenario', 'config', 'resources', group, field]))
+                rows.append(binding('initial_state', [group, field], ['snapshot', 'config', 'resources', group, field]))
         for field in ('initial_propellant_kg', 'cryocooler_available'):
             if field in resources:
-                rows.append(binding('initial_state', [field], ['scenario', 'config', 'resources', field]))
+                rows.append(binding('initial_state', [field], ['snapshot', 'config', 'resources', field]))
         return rows
 
     def native_calls(self, counted_twin):
         """Для spacecraft/svlbi вызов данного twin включает native SOAP."""
         return counted_twin.calls
 
-    def initial_features(self, scenario):
+    def initial_features(self, snapshot):
         """Известные decoder features ресурсной модели КА."""
-        return spacecraft.state_features(scenario.config)
+        return spacecraft.state_features(snapshot.config)
 
-    def measured_features(self, scenario, row):
+    def measured_features(self, snapshot, row):
         """Преобразование уже сохранённой телеметрии SOAP, без вызова симулятора."""
-        return spacecraft.telemetry_features(scenario.config, row)
+        return spacecraft.telemetry_features(snapshot.config, row)
 
     def provenance_inputs(self):
         """Закрепить также реально загруженный C++ resource core; не запускать модель."""
@@ -140,7 +140,7 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
         from planner.errors import PlannerError
         from planner.ports.simulator import SimulatorRequest
         from planner.storage.local_project_store import digest
-        payload = intent.scenario.config['soap_payload']
+        payload = intent.snapshot.config['soap_payload']
         template_hash = digest(payload)
         key = digest({'template': template_hash, 'twin': label['provenance']['runtime_engines']['twin']['passport']})
         validation = validations.get(key, lambda: twin.adapter.run(

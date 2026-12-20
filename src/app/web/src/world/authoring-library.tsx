@@ -4,7 +4,7 @@ import './authoring.css';
 import {useQuery} from '@tanstack/react-query';
 import {branchUrl, request, type Entity} from '../api.ts';
 import {inputContract, type Description} from '../forms/input-contracts.ts';
-import {technicalField,readableName} from '../presentation.ts';
+import {diagnosticText,technicalField,readableName} from '../presentation.ts';
 import {ModulePanel} from '../forms/blocks/module-panel.tsx';
 import ExperimentFields from '../forms/experiment-fields.tsx';
 import type {WorldActions} from './world-tools.tsx';
@@ -16,14 +16,9 @@ type Props={world?:WorldActions;save?:(item:Entity,ref:ProfileRef)=>Promise<unkn
 const groups:Record<string,string>={input:'Модель или входные данные',settings:'Параметр мира',components:'Физический объект',
   model_bindings:'Связь с моделью',mounts:'Крепление',connections:'Радиолиния',observations:'Наблюдение',
   transfers:'Передача данных',state_conditions:'Условие состояния',constraints:'Ограничение',operation:'Настройки операции'};
-const names:Record<string,string>={name:'Название',id:'Имя объекта',title:'Название на доске',system_id:'Название установки',
-  epoch_utc:'Эпоха, UTC',horizon_s:'Длительность, с',duration_s:'Экспозиция, с',joint_science:'Совместная обработка',
-  geometry_step_s:'Шаг геометрии, с',position_m:'Положение, м',quaternion_wxyz:'Кватернион крепления',
-  receiver_id:'Приёмник',instrument_ids:'Приборы',carrier_id:'Носитель',instrument_id:'Прибор',target_id:'Цель',
-  component_id:'Объект на доске',input_ref:'Имя физической модели',object_id:'Объект модели',seed:'Зерно генератора',
-  blocks:'Принятые блоки расписания',decisions:'Решения планировщика',initial_schedule:'Исходное расписание',
-  config:'Настройки',parameters:'Параметры',goals:'Цели',items:'Записи',data:'Данные',scenario:'Модель',kind:'Тип',
-  bandwidth:'Полоса пропускания',learning_rate:'Скорость обучения',epochs:'Эпохи обучения',
+const names:Record<string,string>={name:'Название',horizon_s:'Длительность, с',duration_s:'Экспозиция, с',
+  input_ref:'Имя физической модели',blocks:'Принятые блоки расписания',initial_schedule:'Исходное расписание',
+  snapshot:'Модель',kind:'Тип',learning_rate:'Скорость обучения',epochs:'Эпохи обучения',
   max_training_steps:'Предел шагов обучения',max_validation_steps:'Предел шагов проверки',profile:'Профиль',
   updates:'Число обновлений',family:'Семейство сеансов',desired_return:'Целевая награда',contrast_return:'Награда для сравнения'};
 export const fieldTitle=(key:string)=>Object.hasOwn(names,key)?names[key]:blockTitle(key);
@@ -121,7 +116,7 @@ function LinkInputs({actions,row,draft,edit}:{actions:WorldActions;row:Entry;dra
 export default function AuthoringLibrary({world,save,operation}:Props){
   const [open,setOpen]=useState(false),[collection,setCollection]=useState(''),[group,setGroup]=useState('input');
   const [selected,select]=useState(''),[draft,edit]=useState<any>(),[busy,setBusy]=useState(false),[message,notify]=useState('');
-  const catalogue=useQuery({queryKey:['authoring-catalogue'],enabled:open,staleTime:Infinity,queryFn:()=>request<{id:string;title:string}[]>('/api/v1/scenarios?components=true')});
+  const catalogue=useQuery({queryKey:['authoring-catalogue'],enabled:open,staleTime:Infinity,queryFn:()=>request<{id:string;title:string}[]>('/api/v1/examples?components=true')});
   const entries=useQuery({queryKey:['authoring-library',collection],enabled:open&&!!collection,staleTime:Infinity,
     queryFn:()=>request<Entry[]>('/api/v1/authoring-library/'+collection)});
   const rows=(entries.data??[]).filter(row=> operation ? row.kind==='operation' && row.operation===operation.name && (row.task??null)===(operation.task??null) : row.kind!=='operation');
@@ -169,7 +164,7 @@ export default function AuthoringLibrary({world,save,operation}:Props){
             next.data[row.kind]=values.map((item,at)=>at===index?structuredClone(draft):item);
           }else{
           if(values.some(value=>draft.id && draft.id===value.id || row.kind==='model_bindings' && draft.component_id===value.component_id && draft.input_ref===value.input_ref && draft.object_id===value.object_id ||
-              row.kind==='mounts' && draft.instrument_id===value.instrument_id))throw Error('Эта запись уже есть. Выберите другое имя или измените запись на доске.');
+              row.kind==='mounts' && draft.instrument_id===value.instrument_id))throw Error(diagnosticText('2193_UI_WORLD_RECORD_EXISTS: Эта запись уже есть. Выберите другое имя или измените запись на доске.'));
           next.data[row.kind]=[...values,outline?Object.fromEntries(identity.map(field=>[field,draft[field]])):structuredClone(draft)];
           }
         }
@@ -179,7 +174,7 @@ export default function AuthoringLibrary({world,save,operation}:Props){
             ...(row.goal_model?{linked_goal_ids:[...new Set([...(previous?.linked_goal_ids??[]),draft.id])]}:{})};
         }
         world.update(next);
-      }else throw Error('Сначала создайте мир на доске.');
+      }else throw Error(diagnosticText('2195_UI_WORLD_REQUIRED: Сначала создайте мир на доске.'));
       notify(row.kind==='input'?'Вход сохранён в проекте.':operation?'Настройки применены к шагу.':incomplete?'Связь заполнена.':'Добавлено в черновик мира.');
     }catch(error){notify(String(error));}finally{setBusy(false);}
   }

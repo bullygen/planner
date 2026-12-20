@@ -14,6 +14,7 @@ import planner
 from aps_app import PACKAGE_ROOT
 from aps_app.jobs import CONTAINER_EXECUTORS
 from aps_app.jobs.compute_budget import ProcessMonitor, resolve_limits
+from aps_app.jobs.execution.invocation import CONTROL_TIMEOUT, job_failure
 from aps_app.jobs.job_manager import JobManager
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, atomic_json
@@ -186,7 +187,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                     forced = ("FAILED", "0212_COMPUTE_BUDGET_EXHAUSTED: " + budget_error)
                 elif requested_at is not None and time.monotonic() - requested_at >= limits["cancel_grace_s"]:
                     forced = ("PAUSED" if state["requested"] == "pause" else "CANCELLED",
-                              "Принудительная остановка после периода сохранения checkpoint")
+                              CONTROL_TIMEOUT)
                 if forced:
                     monitor.terminate()
                     break
@@ -201,7 +202,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
                 time.sleep(.2)
         except Exception as error:
             if forced is None and process.poll() is None:
-                forced = ('FAILED', str(error))
+                forced = ('FAILED', str(job_failure(error, 'supervise')))
             raise
         finally:
             usage = monitor.sample()
@@ -222,7 +223,7 @@ def _supervise_job(store, jobs, current, *, executor, lifecycle, keeper):
         final = jobs.get(current["id"])
         completed = reconcile_completion(store, jobs, final, request=request) if final['status'] != 'COMPLETE' else True
         if not completed and (forced or final["status"] == "RUNNING"):
-            status, error = forced or ("PAUSED", f"Процесс прерван (exit={process.returncode}); доступен resume")
+            status, error = forced or ("PAUSED", f"1892_JOB_PROCESS_INTERRUPTED: Процесс прерван (exit={process.returncode}); доступен resume")
             jobs.update(current["id"], current["token"], status=status, error=error)
             manifest_path = directory / "manifest.json"
             if manifest_path.exists():
@@ -292,7 +293,8 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
             except Exception as error:  # noqa: BLE001 - keep the supervisor alive after arbitrary child/provider failures
                 # Сервер мог измениться после enqueue/resume. Недоступная
                 # ёмкость до Popen не должна лишать snapshot возможности resume.
-                waiting_for_resources = isinstance(error, PlannerError) and error.code in {
+                failure = job_failure(error, 'supervise')
+                waiting_for_resources = failure.code in {
                     "1026_RESOURCE_CAPACITY_EXCEEDED", "1028_RESOURCE_CAPS_INVALID", '0546_JOB_LEASE_EXPIRED'}
                 observed = jobs.get(current['id'])
                 if observed['token'] != current['token'] or observed['fencing_token'] != current['fencing_token']:
@@ -303,9 +305,9 @@ def run_worker(data_root, *, kind="worker", once=False, job_id=None, executor='c
                     continue
                 jobs.queue.update(current['id'], current['token'],
                     {'status': 'PAUSED' if waiting_for_resources and observed.get('executor_stopped_at') else 'FAILED',
-                     'error': str(error)}, allow_expired=True)
+                     'error': str(failure)}, allow_expired=True)
                 directory = store.project_path(current['project_id']) / 'runs' / current['id']
-                atomic_json(directory / 'error.json', {'code': getattr(error, 'code', None), 'error': str(error)})
+                atomic_json(directory / 'error.json', {'code': failure.code, 'error': str(failure)})
             current = None
             if once or job_id is not None:
                 return

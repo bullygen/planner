@@ -8,14 +8,14 @@ from planner.errors import PlannerError
 from planner.ports.schema import finite_number
 
 
-def validate_thermal(scenario):
+def validate_thermal(snapshot):
     """Не давать NaN/нефизическим коэффициентам скрыть температурное нарушение."""
-    resources = scenario.config.get("resources", {})
+    resources = snapshot.config.get("resources", {})
     if not isinstance(resources, dict):
         raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужна ресурсная конфигурация")
     thermal = resources.get("thermal")
     if thermal is None:
-        if not scenario.sandbox:
+        if not snapshot.sandbox:
             raise PlannerError("PHYSICAL_INPUT_MISSING", "Production требует входов тепловой модели")
         return None
     fields = ("initial_temperature_k", "min_temperature_k", "max_temperature_k",

@@ -75,6 +75,9 @@ def test_editable_optimizer_configuration_survives_msb_save_and_bundle(recorded_
         result = template.clone()
         result.config = optimization_configuration(configuration, ['fixture_metric'])
         contract = read_json(planner, by_role(result, 'model-contract'))
+        from planner.plugins.training.graph_transformer.workflow.results import begin_training_context
+        result.provenance['training_result_context'] = begin_training_context(
+            planner, source, result.config, contract['versions'], {'device': 'fixture_cpu'})
         contract['training_run_id'] = digest({'configuration': result.config,
             'dataset': result.dataset_manifest['dataset_id'], 'versions': contract['versions']})
         result.artifacts = [ref for ref in result.artifacts if ref.role != 'model-contract'] + [

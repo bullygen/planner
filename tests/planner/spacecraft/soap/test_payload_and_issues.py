@@ -178,7 +178,3 @@ class IssueCatalogueTests(unittest.TestCase):
         )
         self.assertEqual(status_from_issues(issues), SimulationStatus.INPUT_INVALID)
         self.assertIn("warning", {issue.severity for issue in issues})
-
-
-if __name__ == "__main__":
-    unittest.main()

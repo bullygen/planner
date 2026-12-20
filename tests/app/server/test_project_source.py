@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from aps_app.projects.code.project_source import parse, patch
-from aps_app.projects.inputs.scenarios import SCENARIOS
+from aps_app.projects.inputs.examples import EXAMPLES
 
 from planner.errors import PlannerError
 
@@ -140,20 +140,20 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
         patch(parsed.manifest, parsed.files, desired)
 
 
-def _scenario_sources(scenario):
+def _example_sources(example):
     from aps_app.projects.code.project_manifest import declared_paths
     from aps_app.projects.code.embedded import declaration
 
-    root = Path('tutorials/scenarios') / scenario
+    root = Path('tutorials/scenarios') / example
     description = declaration((root / 'main.py').read_text())[3]
     return description, {path:(root / path).read_text() for path in declared_paths(description)}
 
 
-@pytest.mark.parametrize('scenario', list(SCENARIOS))
-def test_tutorial_source_board_source_roundtrip(scenario):
+@pytest.mark.parametrize('example', list(EXAMPLES))
+def test_tutorial_source_board_source_roundtrip(example):
     from aps_app.projects.code.embedded import read_manifest
 
-    description, files = _scenario_sources(scenario)
+    description, files = _example_sources(example)
     source = files['main.py']
     # Меняем открытый аргумент программы и читаем его на доске.
     files['main.py'] = source.replace('planner.simulate(check, seed=42)', 'planner.simulate(check, seed=17)')
@@ -185,14 +185,14 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path
     world = project.get_item('two-spacecraft').clone()
     craft = project.get_item('transmitting-spacecraft').clone()
     craft.name = 'changed-craft'
-    craft.scenario.config['system_transmitters']['radio']['mount']['axis_drive']['max_speed_deg_s'][0] = .16
+    craft.snapshot.config['system_transmitters']['radio']['mount']['axis_drive']['max_speed_deg_s'][0] = .16
     for row in world.data['model_bindings']:
         if row['input_ref'] == 'transmitting-spacecraft':
             row['input_ref'] = craft.name
     world.name = 'changed-world'
     project.add_item(craft)
     project.add_item(world)
-    before = parse(*_scenario_sources('S05'))
+    before = parse(*_example_sources('S05'))
     changed = refresh(before, before.bindings, {'world':world.name}, lambda name:project.get_item(name).to_dict())
     for name,text in changed.files.items():
         (tmp_path / name).write_text(text)
@@ -201,7 +201,7 @@ def test_changed_transmitter_drive_survives_copy_and_native_compilation(tmp_path
     with MissionPlanner(reopened) as planner:
         bound = planner.run_task(reopened.get_item(changed.bindings['world']), task='bind_experiment_system')
         intent = planner.run_task(bound, task='compile_experiment_system')
-        native = intent.scenario.config['system_programs'][craft.name]['intent']['scenario']
+        native = intent.snapshot.config['system_programs'][craft.name]['intent']['snapshot']
         assert native['config']['system_transmitters']['radio']['mount']['axis_drive']['max_speed_deg_s'] == [.16,.12]
 
 
@@ -224,7 +224,7 @@ def test_sunshade_parameter_owns_the_native_surface_and_preserves_the_reference(
     mapping={**bindings,'world':'new-world','telescope':'new-telescope'}
     parameters.verify_snapshot(entries,inputs,mapping)
     assert changed.get_item('telescope-reference').fingerprint()==original.get_item('telescope-reference').fingerprint()
-    assert changed.get_item('new-telescope').scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
+    assert changed.get_item('new-telescope').snapshot.config['soap_payload']['geometry']['polygons']['parameters'][1]['position'][1]==3.5
     assert description['sections']['program']['inputs']['world']['entity']=='new-world'
     assert 'Координата центра правой секции' in files['main.py']
     assert parse(description, files).bindings['world'] == 'new-world'
@@ -235,7 +235,7 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     import json
     from aps_app.projects.code.embedded import declaration, replace
 
-    manifest, files = _scenario_sources('S01')
+    manifest, files = _example_sources('S01')
     source = files['main.py']
     assert declaration(source)[3] == manifest
     parsed = parse(manifest, files)
@@ -251,11 +251,11 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     assert replace(expected, sorted_declaration) == expected.replace("'image-board'", "'image-editor'", 1)
 
 
-@pytest.mark.parametrize('code', list(SCENARIOS))
-def test_every_scenario_preserves_all_calls_references_and_parameters(code):
+@pytest.mark.parametrize('code', list(EXAMPLES))
+def test_every_example_preserves_all_calls_references_and_parameters(code):
     """The stage overview is presentation only, all its individual calls must survive."""
     from aps_app.projects.code.physical_sources import board_program
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
     from planner.workflow import arguments
 
     _, snapshot, source = load(code)
@@ -288,7 +288,7 @@ def test_every_scenario_preserves_all_calls_references_and_parameters(code):
 
 
 def test_nested_training_edit_keeps_multiline_layout_and_inline_comment():
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
 
     _, _, source = load('S06')
     text = source['files']['main.py'].replace("'max_training_steps': 48,", "'max_training_steps': 48,  # бюджет")
@@ -314,12 +314,12 @@ def test_only_main_declares_a_project():
         validate({**manifest(), 'data_files': ['world_inputs.json']})
 
 
-@pytest.mark.parametrize('code', list(SCENARIOS))
+@pytest.mark.parametrize('code', list(EXAMPLES))
 def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path):
     """Trace real Python execution, including the references inside the two training pipelines."""
     import runpy
     from types import SimpleNamespace
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
     from aps_app.projects.code.physical_sources import board_program
     from aps_app.projects.code.embedded import read_manifest
 

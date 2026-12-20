@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import {FileInput,FileOutput,X} from '../workspace/editor/icons.ts';
 import { requestId } from '../request-id.ts';
 import {useState} from 'react';
@@ -23,17 +24,17 @@ export default function SketchControls({project,branch,graph,sketch,apply}:
       if(direction==='send'){
         if(!sketch)return;
         if(box.files['sketch/board.py'] && (!lease || lease.id!==box.id || lease.version!==box.version))
-          throw Error('В IDE уже есть эскиз. Сначала верните его на доску, чтобы сохранить правки.');
+          throw Error(diagnosticText('2158_UI_SKETCH_EXISTS: В IDE уже есть эскиз. Сначала верните его на доску, чтобы сохранить правки.'));
         const result=await request<{version:number}>(url,{version:box.version,revision:branch.revision,...sketch},requestId());
         sessionStorage.setItem(key,JSON.stringify({id:box.id,version:result.version,drawing:JSON.stringify(sketch)}));
         window.dispatchEvent(new CustomEvent('aps-sketch',{detail:box.id}));
         notify('Эскиз передан. Откройте в IDE папку sketch и сохраните изменённый файл кнопкой «Сохранить файлы».');
       }else{
-        if(!box.files['sketch/board.py'])throw Error('Сначала передайте эскиз с доски.');
+        if(!box.files['sketch/board.py'])throw Error(diagnosticText('2159_UI_SKETCH_MISSING: Сначала передайте эскиз с доски.'));
         if(lease?.drawing && sketch && JSON.stringify(sketch)!==lease.drawing)
-          throw Error('Доска изменилась после передачи. Сохраните местную правку перед возвратом эскиза.');
+          throw Error(diagnosticText('2157_UI_SKETCH_BOARD_CHANGED: Доска изменилась после передачи. Сохраните местную правку перед возвратом эскиза.'));
         const result=await request<ReturnedSketch>(url);
-        if(result.revision!==branch.revision)throw Error('Проект изменился после передачи эскиза. Сверьте его исходники в IDE.');
+        if(result.revision!==branch.revision)throw Error(diagnosticText('2160_UI_SKETCH_PROJECT_CHANGED: Проект изменился после передачи эскиза. Сверьте его исходники в IDE.'));
         await apply(result);
         sessionStorage.setItem(key,JSON.stringify({id:box.id,version:result.version}));
         notify('Эскиз из IDE возвращён на доску.');

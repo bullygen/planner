@@ -16,7 +16,7 @@ try {
   await page.getByLabel('Имя пользователя').fill('physical-'+randomBytes(6).toString('hex'));
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await button('Зарегистрироваться').click();
-  await button('Загрузить готовый сценарий').click();
+  await button('Открыть учебный пример').click();
   const created=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
   await button('Python мира').click();

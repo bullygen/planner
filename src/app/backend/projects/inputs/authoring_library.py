@@ -7,7 +7,7 @@ from sqlalchemy import insert, select
 
 from aps_app.db.schema import project_inputs
 from aps_app.projects.access import require
-from aps_app.projects.inputs.scenarios import SCENARIOS, VARIANTS, input_files, load, variant
+from aps_app.projects.inputs.examples import EXAMPLES, VARIANTS, input_files, load, variant
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
 from planner.workflow import arguments
@@ -24,7 +24,7 @@ COLLECTIONS = {
 }
 
 
-PROFILE_IDS = SCENARIOS.keys() | VARIANTS.keys()
+PROFILE_IDS = EXAMPLES.keys() | VARIANTS.keys()
 
 
 def _collection(key):
@@ -44,13 +44,13 @@ def profiles(collection):
 
         book = ReferenceBook()
         scripts = []
-        for key, (title, filename) in SCENARIOS.items():
+        for key, (title, filename) in EXAMPLES.items():
             path = 'tutorials/scenarios/' + filename.rpartition('/')[0] + '/variants.py'
             if path in book.entries:
                 text = book.content(path)
                 comparison = any(isinstance(fn, ast.FunctionDef) and fn.name == 'compare'
                                  for fn in ast.parse(text).body)
-                scripts.append({'kind': 'analysis', 'name': 'variants.py', 'scenario': key,
+                scripts.append({'kind': 'analysis', 'name': 'variants.py', 'example': key,
                                 'label': title, 'value': text, 'compare': comparison})
         return scripts
     items, _, program = _collection(collection)

@@ -17,7 +17,7 @@ class ReferenceBook:
         self.root = Path(root) if root else PACKAGE_ROOT / 'reference_data'
         self.manifest = None
         self.entries = {}
-        self._cached_content = lru_cache(maxsize=256)(self._read_content)
+        self.content = lru_cache(maxsize=256)(self._read_content)
         if (self.root / 'manifest.json').is_file():
             value = json.loads((self.root / 'manifest.json').read_text())
             body = {key: item for key, item in value.items() if key != 'digest'}
@@ -30,9 +30,6 @@ class ReferenceBook:
     def _ready(self):
         if self.manifest is None:
             raise PlannerError('REFERENCE_UNAVAILABLE', 'В эту поставку не включены руководства; соберите reference bundle приложения')
-
-    def content(self, identifier):
-        return self._cached_content(identifier)
 
     def _read_content(self, identifier):
         self._ready()
@@ -97,7 +94,7 @@ class ReferenceBook:
         """Read a complete tutorial from the same verified book as the selected page."""
         root = record.get('project_root')
         if not root:
-            raise PlannerError('INPUT_INVALID', 'Выберите файл проекта сценария')
+            raise PlannerError('INPUT_INVALID', 'Выберите файл учебного проекта')
         sources = {}
         for name in record['project_files']:
             if not name or PurePosixPath(name).name != name or name in ('.', '..') or '\\' in name:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from aps_app.jobs.offline.bundle import read_json
 from aps_app.jobs.offline.container_executor import CLAIM, claim_file
+from aps_app.jobs.execution.invocation import CONTROL_TIMEOUT, job_failure
 from aps_app.jobs.execution.publication import reconcile_completion, require_retry_safe
 from aps_app.jobs.offline_process import control_process, copy_evidence
 from planner.errors import PlannerError
@@ -94,7 +95,7 @@ def supervise_container(store, jobs, job, keeper, lifecycle, executor):
             if problem := exhausted(keeper, limits, receipt):
                 forced = ('FAILED', problem)
             elif requested_at is not None and time.monotonic() - requested_at >= limits['cancel_grace_s']:
-                forced = ('PAUSED' if current['requested'] == 'pause' else 'CANCELLED', 'Container stopped after control grace period')
+                forced = ('PAUSED' if current['requested'] == 'pause' else 'CANCELLED', CONTROL_TIMEOUT)
             if forced:
                 receipt = executor.observe(store, job, claim, 'stop')
             else:
@@ -160,8 +161,9 @@ def recover_containers(jobs, executor, *, pool_id=None):
             try:
                 with jobs.publication_guard(job['id'], job['token'], generation=job['fencing_token'],
                                              allow_expired=True, allow_terminal=True):
+                    failure = job_failure(error, 'recover')
                     atomic_json(directory / 'container-recovery-error.json',
-                        {'code': getattr(error, 'code', None), 'message': str(error)})
+                                {'code': failure.code, 'message': str(failure)})
             except PlannerError:
                 pass  # A newer generation owns this job; never alter its evidence.
     return recovered

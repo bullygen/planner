@@ -52,8 +52,8 @@ def main(output, *, intent=None):
     project = MissionProject(name="svlbi-service-chain")
     project.add_item(intent)
     planner = MissionPlanner(project)
-    observer, _ = configured_science(planner.registry, intent.scenario)
-    if observer is not None and intent.scenario.profile.observation != "visibility":
+    observer, _ = configured_science(planner.registry, intent.snapshot)
+    if observer is not None and intent.snapshot.profile.observation != "visibility":
         raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Научная ветвь примера требует observation=visibility", field='observation')
     schedule = planner.schedule(intent)
     output.parent.mkdir(parents=True, exist_ok=True)

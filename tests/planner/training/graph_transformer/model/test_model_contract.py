@@ -20,7 +20,7 @@ def test_producer_returns_complete_independent_contract_without_training():
     contract = build_model_contract(manifest, **arguments)
     assert validate_model_contract(contract) == contract
     contract['normalization']['node']['scale'][0] = 2.
-    contract['simulator_requirements']['engines'][0]['scenarios'].append('changed')
+    contract['simulator_requirements']['engines'][0]['domains'].append('changed')
     assert (manifest, arguments) == original
     assert contract['hard_constraints_external'] is contract['final_validation_required'] is True
     assert contract['ood_policy'] == 'fallback_to_gds'
@@ -30,7 +30,7 @@ def test_required_contract_metadata_is_rejected_when_missing():
     required = {
         'schema_version', 'model_id', 'role', 'architecture', 'architecture_parameters', 'parameter_count',
         'input_schema', 'action_schema', 'output_heads', 'regression_heads', 'trained_stages',
-        'checkpoint_selection', 'hard_constraints_external', 'supported_scenarios', 'domain_versions',
+        'checkpoint_selection', 'hard_constraints_external', 'supported_domains', 'domain_versions',
         'training_dataset_id', 'training_run_id', 'weights_sha256', 'simulator_requirements',
         'normalization', 'target_normalization', 'type_vocabulary', 'constraint_types', 'versions',
         'ood_policy', 'final_validation_required', 'head_label_sources', 'inference_modes',
@@ -47,7 +47,7 @@ def test_required_contract_metadata_is_rejected_when_missing():
 
 @pytest.mark.parametrize('kind', ['external_false', 'external_integer', 'validation_false', 'ood_policy',
     'heads', 'normalization_width', 'scale_zero', 'nonfinite', 'bounds', 'target_missing',
-    'scenario_missing', 'engine_duplicate', 'attention_width', 'feature_version', 'stage_order', 'checkpoint_split', 'schema'])
+    'snapshot_missing', 'engine_duplicate', 'attention_width', 'feature_version', 'stage_order', 'checkpoint_split', 'schema'])
 def test_inconsistent_contract_is_rejected(kind):
     contract = complete_contract()
     if kind == 'external_false': contract['hard_constraints_external'] = False
@@ -60,7 +60,7 @@ def test_inconsistent_contract_is_rejected(kind):
     elif kind == 'nonfinite': contract['architecture_parameters']['dropout'] = float('nan')
     elif kind == 'bounds': contract['normalization']['edge']['minimum'][0] = 2.
     elif kind == 'target_missing': contract['target_normalization'] = {}
-    elif kind == 'scenario_missing': contract['supported_scenarios'].append('another')
+    elif kind == 'snapshot_missing': contract['supported_domains'].append('another')
     elif kind == 'engine_duplicate': contract['simulator_requirements']['engines'] *= 2
     elif kind == 'attention_width': contract['architecture_parameters']['attention_heads'] = 3
     elif kind == 'feature_version': contract['domain_versions']['feature_schema'] = 'older'
@@ -118,10 +118,10 @@ def test_simulator_requirements_come_only_from_selected_train_profiles(tmp_path)
     def engine(kind, name):
         calls.append((kind, name))
         assert kind == 'twin' and name == 'laboratory_twin'
-        return NS(spec=NS(plugin_id=name, plugin_version='1.0.0', implementation_digest='b'*64, scenarios=['laboratory']))
+        return NS(spec=NS(plugin_id=name, plugin_version='1.0.0', implementation_digest='b'*64, domains=['laboratory']))
     planner = NS(artifact_store=store, project=store.create('profiles'), run_directory=tmp_path/'run', registry=NS(get=engine))
-    reference = publish_json(planner, 'training-instance', {'intent': {'scenario': {
-        'scenario': 'laboratory', 'profile': {'twin': 'laboratory_twin'}}}})
+    reference = publish_json(planner, 'training-instance', {'intent': {'snapshot': {
+        'domain': 'laboratory', 'profile': {'twin': 'laboratory_twin'}}}})
     index, _ = publish_records(planner, 'instances-index', [{'split': 'train', 'reference': reference.to_dict()},
                                                            {'split': 'test', 'reference': {'must_not_be_read': True}}])
     result = dataset_simulator_requirements(planner, DatasetManifest(name='fixture', artifacts=[index]))

@@ -25,9 +25,9 @@ def _request(level, package, engines, installed):
         intent = build_antenna_input(scan_count=1)
         for role, name in engines.items():
             if role == 'training':
-                intent.scenario.config['training_module'] = name
+                intent.snapshot.config['training_module'] = name
             else:
-                setattr(intent.scenario.profile, role, name)
+                setattr(intent.snapshot.profile, role, name)
         variables = [{'kind': 'duration', 'goal_id': intent.goals.get_items()[0].name, 'bounds': [20, 25]}]
     if level == 'L1':
         return intent, 'optimize', {'variables': variables, 'parameters': {'maxiter': 0, 'popsize': 5}}

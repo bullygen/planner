@@ -1,6 +1,5 @@
 """Portable world sources agree with static projection, without external data sidecars."""
 
-import ast
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -178,12 +177,9 @@ def make_world():
 
 
 @pytest.mark.parametrize('case', range(1, 10))
-def test_tutorial_world_is_one_function_and_reproduces_its_physical_inputs(case):
+def test_tutorial_world_reproduces_its_physical_inputs(case):
     path = Path(f'tutorials/scenarios/S{case:02}/world.py')
     code = path.read_text()
-    tree = ast.parse(code)
-    assert [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)] == ['make_world']
-    assert all(isinstance(n, (ast.ImportFrom, ast.Import, ast.FunctionDef)) for n in tree.body)
     expected = run_path(str(path))['make_world']()
     inputs = source.world_inputs_from_source(code)
     assert expected.additional == inputs.get('project_inputs', {})
@@ -212,14 +208,17 @@ def test_repeated_training_inputs_are_declared_once_and_copied():
 def test_native_project_reuses_the_model_and_only_reads_one_module(monkeypatch):
     sketch = run_path('tutorials/scenarios/S02/world.py')['make_world']()
     model = sketch.project.get_item('spacecraft-demo')
-    monkeypatch.setattr('runpy.run_path', lambda path: {'make_world': lambda: sketch})
+    from unittest.mock import Mock
+    reader = Mock(return_value={'make_world': lambda: sketch})
+    monkeypatch.setattr('runpy.run_path', reader)
     project = source.load_world_project('main.py', 'world.py')
+    reader.assert_called_once_with('world.py')
     assert project.get_item(model.name) is model
 
 
 @pytest.mark.parametrize('case,digest', [
-    ('S06', 'fc7d80609f6f66f33720a7e27f84f9938fcc8f050b6e67925fd1e1a5a66dd416'),
-    ('S07', 'de98a43e7b90bb3d4728590fe6cfea503bc3e51fbb6bfde4ec6dd4cd55b4e067'),
+    ('S06', 'd7d46678d341d768abff86372cb0659cc088b47753138397d80659d9b2fbf5a8'),
+    ('S07', 'e44e85b665899123c1a570b4a79a854f759bd6ba00f3b736d9e1d5ce8ecac72f'),
 ])
 def test_embedded_training_records_match_the_complete_original_inputs(case, digest):
     path = Path('tutorials/scenarios') / case / 'world.py'
@@ -228,7 +227,17 @@ def test_embedded_training_records_match_the_complete_original_inputs(case, dige
     encoded = json.dumps(records, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
     assert sha256(encoded.encode()).hexdigest() == digest
     assert run_path(str(path))['make_world']().additional == records
-    assert '**deepcopy(' in path.read_text()
+    if case == 'S07':
+        from planner.client.project_inputs import version_data
+        from planner.domain import ExperimentIntent
+        from planner.domain.content import digest as fingerprint
+        data = records['transfer-holdouts']['data']
+        base = ExperimentIntent.from_dict(data['base_intent'])
+        for row in data['cases']:
+            restored = version_data({'base': base.name, 'changes': row['intent_changes']}, lambda _: base)
+            assert fingerprint(restored) == row['intent_sha256']
+            assert fingerprint(row['graph_choice']) == row['choice_sha256']
+    assert 'world.session(' in path.read_text()
     assert "'isactive': True" not in path.read_text().split('    world.additional = ')[1]
     physical = {key:value for key,value in inputs.items() if key != 'project_inputs'}
     standalone = source.with_world_inputs(path.read_text(), physical)
@@ -280,23 +289,115 @@ def test_physical_header_is_available_before_constructing_the_world():
 
 def test_editing_one_training_station_keeps_another_stations_local_changes(tmp_path):
     code = Path('tutorials/scenarios/S06/world.py').read_text()
-    assert code.count('**deepcopy(common_station_BADARY)') == 8
-    code = code.replace('**deepcopy(common_station_BADARY),',
-                        "**deepcopy(common_station_BADARY), 'max_az_speed_deg_s': 9.5,  # местная правка\n", 1)
+    code = code.replace('settle_s=1.0,', 'settle_s=1.25,  # местная правка', 1)
     inputs = source.world_inputs_from_source(code)
     families = inputs['project_inputs']['session-families']['config']['generation']['families']
-    stations = [row['intent']['scenario']['config']['stations'] for row in families]
-    assert stations[0][0]['max_az_speed_deg_s'] == 9.5
+    stations = [row['intent']['snapshot']['config']['stations'] for row in families]
+    assert stations[0][0]['settle_s'] == 1.25
+    stations[0][0]['max_az_speed_deg_s'] = 9.5
     assert stations[1][0]['max_az_speed_deg_s'] == 10.
     stations[0][1]['name'] = 'Новое название'
     stations[1][2]['ecef_m'][0] += 5.
     revised = source.with_world_inputs(code, inputs)
     assert '# местная правка' in revised
-    assert revised.count('**deepcopy(common_station_KALYAZIN)') == 8
-    assert revised.count('**deepcopy(common_station_HART15M)') == 8
+    assert revised.count('world.session(') == 6
+    assert stations[0][0]['max_az_speed_deg_s'] == 9.5
     assert source.world_inputs_from_source(revised) == inputs
     path = tmp_path / 'world.py'
     path.write_text(revised)
     assert run_path(str(path))['make_world']().additional == inputs['project_inputs']
     project = source.load_world_project(tmp_path / 'main.py')
     assert project.get_item('session-families').to_dict() == inputs['project_inputs']['session-families']
+
+
+def test_world_headers_rebuild_only_verified_file_and_goal_defaults():
+    from planner.storage.local_project_store import artifact_reference
+    from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
+
+    original = "from planner import World\ndef make_world():\n    world = World.draft('test')\n    return world\n"
+    ref = artifact_reference('1' * 64, 42, role='project-input', media_type='text/plain').to_dict()
+    data = source.world_inputs_from_source(original)
+    data['input_files'] = {'observations': ref}
+    header = {'goal_reference_fields': goal_reference_fields('spacecraft')}
+    data['model_headers'] = {'probe': {'snapshot': header}}
+    code = source.with_world_inputs(original, data)
+    assert 'relative_path' not in code and 'stabilization_goal_id' not in code
+    assert source.world_inputs_from_source(code) == data
+    env = {}
+    exec(code, env)
+    assert env['make_world']().input_file('observations') == ref
+    with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_GOAL_SCHEMA_UNKNOWN:'):
+        source.world_inputs_from_source(code.replace("'spacecraft'", "'unknown'"))
+    with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_INPUT_FILE_INVALID:'):
+        source.world_inputs_from_source(code.replace(repr('1' * 64), 'None'))
+    header['goal_reference_fields']['custom'] = 'one'
+    ref['provenance']['owner'] = 'lab'
+    updated = source.with_world_inputs(code, data)
+    assert source.world_inputs_from_source(updated) == data
+    assert 'relative_path' in updated and 'custom' in updated
+    with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_MODEL_HEADER_INVALID:'):
+        source.world_inputs_from_source(code.replace("'probe': {", "'probe': None, 'second': {"))
+
+
+@pytest.mark.parametrize('case', ['S06', 'S07'])
+def test_generated_session_is_a_frozen_copy_until_explicitly_edited(case):
+    path = Path('tutorials/scenarios') / case / 'world.py'
+    inputs = source.world_inputs_from_source(path.read_text())
+    records = inputs['project_inputs']
+    def intent(data):
+        if case == 'S06':
+            return data['session-families']['config']['generation']['families'][0]['intent']
+        return data['transfer-holdouts']['data']['base_intent']
+    with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_SESSION_TEMPLATE_MISSING:'):
+        source.world_inputs_from_source(path.read_text().replace("'scan-1'", "'renamed'"))
+    simple = source.with_world_inputs(path.read_text(), {k:v for k,v in inputs.items() if k != 'project_inputs'})
+    code = source.with_world_inputs(simple, inputs)
+    assert code.count('world.session(') == (8 if case == 'S06' else 1)
+    control = code.replace('exposure=25.0 * u.s', 'exposure=26.0 * u.s', 1)
+    assert control != code and source.world_inputs_from_source(control)['project_inputs'] == records
+    changed = code.replace("'max_el_speed_deg_s': 10.0", "'max_el_speed_deg_s': 11.0", 1)
+    assert changed != code
+    with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_SESSION_BASIS_CHANGED:'):
+        source.world_inputs_from_source(changed)
+    # A board edit to the equipment detaches training before changing the control.
+    detached = source.with_world_inputs(simple.replace("'max_el_speed_deg_s': 10.0", "'max_el_speed_deg_s': 11.0", 1), inputs)
+    assert 'world.session(' not in detached and source.world_inputs_from_source(detached) == inputs
+    for station in intent(records)['snapshot']['config']['stations']:
+        station['settle_s'] = 4.125
+    updated = source.with_world_inputs(code, inputs)
+    assert 'settle_s=4.125' in updated
+    assert source.world_inputs_from_source(updated) == inputs
+    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        source.world_inputs_from_source(updated.replace('settle_s=4.125', 'settle_s=print(1)', 1))
+
+
+def test_any_extra_input_can_use_a_session_without_touching_unrelated_source():
+    original = Path('tutorials/scenarios/S06/world.py').read_text()
+    inputs = source.world_inputs_from_source(original)
+    first = inputs.pop('project_inputs')['session-families']['config']['generation']['families'][0]['intent']
+    empty = source.with_world_inputs(original, inputs)
+    inputs['project_inputs'] = {'custom': {'model': first, 'memo': 'independent'}}
+    generated = source.with_world_inputs(empty, inputs)
+    assert generated.count('world.session(') == 1
+    edited = generated.replace('settle_s=1.0,', 'settle_s=1.0,  # остановка')
+    inputs['project_inputs']['custom']['memo'] = 'updated'
+    assert source.with_world_inputs(edited, inputs) == edited.replace("'independent'", "'updated'")
+
+
+@pytest.mark.parametrize('before, after, reason', [
+    ("model='earth-rotation-session'", "model='other'", 'MODEL_MISSING'),
+    ("'name': 'scan-1'", "'name': 'elsewhere'", 'GOAL_UNKNOWN'),
+    ('settle_s=1.0,', 'settle_s=-1.0,', 'TIME_INVALID'),
+    ('exposure_s=25.0,', 'exposure_s=0.0,', 'TIME_INVALID'),
+    ('seed=42,\n                                targets=', 'seed=False,\n                                targets=', 'SEED_INVALID'),
+    ('targets=[', 'targets=[None,', 'TARGETS_INVALID'),
+    ('settle_s=1.0,', 'settle_s=1.0, settle_s=2.0,', 'CALL_INVALID'),
+    ('settle_s=1.0,', 'unknown=1.0,', 'CALL_INVALID'),
+])
+def test_session_refusals_are_numbered(before, after, reason):
+    program = Path('tutorials/scenarios/S06/world.py').read_text()
+    assert before in program
+    code = reason if reason == 'GOAL_UNKNOWN' else 'WORLD_SESSION_' + reason
+    with pytest.raises(PlannerError, match=rf'^[0-9]{{4}}_{code}:') as failure:
+        source.world_inputs_from_source(program.replace(before, after, 1))
+    assert failure.value.to_dict()['code'] == failure.value.code

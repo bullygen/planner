@@ -47,7 +47,7 @@ $$
 
 ## Подключение и самостоятельный сквозной пример
 
-Для `spacecraft` задайте `profile.observation='radiometer_observation'` и `profile.science='radiometer_gls'`. Входы укажите в `scenario.config['science']['radiometer']`.
+Для `spacecraft` задайте `profile.observation='radiometer_observation'` и `profile.science='radiometer_gls'`. Входы укажите в `snapshot.config['science']['radiometer']`.
 
 [Пример](../../../../tutorials/spacecraft/15_radiometer_example.py) использует динамику SOAP и учебный приёмник. Экспозиция 4 с, SEFD 1000 Ян, полоса 1 МГц, одна поляризация, эффективность 1, поток 5 Ян. Параметры цифровой записи задаются отдельно от радиополосы.
 
@@ -105,7 +105,7 @@ $$
 
 Запустите туториал с `--on-off --stages`. Две ON и общий OFF длятся по 4 с. Для потоков 5 и 2 Ян и независимого теплового шума объединённая формальная ошибка разности составляет около 0,612 Ян.
 
-## `configuration(scenario)` — научные настройки
+## `configuration(snapshot)` — научные настройки
 
 `radiometer_model` возвращает `(config, registry)` — копию настроек и проверенный `ParameterRegistry`. Проверки используют JSON-схему из `schema()` и физические единицы записей.
 
@@ -142,7 +142,7 @@ from planner.plugins.science.spacecraft.radiometer_model import (
 from planner.physics.instrumentation.radiometry import radiometer_sigma
 
 intent = run_path('tutorials/spacecraft/15_radiometer_example.py')['make_intent']()
-config, registry = configuration(intent.scenario)
+config, registry = configuration(intent.snapshot)
 receiver = receiver_values(registry, config['receivers']['GP3'])
 assert receiver['bandwidth_hz'] == 1e6
 assert radiometer_sigma(**receiver, integration_s=4) == 0.5

@@ -87,7 +87,7 @@ def test_incompatible_channel_is_rejected_during_preparation(monkeypatch):
     configured, definition = attach_workflow(planner, system)
     definition.steps['analysis']['channels'][0].update(observation='eop', science='fisher')
     monkeypatch.setattr(planner, 'simulate', lambda *a, **k: pytest.fail('Preflight must not run L3'))
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
         compile_system_program(planner, bind_system(planner, configured))
 
 
@@ -104,7 +104,7 @@ def test_nested_msb_arguments_and_after_string_remain_supported():
 def test_training_queue_cannot_be_hidden_in_nested_workflow_arguments():
     planner, _, _ = observing_system()
     definition = PipelineDefinition(name='trainer', profile=EngineProfile(name='steps'), steps={
-        'training':{'operation':'run_task','obj':'@execution','attributes':{'task':'training_project'}}})
+        'training':{'operation':'run_task','obj':'@execution','attributes':{'task':'run_training_experiment_case'}}})
     with pytest.raises(PlannerError, match='SYSTEM_WORKFLOW_QUEUE'):
         validate_workflow(planner, definition)
 

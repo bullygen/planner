@@ -49,15 +49,15 @@ class Context:
         self.engine, self.source, self.operation = engine, source, operation
         self.inputs = inputs
         self.parameters = _parameters(engine.module.parameters, {} if parameters is None else parameters)
-        self.seed = seed if seed is not None else getattr(source, 'seed', self.scenario.seed)
+        self.seed = seed if seed is not None else getattr(source, 'seed', self.snapshot.seed)
         self.oracle_calls = 0
         self.model_calls = 0
         self._evaluations = {}
         self._cache = None
 
     @property
-    def scenario(self):
-        return self.source.schedule.scenario if isinstance(self.source, TwinRunResult) else self.source.scenario
+    def snapshot(self):
+        return self.source.schedule.snapshot if isinstance(self.source, TwinRunResult) else self.source.snapshot
 
     def check(self):
         """Проверить остановку и общий бюджет; работает и в блокноте, и в worker."""
@@ -79,7 +79,7 @@ class Context:
 
     def schedule(self, actions, *, goals=None, horizon_s=None, include_fixed=True, **fields):
         """Оформить действия; физические параметры и исходная эпоха берутся из входа."""
-        scene = self.scenario.clone()
+        scene = self.snapshot.clone()
         if horizon_s is not None:
             if not 0 < horizon_s <= scene.horizon_s:
                 raise PlannerError('ORACLE_HORIZON_INVALID', 'Проба должна лежать внутри горизонта исходной задачи')
@@ -90,7 +90,7 @@ class Context:
             actions += [action for action in self.fixed_actions if action.name not in names]
         selected = goals if goals is not None else self.source.goals
         return ScheduleCandidate(name='module-' + self.engine.spec.plugin_id,
-            scenario=scene, goals=selected.clone(), actions=actions,
+            snapshot=scene, goals=selected.clone(), actions=actions,
             blocks=[block.clone() for block in getattr(self.source, 'blocks', [])], **fields)
 
     def execution(self, *, success, executed_actions, telemetry=(), telemetry_units=None,
@@ -130,7 +130,7 @@ class Context:
         fields['provenance']['measurement_hash'] = digest({'records': records, 'arrays': arrays})
         fields['provenance']['seed'] = self.seed
         return SyntheticDataset(name='module-' + self.engine.spec.plugin_id,
-            scenario=self.scenario.clone(), schedule_hash=schedule_hash(self.source.schedule),
+            snapshot=self.snapshot.clone(), schedule_hash=schedule_hash(self.source.schedule),
             records=records, arrays=arrays, fidelity=fidelity, **fields)
 
     def science(self, *, metrics, units, inference=None, fidelity='model', **fields):
@@ -162,7 +162,7 @@ class Context:
         if 'evaluator' not in self.inputs:
             raise PlannerError('MODULE_EVALUATOR_UNAVAILABLE', 'Оценивание кандидатов доступно в контексте L1')
         from planner.domain.mission.objectives import objective_units, script_evaluation
-        units = objective_units(self.scenario, script=score is not None)
+        units = objective_units(self.snapshot, script=score is not None)
         if score is not None and (not callable(score) or not units):
             raise PlannerError('OBJECTIVE_INVALID', 'Задайте функцию score и критерии с источником script')
         context = self.engine.execution_context
@@ -243,7 +243,7 @@ class Context:
                          for name in ('schedule', 'objectives', 'objective_units')}}
         return {**diagnostics, 'front': list(rows.values()), 'evaluation_count': len(self._evaluations),
                 'feasible_count': sum(value['feasible'] for value in self._evaluations.values()),
-                'objective_units': objective_units(self.scenario)}
+                'objective_units': objective_units(self.snapshot)}
 
     def oracle(self, *args, **kwargs):
         """Callback для любого внешнего L2; перевод задаётся ровно одной функцией oracle."""
@@ -264,8 +264,8 @@ class Context:
             raise PlannerError('TWIN_REQUIRED', 'L2 должен получить выбранный цифровой двойник')
         if not isinstance(trial, ScheduleCandidate):
             raise PlannerError('ORACLE_INPUT_INVALID', 'Типовая программа должна быть ScheduleCandidate')
-        if trial.scenario.scenario not in twin.spec.scenarios:
-            raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Типовая программа не поддерживается выбранным L3')
+        if trial.snapshot.domain not in twin.spec.domains:
+            raise PlannerError('ENGINE_DOMAIN_MISMATCH', 'Типовая программа не поддерживается выбранным L3')
         self.check()
         trial = trial.clone()
         if forecast:
@@ -316,7 +316,7 @@ class FunctionEngine:
         if module.instrument_selection:
             capabilities['instrument_selection'] = True
         self.spec = EngineSpec(name=module.name, plugin_id=module.name, kind=kind, plugin_version=module.version,
-            scenarios=list(module.scenarios), implementation_digest=digest(module.implementation()), capabilities=capabilities)
+            domains=list(module.domains), implementation_digest=digest(module.implementation()), capabilities=capabilities)
 
     def bind_run_control(self, control):
         self.control = control
@@ -331,7 +331,7 @@ class FunctionEngine:
 
     def context(self, source, operation, **kwargs):
         self.check_control()
-        scene = source.schedule.scenario if isinstance(source, TwinRunResult) else source.scenario
+        scene = source.schedule.snapshot if isinstance(source, TwinRunResult) else source.snapshot
         settings = module_settings(scene, self.module.name, kwargs.pop('parameters', {}))
         context = Context(self, source, operation, parameters=settings, **kwargs)
         context.check()

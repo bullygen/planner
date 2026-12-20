@@ -98,7 +98,7 @@ def bind_state_conditions(planner, intent, context, mapping):
     specs = context.system.get("state_conditions", [])
     if not specs:
         return
-    twin = planner.registry.resolve("twin", intent.scenario)
+    twin = planner.registry.resolve("twin", intent.snapshot)
     for spec in specs:
         assignments = [
             row
@@ -129,7 +129,7 @@ def bind_state_conditions(planner, intent, context, mapping):
             raise PlannerError(
                 "ENGINE_CAPABILITY_MISSING", "Выбранный L3 не исполняет этот контракт состояния"
             )
-        rule = native_state_rule(spec, selector=source.get("selector"), sandbox=intent.scenario.sandbox)
+        rule = native_state_rule(spec, selector=source.get("selector"), sandbox=intent.snapshot.sandbox)
         fields = rule["expression"]["state_fields"]
         for alias, field in fields.items():
             if field not in source["fields"]:

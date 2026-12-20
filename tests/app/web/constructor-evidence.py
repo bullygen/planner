@@ -1,4 +1,4 @@
-"""Capture a saved scenario in the installed app, without queueing another run."""
+"""Capture a saved snapshot in the installed app, without queueing another run."""
 import argparse
 import json
 from pathlib import Path

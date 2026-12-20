@@ -23,9 +23,9 @@ from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
-def _apply_event(scenario, event, at_s):
+def _apply_event(model_state, event, at_s):
     """Меняется будущая конфигурация; история использует сохранённые состояния."""
-    config = scenario.config
+    config = model_state.config
     stations = {station["station_id"]: station for station in config["stations"]}
     sources = {source["source_id"]: source for source in config["sources"]}
     kind = event["type"]
@@ -37,7 +37,7 @@ def _apply_event(scenario, event, at_s):
         if (not isinstance(selected, list) or not selected or any(not isinstance(key, str) for key in selected)
                 or len(set(selected)) != len(selected) or set(selected) - records.keys()):
             raise PlannerError("ANTENNA_EVENT_TARGET_INVALID", "Укажите уникальные существующие ID станций или источников")
-        end_s = antenna_event_offset(scenario, event.get("end_utc"))
+        end_s = antenna_event_offset(model_state, event.get("end_utc"))
         if end_s <= at_s:
             raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Конец недоступности должен быть позже события")
         for key in selected:
@@ -57,11 +57,11 @@ def _apply_event(scenario, event, at_s):
         raise PlannerError("ANTENNA_EVENT_UNSUPPORTED", "Поддерживаются station_outage, source_disable и slew_performance_change")
 
 
-def _stop(scenario, snapshot):
+def _stop(model_state, snapshot):
     """Остановить управляемые оси с новым доступным A, сохранив исходные q/v."""
     profiles, final = {}, {}
     resume = snapshot["at_s"]
-    for station in scenario.config["stations"]:
+    for station in model_state.config["stations"]:
         key, motions = station["station_id"], {}
         state = snapshot["states"][key]
         for axis in ("az", "el"):
@@ -85,14 +85,14 @@ def _stop(scenario, snapshot):
     return profiles, final, resume
 
 
-def validate_antenna_event(scenario, event):
+def validate_antenna_event(model_state, event):
     """Проверить UTC/поля события без кинематики; вернуть время и новый snapshot."""
-    if scenario.scenario != "antennaarray" or not isinstance(event, dict) or "type" not in event:
+    if model_state.domain != "antennaarray" or not isinstance(event, dict) or "type" not in event:
         raise PlannerError("ANTENNA_EVENT_UNSUPPORTED", "Нужны antennaarray и событие")
-    at_s = antenna_event_offset(scenario, event.get("at_utc"))
-    if not scenario.config.get("past_until_s", 0.) <= at_s < scenario.horizon_s:
+    at_s = antenna_event_offset(model_state, event.get("at_utc"))
+    if not model_state.config.get("past_until_s", 0.) <= at_s < model_state.horizon_s:
         raise PlannerError("ANTENNA_EVENT_TIME_INVALID", "Событие должно находиться в незавершённой части горизонта")
-    updated = scenario.clone()
+    updated = model_state.clone()
     _apply_event(updated, event, at_s)
     return at_s, updated
 
@@ -102,10 +102,10 @@ def prepare_antenna_event(schedule, event, *, release_future_locks=False):
     require_checked(schedule)
     if type(release_future_locks) is not bool:
         raise PlannerError("ANTENNA_EVENT_LOCK_POLICY_INVALID", "release_future_locks должно быть true или false")
-    at_s, scenario = validate_antenna_event(schedule.scenario, event)
+    at_s, model_state = validate_antenna_event(schedule.snapshot, event)
     snapshot = antenna_state_at(schedule, at_s)
-    profiles, states, resume = _stop(scenario, snapshot)
-    previous = execution_checkpoint(schedule.scenario, require_history=True)
+    profiles, states, resume = _stop(model_state, snapshot)
+    previous = execution_checkpoint(schedule.snapshot, require_history=True)
     history = deepcopy(previous["history"]) if previous else {key: [] for key in ("completed_actions", "interrupted_scans", "telemetry", "events")}
     completed, interrupted, future = [], [], []
     for action in schedule.actions:
@@ -149,17 +149,17 @@ def prepare_antenna_event(schedule, event, *, release_future_locks=False):
             action.locked, action.block_id = False, None
     elif any(action.locked for action in interrupted):
         raise PlannerError("ANTENNA_EVENT_INTERRUPTS_BLOCK", "Событие прерывает locked scan; явно разрешите release_future_locks")
-    first_slot = math.ceil(resume / scenario.time_quantum_s) * scenario.time_quantum_s
+    first_slot = math.ceil(resume / model_state.time_quantum_s) * model_state.time_quantum_s
     invalidated = [action.goal_id for action in future if action.start_s < first_slot and not action.locked]
     future = [action for action in future if action.start_s >= first_slot or action.locked]
     from planner.physics.antenna.antenna_counters import long_slew_threshold
     checkpoint = seal_execution({"schema": SCHEMA, "event": deepcopy(event), "at_s": at_s, "resume_s": resume,
-        "long_slew_thresholds_deg": {s["station_id"]: long_slew_threshold(s) for s in scenario.config["stations"]},
+        "long_slew_thresholds_deg": {s["station_id"]: long_slew_threshold(s) for s in model_state.config["stations"]},
         "parent_schedule": schedule.name, "parent_checked_hash": schedule.checked_hash,
         "snapshot": snapshot, "stop_profiles": profiles, "resume_states": states, "history": history})
-    scenario.config.update(antenna_execution=checkpoint, past_until_s=at_s,
+    model_state.config.update(antenna_execution=checkpoint, past_until_s=at_s,
                            locked_actions=[action.to_dict() for action in future if action.locked])
-    draft = ScheduleCandidate(name="antenna-event", scenario=scenario, goals=goals, actions=future, blocks=blocks,
+    draft = ScheduleCandidate(name="antenna-event", snapshot=model_state, goals=goals, actions=future, blocks=blocks,
                               parent_ref=schedule.name, repaired_decisions=deepcopy(schedule.repaired_decisions))
     if "omit_goal_ids" in draft.repaired_decisions:
         remaining = {goal.name for goal in goals.get_items()}
@@ -175,18 +175,18 @@ def prepare_antenna_event(schedule, event, *, release_future_locks=False):
 
 def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None, twin=None):
     """Перепланировать выбранное будущее, сохраняя физический checkpoint и историю."""
-    checkpoint = execution_checkpoint(draft.scenario)
+    checkpoint = execution_checkpoint(draft.snapshot)
     if checkpoint is None or checkpoint["sha256"] != receipt["checkpoint_hash"]:
         raise PlannerError("ANTENNA_HISTORY_MODIFIED", "Repair получил другой checkpoint")
-    quantum = draft.scenario.time_quantum_s
+    quantum = draft.snapshot.time_quantum_s
     finished = False
     if window_s is None:
         window_s = [math.ceil(receipt["resume_s"] / quantum) * quantum,
-                    math.floor(draft.scenario.horizon_s / quantum) * quantum]
+                    math.floor(draft.snapshot.horizon_s / quantum) * quantum]
         finished = window_s[0] >= window_s[1]
     elif (not isinstance(window_s, (list, tuple)) or len(window_s) != 2
             or any(not finite_number(value) for value in window_s)
-            or not receipt["resume_s"] <= window_s[0] < window_s[1] <= draft.scenario.horizon_s
+            or not receipt["resume_s"] <= window_s[0] < window_s[1] <= draft.snapshot.horizon_s
             or any(abs(value / quantum - round(value / quantum)) > 1e-8 for value in window_s)):
         raise PlannerError("ANTENNA_EVENT_WINDOW_INVALID", "Окно repair должно начинаться после окончания управляемого торможения", resume_s=receipt["resume_s"])
     selected = []
@@ -205,7 +205,7 @@ def repair_antenna_event(draft, receipt, scheduler, *, window_s, goal_ids=None, 
     else:
         from planner.plugins.scheduler.checker import check_schedule
         result = check_schedule(draft, dynamics=True, twin=twin, revalidate_block_configuration=True)
-    if execution_checkpoint(result.scenario)["sha256"] != checkpoint["sha256"]:
+    if execution_checkpoint(result.snapshot)["sha256"] != checkpoint["sha256"]:
         raise PlannerError("ANTENNA_HISTORY_MODIFIED", "Планировщик изменил зафиксированную историю")
     if result.status == "FEASIBLE":
         require_checked(result)

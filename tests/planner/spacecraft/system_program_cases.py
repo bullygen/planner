@@ -12,7 +12,7 @@ from planner.plugins.experiment.spacecraft.system_program import attach_observin
 
 def spacecraft_observing_system():
     source = demo_intent(exposure_s=3.0, scan_count=1)
-    source.scenario.config["sources"][0].update(mode="point", priority=1.0, scientific_value=1.0, urgency=0.0)
+    source.snapshot.config["sources"][0].update(mode="point", priority=1.0, scientific_value=1.0, urgency=0.0)
     contract = {
         "roll_rad": 0.0,
         "pointing_tolerance_rad": 1e-4,
@@ -67,8 +67,8 @@ def spacecraft_observing_system():
     system = compose_experiment(
         "observing-program",
         system_id="spacecraft-with-receiver",
-        epoch_utc=source.scenario.epoch_utc,
-        horizon_s=source.scenario.horizon_s,
+        epoch_utc=source.snapshot.epoch_utc,
+        horizon_s=source.snapshot.horizon_s,
         components=components,
         model_bindings=bindings,
         mounts=[
@@ -99,8 +99,8 @@ def spacecraft_pair_system():
     second = source.clone()
     second.name = "second-spacecraft"
     # Разные орбитальные состояния требуют разных входов нативной динамики.
-    second.scenario.config["soap_payload"]["spacecraft"]["state_vector"][0] += 1.0
-    second.scenario.config["system_instruments"]["receiver"]["observation_contract"]["instrument"][
+    second.snapshot.config["soap_payload"]["spacecraft"]["state_vector"][0] += 1.0
+    second.snapshot.config["system_instruments"]["receiver"]["observation_contract"]["instrument"][
         "additional_power_w"
     ] = 3.0
     planner.project.add_item(second)

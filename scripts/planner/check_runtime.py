@@ -21,12 +21,6 @@ def check(*, models=False, expected_revision=None):
     package = Path(planner.__file__).resolve().parent
     if Path(planner.__file__).resolve() not in files:
         raise RuntimeError('planner imported outside its installed wheel')
-    for retired in ('scenarios', 'plugins/twin/spacecraft/navigator_profiles.py',
-                    'plugins/science/spacecraft/spacecraft_mission.py',
-                    'plugins/scheduler/spacecraft/spacecraft_sessions.py',
-                    'plugins/twin/spacecraft/spacecraft_post_cryo.py'):
-        if (package / retired).exists():
-            raise RuntimeError('Retired built-in scenario artifact: ' + retired)
     if list((package / 'plugins/experiment').rglob('*-plan-result-*.schema.json')):
         raise RuntimeError('Experiment-specific result schema in planner')
     source = source_version()
@@ -60,9 +54,6 @@ def check(*, models=False, expected_revision=None):
                    for name in ('evaluate_summary', 'domain_columns', 'placement', 'cache_memory'))
         lock = json.loads((package / 'sources.lock.json').read_text())
         assert gds_version == lock['repositories']['gds']['package_version']
-        from planner.plugins.builtin import application_plugin
-        builtin = application_plugin()
-        assert not builtin.examples and not builtin.operation_defaults
         providers = {'gds': gds_version, 'soap_adapter': soap_version}
     api = MissionPlanner(MissionProject(name='installed-library-check'))
     try:

@@ -51,7 +51,7 @@ def test_external_library_does_not_relabel_a_physical_evaluation_error(module, t
 
 def test_single_objective_adapter_does_not_invent_multiobjective_weights(module, tmp_path):
     intent, variables = module.example_intent()
-    intent.scenario.config['objectives'].append({
+    intent.snapshot.config['objectives'].append({
         'name': 'second', 'source': 'planning', 'metric': 'scheduled_time_s', 'direction': 'min', 'unit': 's'})
     def forbidden(_):
         pytest.fail('Несовместимый запрос должен быть отклонён до физики')

@@ -9,11 +9,11 @@ from planner.domain import (
     ExperimentIntent,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
 )
 from planner.domain.mission.objectives import objective_units
 from planner.errors import PlannerError
-from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
+from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN
 from planner.storage.local_project_store import digest
 from planner.runtime.system.timing import request_windows
 
@@ -74,17 +74,17 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
         if 'constraints' in system:
             local_system['constraints'] = project_requirements(system, {row['id'] for row in requests})
         native = prepare(name, local_system)
-        sandbox = sandbox or native.scenario.sandbox
-        if native.scenario.profile.observation or native.scenario.profile.science:
+        sandbox = sandbox or native.snapshot.sandbox
+        if native.snapshot.profile.observation or native.snapshot.profile.science:
             raise PlannerError(
                 "SYSTEM_JOINT_SCIENCE_REQUIRED",
                 "Нужен совместный научный канал; независимые L4 не объединяются автоматически",
             )
-        if quantum is not None and native.scenario.time_quantum_s != quantum:
+        if quantum is not None and native.snapshot.time_quantum_s != quantum:
             raise PlannerError(
                 "SYSTEM_PROGRAM_GRID_MISMATCH", "Для общего решателя нужны одинаковые сетки входов"
             )
-        quantum = native.scenario.time_quantum_s
+        quantum = native.snapshot.time_quantum_s
         program = native.provenance["system_program"]
         mapping = program["observation_goals"] | program["transfer_goals"]
         goals = {goal.name: goal for goal in native.goals.get_items()}
@@ -124,7 +124,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
         mapping.update(local_support)
         native_to_world = {names[0]: world for world, names in mapping.items()}
         world_rules = {rule['name'] for rule in local_system.get('constraints', [])}
-        for rule in native.scenario.config.get('constraints', []):
+        for rule in native.snapshot.config.get('constraints', []):
             if rule['name'] in world_rules:
                 continue
             expr = rule.get('expression', {})
@@ -194,9 +194,9 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
         "input_refs": list(inputs),
         "goal_identities": goal_identities(goals),
     }
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name=system["system_id"] + "-models",
-        scenario=SYSTEM_SCENARIO,
+        domain=SYSTEM_DOMAIN,
         epoch_utc=system["epoch_utc"],
         horizon_s=system["horizon_s"],
         time_quantum_s=quantum,
@@ -237,7 +237,7 @@ def compile_composed_system(planner, bound, binding_hash, prepare):
     scene.provenance["system_program"] = deepcopy(stamp)
     return ExperimentIntent(
         name=system["system_id"] + "-program",
-        scenario=scene,
+        snapshot=scene,
         goals=goals,
         seed=scene.seed,
         provenance={"system_program": deepcopy(stamp)},

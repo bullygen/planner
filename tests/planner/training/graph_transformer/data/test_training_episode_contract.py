@@ -36,12 +36,12 @@ def test_canonical_episode_keeps_plan_generator_and_unknown_results(ready_episod
     assert value['teacher_actions'] == [0, 1, 2]
     assert len(value['plan']) == 3  # дополнительный control не потерян
     assert [row['name'] for row in value['plan']] == ['two', 'control', 'one']
-    assert value['objective_vector_fast'] == {'duration_s': 3.}
+    assert value['metrics']['duration_s'] == 3.
+    assert not {'fast_labels', 'expensive_labels', 'objective_vector_fast'} & value.keys()
     assert value['initial_state']['elapsed_s'] == 0.
     assert value['initial_state']['battery_charge_ah'] is None
     assert value['simulation'] is value['science_evaluation'] is value['simulation_success'] is None
     assert 'intent' not in value and 'telemetry' not in value
-    assert value['provenance']['generator_metadata'] == 'recorded'
 
 
 @pytest.mark.parametrize('outcome', [None, False, True])
@@ -53,16 +53,13 @@ def test_simulation_outcome_and_label_sources(ready_episode, outcome):
     assert value['simulation_summary']['status'] == labels['status']
     assert value['violations'] == [{'code': 'FIXTURE_FAILURE'}]
     assert value['science_evaluation'] is None
-    assert value['fast_labels'] == {'l2_feasible': True, 'constraint_score': None, 'estimated_duration': 3., 'estimated_objectives': {}}
-    assert value['expensive_labels']['simulation_success'] is outcome
-    assert value['expensive_labels']['l4_science'] is None
+    assert value['structural_feasible'] and value['metrics']['duration_s'] == 3.
     sources = value['label_sources']
     assert sources['duration_s']['tier'] == sources['p_structural_feasible']['tier'] == 'fast'
     assert ('p_simulation_success' in sources) is (outcome is not None)
     assert ('resource:memory_bytes' in sources) is (outcome is not None)
     if outcome is None:
         assert value['simulation'] is None
-        assert value['expensive_labels']['physical_outcome'] is None
     else:
         assert value['simulation']['success'] is outcome
         assert value['simulation']['final_state'] == {'memory_bytes': 12.}
@@ -77,15 +74,17 @@ def test_science_is_referenced_and_does_not_become_a_fast_objective(ready_episod
     labels['science']['provenance'] = {'training_labels': {'metrics': {'measured': {
         'producer': 'laboratory.ready', 'quantity': 'measured', 'unit': '1', 'fidelity': 'synthetic',
         'label_kind': 'validated_science_outcome'}}}}
-    ready_episode.plan.scenario.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': '1', 'direction': 'max'}]
+    ready_episode.plan.snapshot.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': '1', 'direction': 'max'}]
     labels['provenance']['plan_hash'] = schedule_hash(ready_episode.plan)
     value = ready_episode.make(labels)
     source = value['science_evaluation']
     assert source['reference'] == value['evaluation_ref'] and source['field'] == 'science'
     assert read_json(ready_episode.planner, source['reference'])[source['field']] == labels['science']
     assert 'inference' not in source
-    assert value['objective_vector_fast'] == {'duration_s': 3.}
+    assert value['label_sources']['objective:measured']['tier'] == 'expensive'
     assert value['metrics']['objective:measured'] == 2.
+    assert value['objective_definitions']['objective:measured']['direction'] == 'max'
+    assert 'objective_directions' not in value
     assert 'objective:missing' not in value['metrics'] and 'objective:flag' not in value['metrics']
 
 
@@ -121,27 +120,24 @@ def test_structurally_valid_but_physically_rejected_plan_is_not_a_policy_target(
         validate_episode(value)
 
 
-def test_old_generator_metadata_is_explicitly_unknown_not_current_version(ready_episode):
-    ready_episode.record['generator'] = {}
-    del ready_episode.record['generator_parameters']
+def test_missing_physical_check_cannot_admit_teacher_actions(ready_episode):
+    ready_episode.record.update(label_scope='physical', status='FEASIBLE')
     value = ready_episode.make()
-    assert value['generator']['engine_version'] is value['generator']['parameters'] is None
-    assert value['provenance']['generator_metadata'] == 'incomplete_archive'
+    del value['provenance']['physical_teacher_status']
+    with pytest.raises(PlannerError, match='TRAINING_EPISODE_INVALID'):
+        validate_episode(value)
+
+
+def test_generator_identity_and_parameters_are_required(ready_episode):
+    del ready_episode.record['generator_parameters']
+    with pytest.raises(PlannerError, match='TRAINING_EPISODE_INVALID'):
+        ready_episode.make()
     ready_episode.record['generator'] = {'model_hash': 'a'*64}
     ready_episode.record['generator_parameters'] = {'search': {'beam_width': 2}}
     ready_episode.record['perturbation'] = {'kind': 'drop', 'seed': 11}
     value = ready_episode.make()
     assert value['generator']['engine_version'] == 'sha256:' + 'a'*64
     assert value['generator']['parameters']['perturbation'] == {'kind': 'drop', 'seed': 11}
-
-
-@pytest.mark.parametrize('field', ['generator', 'plan', 'initial_state', 'state_trace_summary', 'valid_action_masks',
-                                 'teacher_actions', 'objective_vector_fast', 'simulation', 'science_evaluation', 'violations', 'provenance'])
-def test_required_specification_fields_cannot_disappear(episode_sample, field):
-    value = episode_sample[0].copy()
-    del value[field]
-    with pytest.raises(PlannerError, match='^1525_TRAINING_EPISODE_INVALID:'):
-        validate_episode(value)
 
 
 @pytest.mark.parametrize('change', ['target', 'early_eos', 'policy', 'states', 'flag', 'initial', 'fast', 'nonfinite',
@@ -155,7 +151,7 @@ def test_inconsistent_episode_is_rejected(episode_sample, change):
     elif change == 'states': value['state_trace_summary'].pop()
     elif change == 'flag': value['state_trace_summary'][1][1] = .5
     elif change == 'initial': value['initial_state']['elapsed_s'] = 1.
-    elif change == 'fast': value['objective_vector_fast']['duration_s'] = 2.
+    elif change == 'fast': value['metrics']['duration_s'] = 2.
     elif change == 'nonfinite': value['metrics']['bad'] = float('nan')
     elif change == 'false_simulation': value['simulation_success'] = False
     elif change == 'science_without_simulation':
@@ -213,7 +209,7 @@ def test_teacher_records_capture_actual_generator_configuration(ready_episode, m
     plans = [read_json(ready_episode.planner, row['reference']) for row in iter_records(ready_episode.planner, by_role(teachers, 'plans-index'))]
     assert len(plans) == 2
     assert [plan['generator_parameters']['restart'] for plan in plans] == [0, 1]
-    assert all(plan['generator_version'] == 'saved-version' for plan in plans)
+    assert all(plan['generator']['plugin_version'] == 'saved-version' for plan in plans)
     assert all(plan['generator_parameters']['physical_checks'] is False for plan in plans)
 
 

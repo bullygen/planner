@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 export type Execution = { argv: string[]; environment: Record<string, string>; inputs: Record<string, unknown>;
   seed: number; runtime_digest: string | null };
 export type Fields = { argv: string; environment: string; inputs: string; seed: string };
@@ -43,7 +44,7 @@ export function mergeSettings(current: Execution, saved?: Fields, base?: Executi
 
 export function execution(values: Fields, digest: string | null): Execution {
   if (!/^\d+$/.test(values.seed.trim()) || Number(values.seed) >= 2 ** 32)
-    throw new Error('Нужен неотрицательный целочисленный seed подготовки от 0 до 4294967295.');
+    throw new Error(diagnosticText('2133_UI_PREPARATION_SEED_RANGE: Нужен неотрицательный целочисленный seed подготовки от 0 до 4294967295.'));
   return { argv: JSON.parse(values.argv), environment: JSON.parse(values.environment), inputs: JSON.parse(values.inputs),
     seed: Number(values.seed), runtime_digest: digest };
 }

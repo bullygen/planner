@@ -14,7 +14,7 @@ from tests.fixtures.antenna import demo_intent
 class ParameterOptimizer:
     """Контроль адаптера с другим параметром; физические оценки не подменяются."""
 
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
 
     def __init__(self):
         self.calls = 0
@@ -42,7 +42,7 @@ def context(tmp_path, *, engine=None, control=None, progress=None):
     registry = default_registry()
     registry.register(engine)
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.outer = engine.spec.plugin_id
+    intent.snapshot.profile.outer = engine.spec.plugin_id
     variable = {'kind': 'duration', 'goal_id': intent.goals.get_items()[0].name, 'bounds': [20, 25]}
     project = MissionProject(name='external-optimizer')
     project.add_item(intent)
@@ -154,7 +154,7 @@ def test_script_scores_cached_physics_before_front_registration(tmp_path):
 
     planner, candidate, _, _ = context(tmp_path)
     intent = candidate.clone()
-    intent.scenario.config['objectives'] = [
+    intent.snapshot.config['objectives'] = [
         dict(name='duration', source='script', metric='integration', direction='max', unit='ms'),
         dict(name='stations', source='script', metric='participants', direction='max', unit='1')]
     engine = Module('script-test', 'L1', lambda _, search: search, ('antennaarray',)).engine()

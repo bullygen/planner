@@ -7,7 +7,7 @@ from planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
     Goals,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     TwinRunResult,
 )
@@ -17,16 +17,16 @@ from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_executio
 
 
 def result():
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="format",
-        scenario="spacecraft",
+        domain="spacecraft",
         epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=2.0,
         time_quantum_s=1.0,
         profile=EngineProfile(name="format"),
         config={"orientation": {"frame": "geometric_ICRF"}},
     )
-    plan = ScheduleCandidate(name="format-plan", scenario=scene, goals=Goals(name="none"), status="FEASIBLE")
+    plan = ScheduleCandidate(name="format-plan", snapshot=scene, goals=Goals(name="none"), status="FEASIBLE")
     plan.checked_hash = schedule_hash(plan)
     return TwinRunResult(
         name="format-only",

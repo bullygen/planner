@@ -31,7 +31,7 @@ async function checkPassport(page, input, response, button) {
   const r=await configured;assert.ok(r.ok(),await r.text());
   const name=r.request().postDataJSON().entity.name;
   const branch=await page.evaluate(async url=>(await fetch(url)).json(),path.replace(/\/configure$/,''));
-  assert.equal(branch.project.items[name].scenario.config.resources.solar_array.area_m2,7.5);
+  assert.equal(branch.project.items[name].snapshot.config.resources.solar_array.area_m2,7.5);
   assert.equal(branch.project.items[name].provenance.parameter_source.revision,3);
   assert.equal(branch.project.items[name].provenance.parameter_source.project_revision,passportRevision);
   console.log('Паспорт, версия 3, 7.5 m2',branch.revision);
@@ -45,20 +45,20 @@ try {
   await page.goto((process.argv[3] ?? 'http://127.0.0.1:8080')+'/workbench/');
   await expect(page.getByRole('heading', { name: 'Вход в APS' })).toBeVisible();
   await button('Создать аккаунт').click();
-  await page.getByLabel('Имя пользователя').fill('scenario-e2e-' + randomBytes(6).toString('hex'));
+  await page.getByLabel('Имя пользователя').fill('snapshot-e2e-' + randomBytes(6).toString('hex'));
   await page.getByLabel('Пароль', { exact: true }).fill(randomBytes(24).toString('hex'));
   await button('Зарегистрироваться').click();
   await expect(page.getByRole('heading', { name: 'Проекты APS' })).toBeVisible();
 
-  const scenario=process.argv[2] ?? 'S01';
-  await button('Загрузить готовый сценарий').click();
+  const snapshot=process.argv[2] ?? 'S01';
+  await button('Открыть учебный пример').click();
   const created=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
-  await page.getByRole('dialog').getByRole('button', { name: new RegExp('^'+scenario) }).click();
+  await page.getByRole('dialog').getByRole('button', { name: new RegExp('^'+snapshot) }).click();
   const project=await (await created).json();
   const data=await page.evaluate(async p=>(await fetch('/api/v1/projects/'+p.project_id+'/branches/'+p.branch_id)).json(),project);
   assert.equal(data.active_workflow,project.graph);
   await expect(page.locator('.world-canvas:visible')).toBeVisible();
-  if (scenario==='S05') {
+  if (snapshot==='S05') {
     const world=data.project.items[project.world].data;
     await button('Цели').click();
     const dialog=page.getByRole('region',{name:'Список целей'});
@@ -78,16 +78,16 @@ try {
     await page.locator('.board-tools').getByRole('button',{name:'Сохранить мир'}).click();
     const response=await accepted;assert.ok(response.ok(),await response.text());
     for (const name of ['observations','transfers']) assert.ok(!Object.hasOwn(response.request().postDataJSON().entity.data[name][0],'window_s'));
-    console.log(scenario,'Наблюдение и передача приняты без окна', (await response.json()).revision);
-  } else if (['S02','S03','S08'].includes(scenario)) {
+    console.log(snapshot,'Наблюдение и передача приняты без окна', (await response.json()).revision);
+  } else if (['S02','S03','S08'].includes(snapshot)) {
     const input=data.project.items[data.project.items[project.world].data.model_bindings.find(row=>data.project.items[row.input_ref]?.type==='ExperimentIntent').input_ref];
     await page.locator('.world-canvas .react-flow__node[data-id="model:'+input.name+'"]').click();
     await button('Изменить модель').click();
     await expect(page.getByRole('combobox',{name:'Параметры модели',exact:true})).toBeVisible();
-    if (scenario==='S02') {
+    if (snapshot==='S02') {
       await expect(page.getByLabel('SEFD (Jy)',{exact:true})).toHaveValue('1000');
       await expect(page.getByLabel(/^Опорный скан для/).first()).toBeVisible();
-    } else if (scenario==='S03') await expect(page.getByLabel('X (ECEF, м)',{exact:true})).toBeVisible();
+    } else if (snapshot==='S03') await expect(page.getByLabel('X (ECEF, м)',{exact:true})).toBeVisible();
     else {
       await page.getByRole('combobox',{name:'Параметры модели',exact:true}).selectOption('Геометрия SOAP');
       await expect(page.getByLabel('Грань 1, доля отражения',{exact:true})).toBeVisible();
@@ -96,16 +96,16 @@ try {
     const accepted=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname.endsWith('/configure'));
     await button('Сохранить конфигурацию').click(); const response=await accepted;assert.ok(response.ok(),await response.text());
     const after=await page.evaluate(async url=>(await fetch(url)).json(),response.url().replace(/\/configure$/,''));
-    assert.deepEqual(after.project.items[input.name+'_copy'].scenario,input.scenario);
-    console.log(scenario,'Видимых полей',fieldsVisible,'Форма сохранила численные входы',after.revision);
-    if (scenario==='S02') await checkPassport(page,input,response,button);
-    if (scenario!=='S08') {
+    assert.deepEqual(after.project.items[input.name+'_copy'].snapshot,input.snapshot);
+    console.log(snapshot,'Видимых полей',fieldsVisible,'Форма сохранила численные входы',after.revision);
+    if (snapshot==='S02') await checkPassport(page,input,response,button);
+    if (snapshot!=='S08') {
       await button('Создать мир').click();
       const inspector=page.locator('#edge-inspector');
-      await inspector.locator('#input_experiment_system_data_epoch_utc').fill(input.scenario.epoch_utc);
-      await inspector.locator('#input_experiment_system_data_horizon_s').fill(String(input.scenario.horizon_s));
+      await inspector.locator('#input_experiment_system_data_epoch_utc').fill(input.snapshot.epoch_utc);
+      await inspector.locator('#input_experiment_system_data_horizon_s').fill(String(input.snapshot.horizon_s));
       await page.getByRole('tab',{name:'Объекты',exact:true}).click();
-      await button(scenario==='S02'?'+ Космический аппарат':'+ Антенна').click();
+      await button(snapshot==='S02'?'+ Космический аппарат':'+ Антенна').click();
       await page.locator('#edge-palette').getByRole('button',{name:/Подготовить вход модели/}).click();
       await page.getByRole('combobox',{name:'Скопировать параметры модели',exact:true}).selectOption(input.name);
       await button('Сохранить конфигурацию').click();
@@ -122,21 +122,21 @@ try {
       const branch=await page.evaluate(async url=>(await fetch(url)).json(),resp.url().replace(/\/configure$/,''));
       assert.deepEqual(branch.project.items[acceptedWorld.name].data.model_bindings,[link]);
       assert.equal(branch.project.items[link.input_ref].provenance.physical_input_source.object_name,input.name);
-      console.log(scenario,'Закреплена модель',link.input_ref,link.object_id,branch.revision);
+      console.log(snapshot,'Закреплена модель',link.input_ref,link.object_id,branch.revision);
     }
-  } else if (['S06','S07'].includes(scenario)) {
+  } else if (['S06','S07'].includes(snapshot)) {
     await button('Вычисления').click();
     const steps=Object.entries(data.project.items[project.graph].steps);
-    const chosen=steps.find(([,step])=>step.operation==='train' && (scenario==='S06' || step.attributes?.initial_model || step.initial_model));
+    const chosen=steps.find(([,step])=>step.operation==='train' && (snapshot==='S06' || step.attributes?.initial_model || step.initial_model));
     assert.ok(chosen);
     await expect(button('Вычисления')).toHaveAttribute('aria-pressed','true');
     await button('Обучение').click();
-    if(scenario==='S07')await page.getByLabel('Шаг этапа').selectOption(chosen[0]);
+    if(snapshot==='S07')await page.getByLabel('Шаг этапа').selectOption(chosen[0]);
     const section=page.getByRole('region',{name:'Входы обучения'});
     await expect(section).toContainText('trainer');
-    if (scenario==='S06') await expect(section).toContainText('session-families');
+    if (snapshot==='S06') await expect(section).toContainText('session-families');
     else { await expect(section).toContainText('training-trajectories'); await expect(section.getByRole('button',{name:'pretrain'})).toBeVisible(); }
-    console.log(scenario,'Проверены источники обучения',project.revision);
+    console.log(snapshot,'Проверены источники обучения',project.revision);
   } else {
     const palette = page.getByRole('tab', {name:'Объекты',exact:true});
     await palette.click();

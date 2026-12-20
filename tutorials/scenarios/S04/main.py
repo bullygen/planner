@@ -1,3 +1,5 @@
+"""Солнечный мониторинг"""
+
 from planner import experiment
 
 

@@ -1,5 +1,5 @@
+import { startServer } from './browser-server.mjs';
 // Reopen a fresh browser, adopt a persisted job from the inspector, then run its graph.
-import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -15,20 +15,11 @@ const nextWorld = fromIDE ? 'user-program-v3' : 'user-program-v2';
 const expectedSettle = fromIDE ? 4 : 3;
 const continued = JSON.parse(await readFile(path.join(output, 'continuation.json'), 'utf8'));
 if (continued.job_id !== queued.job_id || continued.after !== 'COMPLETE') throw new Error('Run the queued job first');
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output, '--resume', '--script-environment'],
-  { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '', browser, page, resultPath;
+const fixtureServer = startServer(python, output, ['--resume', '--script-environment']);
+let browser, page, resultPath;
 const errors = [], requests = [], started = performance.now();
-child.stdout.on('data', data => { serverLog += data; }); child.stderr.on('data', data => { serverLog += data; });
 try {
-  let url;
-  for (let i = 0; i < 120; i++) {
-    if (child.exitCode !== null) throw new Error(serverLog);
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break;
-    } catch { /* Wait for this fixture's new listener. */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   page = await context.newPage(); page.setDefaultTimeout(10000);
@@ -66,8 +57,8 @@ try {
   const adopted = await response.json();
   const current = await readJson(page,base);
   expect(current.active_workflow).toBe(initial.active_workflow);
-  if (current.project.items[sourceModel].scenario.config.stations[0].settle_s !== expectedSettle - 1
-      || current.project.items[nextModel].scenario.config.stations[0].settle_s !== expectedSettle) throw new Error('New data lost or original changed');
+  if (current.project.items[sourceModel].snapshot.config.stations[0].settle_s !== expectedSettle - 1
+      || current.project.items[nextModel].snapshot.config.stations[0].settle_s !== expectedSettle) throw new Error('New data lost or original changed');
   const origin = await readJson(page,base+'/preparation',{object_name:nextModel});
   if (origin.job_id !== queued.job_id || origin.execution.seed !== 44
       || origin.execution.environment.APS_USER_MODE !== 'shared-file-edit') throw new Error('Inspector edits did not reach the pinned preparation');
@@ -108,9 +99,5 @@ try {
   if (page) { await page.screenshot({ path: path.join(output, 'resume-last.png'), fullPage: true });
     await writeFile(path.join(output, 'resume-page.txt'), await page.locator('body').innerText()); }
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.once('exit', resolve)), new Promise(resolve => setTimeout(resolve, 3000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server-resume.log'), serverLog);
+  await fixtureServer.stop(3000);
 }

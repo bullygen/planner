@@ -32,7 +32,7 @@
 .browser-editor .cm-editor .cm-gutters { background:#fff; border-right:1px solid #eef2f6; color:#8697a8; min-width:50px; }
 .browser-editor .cm-editor .cm-activeLine, .browser-editor .cm-editor .cm-activeLineGutter { background:#eff6fc; }
 .browser-editor .cm-editor .cm-lineNumbers .cm-gutterElement { padding-left:14px; }
-.ide-merge-placeholder,.editor-merge { max-height:38%; overflow:auto; padding:12px; background:#f5f8fc; border-bottom:1px solid var(--divider); }
+.editor-merge { max-height:38%; overflow:auto; padding:12px; background:#f5f8fc; border-bottom:1px solid var(--divider); }
 .editor-merge select { width:auto; max-width:20rem; }
 .editor-merge pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 .editor-proposal { background:#e4f2ff; padding:6px 12px; display:flex; gap:10px; align-items:center; }

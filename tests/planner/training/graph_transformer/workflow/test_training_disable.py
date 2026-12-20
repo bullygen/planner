@@ -21,7 +21,7 @@ from planner.domain import (
     ModelRegistryEntry,
     ObservationGoal,
     PlanEvaluation,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
 )
 from planner.domain.plans import schedule_hash
@@ -45,7 +45,7 @@ def selection(tmp_path, monkeypatch):
     entry = ModelRegistryEntry(name='retained-production', state='PRODUCTION', contract={'fixture': 'do not load'})
     planner.project.add_item(entry)
     goals = Goals(name='goals', items={'sample': ObservationGoal(name='sample', kind='sample', duration_s=1., target_id='source')})
-    scene = ScenarioSnapshot(name='physical-input', scenario='antennaarray', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='physical-input', domain='antennaarray', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., sandbox=False, frame='literal-frame',
         profile=EngineProfile(name='learned', scheduler='learned', outer='learned', twin='antenna', observation='eop', science='fisher'),
         config={'literal_physical_state': {'position': [1.,2.,3.], 'temperature_k': 20.},
@@ -53,13 +53,13 @@ def selection(tmp_path, monkeypatch):
                 'learned_scheduler': {'model_entry': entry.name, 'search': {'mode': 'teacher_assist'}},
                 'learned_outer': {'model_entry': entry.name, 'offspring_multiplier': 2, 'exploration_fraction': .25},
                 'objectives': [{'name': 'duration', 'source': 'science', 'metric': 'duration', 'direction': 'min', 'unit': 's'}]})
-    intent = ExperimentIntent(name='original', scenario=scene, goals=goals, decisions={'literal_decision': 7})
+    intent = ExperimentIntent(name='original', snapshot=scene, goals=goals, decisions={'literal_decision': 7})
     data = NS(planner=planner, store=store, intent=intent, calls=[], entry=entry)
     def plan(engine):
         def calculate(candidate):
             data.calls.append(('scheduler', engine))
             goal = candidate.goals.get('sample')
-            result = ScheduleCandidate(name='literal', scenario=candidate.scenario.clone(), goals=candidate.goals.clone(), status='FEASIBLE',
+            result = ScheduleCandidate(name='literal', snapshot=candidate.snapshot.clone(), goals=candidate.goals.clone(), status='FEASIBLE',
                 actions=[Action(name='sample', kind=goal.kind, goal_id=goal.name, target_id=goal.target_id, start_s=0., duration_s=goal.duration_s)])
             result.checked_hash = schedule_hash(result)
             return result
@@ -79,8 +79,8 @@ def selection(tmp_path, monkeypatch):
     def evaluator(candidate):
         # Выбор L1 сохраняет выбор L2 и все физические данные. Меняется только
         # длительность единственной цели согласно явно переданной переменной.
-        assert candidate.scenario.config == data.intent.scenario.config
-        assert candidate.scenario.profile.twin == data.intent.scenario.profile.twin
+        assert candidate.snapshot.config == data.intent.snapshot.config
+        assert candidate.snapshot.profile.twin == data.intent.snapshot.profile.twin
         plan = planner.schedule(candidate)
         return PlanEvaluation(name='literal-evaluation', schedule=plan, feasible=True,
             objectives={'duration': plan.actions[0].duration_s}, objective_units={'duration': 's'})
@@ -89,13 +89,13 @@ def selection(tmp_path, monkeypatch):
     return data
 
 
-@pytest.mark.parametrize('scenario,profile', [('antennaarray',('antenna','eop','fisher')),
+@pytest.mark.parametrize('snapshot,profile', [('antennaarray',('antenna','eop','fisher')),
     ('spacecraft',('soap','single_dish','single_dish')), ('svlbi',('soap','visibility','image'))])
 @pytest.mark.parametrize('levels', [('scheduler',), ('outer',), ('scheduler','outer')])
-def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(selection, scenario, profile, levels):
+def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(selection, snapshot, profile, levels):
     data = selection; planner = data.planner
-    data.intent.scenario.scenario = scenario
-    data.intent.scenario.profile.twin, data.intent.scenario.profile.observation, data.intent.scenario.profile.science = profile
+    data.intent.snapshot.domain = snapshot
+    data.intent.snapshot.profile.twin, data.intent.snapshot.profile.observation, data.intent.snapshot.profile.science = profile
     planner.project.add_item(data.intent)
     original = data.intent.to_dict(); model = data.entry.to_dict()
     # Обе первоначально выбранные ветви действительно доступны через тот же MSB.
@@ -106,11 +106,11 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
     revised = data.switch(planner, data.intent, name='classical-copy',
         scheduler='gds' if 'scheduler' in levels else None, outer='nsga' if 'outer' in levels else None)
     expected = data.intent.to_dict();expected['name'] = revised.name
-    for level in levels:expected['scenario']['profile'][level] = {'scheduler':'gds','outer':'nsga'}[level]
+    for level in levels:expected['snapshot']['profile'][level] = {'scheduler':'gds','outer':'nsga'}[level]
     assert revised.to_dict() == expected
     assert data.intent.to_dict() == original and planner.project.get_item(data.entry.name).to_dict() == model
     plan = planner.schedule(revised)
-    assert plan.scenario.to_dict() == revised.scenario.to_dict()
+    assert plan.snapshot.to_dict() == revised.snapshot.to_dict()
     result = planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], parameters={'generations': 1, 'population': 4})
     chosen_scheduler = 'gds' if 'scheduler' in levels else 'learned'
     assert data.calls[0] == ('scheduler',chosen_scheduler)
@@ -128,20 +128,20 @@ def test_manual_disable_keeps_physical_snapshot_and_dispatches_selected_engines(
 
 def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(selection):
     from planner.domain import EngineSpec
-    data = selection; data.intent.scenario.scenario = 'laboratory'
+    data = selection; data.intent.snapshot.domain = 'laboratory'
     class LaboratoryScheduler:
         spec = EngineSpec(name='bench', kind='scheduler', plugin_id='bench', plugin_version='1.0',
-                          implementation_digest='b'*64, scenarios=['laboratory'])
+                          implementation_digest='b'*64, domains=['laboratory'])
         def plan(self, intent):
             data.calls.append(('scheduler','bench'))
-            return ScheduleCandidate(name='bench', scenario=intent.scenario.clone(), goals=intent.goals.clone())
+            return ScheduleCandidate(name='bench', snapshot=intent.snapshot.clone(), goals=intent.goals.clone())
         def check(self, schedule, *, twin=None, dynamics=True, revalidate_block_configuration=False):
             return schedule.clone()
         def repair(self, schedule, feedback):
             return schedule.clone()
     class LaboratoryOuter:
         spec = EngineSpec(name='bench-search', kind='outer', plugin_id='bench-search', plugin_version='1.0',
-                          implementation_digest='c'*64, scenarios=['laboratory'], capabilities={
+                          implementation_digest='c'*64, domains=['laboratory'], capabilities={
                               'optimizer_modes': {'pareto': {'type':'object', 'properties': {
                                   'generations': {'type':'integer'}, 'population': {'type':'integer'}},
                                   'additionalProperties':False}}})
@@ -155,4 +155,4 @@ def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(s
     data.planner.schedule(revised)
     data.planner.optimize(revised, variables=[{'kind':'duration','goal_id':'sample','bounds':[1.,2.]}], parameters={'generations': 1, 'population': 4})
     assert data.calls == [('scheduler','bench'),('outer','bench-search')]
-    assert data.intent.to_dict() == before and revised.scenario.config == data.intent.scenario.config
+    assert data.intent.to_dict() == before and revised.snapshot.config == data.intent.snapshot.config

@@ -193,9 +193,8 @@ print(duplicate.error)
 Существующее имя не перезаписывается. Готовые научные оценки и физически
 подтверждённые блоки нельзя подменять произвольным JSON через эту операцию.
 
-`planner.snapshot(project, scenario=data)` создаёт версию `ScenarioSnapshot`.
-Имя определяется содержимым; повтор того же входа возвращает уже сохранённую
-версию. Это фиксация входных условий, а не запуск модели.
+`planner.configure(project, entity=data)` создаёт версию `ModelSnapshot`.
+Для изменения физических входов сохраните снимок под новым именем.
 
 Результаты операций сохраняются через общую функцию `keep_result`.
 Идентичное содержание переиспользуется, а новое содержание получает
@@ -354,23 +353,40 @@ print(catalogue['fields']['TimeWindow']['start_s'])
 что выбранный без плагинов планировщик располагает физическим движком
 конкретного прибора.
 
-## Добавление предметного шага: `ScenarioTask`
+## Добавление предметного шага: `ProjectTask`
 
-Для дополнительного действия сценария используется общий `run_task`.
-Класс наследуется от `ScenarioTask`, задаёт `TASK` и методы вида
-`run_<имя_типа_в_нижнем_регистре>(obj, attributes)`. Класс регистрируется
-через `ApplicationPlugin(tasks=(... ,))`. Входной JSON задаёт имя уже
-установленного шага, а не путь к произвольному Python-модулю.
+Шаг регистрируют через `ApplicationPlugin(tasks=(...,))` и вызывают через
+`planner.run_task`. В проекте хранится имя установленного шага. Код предоставляет
+доверенный пакет. Для обычного шага с одним обработчиком достаточно функции.
 
-<!-- example: runnable msb_registered_scenario_task -->
+Например, для чтения окна импортируйте `project_task` из `planner.ports.tasks`.
+У функции `duration(context, obj, attributes)` укажите декоратор
+`@project_task('example_window_duration', ('timewindow',), (dict,), read_only=True)`.
+Первый кортеж перечисляет имена допустимых типов входа в нижнем регистре,
+второй задаёт типы результата. В теле функции верните
+`{'duration': obj.end_s - obj.start_s, 'unit': 's'}`.
+В `tasks` передайте `(duration,)`. Вызовите
+`planner.run_task(window, task='example_window_duration')`. Параметры передаются
+в `attributes`, текущий планировщик доступен как `context.planner`.
+Для шага с публикацией используйте `context.keep(entity)`.
+[Примеры с привязками моделей](../../../src/planner/plugins/experiment/system_tasks.py)
+показывают ограничения на формат входа и публикацию результата.
+
+Если разным входам нужны разные обработчики, свои проверки допуска или бюджет,
+объявите класс `ProjectTask` с именем `TASK` и методами
+`run_<имя_типа_в_нижнем_регистре>(self, obj, attributes)`.
+Ниже приведено то же чтение окна через класс. Выберите один вариант регистрации
+для данного имени.
+
+<!-- example: runnable msb_registered_project_task -->
 ```python
 from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
 from planner.domain import MissionProject, TimeWindow
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from planner.ports.operation import object_schema
 
-class WindowDuration(ScenarioTask):
+class WindowDuration(ProjectTask):
     """Прочитать длительность заданного пользователем окна в секундах."""
     TASK = 'example_window_duration'
     READ_ONLY = True
@@ -397,7 +413,7 @@ print(result)
 `READ_ONLY=True` означает, что шаг возвращает представление существующих
 данных. Его `keep` не может сохранить новый результат. Для вычислительного
 шага `self.keep(entity)` использует общую границу сохранения, а
-`self.engine(kind, scenario)` выбирает модель из профиля сценария.
+`self.engine(kind, snapshot)` выбирает модель из профиля сценария.
 
 `INPUT_FORMATS` может ограничивать допустимые `format_id` входного типа.
 Методы `submission_budget` и `execution_requirements` описывают требования
@@ -405,10 +421,12 @@ print(result)
 проверяется приложением; сам прямой вызов из блокнота не создаёт отдельный
 процесс с такими ограничениями.
 
-Вызывайте шаг через `planner.run_task`. При регистрации библиотека находит методы
-`run_<тип>`. Перед вызовом обработчика перехватчик MSB проверяет тип,
-`INPUT_FORMATS` и закрытую схему `PARAMETERS_SCHEMA`. Шаг получает проверенные
-переносимые значения. Например, кортеж путей превращается в список строк,
+Обе формы попадают в единый каталог и выполняются через MSB. Перед вызовом
+перехватчик проверяет тип, допустимый формат и закрытую схему параметров.
+Для класса эти ограничения задают `INPUT_FORMATS` и `PARAMETERS_SCHEMA`,
+для функции — `input_formats` и `parameters_schema` в декораторе.
+В сведения о происхождении входят файлы обработчика и общего контекста.
+Шаг получает проверенные переносимые значения. Например, кортеж путей превращается в список строк,
 как при отправке через очередь. Объекты MSB, например обученная модель,
 сохраняют свой тип. Лишнее поле для `WindowDuration` будет отклонено
 до вызова `run_timewindow`. Для связи между полями используйте
@@ -439,5 +457,5 @@ print(result)
 Связующий код: [MissionPlanner и DurableJournal](../../../src/planner/runtime/runs/manipulator.py),
 [сохранение результата](../../../src/planner/runtime/runs/results.py),
 [общие операции](../../../src/planner/operations/workflow.py),
-[ScenarioTask](../../../src/planner/ports/tasks.py).
+[ProjectTask](../../../src/planner/ports/tasks.py).
 [Навигация по примерам](../TUTORIALS.md), [Форматы данных](../architecture/DATA.md).

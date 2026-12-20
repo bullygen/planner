@@ -9,47 +9,17 @@ import sys
 import json
 from planner import MissionPlanner
 from planner.errors import PlannerError
-from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline, training_pipeline
+from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
 from planner.storage.local_project_store import ProjectStore
-from planner.presets.antenna import network_scan_program
+from planner.presets.antenna import build_antenna_input
 
-
-def build_antenna_input(*, seed=42, scan_count=8):
-    """Учебная сеть из трёх синтетических станций с одинаковыми приводами."""
-    station = {
-        "initial_state": {"az_deg": 180., "el_deg": 45.},
-        "az_limits_deg": [-180., 540.], "el_limits_deg": [5., 90.],
-        "min_elevation_deg": 10.,
-        "max_az_speed_deg_s": 10., "max_el_speed_deg_s": 10.,
-        "az_acceleration_deg_s2": 5., "el_acceleration_deg_s2": 5.,
-        "settle_s": 2.,
-    }
-    config = {
-        "description": "Учебные станции с заданными координатами и пределами движения приводов",
-        "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
-        "minimum_stations_per_science_scan": 3,
-        "scan_duration_range_s": [20., 30.],
-        "geometry_step_s": 5.,
-        "constraints": [],
-        "target_observations_per_day": 1400,
-        "observation_unit": "network_scan",
-        "data_latency": {"status": "not_modeled"},
-        "gds": {"iterations": 300, "restarts": 2, "repair_steps": 80, "seed": seed},
-    }
-    # Максимизируем время сканов и охват целей, минимизируем суммарное время станций.
-    return network_scan_program(
-        seed=seed, scan_count=scan_count, duration_s=25., config=config,
-        epoch_utc="2026-10-09T00:00:00Z", horizon_s=float(scan_count * 120 + 60), time_quantum_s=5.,
-        station=station, locations_deg=[(-20, 40), (0, 55), (30, 45)], altitude_m=100.,
-        offsets_rad_dec_deg=[(-0.65, 10), (0.6, 15), (-0.25, 70), (0.4, -5)],
-    )
 
 def build_training_input(*, seed=42):
     """Каждый split имеет отдельное семейство; стандартный путь использует критерии расписания."""
-    from planner.domain import ScenarioGeneratorConfig
+    from planner.domain import GenerationConfig
     families = [{'family_id': split + '-antenna', 'split': split, 'instances': 1, 'seed': seed + index, 'intent': build_antenna_input(seed=seed + index, scan_count=2 + index).to_dict(), 'objective_names': ['scheduled_time']} for index, split in enumerate(('train', 'validation', 'test', 'ood_test'))]
     configuration = {'generation': {'max_instances': 4, 'families': families}, 'teacher': {'restarts': 3}, 'perturbations': {'per_plan': 2, 'seed': seed, 'move_slots': 2}, 'selection': {'max_rollouts': 12, 'per_instance': 1}, 'simulation': {'workers': 1, 'diagnostic_every': 0}, 'science': {'enabled': False, 'workers': 1}, 'dataset': {'max_pairs_per_instance': 16}}
-    return ScenarioGeneratorConfig(name='training-demo', config=configuration, provenance={'purpose': 'software_pipeline_smoke', 'production_training': False})
+    return GenerationConfig(name='training-demo', config=configuration, provenance={'purpose': 'software_pipeline_smoke', 'production_training': False})
 
 def training_configuration(*, seed=42):
     """Небольшая исследовательская сеть; стандартная рабочая архитектура остаётся 53M."""
@@ -62,9 +32,12 @@ def run_experiment(planner, project, run, *, benchmark=None):
         source = planner.configure(project, entity=source.to_dict())
     else:
         source = project.get_item(source.name)
-    pipeline = {**dataset_pipeline(source.config, source=source.name), 'training': {'operation': 'train', 'obj': '@dataset', 'configuration': training_configuration()}}
+    pipeline = dataset_pipeline(source.config, source=source.name)
+    pipeline['training'] = {'operation': 'train', 'obj': '@dataset', 'configuration': training_configuration()}
     if benchmark is not None:
-        pipeline = training_pipeline(source.config, source=source.name, training=training_configuration(), benchmark=benchmark)
+        pipeline['comparison'] = {'operation': 'benchmark', 'obj': '@training',
+                                  'dataset': '@dataset', 'configuration': benchmark}
+        pipeline['registry'] = {'operation': 'register_model', 'obj': '@training', 'benchmark': '@comparison'}
     from planner.storage.local_project_store import atomic_json
     atomic_json(run / 'pipeline.json', pipeline)
     result = planner.pipeline(json.loads((run / 'pipeline.json').read_text()), raise_on_error=False)
@@ -88,7 +61,7 @@ def main():
     store.save(project.name, project)
     if result.failed:
         print(json.dumps({'failed_steps': result.failed, 'project_path': str(store.project_path(project.name))}, ensure_ascii=False))
-        print(PlannerError('SCENARIO_RUN_FAILED', 'Проверьте первый незавершённый шаг в failed_steps'), file=sys.stderr)
+        print(PlannerError('TRAINING_PIPELINE_FAILED', 'Проверьте первый незавершённый шаг в failed_steps'), file=sys.stderr)
         raise SystemExit(2)
     entry = result.output
     print(json.dumps({'result': entry.name, 'type': type(entry).__name__, 'state': entry.state, 'project_path': str(store.project_path(project.name))}, ensure_ascii=False, indent=2))

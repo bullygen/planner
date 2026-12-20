@@ -7,7 +7,7 @@ import { useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { projectUrl, request, uploadInput } from '../api.ts';
 import { useProjectEvents } from './project-events.ts';
-import { fileChoices, inputFilename } from '../presentation.ts';
+import { diagnosticText, fileChoices, inputFilename } from '../presentation.ts';
 
 export type FileRef = { sha256: string; size_bytes: number; role?: string; [key: string]: unknown };
 type Input = { filename: string; reference: FileRef };
@@ -68,7 +68,7 @@ export default function ProjectInputs({ project, onBack }: { project: string; on
         {inputFilename(selected.filename) === selected.filename &&
           <button onClick={async () => {
             try { await navigator.clipboard.writeText(selected.filename); setError(''); }
-            catch { setError('Выделите имя файла и скопируйте его.'); }
+            catch { setError(diagnosticText('1955_UI_CLIPBOARD_DENIED: Выделите имя файла и скопируйте его.')); }
           }}>Скопировать имя для Python</button>}
       </section>}
       {error && <p role="alert">{error}</p>}

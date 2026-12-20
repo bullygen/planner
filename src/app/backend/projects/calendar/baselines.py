@@ -12,7 +12,7 @@ def baseline_page(project_id, streams, store, *, dataset, a, b, offset, limit):
     data = next(candidates,None)
     if data is None:
         raise PlannerError('RUN_FIELD_MISSING','Набор совместных видностей отсутствует у выбранного расписания')
-    stations = data.scenario.config['science']['participants']
+    stations = data.snapshot.config['science']['participants']
     if (a is None)!=(b is None) or a is not None and (a not in stations or b not in stations or a>=b):
         raise PlannerError('PAGE_INVALID','Выберите записанный порядок участников базы')
     counts = Counter()
@@ -51,4 +51,4 @@ def baseline_page(project_id, streams, store, *, dataset, a, b, offset, limit):
             'next_rejection_offset':offset+limit if rejected_count>offset+limit else None,
             'participants':[origin(a),origin(b)] if a else [],'clock':delay.get('clock_anchor'),
             'convention':delay.get('baseline_convention'),'model':delay.get('model'),'upstream_commit':delay.get('upstream_commit'),
-            'receiver':data.scenario.config['science']['receiver_id'],'as_of_s':data.scenario.config['science']['as_of_s']}
+            'receiver':data.snapshot.config['science']['receiver_id'],'as_of_s':data.snapshot.config['science']['as_of_s']}

@@ -76,7 +76,7 @@ def storage_probe(directory):
 def probe_limits(podman, image):
     """Read kernel-enforced limits in a disposable container of a locally pinned image."""
     if not re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}', image):
-        raise ValueError('Укажите полный локальный ID образа из podman image inspect')
+        raise ValueError('0379_ENVIRONMENT_IMAGE_INVALID: Укажите полный локальный ID образа из podman image inspect')
     command = [podman]
     parent = next((line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines()
                    if line.startswith('0::')), '')
@@ -166,7 +166,7 @@ def main():
     parser.add_argument('--data-dir', type=Path, help='Existing storage directory for a transient lock/rename probe')
     args = parser.parse_args()
     if args.probe_image and not re.fullmatch(r'(?:sha256:)?[0-9a-f]{64}', args.probe_image):
-        parser.error('--probe-image requires a full local image ID')
+        parser.error('0379_ENVIRONMENT_IMAGE_INVALID: --probe-image requires a full local image ID')
     report = inspect_host(args.profile, runtime=args.runtime or bool(args.probe_image),
                           data_dir=args.data_dir, probe_image=args.probe_image)
     encoded = json.dumps(report, ensure_ascii=False, indent=2) + '\n'

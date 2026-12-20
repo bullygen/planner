@@ -36,8 +36,8 @@ def test_contact_edges_preserve_storage_and_fifo_at_any_integration_step():
 
 def test_missing_delivery_clock_remains_unknown_after_admission():
     plan, admission, ground, orbit = reception_case()
-    del plan.scenario.config["resources"]["storage"]["delivery_clock"]
-    plan.scenario.config["resources"]["storage"]["fifo_tracking"] = True
+    del plan.snapshot.config["resources"]["storage"]["delivery_clock"]
+    plan.snapshot.config["resources"]["storage"]["fifo_tracking"] = True
     # Изменение физических входов требует нового свидетельства, даже если орбита та же.
     from planner.domain.plans import schedule_hash
     from planner.physics.spacecraft.trajectory import SampledTrajectory

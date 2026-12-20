@@ -17,12 +17,12 @@ def spacecraft_twin(context=None):
                     pinned_inputs=context.model_inputs.get("soap"))
 
 
-def checking_twin(scenario, selected):
+def checking_twin(snapshot, selected):
     """Без контекста проекта нельзя подменять сторонний двойник штатным."""
     if selected is not None:
         return nullcontext(selected)
-    if scenario.scenario == 'antennaarray' and scenario.profile.twin in ('', 'antenna'):
+    if snapshot.domain == 'antennaarray' and snapshot.profile.twin in ('', 'antenna'):
         return nullcontext(antenna_twin())
-    if scenario.scenario in ('spacecraft', 'svlbi') and scenario.profile.twin in ('', 'soap'):
+    if snapshot.domain in ('spacecraft', 'svlbi') and snapshot.profile.twin in ('', 'soap'):
         return closing(spacecraft_twin())
     return nullcontext()

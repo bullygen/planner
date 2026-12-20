@@ -1,4 +1,4 @@
-"""Antennaarray, L3/L4: именованные отказы из §11 сценария.
+"""Antennaarray, L3/L4: именованные отказы из §11 варианта.
 
 Это преобразование явно заданных входов существующих моделей, без эвристик
 шума от полосы, прогноза погоды или выдуманной модели доставки данных.
@@ -20,7 +20,7 @@ OBSERVATION_FAILURES = ('scan_failure', 'rfi_degradation', 'clock_degradation', 
 
 def failure_catalogue():
     """Независимый JSON реестр; transport остаётся явно немоделируемым."""
-    return {'schema': SCHEMA, 'scenario': 'antennaarray', 'models': [
+    return {'schema': SCHEMA, 'domain': 'antennaarray', 'models': [
         {'type': kind, 'layer': layer, 'status': 'supported'}
         for layer, kinds in [('L3', TWIN_FAILURES), ('L4', OBSERVATION_FAILURES)] for kind in kinds
     ] + [{'type': 'data_link_outage', 'layer': 'L4', 'status': 'not_modeled',
@@ -42,7 +42,7 @@ def _value(value, *, positive=False):
     return value
 
 
-def compile_failures(scenario, failures, *, schedule=None, registry=None):
+def compile_failures(snapshot, failures, *, schedule=None, registry=None):
     """Проверить весь набор до вычислений; вернуть малые операции над owned clone.
 
 Операции append допускают несколько интервалов недоступности одной станции.
@@ -53,9 +53,9 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
         raise PlannerError('ANTENNA_FAULT_INVALID', 'failures должен быть списком')
     if not failures:
         return []
-    if scenario.scenario != 'antennaarray':
-        raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Именованные антенные отказы не применяются к этому сценарию')
-    config = scenario.config
+    if snapshot.domain != 'antennaarray':
+        raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Именованные антенные отказы не применяются к этому варианту')
+    config = snapshot.config
     stations = {s['station_id']: (i, s) for i, s in enumerate(config['stations'])}
     sources = {s['source_id']: (i, s) for i, s in enumerate(config['sources'])}
     operations = []
@@ -69,7 +69,7 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
             raise PlannerError('ANTENNA_FAULT_INVALID', 'Неизвестный тип антенного отказа', type=kind)
         if registry is not None:
             family = 'twin' if kind in TWIN_FAILURES else 'observation'
-            engine = registry.resolve(family, scenario)
+            engine = registry.resolve(family, snapshot)
             if kind not in engine.spec.capabilities.get('fault_models', []):
                 raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранная модель не объявляет обработку этого отказа', family=family, type=kind)
             if kind == 'scan_failure' and not engine.spec.capabilities.get('scan_observation_masks'):
@@ -78,9 +78,9 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
             id_field, records, collection = ('source_ids', sources, 'sources') if kind == 'source_unavailable' else ('station_ids', stations, 'stations')
             allowed = {'type', id_field, 'at_utc', 'end_utc'}
             selected = _ids(failure.get(id_field), records)
-            begin = antenna_event_offset(scenario, failure.get('at_utc'))
-            end = antenna_event_offset(scenario, failure.get('end_utc'))
-            if not config.get('past_until_s', 0.) <= begin < scenario.horizon_s or end <= begin:
+            begin = antenna_event_offset(snapshot, failure.get('at_utc'))
+            end = antenna_event_offset(snapshot, failure.get('end_utc'))
+            if not config.get('past_until_s', 0.) <= begin < snapshot.horizon_s or end <= begin:
                 raise PlannerError('ANTENNA_FAULT_INVALID', 'Интервал должен начинаться в будущей части горизонта и иметь положительную длину')
             for key in selected:
                 operations.append(('append', [collection, records[key][0], 'observation_unavailable'], [begin, end]))
@@ -140,9 +140,9 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
 
 def apply_failures(schedule, failures):
     """Применить проверенные операции только к переданной собственной копии плана."""
-    operations = compile_failures(schedule.scenario, failures, schedule=schedule)
+    operations = compile_failures(schedule.snapshot, failures, schedule=schedule)
     for operation, path, value in operations:
-        target = schedule.scenario.config
+        target = schedule.snapshot.config
         for key in path[:-1]:
             target = target[key]
         if operation == 'append':
@@ -151,10 +151,10 @@ def apply_failures(schedule, failures):
             target[path[-1]] = deepcopy(value)
 
 
-def validate_named_failures(scenario, registry, configuration, *, schedule=None):
+def validate_named_failures(snapshot, registry, configuration, *, schedule=None):
     """Проверить named models и запретить их незаметную отмену raw/случайным входом."""
     for stratum in configuration.get('fault_strata', []):
-        operations = compile_failures(scenario, stratum.get('failures', []), schedule=schedule, registry=registry)
+        operations = compile_failures(snapshot, stratum.get('failures', []), schedule=schedule, registry=registry)
         raw_paths = [tuple(change['path']) for change in stratum.get('changes', [])]
         raw_paths += [tuple(parameter['path']) for parameter in configuration.get('parameters', [])]
         for operation, path, value in operations:

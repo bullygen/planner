@@ -20,7 +20,7 @@ from planner.plugins.training.graph_transformer.model.graph import (
     NODE_FEATURES,
     STATE_FEATURES,
 )
-from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture
+from tests.planner.training.graph_transformer.environment.test_training_runtime_contract import runtime_fixture as runtime_fixture
 
 TEACHER = {'mode': 'teacher_assist', 'teacher_restarts': 2, 'max_repairs': 2,
            'objective_preference': {'objective:score': 1.}}
@@ -181,7 +181,7 @@ def test_guidance_cannot_use_untrained_value_head(policy_fixture):
 
 def test_min_objective_changes_value_order_with_no_implicit_rescaling(policy_fixture):
     data = policy_fixture
-    data.intent.scenario.config['objectives'][0]['direction'] = 'min'
+    data.intent.snapshot.config['objectives'][0]['direction'] = 'min'
     proposals, _ = inference.decode_proposals(data.planner, data.bundle, data.intent, data.record['graph'], GUIDED)
     assert [action.goal_id for action in proposals[0]['actions']] == ['z', 'a']
     assert proposals[0]['predicted_value'] == -10.
@@ -290,10 +290,10 @@ def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mo
     data = policy_fixture
     planner = data.planner
     planner.registry.register(LearnedScheduler(planner))
-    data.intent.scenario.profile.scheduler = 'learned'
-    data.intent.scenario.profile.observation = 'fixture-observation'
-    data.intent.scenario.profile.science = 'fixture-science'
-    data.intent.scenario.config['learned_scheduler'] = {'model_entry': data.entry.name,
+    data.intent.snapshot.profile.scheduler = 'learned'
+    data.intent.snapshot.profile.observation = 'fixture-observation'
+    data.intent.snapshot.profile.science = 'fixture-science'
+    data.intent.snapshot.config['learned_scheduler'] = {'model_entry': data.entry.name,
         'search': {**GUIDED, **(TEACHER if mode == 'teacher_assist' else {}), 'mode': mode}}
     pipeline = []
     def simulate(plan, seed):
@@ -305,7 +305,7 @@ def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mo
     def generate(execution, seed):
         pipeline.append('L4-data')
         assert execution.success
-        return SyntheticDataset(name='literal-data', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='literal-data', snapshot=execution.schedule.snapshot.clone(),
                                 schedule_hash=schedule_hash(execution.schedule))
     def science(dataset):
         pipeline.append('L4-science')
@@ -322,11 +322,12 @@ def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mo
 
 
 def test_training_snapshot_cannot_propose_for_a_production_intent(runtime_fixture):
-    from planner.plugins.training.graph_transformer.workflow.operations import Propose
-    intent=runtime_fixture.intent.clone()
-    intent.scenario.sandbox=False
-    with pytest.raises(PlannerError,match='MODEL_NOT_APPROVED'):
-        Propose._propose_experimentintent(None,intent,{'training_run':'candidate','configuration':{}})
-    intent.scenario.sandbox=True
-    with pytest.raises(PlannerError,match='INFERENCE_REQUEST_INVALID'):
-        Propose._propose_experimentintent(None,intent,{'training_run':'candidate','model_entry':'approved','configuration':{}})
+    from msb_arch import HandlerError
+    planner = runtime_fixture.planner
+    intent = runtime_fixture.intent.clone()
+    intent.snapshot.sandbox = False
+    with pytest.raises(HandlerError, match='MODEL_NOT_APPROVED'):
+        planner.propose(intent, training_run='candidate', configuration={})
+    intent.snapshot.sandbox = True
+    with pytest.raises(HandlerError, match='INFERENCE_REQUEST_INVALID'):
+        planner.propose(intent, training_run='candidate', model_entry='approved', configuration={})

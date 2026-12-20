@@ -49,7 +49,7 @@ def validate_event(event):
 def usable_intervals(schedule, action, band=None, *, losses=()):
     """Оставить точные интервалы пригодных данных; состояние/команды не менять."""
     removed = []
-    for event in schedule.scenario.config.get('observation_failures', []):
+    for event in schedule.snapshot.config.get('observation_failures', []):
         validate_event(event)
         if event['type'] == 'scan_failed':
             matched = action.name in event.get('scan_ids', []) or action.goal_id in event.get('goal_ids', [])
@@ -111,7 +111,7 @@ def data_assessment(execution, dataset):
     return dict(value) if value is not None else None
 
 
-def compile_events(scenario, failures, *, schedule=None):
+def compile_events(snapshot, failures, *, schedule=None):
     """Разрешить ID до запуска twin, сохранив общий MSB тип Action/Goal."""
     calibrators = targets = None
     for event in failures:
@@ -125,22 +125,22 @@ def compile_events(scenario, failures, *, schedule=None):
                 g.name for g in schedule.goals.get_items() if g.parameters.get('produces_observations') or g.kind in CALIBRATIONS}
             if set(event[selector]) - known:
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Маска ссылается на неизвестное наблюдение')
-            if any(a.start_s < scenario.config.get('past_until_s', 0.) for a in actions
+            if any(a.start_s < snapshot.config.get('past_until_s', 0.) for a in actions
                    if (a.name if selector == 'scan_ids' else a.goal_id) in event[selector]):
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Маска не изменяет зафиксированное прошлое')
         else:
-            if not scenario.config.get('past_until_s', 0.) <= event['start_s'] < event['end_s'] <= scenario.horizon_s:
+            if not snapshot.config.get('past_until_s', 0.) <= event['start_s'] < event['end_s'] <= snapshot.horizon_s:
                 raise PlannerError('OBSERVATION_FAULT_INVALID', 'Интервал недоступности должен лежать в будущем горизонте')
             if calibrators is None:
                 from planner.physics.astrometry.calibration import calibration_sources, saved_catalogue
-                calibrators = {s['source_id'] for s in calibration_sources(scenario)}
-                if scenario.config.get('svlbi_calibration'):
-                    catalogue = saved_catalogue(scenario, 'svlbi_calibration')
+                calibrators = {s['source_id'] for s in calibration_sources(snapshot)}
+                if snapshot.config.get('svlbi_calibration'):
+                    catalogue = saved_catalogue(snapshot, 'svlbi_calibration')
                     calibrators.update(s['source_id'] for s in catalogue.data['sources'])
                 if schedule is not None:
                     calibrators.update(a.target_id for a in schedule.actions if a.kind in CALIBRATIONS)
             if event['type'] == 'target_unavailable' and targets is None:
-                targets = calibrators.union(s['source_id'] for s in scenario.config.get('sources', []))
+                targets = calibrators.union(s['source_id'] for s in snapshot.config.get('sources', []))
                 if schedule is not None:
                     targets.update(a.target_id for a in schedule.actions)
             known = calibrators if event['type'] == 'calibrator_unavailable' else targets

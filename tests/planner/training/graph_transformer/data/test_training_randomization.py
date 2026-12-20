@@ -38,10 +38,10 @@ def test_training_receipts_preserve_soap_draws_seed_and_failed_rollout(tmp_path)
     store = ProjectStore(tmp_path/'projects')
     planner = MissionPlanner(store.create('randomization'), registry=registry, artifact_store=store,
                              run_directory=tmp_path/'run')
-    source_ref = publish_json(planner, 'source', {'scenario': plan.scenario.to_dict()}).to_dict()
+    source_ref = publish_json(planner, 'source', {'snapshot': plan.snapshot.to_dict()}).to_dict()
     plan_ref = publish_json(planner, 'plan', plan).to_dict()
     recorder = RolloutRecorder(planner, {'instance_hash': source_ref['sha256'], 'instance_ref': source_ref,
-        'plan_hash': schedule_hash(plan), 'plan_ref': plan_ref, 'seed': plan.scenario.seed},
+        'plan_hash': schedule_hash(plan), 'plan_ref': plan_ref, 'seed': plan.snapshot.seed},
         BatchControl(planner), split='train')
     with recorder:
         result = assess_ensemble(plan, registry, config, rollout_recorder=recorder)
@@ -57,9 +57,9 @@ def test_training_receipts_preserve_soap_draws_seed_and_failed_rollout(tmp_path)
         assert receipt['provenance']['sampled_parameters'] == sample['changes']
         actual = ScheduleCandidate.from_dict(read_json(planner, receipt['provenance']['plan_ref']))
         assert schedule_hash(actual) == receipt['provenance']['plan_hash']
-        assert actual.scenario.config['soap_payload']['spacecraft'] == payload['spacecraft']
+        assert actual.snapshot.config['soap_payload']['spacecraft'] == payload['spacecraft']
         for change in sample['changes']:
-            value = actual.scenario.config
+            value = actual.snapshot.config
             for key in change['path']:
                 value = value[key]
             assert value == change['value']

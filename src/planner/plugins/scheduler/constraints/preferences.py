@@ -1,4 +1,4 @@
-"""Общие предпочтения L2 для GDS; сценарная физика здесь не рассчитывается."""
+"""Общие предпочтения L2 для GDS."""
 
 from planner.domain.preferences import action_suitability, pair_suitability
 

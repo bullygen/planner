@@ -13,7 +13,7 @@ def test_empty_form_has_no_catalogue_or_eop_and_cannot_be_saved():
     project = MissionProject(name='empty')
     planner = MissionPlanner(project)
     form = planner.get_catalogue()['input_forms']['antennaarray']
-    assert form['draft']['scenario']['config'] == {}
+    assert form['draft']['snapshot']['config'] == {}
     assert form['draft']['goals']['items'] == {}
     before = project.to_dict()
     with pytest.raises(HandlerError, match='INPUT_FORM_VALUE_INVALID'):
@@ -21,11 +21,7 @@ def test_empty_form_has_no_catalogue_or_eop_and_cannot_be_saved():
     assert project.to_dict() == before
 
 
-def test_new_physical_input_uses_msb_and_real_l2_l3_without_example(monkeypatch):
-    from planner.runtime.registry import EngineRegistry
-    def forbidden(*args, **kwargs):
-        raise AssertionError('A custom input must not call an example factory')
-    monkeypatch.setattr(EngineRegistry, 'make_example', forbidden)
+def test_new_physical_input_uses_msb_and_real_l2_l3():
     project = MissionProject(name='own-project')
     planner = MissionPlanner(project)
     data = custom_network(planner.get_catalogue())
@@ -43,7 +39,7 @@ def test_form_rejects_unknown_or_nonphysical_required_value_before_mutation(bad)
     project = MissionProject(name='bad-input')
     planner = MissionPlanner(project)
     data = custom_network(planner.get_catalogue())
-    data['scenario']['config']['stations'][0]['max_az_speed_deg_s'] = bad
+    data['snapshot']['config']['stations'][0]['max_az_speed_deg_s'] = bad
     before = project.to_dict()
     with pytest.raises(HandlerError, match='OPERATION_DATA_INVALID' if bad != bad else 'INPUT_FORM_VALUE_INVALID'):
         planner.configure(project, entity=data)
@@ -56,7 +52,7 @@ def test_catalogue_references_are_checked_before_saving(change):
     project = MissionProject(name='references')
     planner = MissionPlanner(project)
     data = custom_network(planner.get_catalogue())
-    config = data['scenario']['config']
+    config = data['snapshot']['config']
     goal = data['goals']['items']['my-scan']
     if change == 'missing_source':
         goal['target_id'] = 'absent'

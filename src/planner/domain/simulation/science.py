@@ -45,16 +45,16 @@ def checked_instrument_selection(execution, *, engine_id):
     if (not isinstance(selection, dict) or not isinstance(selection.get('instrument_id'), str)
             or not selection['instrument_id']):
         raise PlannerError('INSTRUMENT_CONTEXT_REQUIRED', 'Модели нужен явно выбранный прибор')
-    definitions = execution.schedule.scenario.config.get('system_instruments')
+    definitions = execution.schedule.snapshot.config.get('system_instruments')
     definition = definitions.get(selection['instrument_id']) if isinstance(definitions, dict) else None
     if (not isinstance(definition, dict) or selection.get('definition_hash') != digest(definition)
             or selection.get('carrier_id') != definition.get('carrier_id')):
         raise PlannerError('INSTRUMENT_CONTEXT_CHANGED', 'Контекст не соответствует закреплённому описанию прибора')
     model = definition.get('measurement_model')
-    configured = execution.schedule.scenario.config.get('module_parameters', {})
+    configured = execution.schedule.snapshot.config.get('module_parameters', {})
     if (not isinstance(model, dict) or model.get('observation') != engine_id
             or not isinstance(configured, dict) or digest(configured.get(engine_id)) != digest(model.get('parameters'))
-            or 'science_config' in model and digest(execution.schedule.scenario.config.get('science')) != digest(model['science_config'])):
+            or 'science_config' in model and digest(execution.schedule.snapshot.config.get('science')) != digest(model['science_config'])):
         raise PlannerError('INSTRUMENT_CONTEXT_CHANGED', 'Модель или её параметры отличаются от объявления прибора')
     return selection
 
@@ -64,7 +64,7 @@ def checked_observations(result, execution):
     if not isinstance(result, SyntheticDataset):
         raise PlannerError('OBSERVATION_RESULT_INVALID', 'Генератор должен вернуть SyntheticDataset')
     if (result.schedule_hash != schedule_hash(execution.schedule)
-            or science_identity(result.scenario) != science_identity(execution.schedule.scenario)):
+            or science_identity(result.snapshot) != science_identity(execution.schedule.snapshot)):
         raise PlannerError('OBSERVATION_RESULT_MISMATCH', 'Данные относятся к другому расписанию или физическому контексту')
     finite_science_payload(result)
     return result

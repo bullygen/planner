@@ -60,11 +60,8 @@ def main():
         assert result.data['steps']['read']['output']['value'] == {'flux_jy': 1.25}
         store.save(project.name, project)
         assert store.open(project.name).fingerprint() == project.fingerprint()
-        from planner.storage.package_migration import migrate_project, resolve_type_alias
-        assert resolve_type_alias('mission_planner.domain.data.DataProduct') is DataProduct
-        migrated = migrate_project(store, project.name, 'copy', dry_run=False)
-        assert not migrated['models_executed']
-        assert store.open('copy').to_dict()['items'] == project.to_dict()['items']
+        copy = store.clone(project.name, 'copy')
+        assert copy.to_dict()['items'] == project.to_dict()['items']
         try:
             engine.registry.get('scheduler', 'gds')
         except PlannerError as error:
@@ -88,7 +85,7 @@ def main():
                     'distributions': {d.metadata['Name']: d.version for d in importlib.metadata.distributions()},
                     'assertions': ['installed_location', 'no_app_or_scientific_extras', 'default_facade',
                                    'catalogue_availability', 'configure', 'pipeline', 'storage', 'replay',
-                                   'missing_provider_error', 'external_module_api', 'migration_copy', 'type_aliases',
+                                   'missing_provider_error', 'external_module_api', 'project_copy',
                                    'remote_workspace_import_without_httpx'],
                     'physical_science': False}
     output.write_text(json.dumps(measured, ensure_ascii=False, indent=2) + '\n')

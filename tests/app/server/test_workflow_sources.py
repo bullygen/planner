@@ -31,7 +31,7 @@ def graph(name='graph'):
 
 def test_world_change_parses_only_saved_and_resulting_programs(database, tmp_path):
     service = ProjectService(database, ProjectStore(tmp_path / 'data'))
-    created = service.create('owner', scenario='S02')
+    created = service.create('owner', example='S02')
     branch = created['project_id'], 'work', 'owner'
     name = created['graph']
     items = service.read(*branch)['project']['items']
@@ -173,35 +173,27 @@ def test_current_workflow_uses_revisions_instead_of_named_copies(workspace):
     assert service.read(project, 'work', 'limited')['active_workflow'] is None
 
 
-def test_legacy_named_workflow_revision_preserves_comments_and_source_origin(workspace, monkeypatch):
+def test_workflow_revision_preserves_comments_and_source_origin(workspace):
     service, project, revision = workspace
+    branch = project, 'work', 'owner'
     text = '# Author comment\n' + generate(graph()).text + '\nraise RuntimeError("not executed")\n'
-    result = service.configure(project, 'work', 'owner', base_revision=revision,
-        entity={'name': 'graph'}, source_text=text, code_edit=True, bindings={})
-    assert result['status'] == 'accepted', result
-    current = service.read_source(project, 'work', 'owner', object_name='graph')
-    assert current['source_text'] == text and current['opaque_ranges']
-    new = graph('copy')
+    first = service.configure(*branch, base_revision=revision, entity={'name': 'graph'},
+                              source_text=text, code_edit=True, bindings={})
+    assert first['status'] == 'accepted', first
+    new = graph()
     new['steps']['stable']['get'] = 'type'
-    # Create the named copy that an older server could have accepted.
-    with monkeypatch.context() as legacy:
-        legacy.setattr(service, '_active_workflow', lambda *_: None)
-        changed = service.configure(project, 'work', 'owner', base_revision=result['revision'], entity=new, source_origin='graph')
+    changed = service.configure(*branch, base_revision=first['revision'], entity=new, source_origin='graph')
     assert changed['status'] == 'accepted', changed
-    copied = service.read_source(project, 'work', 'owner', object_name='copy')
-    assert copied['entity'] == new and copied['source_text'].startswith('# Author comment\n')
-    assert copied['source_text'].endswith('raise RuntimeError("not executed")\n')
-    assert set(copied['source_map']) == {'stable'}
-    assert service.read_source(project, 'work', 'owner', object_name='graph')['source_text'] == text
-    assert service.read(project, 'work', 'owner')['active_workflow'] == 'copy'
-    assert service.read(project, 'work', 'owner', revision=result['revision'])['active_workflow'] == 'graph'
-    assert service.read(project, 'main', 'owner')['revision'] == revision
-    events = service.events(project, 'owner')['events']
-    assert [event['payload']['source_hash'] for event in events if event['kind'] == 'graph.changed'] == [
-        current['source_hash'], copied['source_hash']]
-    # Fork and unrelated configurations preserve the accepted sidecar.
+    original = service.read_source(*branch, object_name='graph', revision=first['revision'])
+    assert original['source_text'] == text and original['opaque_ranges']
+    edited = service.read_source(*branch, object_name='graph')
+    assert edited['entity'] == new and set(edited['source_map']) == {'stable'}
+    assert edited['source_text'] == text.replace("'get': 'name'", "'get': 'type'")
+    events = [event['payload'] for event in service.events(project, 'owner')['events'] if event['kind'] == 'graph.changed']
+    assert [row['source_hash'] for row in events] == [original['source_hash'], edited['source_hash']]
+    assert events[-1]['previous_graph'] == 'graph'
     service.fork(project, changed['revision'], 'fork', 'owner')
-    assert service.read_source(project, 'fork', 'owner', object_name='copy')['source_text'] == copied['source_text']
+    assert service.read_source(project, 'fork', 'owner', object_name='graph')['source_text'] == edited['source_text']
 
 
 def test_invalid_source_and_contract_keep_draft_without_advancing_revision(workspace):

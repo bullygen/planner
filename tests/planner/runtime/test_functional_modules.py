@@ -37,29 +37,23 @@ def solve_with_oracle(intent, context):
     return [action(intent, 60.)]
 
 
-def test_one_bridge_function_calls_the_selected_real_model():
-    definition = Module('oracle-solver', 'L2', solve_with_oracle, ('antennaarray',), oracle=bridge)
-    planner, intent = planner_for([definition])
-    result = planner.evaluate(intent)
-    assert result.feasible and result.twin.success
-    assert result.schedule.diagnostics['module']['oracle_calls'] == 1
-    assert result.schedule.diagnostics['module']['oracle_model_calls'] == 1
-    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
-
-
 def run_twin(schedule, context):
     """Контроль реального движения штатной антенной библиотеки через функциональный L3."""
     return AntennaTwin().simulate_nominal(schedule, seed=context.seed)
 
 
-def test_functional_l3_is_selected_during_oracle_and_final_check():
+@pytest.mark.parametrize('selected', ['antenna', 'functional-antenna'])
+def test_oracle_and_final_check_use_the_selected_twin(selected):
     solver = Module('oracle-solver', 'L2', solve_with_oracle, ('antennaarray',), oracle=bridge)
-    twin = Module('functional-antenna', 'L3', run_twin, ('antennaarray',))
-    planner, intent = planner_for([solver, twin])
+    modules = [solver]
+    if selected != 'antenna':
+        modules.append(Module(selected, 'L3', run_twin, ('antennaarray',)))
+    planner, intent = planner_for(modules)
     result = planner.evaluate(intent)
     assert result.feasible and result.twin.success
-    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == twin.name
-    assert result.schedule.diagnostics['module']['oracle_model_calls'] == 1
+    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == selected
+    counters = result.schedule.diagnostics['module']
+    assert counters['oracle_calls'] == counters['oracle_model_calls'] == 1
 
 
 def test_function_adapter_does_not_double_count_an_instrumented_library():
@@ -79,7 +73,7 @@ def test_forecast_requires_explicit_support():
     from planner.plugins.scheduler.checker import check_schedule
     intent = demo_intent(scan_count=1)
     from planner.domain import ScheduleCandidate
-    trial = check_schedule(ScheduleCandidate(name='trial', scenario=intent.scenario, goals=intent.goals,
+    trial = check_schedule(ScheduleCandidate(name='trial', snapshot=intent.snapshot, goals=intent.goals,
         actions=[action(intent, 60.)]))
     with pytest.raises(PlannerError, match='TWIN_FORECAST_UNSUPPORTED'):
         twin.forecast_prefix(trial)
@@ -146,7 +140,7 @@ def test_module_parameters_are_validated_before_call():
     definition = Module('one-function', 'L2', solve, ('antennaarray',), parameters=PARAMETERS)
     planner, intent = planner_for([definition])
     for settings in ({definition.name: {'start_s': -1}}, {definition.name: None}, []):
-        intent.scenario.config['module_parameters'] = settings
+        intent.snapshot.config['module_parameters'] = settings
         before = intent.to_dict()
         with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
             definition.use(intent)
@@ -200,7 +194,7 @@ def test_entry_point_can_export_plugin_object_without_a_factory(monkeypatch):
         [SimpleNamespace(name='functions', value='my_module:plugin', load=lambda: value)])
     project = MissionProject(name='entry-point-object')
     intent = demo_intent(scan_count=1)
-    intent.scenario.profile.scheduler = definition.name
+    intent.snapshot.profile.scheduler = definition.name
     project.add_item(intent)
     planner = MissionPlanner(project)
     assert planner.schedule(intent).status == 'FEASIBLE'
@@ -232,14 +226,14 @@ def test_select_module_in_experiment(level, field):
     intent = demo_intent(scan_count=1)
     module = Module('test-module', level, solve, ('antennaarray',), parameters=PARAMETERS,
                     predict=solve if level == 'L5' else None)
-    config = intent.scenario.config
+    config = intent.snapshot.config
     config['module_parameters'] = {'another': {'start_s': 10}}
     original = intent.to_dict()
     with pytest.raises(PlannerError, match='MODULE_PARAMETERS_INVALID'):
         module.use(intent, start_s=-3)
     assert intent.to_dict() == original
     module.use(intent, start_s=20)
-    selected = config[field] if level == 'L5' else getattr(intent.scenario.profile, field)
+    selected = config[field] if level == 'L5' else getattr(intent.snapshot.profile, field)
     assert selected == module.name
     assert config['module_parameters'] == {'another': {'start_s': 10}, module.name: {'start_s': 20}}
     module.use(intent)

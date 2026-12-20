@@ -27,7 +27,7 @@ def adapters(plugins):
                     or not callable(getattr(adapter.input_type, 'from_dict', None))
                     or not callable(adapter.describe) or inspect.iscoroutinefunction(adapter.describe)
                     or any(not isinstance(values, tuple) or any(not isinstance(v, str) or not v for v in values)
-                           for values in (adapter.scenarios, adapter.formats))):
+                           for values in (adapter.domains, adapter.formats))):
                 raise PlannerError('SYSTEM_INPUT_ADAPTER_INVALID', 'Нужны уникальное имя, тип входа и функция описания')
             try:
                 inspect.signature(adapter.describe).bind(None)
@@ -43,7 +43,7 @@ def adapters(plugins):
 
 def _matches(adapter, source):
     return (isinstance(source, adapter.input_type)
-            and (not adapter.scenarios or getattr(getattr(source, 'scenario', None), 'scenario', None) in adapter.scenarios)
+            and (not adapter.domains or getattr(getattr(source, 'snapshot', None), 'domain', None) in adapter.domains)
             and (not adapter.formats or getattr(source, 'format_id', None) in adapter.formats))
 
 

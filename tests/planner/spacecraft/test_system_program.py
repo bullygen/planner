@@ -25,10 +25,10 @@ def test_instrument_uses_body_state_and_new_program_replaces_old_goals():
     assert goal.parameters["additional_power_w"] == 2.0
     assert goal.parameters["recording_streams"][0]["sample_rate_hz"] == 1000.0
     assert goal.parameters["soap"] == {"kind": "stop"}
-    twin=planner.registry.resolve('twin',source.scenario)
+    twin=planner.registry.resolve('twin',source.snapshot)
     assert twin.configuration_unit(['system_instruments','receiver','observation_contract',
-        'instrument','additional_power_w'],source.scenario)=='W'
-    assert result.scenario.profile.twin == "soap"
+        'instrument','additional_power_w'],source.snapshot)=='W'
+    assert result.snapshot.profile.twin == "soap"
     assert result.provenance["system_program"]["observation_goals"] == {
         "common-exposure": ["common-exposure"]
     }
@@ -45,7 +45,7 @@ def test_point_receiver_keeps_world_and_selected_body_in_sync():
         rotation = [0., 0., 1., 0.]
         point_receiver(system, second, "receiver", title="Второй", measurement=None,
                        quaternion_wxyz=iter(rotation))
-        detector = second.scenario.config["system_instruments"]["receiver"]
+        detector = second.snapshot.config["system_instruments"]["receiver"]
         world_rotation = system.data["mounts"][1]["quaternion_wxyz"]
         assert world_rotation == detector["mount"]["quaternion_wxyz"] == rotation
         assert world_rotation is not detector["mount"]["quaternion_wxyz"]
@@ -60,7 +60,7 @@ def test_point_receiver_keeps_world_and_selected_body_in_sync():
 def test_common_scheduler_reserves_each_instrument_and_its_body():
     planner, source, system = spacecraft_pair_system()
     program = compile_system_program(planner, bind_system(planner, system))
-    assert program.scenario.profile.scheduler == "system_gds"
+    assert program.snapshot.profile.scheduler == "system_gds"
     (goal,) = program.goals.get_items()
     assert set(goal.resources) == {
         "spacecraft",
@@ -68,7 +68,7 @@ def test_common_scheduler_reserves_each_instrument_and_its_body():
         "second:spacecraft",
         "second:instrument:receiver",
     }
-    programs = program.scenario.config["system_programs"]
+    programs = program.snapshot.config["system_programs"]
     assert set(programs) == {source.name, "second-spacecraft"}
     for record in programs.values():
         assert record["observation_goals"] == {"common-exposure": ["common-exposure"]}
@@ -92,16 +92,16 @@ def test_unmodeled_changes_are_rejected_before_soap(change, code):
     if change == "mount":
         definition["mounts"][0]["position_m"][0] = 1.0
     elif change == "offset":
-        source.scenario.config["system_instruments"]["receiver"]["mount"]["position_m"][0] = 1.0
+        source.snapshot.config["system_instruments"]["receiver"]["mount"]["position_m"][0] = 1.0
         definition["mounts"][0]["position_m"][0] = 1.0
     elif change == "axis":
-        source.scenario.config["orientation"]["telescope_axis_body"] = [0.0, 1.0, 0.0]
+        source.snapshot.config["orientation"]["telescope_axis_body"] = [0.0, 1.0, 0.0]
     elif change == "mode":
-        source.scenario.config["sources"][0]["mode"] = "scan_bkna"
+        source.snapshot.config["sources"][0]["mode"] = "scan_bkna"
     elif change=='old_science_mask':
-        source.scenario.config['science']={'failed_scans':['point-0']}
+        source.snapshot.config['science']={'failed_scans':['point-0']}
     else:
-        source.scenario.config["unknown_old_rule"] = {"goal_id": "point-0"}
+        source.snapshot.config["unknown_old_rule"] = {"goal_id": "point-0"}
     bound = bind_system(planner, system_product("changed", definition))
     with pytest.raises(PlannerError, match=code):
         compile_system_program(planner, bound)

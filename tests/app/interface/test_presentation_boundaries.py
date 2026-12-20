@@ -1,4 +1,4 @@
-"""Предметные представления и примеры подключаются без изменений общей оболочки."""
+"""Предметные представления подключаются без изменений общей оболочки."""
 
 from types import SimpleNamespace as NS
 
@@ -8,33 +8,23 @@ from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
 from planner.runtime.plots import render_plot
 from planner.runtime.telemetry import telemetry_series, telemetry_summary
-from planner.runtime.extensions import ApplicationPlugin, ExampleTemplate, TelemetryView
-from planner.runtime.registry import EngineRegistry
-from planner.domain import DataProduct, ScienceEvaluation
+from planner.runtime.extensions import ApplicationPlugin, TelemetryView
+from planner.domain import ScienceEvaluation
 from planner.errors import PlannerError
 
 
-def example(*, seed=42, gain=1.):
-    return DataProduct(name='laboratory-input', format_id='laboratory-1.0', data={'seed': seed, 'gain': gain})
-
-
-EXAMPLE = ApplicationPlugin(name='laboratory', examples={
-    'laboratory-example': ExampleTemplate(title='Лабораторный прибор', factory=example,
-        instruction='Проверьте коэффициент измерений.', default=True)}, scenario_labels={'laboratory': 'Лаборатория'})
-
-
 def test_unknown_instrument_owns_units_clock_and_channels():
-    def provider(scenario):
-        if scenario.scenario != 'laboratory':
+    def provider(snapshot):
+        if snapshot.domain != 'laboratory':
             return None
-        return TelemetryView(describe=lambda name, scenario: {'unit': 'V', 'time_field': 'sample_at_s'},
+        return TelemetryView(describe=lambda name, snapshot: {'unit': 'V', 'time_field': 'sample_at_s'},
             group=lambda row, component: ((row['sensor'], component), {'label': row['sensor'], 'component': component}),
             excluded_fields=('time_s', 'sample_at_s'), preferred_fields=('voltage',))
 
     plugin = ApplicationPlugin(name='laboratory', telemetry_providers=(provider,))
     item = NS(state_trace=[{'time_s': 0., 'sample_at_s': 2., 'sensor': 'a', 'voltage': 3.},
                            {'time_s': 0., 'sample_at_s': 4., 'sensor': 'b', 'voltage': 5.}],
-              violations=[], scenario=NS(scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z'))
+              violations=[], snapshot=NS(domain='laboratory', epoch_utc='2026-01-01T00:00:00Z'))
     report = telemetry_summary(item, plugins=(plugin,))
     assert len(report['fields']) == 1 and report['fields'][0]['unit'] == 'V'
     description, groups = telemetry_series(item, plugins=(plugin,))
@@ -47,7 +37,7 @@ def test_unknown_instrument_owns_units_clock_and_channels():
 
 def test_duplicate_telemetry_owner_is_rejected():
     provider = lambda scene: TelemetryView(describe=lambda field, scene: {}, group=lambda row, index: ((), {}))
-    item = NS(state_trace=[], violations=[], scenario=NS(scenario='laboratory'))
+    item = NS(state_trace=[], violations=[], snapshot=NS(domain='laboratory'))
     with pytest.raises(PlannerError, match='PLUGIN_VIEW_DUPLICATE'):
         telemetry_summary(item, plugins=(ApplicationPlugin(name='one', telemetry_providers=(provider,)),
                                          ApplicationPlugin(name='two', telemetry_providers=(provider,))))
@@ -63,26 +53,6 @@ def test_saved_visibility_images_use_their_provider_not_a_core_unit_guess():
     result.fidelity = 'laboratory-matrix'
     with pytest.raises(PlannerError, match='PLOT_KIND_INVALID'):
         render_plot(result, 'image')
-
-
-def test_custom_example_appears_in_authenticated_api_and_uses_its_factory(tmp_path):
-    app = create_app(tmp_path, plugins=(EXAMPLE,), allow_insecure_lan=True, allowed_hosts=['testserver'])
-    app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
-    with TestClient(app) as client:
-        login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-with-length'})
-        client.headers['x-csrf-token'] = login.json()['csrf_token']
-        catalogue = client.get('/api/catalogue').json()
-        assert set(catalogue['examples']) == {'laboratory-example'}
-        assert catalogue['default_example'] == 'laboratory-example'
-        assert catalogue['scenario_labels'] == {'laboratory': 'Лаборатория'}
-        assert client.post('/api/projects', json={'id': 'laboratory'}).status_code == 200
-        fingerprint = client.get('/api/projects/laboratory').json()['fingerprint']
-        response = client.post('/api/projects/laboratory/demo', json={
-            'fingerprint': fingerprint, 'seed': 7, 'options': {'gain': 2.}})
-        assert response.status_code == 200, response.text
-        assert response.json()['result']['data'] == {'seed': 7, 'gain': 2.}
-    with pytest.raises(PlannerError, match='SCENARIO_UNAVAILABLE'):
-        EngineRegistry(plugins=()).make_example()
 
 
 def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_path):
@@ -112,8 +82,8 @@ def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_pat
 
 
 def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
-    from planner.ports.tasks import ScenarioTask
-    class Read(ScenarioTask):
+    from planner.ports.tasks import ProjectTask
+    class Read(ProjectTask):
         TASK = 'read_laboratory'
         READ_ONLY = True
         RESULT_TYPES = (dict,)
@@ -142,11 +112,11 @@ def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
 
 def test_catalogue_plot_accepts_its_saved_frame_and_rejects_other_instruments():
     from planner.runtime.extensions import plot_view
-    scene = NS(scenario="spacecraft", config={"sources": [{"frame": "ICRF", "ra_rad": 0., "dec_rad": 0.}]})
-    intent = NS(scenario=scene)
+    scene = NS(domain="spacecraft", config={"sources": [{"frame": "ICRF", "ra_rad": 0., "dec_rad": 0.}]})
+    intent = NS(snapshot=scene)
     assert plot_view(intent, "sky").subject(intent, "sky") is scene
     assert render_plot(intent, "sky").startswith(b"\x89PNG")
-    scene.scenario = "laboratory"
+    scene.domain = "laboratory"
     with pytest.raises(PlannerError, match="PLOT_KIND_INVALID"):
         render_plot(intent, "sky")
 

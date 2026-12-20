@@ -26,7 +26,7 @@ def test_vector_astrometry_keeps_scalar_times_angles_and_shield_constraints(epoc
     offsets = np.r_[0., .25, 1., 1.25, 2., 3., rng.uniform(5., 259200., 20)]
     positions = rng.normal(size=(len(offsets), 3)) * 1e9
     quaternions = Rotation.random(len(offsets), random_state=rng).as_quat(scalar_first=True)
-    config = deepcopy(demo_intent(exposure_s=3., scan_count=1).scenario.config["orientation"])
+    config = deepcopy(demo_intent(exposure_s=3., scan_count=1).snapshot.config["orientation"])
     config["shield_face_constraints"] = [{"name": "test-face", "normal_body": [0., 1., 0.],
         "body": "Sun", "minimum_incidence_angle_deg": 30.}]
     eop = (1.2e-6, -2e-7, -.32)
@@ -67,8 +67,8 @@ def test_vector_virk_keeps_geodetic_horizon_and_both_mount_branches():
 def test_l3_preserves_every_sample_and_downlink_on_chunk_boundary(monkeypatch):
     monkeypatch.setattr('planner.plugins.twin.spacecraft.equipment.geometry.GEOMETRY_BATCH_SIZE', 4)
     source = demo_intent(exposure_s=3., scan_count=1)
-    source.scenario.horizon_s = 8.
-    payload = source.scenario.config["soap_payload"]
+    source.snapshot.horizon_s = 8.
+    payload = source.snapshot.config["soap_payload"]
     original = payload["spacecraft"]["quaternion"]
     # Только поворот на одном отсчёте; прореживание или пропуск границы скроет отказ.
     reversed_q = (Rotation.from_quat(original, scalar_first=True) * Rotation.from_rotvec([0., np.pi, 0.])).as_quat(scalar_first=True)
@@ -79,7 +79,7 @@ def test_l3_preserves_every_sample_and_downlink_on_chunk_boundary(monkeypatch):
             **dict(zip(('coord_' + a for a in 'xyz'), payload["spacecraft"]["state_vector"][:3]))})
     downlink = Action(name="missing-link", goal_id="missing-link", target_id="station", kind="downlink_a",
                       start_s=3., duration_s=2.)
-    plan = ScheduleCandidate(name="geometry-only", scenario=source.scenario, goals=source.goals, actions=[downlink])
+    plan = ScheduleCandidate(name="geometry-only", snapshot=source.snapshot, goals=source.goals, actions=[downlink])
     errors = geometry_trace(plan, rows)
     assert len(rows) == 9 and all("anti_sun_margin_deg" in r for r in rows)
     geometry = [e.time_range[0] for e in errors if e.code == "0845_ORIENTATION_LIMIT"]

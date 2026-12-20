@@ -23,11 +23,11 @@ from tests.fixtures.dataset import FixtureTrainingDomain
 
 def recorder_for(planner, registry, plan):
     planner.registry = registry
-    registry.plugins = (ApplicationPlugin(name='lab', training_domains={plan.scenario.scenario: FixtureTrainingDomain()}),)
-    source_ref = publish_json(planner, 'original-input', {'scenario': plan.scenario.to_dict()}).to_dict()
+    registry.plugins = (ApplicationPlugin(name='lab', training_domains={plan.snapshot.domain: FixtureTrainingDomain()}),)
+    source_ref = publish_json(planner, 'original-input', {'snapshot': plan.snapshot.to_dict()}).to_dict()
     plan_ref = publish_json(planner, 'original-plan', plan.to_dict()).to_dict()
     return RolloutRecorder(planner, {'instance_hash': source_ref['sha256'], 'instance_ref': source_ref,
-        'plan_hash': schedule_hash(plan), 'plan_ref': plan_ref, 'seed': plan.scenario.seed}, BatchControl(planner), split='train')
+        'plan_hash': schedule_hash(plan), 'plan_ref': plan_ref, 'seed': plan.snapshot.seed}, BatchControl(planner), split='train')
 
 
 def saved_records(planner, recorder):
@@ -113,7 +113,7 @@ def test_adaptive_fidelity_records_f1_and_reuses_sample_receipts(manifest_factor
     plan, registry = laboratory()
     registry.register(LabScheduler())
     # F1 checker возвращает уже готовый структурный план, без dynamics/GDS.
-    registry.resolve('scheduler', plan.scenario).check = lambda plan, **kwargs: plan
+    registry.resolve('scheduler', plan.snapshot).check = lambda plan, **kwargs: plan
     config = configuration(); del config['samples_per_stratum']
     recorder = recorder_for(planner, registry, plan)
     with recorder:
@@ -150,7 +150,7 @@ def test_failed_sample_is_preserved_and_reference_remains_independent(manifest_f
     original = LaboratoryTwin.simulate_nominal
     def simulate(self, schedule, seed=42):
         result = original(self, schedule, seed)
-        if failure == 'negative' and schedule.scenario.config['offset_s'] == 2.:
+        if failure == 'negative' and schedule.snapshot.config['offset_s'] == 2.:
             result.success = False
         return result
     monkeypatch.setattr(LaboratoryTwin, 'simulate_nominal', simulate)
@@ -175,16 +175,16 @@ def test_external_input_of_only_fault_variant_invalidates_saved_index(manifest_f
     planner, _ = manifest_factory
     plan, registry = laboratory()
     asset = tmp_path / 'fault-only.txt'; asset.write_text('version one')
-    def inputs(self, scenario):
-        return {'external_hash': content_hash(asset)} if scenario.config['offset_s'] == 2. else {}
-    monkeypatch.setattr(LaboratoryTwin, 'scenario_provenance_inputs', inputs, raising=False)
+    def inputs(self, snapshot):
+        return {'external_hash': content_hash(asset)} if snapshot.config['offset_s'] == 2. else {}
+    monkeypatch.setattr(LaboratoryTwin, 'model_inputs', inputs, raising=False)
     recorder = recorder_for(planner, registry, plan)
     with recorder:
         assess_ensemble(plan, registry, configuration(), rollout_recorder=recorder)
     assert reusable_rollouts(planner, registry, recorder.reference)
     asset.write_text('version two')
     assert not reusable_rollouts(planner, registry, recorder.reference)
-    assert saved_records(planner, recorder)[1]['provenance']['runtime_engines']['twin']['passport']['scenario_inputs']['external_hash'] != content_hash(asset)
+    assert saved_records(planner, recorder)[1]['provenance']['runtime_engines']['twin']['passport']['model_inputs']['external_hash'] != content_hash(asset)
 
 
 def test_cancelled_nested_run_keeps_receipt_and_propagates_cancellation(manifest_factory, monkeypatch):
@@ -212,11 +212,11 @@ def test_recording_releases_fault_payloads_before_reference(manifest_factory, mo
     simulate, generate, references = LaboratoryTwin.simulate_nominal, LaboratoryObserver.generate, []
     def observe(self, execution, **kwargs):
         result = generate(self, execution, **kwargs)
-        if execution.schedule.scenario.config['offset_s']:
+        if execution.schedule.snapshot.config['offset_s']:
             references.extend([weakref.ref(execution), weakref.ref(result)])
         return result
     def run(self, schedule, **kwargs):
-        if references and not schedule.scenario.config['offset_s']:
+        if references and not schedule.snapshot.config['offset_s']:
             assert all(ref() is None for ref in references)
         return simulate(self, schedule, **kwargs)
     monkeypatch.setattr(LaboratoryTwin, 'simulate_nominal', run)
@@ -237,12 +237,12 @@ def assessment_pipeline(manifest_factory, monkeypatch):
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     planner, _ = manifest_factory
     plan, registry = laboratory()
-    plan.scenario.config['robustness'] = {'configuration': configuration()}
+    plan.snapshot.config['robustness'] = {'configuration': configuration()}
     registry.register(LabScheduler())
     calls = []
     original = LaboratoryTwin.simulate_nominal
     def simulate(self, schedule, seed=42):
-        calls.append((schedule.scenario.config['offset_s'], seed))
+        calls.append((schedule.snapshot.config['offset_s'], seed))
         return original(self, schedule, seed)
     monkeypatch.setattr(LaboratoryTwin, 'simulate_nominal', simulate)
     def engines(registry, **context):
@@ -252,7 +252,7 @@ def assessment_pipeline(manifest_factory, monkeypatch):
                                          training_domains={'laboratory': FixtureTrainingDomain()}),)
     planner.registry = registry
     monkeypatch.setattr(evaluation, 'software_manifest', lambda **kwargs: {'fixture': 'stable'})
-    intent = ExperimentIntent(name='input', scenario=plan.scenario.clone(), goals=plan.goals.clone())
+    intent = ExperimentIntent(name='input', snapshot=plan.snapshot.clone(), goals=plan.goals.clone())
     instance = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
     source = publish_json(planner, 'training-instance', instance)
     index, _ = publish_records(planner, 'instances-index', [
@@ -298,7 +298,7 @@ def test_msb_cache_invalidates_external_file_used_only_by_nested_variant(assessm
     from planner.plugins.training.core.storage import by_role
     planner, selected, calls = assessment_pipeline
     asset = tmp_path/'fault-input'; asset.write_text('one')
-    monkeypatch.setattr(LaboratoryTwin, 'scenario_provenance_inputs',
+    monkeypatch.setattr(LaboratoryTwin, 'model_inputs',
         lambda self, scene: {'asset': content_hash(asset)} if scene.config['offset_s'] == 2. else {}, raising=False)
     simulated = planner.simulate_training(selected)
     first = planner.run_science_generator(simulated)
@@ -317,15 +317,15 @@ def test_antenna_recovery_wires_recorder_with_all_physics_replaced(manifest_fact
     planner, _ = manifest_factory
     plan, registry = laboratory()
     registry.register(LabScheduler())
-    plan.scenario.scenario = 'antennaarray'
+    plan.snapshot.domain = 'antennaarray'
     plan.diagnostics['check_level'] = 'dynamics'
     plan.checked_hash = schedule_hash(plan)  # Готовая fixture, физический checker здесь заменён.
-    for engine in registry.engines.values(): engine.spec.scenarios = ['antennaarray']
+    for engine in registry.engines.values(): engine.spec.domains = ['antennaarray']
     monkeypatch.setattr(recovery, 'validate_configuration', lambda *args: None)
     monkeypatch.setattr(recovery, 'prepare_antenna_event', lambda plan, *args, **kwargs: (plan.clone(), {'at_s': 0., 'resume_s': 0.}))
     monkeypatch.setattr(recovery, 'repair_antenna_event', lambda plan, *args, **kwargs: plan.clone())
     monkeypatch.setattr(antenna_network, 'network_availability', lambda *args, **kwargs: {})
-    monkeypatch.setattr(antenna_network, 'attach_network_availability', lambda result, scenario: result)
+    monkeypatch.setattr(antenna_network, 'attach_network_availability', lambda result, snapshot: result)
     monkeypatch.setattr(recovery, 'changed_goal_count', lambda *args: 0)
     monkeypatch.setattr(recovery, 'science_summary', lambda *args, **kwargs: {'quality_pass': True, 'applicability': []})
     monkeypatch.setattr(recovery, 'science_comparison', lambda *args: {})
@@ -377,7 +377,7 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
     evidence = {}
     error = pytest.raises(ValueError, match='postprocess fixture error') if postprocess_error else nullcontext()
     with error, recorder, rollout_scope(recorder, plan, 42, {'phase': 'sample'}, evidence=evidence) as run:
-        run.call(registry.resolve('twin', plan.scenario), 'simulate_nominal', plan, seed=42)
+        run.call(registry.resolve('twin', plan.snapshot), 'simulate_nominal', plan, seed=42)
     value = read_json(planner, evidence['rollout_ref'])['provenance']
     assert value['soap_payload_hash'] == file_digest(input_file)
     assert value['soap']['commit'] == 'b'*40
@@ -394,8 +394,8 @@ def test_mismatched_nested_seed_is_rejected_before_call(manifest_factory):
     recorder = recorder_for(planner, registry, plan)
     with pytest.raises(PlannerError, match='ROLLOUT_CONTRACT_INVALID'), recorder:
         with rollout_scope(recorder, plan, 42, {}, evidence={}) as run:
-            run.call(registry.resolve('twin', plan.scenario), 'simulate_nominal', plan, seed=43)
-    assert not registry.resolve('twin', plan.scenario).calls
+            run.call(registry.resolve('twin', plan.snapshot), 'simulate_nominal', plan, seed=43)
+    assert not registry.resolve('twin', plan.snapshot).calls
     assert recorder.twin_calls == 0 and saved_records(planner, recorder)[0]['status'] == 'error'
 
 
@@ -406,10 +406,10 @@ def test_science_input_records_intermediate_changes_as_separate_blob(manifest_fa
     recorder = recorder_for(planner, registry, plan)
     evidence = {}
     with recorder, rollout_scope(recorder, plan, 42, {}, evidence=evidence) as run:
-        execution = run.call(registry.resolve('twin', plan.scenario), 'simulate_nominal', plan, seed=42)
-        data = run.call(registry.resolve('observation', plan.scenario), 'generate', execution, seed=42)
+        execution = run.call(registry.resolve('twin', plan.snapshot), 'simulate_nominal', plan, seed=42)
+        data = run.call(registry.resolve('observation', plan.snapshot), 'generate', execution, seed=42)
         data.arrays['duration'] = 123.
-        run.call(registry.resolve('science', plan.scenario), 'infer', data)
+        run.call(registry.resolve('science', plan.snapshot), 'infer', data)
     saved = read_json(planner, evidence['rollout_ref'])
     assert saved['inputs']['science'] != saved['outputs']['observation']
     assert read_json(planner, saved['outputs']['science'])['metrics']['duration'] == 123.

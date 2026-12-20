@@ -26,9 +26,9 @@ def matched_unit(path, declarations):
     return matches[0] if matches else None
 
 
-def configuration_unit(scenario, registry, path):
+def configuration_unit(snapshot, registry, path):
     """Получить единицу существующего числового входа; запрещены guesses и override из JSON."""
-    value = scenario.config
+    value = snapshot.config
     try:
         for key in path:
             value = value[key]
@@ -38,12 +38,12 @@ def configuration_unit(scenario, registry, path):
         raise PlannerError("PARAMETER_PATH_INVALID", "Случайный параметр должен указывать конечный числовой скаляр", path=path)
     declared = []
     for kind in ("twin", "observation", "science"):
-        if kind != "twin" and not getattr(scenario.profile, kind):
+        if kind != "twin" and not getattr(snapshot.profile, kind):
             continue
-        engine = registry.resolve(kind, scenario)
+        engine = registry.resolve(kind, snapshot)
         reader = getattr(engine, "configuration_unit", None)
         if callable(reader):
-            unit = reader(path, scenario)
+            unit = reader(path, snapshot)
             if unit is not None:
                 physical_unit(unit)
                 declared.append(unit)
@@ -55,7 +55,7 @@ def configuration_unit(scenario, registry, path):
     return declared[0]
 
 
-def prepare_parameters(configuration, scenario, registry):
+def prepare_parameters(configuration, snapshot, registry):
     """Перевести mean и полную covariance в единицы модели: C' = D C D^T.
 
 Возвращаем O(n) описание преобразования вместо второй JSON-копии матрицы.
@@ -73,7 +73,7 @@ def prepare_parameters(configuration, scenario, registry):
                 tuple(path) in seen):
             raise PlannerError("PARAMETER_PATH_INVALID", "Нужны уникальные пути из ключей и неотрицательных индексов", path=path)
         seen.add(tuple(path))
-        unit = configuration_unit(scenario, registry, path)
+        unit = configuration_unit(snapshot, registry, path)
         scale = convert_value(1., parameter.get("unit"), unit, field=str(path))
         if scale <= 0:
             raise PlannerError("UNIT_INVALID", "Преобразование случайного входа требует положительного масштаба", path=path)

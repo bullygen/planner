@@ -17,9 +17,14 @@ def output(value):
     print(json.dumps(value.to_dict() if hasattr(value, "to_dict") else value, ensure_ascii=False, indent=2))
 
 
+class CommandParser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(f'1882_CLI_ARGUMENT_INVALID: {message}')
+
+
 def parser():
     """Аргументы path являются локальными параметрами оператора, не входом browser config."""
-    root = argparse.ArgumentParser(description="Планировщик научных экспериментов")
+    root = CommandParser(description="Планировщик научных экспериментов")
     root.add_argument("--data-root", type=Path, default=default_root())
     sub = root.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="Веб-сервер; вычисления выполняют отдельные workers")
@@ -35,8 +40,6 @@ def parser():
     worker.add_argument('--executor', choices=WORKER_EXECUTORS, default='connected',
         help='offline-process: установленный локальный job без БД; только доверенный код, не sandbox')
     worker.add_argument('--launcher-config', help='Серверная конфигурация запуска Podman или Docker в формате JSON')
-    layout = sub.add_parser('storage-migrate', help='Перенести остановленное локальное хранилище в каталог --data-root')
-    layout.add_argument('--source', required=True, type=Path)
     metadata_transfer = sub.add_parser('metadata-migrate', help='Проверить перенос SQLite в PostgreSQL из APS_DATABASE_URL')
     metadata_transfer.add_argument('--source', required=True, type=Path)
     metadata_transfer.add_argument('--apply', action='store_true')
@@ -44,9 +47,6 @@ def parser():
     bootstrap = sub.add_parser("bootstrap-admin", help="Создать первую учётную запись администратора")
     bootstrap.add_argument("--username", default="admin")
     bootstrap.add_argument("--password-file", type=Path, help="Файл секрета; без параметра используется getpass")
-    migration = sub.add_parser('auth-migrate', help='Проверить перенос старой auth.sqlite в общую базу')
-    migration.add_argument('--apply', action='store_true', help='Создать проверенный backup и принять перенос')
-    migration.add_argument('--expected-digest', help='Закреплённый source_digest из dry-run')
     environment = sub.add_parser('environment-export', help='Manifest установленного окружения и каталога операций')
     environment.add_argument('--output', type=Path, required=True)
     environment.add_argument('--image-ref', help='Образ name@sha256:digest, в котором выполнен экспорт')
@@ -64,8 +64,6 @@ def parser():
     quota.add_argument('scope', choices=('user', 'project'))
     quota.add_argument('subject')
     quota.add_argument('--config', type=Path, required=True)
-    indexing = sub.add_parser('resources-index', help='Проверить индекс ресурсов прежних JobEnvelope')
-    indexing.add_argument('--apply', action='store_true')
     recovery = sub.add_parser('resource-recover', help='Проверить локальные orphan attempts без запуска новых jobs')
     recovery.add_argument('--pool', help='Ресурсный пул этого хоста')
     launch = sub.add_parser('launcher-plan', help='Проверить подписанный запрос и подготовить argv; контейнер не запускается')
@@ -73,19 +71,10 @@ def parser():
     launch.add_argument('--packet', type=Path, required=True)
     launch.add_argument('--key-file', type=Path, required=True)
     sub.add_parser("catalogue", help="Публичные типы, поля, операции и движки")
-    scenario = sub.add_parser('scenario', help='Запустить собственный вход и граф MSB через общую очередь')
-    scenario.add_argument('workflow_name', help='Подпись опыта или имя учебного входа')
-    scenario.add_argument('workflow_arguments', nargs=argparse.REMAINDER,
-                          help='Параметры маршрута; после имени можно передать --help')
     sub.add_parser("projects", help="Список сохранённых проектов")
     create = sub.add_parser("create", help="Новый проект")
     create.add_argument("project_id")
     create.add_argument("--title", default="Научный эксперимент")
-    demo = sub.add_parser("demo", help="Добавить явно синтетическую учебную задачу")
-    demo.add_argument("project_id")
-    demo.add_argument("--scenario", help="Имя установленного примера из catalogue")
-    demo.add_argument("--options", default="{}", help="JSON параметров фабрики примера")
-    demo.add_argument("--seed", type=int, default=42)
     run = sub.add_parser("run", help="Поставить операцию в очередь; --wait запускает локальный worker")
     run.add_argument("project_id")
     run.add_argument("operation")
@@ -120,20 +109,22 @@ def main(argv=None):
     os.environ["MISSION_PLANNER_DATA"] = str(args.data_root.resolve())
     try:
         return dispatch(args)
-    except (PlannerError, FileNotFoundError, FileExistsError) as error:
-        print(str(error), file=sys.stderr)
-        raise SystemExit(2) from error
+    except PlannerError as error:
+        failure = error
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        failure = PlannerError('JSON_INVALID', 'Проверьте синтаксис JSON и кодировку UTF-8')
+    except FileNotFoundError:
+        failure = PlannerError('FILE_NOT_FOUND', 'Указанный файл не найден')
+    except FileExistsError:
+        failure = PlannerError('FILE_EXISTS', 'По указанному пути уже есть файл')
+    except OSError:
+        failure = PlannerError('CLI_IO_FAILED', 'Проверьте права доступа и свободное место')
+    print(failure, file=sys.stderr)
+    raise SystemExit(2)
 
 
 def dispatch(args):
     """CLI адаптирует транспорт, а не реализует вторую копию вычислительного workflow."""
-    if args.command == 'storage-migrate':
-        from aps_app.deploy.storage import migrate
-        output(migrate(args.source, args.data_root))
-        return
-    if args.command == 'scenario':
-        from aps_app.jobs.scenario_runner import main as run_workflow
-        return run_workflow(args.workflow_name, argv=['--data-root', str(args.data_root), *args.workflow_arguments])
     if args.command == 'metadata-migrate':
         from aps_app.db.transfer import transfer
         output(transfer(args.source, os.environ.get('APS_DATABASE_URL'), data_root=args.data_root,
@@ -177,11 +168,6 @@ def dispatch(args):
         finally:
             database.close()
         return
-    if args.command == 'resources-index':
-        from aps_app.jobs.job_manager import JobManager
-        from planner.storage.local_project_store import ProjectStore
-        output(JobManager(ProjectStore(args.data_root)).index_resources(apply=args.apply))
-        return
     if args.command == 'resource-recover':
         from aps_app.jobs.job_manager import JobManager
         from aps_app.jobs.worker import recover_orphans
@@ -196,15 +182,6 @@ def dispatch(args):
         password = args.password_file.read_text().rstrip("\n") if args.password_file else getpass.getpass("Пароль администратора (не менее 12 символов): ")
         AuthStore(args.data_root).create_user(args.username, password, "admin", bootstrap=True)
         output({"created": args.username})
-        return
-    if args.command == 'auth-migrate':
-        from aps_app.adapters.auth.auth import service_database
-        from aps_app.adapters.auth.migration import migrate_legacy
-        database = service_database(args.data_root, migrate=args.apply)
-        try:
-            output(migrate_legacy(args.data_root, database, apply=args.apply, expected_digest=args.expected_digest))
-        finally:
-            database.close()
         return
     if args.command == 'environment-publish':
         from contextlib import closing
@@ -237,11 +214,6 @@ def dispatch(args):
         output(store.list_projects())
     elif args.command == "create":
         output(store.create(args.project_id, args.title))
-    elif args.command == "demo":
-        with MissionPlanner(MissionProject(name="examples")) as planner:
-            intent = planner.registry.make_example(args.scenario, seed=args.seed, options=json.loads(args.options))
-        store.mutate(args.project_id, lambda project: project.add_item(intent))
-        output(intent)
     elif args.command == "run":
         attributes = json.loads(args.attributes.read_text()) if args.attributes else {}
         project = store.open(args.project_id)

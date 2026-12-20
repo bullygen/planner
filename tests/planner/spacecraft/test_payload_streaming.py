@@ -10,12 +10,12 @@ from planner.storage.payloads import externalize, hydrate
 def small_result(kind):
     """Только данные общего контракта; неизвестный прибор не запускает движки."""
     from planner.domain import (BenchmarkRun, DynamicConstraintFeedback,
-        EngineProfile, EnsembleResult, Goals, ScenarioSnapshot, ScheduleCandidate,
+        EngineProfile, EnsembleResult, Goals, ModelSnapshot, ScheduleCandidate,
         SyntheticDataset, TwinRunResult)
-    scenario = ScenarioSnapshot(name='laboratory', scenario='laboratory',
+    snapshot = ModelSnapshot(name='laboratory', domain='laboratory',
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=1., time_quantum_s=1.,
         profile=EngineProfile(name='unused'))
-    schedule = ScheduleCandidate(name='plan', scenario=scenario,
+    schedule = ScheduleCandidate(name='plan', snapshot=snapshot,
         goals=Goals(name='goals'), state_trace=[{'time_s': 0., 'sample': 2.}])
     feedback = DynamicConstraintFeedback(name='feedback',
         resource_profiles=[{'start_s': 0., 'end_s': 1., 'sample': 2.}])
@@ -24,7 +24,7 @@ def small_result(kind):
         'DynamicConstraintFeedback': feedback,
         'TwinRunResult': TwinRunResult(name='twin', schedule=schedule, success=True,
             feedback=feedback, telemetry=[{'time_s': 0., 'sample': 2.}]),
-        'SyntheticDataset': SyntheticDataset(name='data', scenario=scenario,
+        'SyntheticDataset': SyntheticDataset(name='data', snapshot=snapshot,
             schedule_hash=schedule.fingerprint(), records=[{'sample': 2.}], arrays={'x': [2.]}),
         'ScienceEvaluation': ScienceEvaluation(name='science', inference={'values': [2.]}),
         'EnsembleResult': EnsembleResult(name='ensemble', schedule_hash=schedule.fingerprint(),

@@ -160,10 +160,10 @@ def test_product_identity_and_causality_are_not_inferred_from_traffic_volume():
 
 def test_common_msb_infer_accepts_delivery_data_and_rejects_mutation():
     from planner import MissionPlanner
-    from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
+    from planner.domain import EngineProfile, MissionProject, ModelSnapshot
     from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
     from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
-    scene = ScenarioSnapshot(name='delivery', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='delivery', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='delivery', science='data_freshness'), sandbox=True)
     context, receipts = delivery_fixture()
     data = delivery_dataset(scene, context=context, receipts=receipts, schedule_hash='literal-schedule',

@@ -7,7 +7,7 @@ import pytest
 from planner.runtime.fidelity import assess_fidelity, validate_assessment
 from planner.runtime.registry import EngineRegistry, engine_spec
 from planner.domain import (Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal,
-    ScenarioSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
+    ModelSnapshot, ScheduleCandidate, ScienceEvaluation, SyntheticDataset, TwinRunResult)
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.failures.dispatch import selected_model, validate_faults
@@ -22,7 +22,7 @@ class LaboratoryFaults:
         return {'schema': 'laboratory-faults-1', 'models': [{'type': 'detector_offset'}]}
 
     @staticmethod
-    def validate_named_failures(scenario, registry, configuration, *, schedule=None):
+    def validate_named_failures(snapshot, registry, configuration, *, schedule=None):
         for stratum in configuration.get('fault_strata', []):
             for fault in stratum.get('failures', []):
                 if fault != {'type': 'detector_offset', 'offset_s': 2.}:
@@ -31,11 +31,11 @@ class LaboratoryFaults:
     @staticmethod
     def apply_failures(schedule, failures):
         for fault in failures:
-            schedule.scenario.config['offset_s'] = fault['offset_s']
+            schedule.snapshot.config['offset_s'] = fault['offset_s']
 
 
 class LaboratoryTwin:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'twin', 'lab')
@@ -45,15 +45,15 @@ class LaboratoryTwin:
         return LaboratoryFaults
 
     def simulate_nominal(self, schedule, seed=42):
-        self.calls.append((schedule.scenario.config['offset_s'], seed))
-        if schedule.scenario.config['offset_s'] == 99.:
+        self.calls.append((schedule.snapshot.config['offset_s'], seed))
+        if schedule.snapshot.config['offset_s'] == 99.:
             raise PlannerError('LAB_FAILED', 'Нет измерения')
         return TwinRunResult(name='run', schedule=schedule.clone(), success=True,
             executed_actions=[a.clone() for a in schedule.actions], feedback=DynamicConstraintFeedback(name='feedback'))
 
 
 class LaboratoryObserver:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
     def __init__(self):
         self.spec = engine_spec(type(self), 'observation', 'lab')
 
@@ -62,13 +62,13 @@ class LaboratoryObserver:
 
     def generate(self, execution, seed=42):
         from planner.domain.plans import schedule_hash
-        return SyntheticDataset(name='measurement', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='measurement', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule), arrays={
-            'duration': 10. + execution.schedule.scenario.config['offset_s'] + (seed % 17) / 100.})
+            'duration': 10. + execution.schedule.snapshot.config['offset_s'] + (seed % 17) / 100.})
 
 
 class LaboratoryScience:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
     def __init__(self):
         self.spec = engine_spec(type(self), 'science', 'lab')
 
@@ -81,12 +81,12 @@ class LaboratoryScience:
 
 def fixture():
     """Расширение не регистрирует MSB entity/operation и не редактирует domain."""
-    scene = ScenarioSnapshot(name='lab', scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z', frame='ICRF',
+    scene = ModelSnapshot(name='lab', domain='laboratory', epoch_utc='2026-01-01T00:00:00Z', frame='ICRF',
         horizon_s=10., time_quantum_s=1., config={'offset_s': 0.},
         profile=EngineProfile(name='lab', twin='lab', observation='lab', science='lab'))
     goals = Goals(name='goals')
     goals.add(ObservationGoal(name='measurement', kind='measure', duration_s=1., target_id='sample'))
-    plan = check_schedule(ScheduleCandidate(name='plan', scenario=scene, goals=goals, actions=[
+    plan = check_schedule(ScheduleCandidate(name='plan', snapshot=scene, goals=goals, actions=[
         Action(name='measurement', goal_id='measurement', kind='measure', duration_s=1., start_s=0., target_id='sample')]))
     assert plan.status == 'FEASIBLE'
     registry = EngineRegistry(plugins=())
@@ -106,8 +106,8 @@ def test_unknown_instrument_dispatch_and_paired_units_weighted_tail_and_l1():
     from planner.operations.workflow import objective_values
     plan, registry = fixture()
     before = plan.to_dict()
-    validate_faults(plan.scenario, registry, configuration(), schedule=plan)
-    validate_assessment(plan.scenario, registry, {'configuration': configuration()})
+    validate_faults(plan.snapshot, registry, configuration(), schedule=plan)
+    validate_assessment(plan.snapshot, registry, {'configuration': configuration()})
     result = assess_ensemble(plan, registry, configuration())
     assert result['failure_model_registry']['schema'] == 'laboratory-faults-1'
     assert result['n_runs'] == 2 and result['twin_calls'] == 3 and result['reference_twin_calls'] == 1
@@ -116,10 +116,10 @@ def test_unknown_instrument_dispatch_and_paired_units_weighted_tail_and_l1():
     assert result['metric_units']['science_loss.delay.cvar'] == 'ms'
     assert result['cvar_exposure_loss'] == 0.  # Исполнение полностью, но научная метрика хуже.
     assert result['science_degradation']['delay']['available_probability_mass'] == 1.
-    calls = registry.resolve('twin', plan.scenario).calls
+    calls = registry.resolve('twin', plan.snapshot).calls
     assert calls[1][1] == calls[2][1]  # Шум пары общий, его разность в loss равна нулю.
     assert plan.to_dict() == before
-    plan.scenario.config['objectives'] = [{'name': 'robust_science', 'source': 'robustness',
+    plan.snapshot.config['objectives'] = [{'name': 'robust_science', 'source': 'robustness',
         'metric': 'science_loss.delay.cvar', 'direction': 'min', 'unit': 's'}]
     assert objective_values(plan, None, None, result) == {'robust_science': pytest.approx(2.)}
 
@@ -157,7 +157,7 @@ def test_adaptive_cache_reuses_both_members_of_pair():
     result = assess_fidelity(plan, registry, config, {'stages': [
         {'tier': 'F2', 'samples_per_stratum': 1}, {'tier': 'F3', 'samples_per_stratum': 2}]})
     assert result['n_runs'] == 4 and result['reference_twin_calls'] == 2
-    assert result['twin_calls'] == len(registry.resolve('twin', plan.scenario).calls) == 7  # F1 + 4 + 2
+    assert result['twin_calls'] == len(registry.resolve('twin', plan.snapshot).calls) == 7  # F1 + 4 + 2
     assert [s['new_runs'] for s in result['fidelity_history']] == [2, 2]
 
 
@@ -184,27 +184,27 @@ def test_bad_units_and_bad_faults_are_protocol_errors_before_f1():
         assess_ensemble(plan, registry, config)
     config = configuration(); del config['samples_per_stratum']
     config['fault_strata'][1]['failures'][0]['type'] = 'typo'
-    registry.resolve('twin', plan.scenario).calls.clear()
+    registry.resolve('twin', plan.snapshot).calls.clear()
     with pytest.raises(PlannerError, match='LAB_FAULT_INVALID'):
-        validate_assessment(plan.scenario, registry, {'configuration': config | {'samples_per_stratum': 1}})
+        validate_assessment(plan.snapshot, registry, {'configuration': config | {'samples_per_stratum': 1}})
     with pytest.raises(PlannerError, match='LAB_FAULT_INVALID'):
         assess_fidelity(plan, registry, config, {'stages': [{'tier': 'F2', 'samples_per_stratum': 1}]})
-    assert registry.resolve('twin', plan.scenario).calls == []
+    assert registry.resolve('twin', plan.snapshot).calls == []
 
 
 def test_optional_fault_contract_and_no_implicit_default_registry():
     plan, registry = fixture()
     faults = configuration()['fault_strata'][1]['failures']
     variant = fault_variant(plan, [], failures=faults, registry=registry)
-    assert variant.scenario.config['offset_s'] == 2. and plan.scenario.config['offset_s'] == 0.
-    twin = registry.resolve('twin', plan.scenario)
+    assert variant.snapshot.config['offset_s'] == 2. and plan.snapshot.config['offset_s'] == 0.
+    twin = registry.resolve('twin', plan.snapshot)
     twin.failure_model = None
-    validate_faults(plan.scenario, registry, {'fault_strata': []})
+    validate_faults(plan.snapshot, registry, {'fault_strata': []})
     with pytest.raises(PlannerError, match='FAULT_MODEL_NOT_AVAILABLE'):
-        selected_model(plan.scenario, registry)
+        selected_model(plan.snapshot, registry)
     twin.failure_model = lambda: NS()
     with pytest.raises(PlannerError, match='FAULT_MODEL_CONTRACT_INVALID'):
-        selected_model(plan.scenario, registry)
+        selected_model(plan.snapshot, registry)
 
 
 def test_fault_payloads_are_released_before_reference_and_reference_failure_is_unknown():
@@ -212,15 +212,15 @@ def test_fault_payloads_are_released_before_reference_and_reference_failure_is_u
     import weakref
     plan, registry = fixture()
     config = configuration(); config['fault_strata'] = [config['fault_strata'][1] | {'probability': 1.}]
-    twin, observer = registry.resolve('twin', plan.scenario), registry.resolve('observation', plan.scenario)
+    twin, observer = registry.resolve('twin', plan.snapshot), registry.resolve('observation', plan.snapshot)
     simulate, generate, references = twin.simulate_nominal, observer.generate, []
     def observed(execution, **kwargs):
         data = generate(execution, **kwargs)
-        if execution.schedule.scenario.config['offset_s']:
+        if execution.schedule.snapshot.config['offset_s']:
             references.extend([weakref.ref(execution), weakref.ref(data)])
         return data
     def nominal_check(schedule, **kwargs):
-        if not schedule.scenario.config['offset_s']:
+        if not schedule.snapshot.config['offset_s']:
             assert references and all(ref() is None for ref in references)
             result = simulate(schedule, **kwargs)
             result.success = False
@@ -238,9 +238,9 @@ def test_fault_payloads_are_released_before_reference_and_reference_failure_is_u
 def test_compute_cancellation_is_not_counted_as_a_scientific_failure(phase):
     plan, registry = fixture()
     config = configuration(); config['fault_strata'] = [config['fault_strata'][1] | {'probability': 1.}]
-    twin = registry.resolve('twin', plan.scenario); simulate = twin.simulate_nominal
+    twin = registry.resolve('twin', plan.snapshot); simulate = twin.simulate_nominal
     def cancelled(schedule, **kwargs):
-        if bool(schedule.scenario.config['offset_s']) == (phase == 'fault'):
+        if bool(schedule.snapshot.config['offset_s']) == (phase == 'fault'):
             raise PlannerError('0212_COMPUTE_BUDGET_EXHAUSTED', 'Исчерпан бюджет')
         return simulate(schedule, **kwargs)
     twin.simulate_nominal = cancelled

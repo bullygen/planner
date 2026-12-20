@@ -1,7 +1,7 @@
-"""L2 spacecraft: назначение калибраторов с полными GDS/L3 проверками.
+"""Один перебор назначений калибраторов для одиночной антенны КА и КРСДБ.
 
-Контракт данных находится в spacecraft_calibration. Антенная сеть
-и периодические КРСДБ batch используют свои правила и не зависят от модуля.
+Допустимые пары и политики выбора различаются. Каждую комбинацию проверяют
+GDS и L3, в том числе после изменения длительностей и автоматической разгрузки.
 """
 
 import itertools
@@ -9,12 +9,14 @@ import math
 
 from planner.domain import ScheduleCandidate, Violation
 from planner.errors import PlannerError
-from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options
 
 
 def calibration_targets(intent, window=None):
     """Свободные пары пересматриваются вместе; locked/past пары сохраняются целиком."""
-    locked = {a["goal_id"] for a in intent.scenario.config.get("locked_actions", [])}
+    if intent.snapshot.domain == "svlbi":
+        from planner.plugins.scheduler.svlbi_calibration import calibration_targets as baseline_targets
+        return baseline_targets(intent, window)
+    locked = {a["goal_id"] for a in intent.snapshot.config.get("locked_actions", [])}
     omitted = set(intent.decisions.get("omit_goal_ids", []))
     targets = []
     goals = intent.goals.get_all()
@@ -40,109 +42,135 @@ def calibration_targets(intent, window=None):
     return targets
 
 
-def plan_calibrations(scheduler, intent, *, window=None, revalidate_block_configuration=False, targets=None):
-    """Перебрать назначения в явном бюджете; вернуть лучший подтверждённый вариант.
+def _bind_single_dish(bound, targets, combination, old_ids):
+    """Свободные калибровки заменяются вместе с соответствующими наблюдениями."""
+    omitted = set(bound.decisions.get("omit_goal_ids", []))
+    replaced = {name: bound.goals.get(name) for name in old_ids}
+    for key in old_ids:
+        bound.goals.remove(key)
+    added = []
+    for original, option in zip(targets, combination, strict=True):
+        goal = bound.goals.get(original.name)
+        if option is None:
+            omitted.add(goal.name)
+            cal = replaced.get(goal.parameters.get("calibration_goal_id"))
+            if cal is None:
+                continue
+            cal.optional = True
+            omitted.add(cal.name)
+        else:
+            cal = option["goal"]
+            goal.optional = False
+            goal.parameters["calibration_goal_id"] = cal.name
+        if bound.goals.has_item(cal.name):
+            raise PlannerError("CALIBRATION_ID_CONFLICT", "Имя калибровочного действия уже используется")
+        bound.goals.add(cal)
+        added.append(cal.name)
+    bound.decisions["omit_goal_ids"] = sorted(omitted)
+    return added
 
-    Пользователь явно выбирает порядок: omitted_priority, затем фактические slew_s.
-    Это политика выбора вариантов L2, не новая научная/физическая метрика.
-    Полнота перебора не доказывает глобальный optimum временного поиска GDS.
-    """
+
+def _restore_optional(intent, result, targets):
+    """Вернуть исходную семантику optional и перепроверить связь пары без повтора SOAP."""
     from planner.plugins.scheduler.checker import check_schedule
+    if "omit_goal_ids" in intent.decisions:
+        result.repaired_decisions["omit_goal_ids"] = list(intent.decisions["omit_goal_ids"])
+    else:
+        result.repaired_decisions.pop("omit_goal_ids", None)
+    for original in targets:
+        goal = result.goals.get(original.name)
+        goal.optional = original.optional
+        cal_id = goal.parameters.get("calibration_goal_id")
+        if cal_id:
+            result.goals.get(cal_id).optional = original.optional
+    if result.status == "FEASIBLE":
+        checked = check_schedule(result)
+        if checked.status != "FEASIBLE":
+            return checked
+        result.checked_hash = checked.checked_hash
+    return result
 
-    config = intent.scenario.config.get("calibration", {})
-    if config.get("selection_order") != ["omitted_priority", "slew_s"]:
-        raise PlannerError("CALIBRATION_SELECTION_REQUIRED", "Задайте selection_order: omitted_priority, slew_s")
-    budget = config.get("max_combinations", 32)
+
+def plan_calibrations(scheduler, intent, targets, *, window, revalidate_block_configuration):
+    """Сравнить проверенные варианты по объявленному порядку критериев."""
+    snapshot = intent.snapshot
+    interferometry = snapshot.domain == "svlbi"
+    if interferometry:
+        from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options
+        from planner.plugins.scheduler.svlbi_calibration import bind_pair
+    else:
+        from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options
+    key = "svlbi_calibration" if interferometry else "calibration"
+    config = snapshot.config.get(key, {})
+    order = ["slew_s"] if interferometry else ["omitted_priority", "slew_s"]
+    if config.get("selection_order") != order:
+        raise PlannerError("CALIBRATION_SELECTION_REQUIRED", f"Задайте selection_order={order}")
+    budget = config.get("max_combinations", None if interferometry else 32)
     if type(budget) is not int or not 1 <= budget <= 10000:
         raise PlannerError("COMPUTE_BUDGET", "max_combinations должен лежать в [1,10000]")
-    forced_omit = set(intent.decisions.get("omit_goal_ids", []))
-    if targets is None:
-        targets = calibration_targets(intent, window)
-    by_id = intent.goals.get_all()
     old_ids = {g.parameters["calibration_goal_id"] for g in targets if g.parameters.get("calibration_goal_id")}
     choices, exclusions = [], {}
     for goal in targets:
-        options, exclusions[goal.name] = calibration_options(intent.scenario, goal)
-        choices.append([*options, *([None] if goal.optional else [])])
+        if interferometry:
+            options, exclusions[goal.name] = calibration_options(snapshot, intent.goals, goal)
+        else:
+            options, exclusions[goal.name] = calibration_options(snapshot, goal)
+            if goal.optional:
+                options.append(None)
+        choices.append(options)
     total = math.prod(len(options) for options in choices)
     attempts, best, best_key = [], None, None
     for combination in itertools.islice(itertools.product(*choices), budget):
         bound = intent.clone()
-        for key in old_ids:
-            bound.goals.remove(key)
-        omitted = set(forced_omit)
-        new_ids, selected = [], {}
-        for original, option in zip(targets, combination):
-            goal = bound.goals.get(original.name)
-            if option is None:
-                omitted.add(goal.name)
-                old_id = goal.parameters.get("calibration_goal_id")
-                if old_id in old_ids:
-                    bound.goals.add(by_id[old_id])
-                    bound.goals.get(old_id).optional = True
-                    omitted.add(old_id)
-                    new_ids.append(old_id)
-                selected[goal.name] = None
-                continue
-            cal = option["goal"]
-            if bound.goals.has_item(cal.name):
-                raise PlannerError("CALIBRATION_ID_CONFLICT", "Имя калибровочного действия уже используется")
-            # Нужная optional science и её calibration включаются/исключаются вместе.
-            goal.optional = False
-            goal.parameters["calibration_goal_id"] = cal.name
-            bound.goals.add(cal); new_ids.append(cal.name)
-            source = option["source"]
-            existing = next((s for s in bound.scenario.config["sources"] if s["source_id"] == source["source_id"]), None)
-            if existing is not None and any(existing.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
-                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты ID калибратора расходятся с каталогом сценария")
-            selected[goal.name] = source["source_id"]
-        bound.decisions["omit_goal_ids"] = sorted(omitted)
-        local = window.for_candidate(bound, added=new_ids) if window else None
-        try:
-            result = scheduler.plan(bound, window=local, revalidate_block_configuration=revalidate_block_configuration,
-                                    _calibration_choices_bound=True)
-        except PlannerError as error:
-            if error.code not in {"0478_GOAL_WINDOW_EMPTY"}:
-                raise
-            attempts.append({"selected": selected, "status": "REJECTED", "reason": error.code})
-            continue
-        # Вернуть исходную optional семантику для L4 и следующих manual repair.
-        # Временное исключение пары при неудаче калибровки — результат этого
-        # перебора, а не новый постоянный запрет L1. Явные запреты пользователя
-        # при этом сохраняются, как и остальные decision variables.
-        if "omit_goal_ids" in intent.decisions:
-            result.repaired_decisions["omit_goal_ids"] = list(intent.decisions["omit_goal_ids"])
+        selected = {g.name: option["source"]["source_id"] if option else None
+                    for g, option in zip(targets, combination, strict=True)}
+        if interferometry:
+            for option in combination:
+                bind_pair(bound.goals, option)
+            added = []
         else:
-            result.repaired_decisions.pop("omit_goal_ids", None)
-        for original in targets:
-            goal = result.goals.get(original.name)
-            goal.optional = original.optional
-            cal_id = goal.parameters.get("calibration_goal_id")
-            if cal_id:
-                result.goals.get(cal_id).optional = original.optional
-        if result.status == "FEASIBLE":
-            # Изменена только optional метка, динамика та же; structural hash обновляется
-            # без повторного запуска SOAP. Полный trace физического pass сохраняется.
-            checked = check_schedule(result)
-            if checked.status != "FEASIBLE":
-                result = checked
+            added = _bind_single_dish(bound, targets, combination, old_ids)
+        local = window.for_candidate(bound, added=added) if window else None
+        try:
+            result = scheduler._schedule_assigned(bound, local, revalidate_block_configuration)
+        except PlannerError as error:
+            if error.code == "0478_GOAL_WINDOW_EMPTY":
+                status = "REJECTED"
+            elif interferometry and error.code == "0210_COMPUTE_BUDGET":
+                status = "SEARCH_LIMIT"
             else:
-                result.checked_hash = checked.checked_hash
-        included = {a.goal_id for a in result.actions}
-        omitted_priority = sum(g.priority for g in by_id.values() if g.name not in old_ids and g.name not in included and g.optional)
+                raise
+            details = {"violations": [error.code]} if interferometry else {"reason": error.code}
+            attempts.append({"selected": selected, "status": status, **details})
+            continue
+        if interferometry:
+            details = {"probe_violations": result.diagnostics.get("physical_probe_violation_codes", [])}
+        else:
+            result = _restore_optional(intent, result, targets)
+            included = old_ids | {a.goal_id for a in result.actions}
+            details = {"omitted_priority": sum(g.priority for g in intent.goals.get_items()
+                                               if g.optional and g.name not in included)}
         slew = sum(a.duration_s for a in result.actions if a.parameters.get("soap", {}).get("kind") == "slew")
-        attempts.append({"selected": selected, "status": result.status, "omitted_priority": omitted_priority,
-                         "slew_s": slew, "violations": [v.code for v in result.violations]})
-        key = (omitted_priority, slew)
-        if result.status == "FEASIBLE" and (best is None or key < best_key):
-            best, best_key = result, key
-    receipt = {"combinations": total, "attempts": attempts, "excluded": exclusions,
-               "searched_all_assignments": len(attempts) == total,
-               "global_optimum_proven": False, "selection_order": config["selection_order"]}
+        attempt = {"selected": selected, "status": result.status, "slew_s": slew,
+                   "violations": [v.code for v in result.violations], **details}
+        attempts.append(attempt)
+        rank = tuple(attempt[field] for field in order)
+        if result.status == "FEASIBLE" and (best is None or rank < best_key):
+            best, best_key = result, rank
+            if interferometry:
+                best.diagnostics["svlbi_calibration_evidence"] = {
+                    g.name: option["quality"] for g, option in zip(targets, combination, strict=True)}
     if best is None:
-        best = ScheduleCandidate(name=f"calibration-{intent.name}", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
-            blocks=[b.clone() for b in intent.blocks], actions=[a.clone() for a in window.preserved] if window else [],
-            status="TIMEOUT" if len(attempts) < total else "INFEASIBLE", violations=[Violation(name="calibration-search",
-                code="0192_CALIBRATION_SEARCH_UNCONFIRMED", message="Поиск не дал подтверждённой калибровочной цепочки")])
-    best.diagnostics["calibration_selection"] = receipt
+        limited = total > 0 if interferometry else len(attempts) < total
+        failure = (Violation(name="svlbi-calibration-search", code="1356_SVLBI_CALIBRATION_SEARCH_UNCONFIRMED",
+                             message="Не найдена подтверждённая калибровочная цепочка КРСДБ") if interferometry else
+                   Violation(name="calibration-search", code="0192_CALIBRATION_SEARCH_UNCONFIRMED",
+                             message="Поиск не дал подтверждённой калибровочной цепочки"))
+        best = ScheduleCandidate(name=f"{key.replace('_', '-')}-{intent.name}", snapshot=snapshot.clone(),
+            goals=intent.goals.clone(), blocks=[b.clone() for b in intent.blocks],
+            actions=[a.clone() for a in window.preserved] if window else [],
+            status="TIMEOUT" if limited else "INFEASIBLE", violations=[failure])
+    best.diagnostics[key + "_selection"] = {"combinations": total, "attempts": attempts, "excluded": exclusions,
+        "searched_all_assignments": len(attempts) == total, "global_optimum_proven": False,
+        "selection_order": order, **({"max_combinations": budget} if interferometry else {})}
     return best

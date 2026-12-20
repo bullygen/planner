@@ -10,10 +10,10 @@ def test_windowless_episode_keeps_the_exact_teacher_starts():
     root = Path(__file__).resolve().parents[4]
     trajectory = runpy.run_path(str(root / 'external/learning/decision_transformer/aps_decision_transformer.py'))['trajectory']
     goal = ObservationGoal(name='scan', target_id='sky', kind='science_scan', duration_s=25., resources=['dish'])
-    scene = SimpleNamespace(scenario='antennaarray', horizon_s=320., time_quantum_s=5.,
+    scene = SimpleNamespace(domain='antennaarray', horizon_s=320., time_quantum_s=5.,
         config={'sources': [{'source_id': 'sky', 'ra_rad': 1., 'dec_rad': .5}],
                 'stations': [{'station_id': 'dish', 'settle_s': 2., 'max_az_speed_deg_s': 10.}]})
-    intent = SimpleNamespace(scenario=scene, blocks=[], initial_schedule=None, goals=SimpleNamespace(get_items=lambda: [goal]))
+    intent = SimpleNamespace(snapshot=scene, blocks=[], initial_schedule=None, goals=SimpleNamespace(get_items=lambda: [goal]))
     episode = trajectory(intent, [{'goal_id': 'scan', 'target_id': 'sky', 'kind': 'science_scan',
                                   'start_s': 275., 'duration_s': 25., 'resources': ['dish']}])
     assert episode['slots'] == [55]
@@ -36,7 +36,7 @@ def test_repair_uses_the_predicted_times_and_preserves_the_original_slots(monkey
         actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                           resources=g.resources, parameters=g.parameters, duration_s=g.duration_s, start_s=start)
                    for g, start in zip(intent.goals.get_items(), starts)]
-        proposal = ScheduleCandidate(name='slot-proposal', scenario=intent.scenario, goals=intent.goals,
+        proposal = ScheduleCandidate(name='slot-proposal', snapshot=intent.snapshot, goals=intent.goals,
             actions=actions, provenance={'decision_proposal':{'mode':'return_conditioned_slots',
                 'slot_offsets':[int(t/5) for t in starts], 'fallback':{'used':False}}})
         initial = proposal.to_dict()
@@ -57,24 +57,24 @@ def test_repair_uses_the_predicted_times_and_preserves_the_original_slots(monkey
         assert result.diagnostics['repair_receipt']['input_schedule_hash'] == schedule_hash(proposal)
 
 
-def test_s07_reads_a_saved_world_whose_schema_required_scan_windows(monkeypatch):
+def test_s07_prepares_windowless_session_without_changing_original():
     from planner.domain import MissionProject
     from tests.fixtures.observing_system import observing_system
 
-    root = Path(__file__).resolve().parents[4]
-    monkeypatch.syspath_prepend(str(root / 'external/learning/decision_transformer'))
-    prepare = runpy.run_path(str(root / 'tutorials/scenarios/S07/variants.py'))['prepare_new_session']
-    _, physical, world = observing_system()
-    physical, world = physical.clone(), world.clone()
-    world.name = 'network-world'
-    required = world.data_schema['properties']['observations']['items']['required']
-    if 'window_s' not in required:
-        required.append('window_s')
-    archived = MissionProject(name='legacy-training-packet')
-    archived.add_item(physical)
-    archived.add_item(world)
-    original = archived.to_dict()
-    current = prepare(MissionProject.from_dict(original))
-    restored = MissionProject.from_dict(current.to_dict()).get_item('network-world')
-    assert all('window_s' not in scan for scan in restored.data['observations'])
-    assert 'window_s' in archived.get_item('network-world').data['observations'][0]
+    prepare = runpy.run_path('tutorials/scenarios/S07/variants.py')['prepare_new_session']
+    planner, physical, world = observing_system()
+    with planner:
+        before = planner.project.to_dict()
+        assert all('window_s' in row for row in world.data['observations'])
+        session = MissionProject(name='session')
+        session.add_item(physical.clone())
+        session.add_item(world.clone())
+        prepare(session)
+        restored = MissionProject.from_dict(session.to_dict())
+        scans = restored.get_item(world.name).data['observations']
+        assert [row['duration_s'] for row in scans] == [20., 30.]
+        assert all('window_s' not in row for row in scans)
+        goals = restored.get_item(physical.name).goals.get_items()
+        assert [goal.name for goal in goals] == ['scan-0']
+        assert not goals[0].windows
+        assert planner.project.to_dict() == before

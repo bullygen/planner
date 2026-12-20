@@ -11,13 +11,13 @@ from tests.fixtures.spacecraft import demo_intent
 def propulsion_plan():
     """Синтетический бак 2 kg, без научной нагрузки и без формулы расхода."""
     source = demo_intent(exposure_s=3., scan_count=1)
-    config = source.scenario.config
+    config = source.snapshot.config
     config["resources"].update(initial_propellant_kg=2., propellant_reserve_kg=.5)
     config["soap_payload"]["control_systems"]["pulse_engines"] = {
         "count": 1, "parameters": [{"position": [1., 0., 0.],
             "effective_exhaust_velocity_body_m_s": [0., 2000., 0.],
             "propellant_mass_kg": 2., "max_thrust_n": 1.}]}
-    return ScheduleCandidate(name="fuel", scenario=source.scenario, goals=source.goals, actions=[])
+    return ScheduleCandidate(name="fuel", snapshot=source.snapshot, goals=source.goals, actions=[])
 
 
 def samples(*points):
@@ -27,7 +27,7 @@ def samples(*points):
 
 def test_native_fuel_controls_reserve_and_adds_its_time_edges():
     plan = propulsion_plan()
-    errors, trace, final = spacecraft_resource_trace(plan, native_telemetry=samples((.5, .25), (plan.scenario.horizon_s, 1.6)))
+    errors, trace, final = spacecraft_resource_trace(plan, native_telemetry=samples((.5, .25), (plan.snapshot.horizon_s, 1.6)))
     assert final["propellant_kg"] == pytest.approx(.4)
     assert final["propellant_source"] == "soap_native"
     assert next(row for row in trace if row["time_s"] == .5)["propellant_kg"] == pytest.approx(1.75)
@@ -53,10 +53,10 @@ def test_invalid_native_history_never_becomes_zero_consumption(telemetry):
 
 def test_native_initial_tank_and_manual_flow_cannot_conflict():
     plan = propulsion_plan()
-    plan.scenario.config["resources"]["initial_propellant_kg"] = 3.
+    plan.snapshot.config["resources"]["initial_propellant_kg"] = 3.
     with pytest.raises(PlannerError, match="Ресурсный запас"):
         spacecraft_resource_trace(plan)
-    plan.scenario.config["resources"]["initial_propellant_kg"] = 2.
+    plan.snapshot.config["resources"]["initial_propellant_kg"] = 2.
     plan.actions = [Action(name="dump", goal_id="dump", kind="momentum_dump", target_id="body", start_s=0., duration_s=1.,
         parameters={"soap": {"kind": "dump"}, "propellant_flow_kg_s": .1})]
     with pytest.raises(PlannerError, match="удалите ручной"):

@@ -11,6 +11,7 @@ from aps_app.projects.code.project_manifest import check_bundle_sources, declare
 from aps_app.projects.code.embedded import read_manifest, replace
 from aps_app.projects.code.managed import generate, source_hash
 from aps_app.projects.code.preparation.outputs import MAX_BYTES, document as prepared_document
+from aps_app.projects.events import append_event
 from aps_app.db.schema import branches, workspaces
 from aps_app.projects.access import changed_paths, encode, require
 from aps_app.scripts.spec import RESULT, load_bundle
@@ -311,6 +312,6 @@ class PreparedInputs(GeneratorControls):
             connection.execute(update(branches).where(branches.c.project_id == project, branches.c.id == row['branch_id']).values(head_revision=accepted))
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(
                 base_revision=accepted, version=version + 1, updated_at=time.time()))
-            self.projects._event(connection, project, 'revision.changed', row['branch_id'], accepted)
+            append_event(connection, project, 'revision.changed', row['branch_id'], accepted)
             return self._finish(connection, record, {'status': 'accepted', 'revision': accepted, 'workspace_version': version + 1,
                 'request_id': record['id'], 'objects': [entity['name'] for entity in entities], 'producer': document['producer']})

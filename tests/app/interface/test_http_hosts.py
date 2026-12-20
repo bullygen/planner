@@ -24,7 +24,7 @@ def test_standalone_launcher_and_server_agree_on_host_names(value, expected):
 @pytest.mark.parametrize('hosts', [[], 'localhost', ['*'], ['*.example.org'], ['host:8000'], [None],
     ['https://host'], ['[::1]%lo'], ['a..b'], ['host\n'], ['-host']])
 def test_bad_allowed_hosts_fail_before_creating_storage(tmp_path, hosts):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r'^\d{4}_HOST_CONFIGURATION_INVALID:'):
         create_app(tmp_path / 'data', plugins=(), allowed_hosts=hosts)
     assert not (tmp_path / 'data').exists()
 
@@ -73,3 +73,26 @@ def test_ipv6_origin_is_preserved_for_session_mutations(client):
     assert response.status_code == 403 and response.json()['code'] == '0848_ORIGIN_FORBIDDEN'
     response = client.post('/api/session/logout', headers={'Host': '[::1]:8000', 'Origin': 'http://[bad'})
     assert response.status_code == 403 and response.json()['code'] == '0848_ORIGIN_FORBIDDEN'
+
+
+def test_framework_errors_are_numbered_and_do_not_echo_inputs(tmp_path):
+    app = create_app(tmp_path, plugins=(), allow_insecure_lan=True, allowed_hosts=['testserver'])
+
+    @app.get('/probe')
+    def probe(offset: int):
+        raise RuntimeError('private-value')
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        for method, path, status, symbol in [
+            ('GET', '/absent', 404, 'HTTP_ROUTE_NOT_FOUND'),
+            ('POST', '/health', 405, 'HTTP_METHOD_NOT_ALLOWED'),
+            ('GET', '/probe?offset=private-value', 422, 'HTTP_REQUEST_INVALID'),
+            ('GET', '/probe?offset=42', 500, 'HTTP_SERVER_FAILURE'),
+        ]:
+            response = client.request(method, path)
+            assert response.status_code == status and 'private-value' not in response.text
+            if status == 405:
+                assert 'GET' in response.headers['allow']
+            body = response.json()
+            assert body['code'][:4].isdigit() and body['code'][4:] == '_' + symbol
+            assert body['message'] and response.headers['cache-control'] == 'no-store'

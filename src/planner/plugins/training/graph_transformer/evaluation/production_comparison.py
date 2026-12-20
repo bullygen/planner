@@ -27,13 +27,13 @@ def prepare_previous(planner, entry, dataset, configuration):
     choices = [item for item in items if isinstance(item, ModelRegistryEntry)
                and item.state == "PRODUCTION" and item.name != entry.name and item.name not in retired
                and role in item.benchmark.get("roles", {})
-               and (not dataset.manifest.get("supported_scenarios") or
-                    set(dataset.manifest["supported_scenarios"]) & set(item.contract.get("supported_scenarios", [])))]
+               and (not dataset.manifest.get('supported_domains') or
+                    set(dataset.manifest['supported_domains']) & set(item.contract.get('supported_domains', [])))]
     requested = configuration.get("previous_model_entry")
     if requested:
         choices = [item for item in choices if item.name == requested]
         if not choices:
-            raise PlannerError("PREVIOUS_MODEL_REQUIRED", "Выберите действующую PRODUCTION модель той же роли и сценария")
+            raise PlannerError("PREVIOUS_MODEL_REQUIRED", "Выберите действующую PRODUCTION модель той же роли и варианта")
     if len(choices) > 1:
         raise PlannerError("PREVIOUS_MODEL_AMBIGUOUS", "Укажите previous_model_entry для сравнения", entries=[item.name for item in choices])
     if not choices:
@@ -41,20 +41,15 @@ def prepare_previous(planner, entry, dataset, configuration):
         return None
     previous = choices[0]
     approval = previous.benchmark["roles"][role]
-    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import (
-        read_approval_summary,
-    )
+    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import read_summary
     try:
-        evidence = read_approval_summary(planner, approval)
-    except (KeyError, TypeError, ValueError, OSError, PlannerError) as error:
+        evidence = read_summary(planner, approval)
+    except (KeyError, TypeError, ValueError, OSError) as error:
         raise PlannerError('PREVIOUS_MODEL_EVIDENCE_INVALID', 'Нужен полный сохранённый допуск прежней модели') from error
-    keys = ("configuration", "metrics", "versions", "model_hash", "dataset_hash")
-    if (any(evidence.get(key) != approval.get(key) for key in keys)
-            or evidence["model_hash"] != previous.contract["weights_sha256"]
+    if (evidence["model_hash"] != previous.contract["weights_sha256"]
             or evidence["dataset_hash"] != previous.contract["training_dataset_id"]
             or evidence["configuration"].get("role", "l2") != role
-            or not evidence["metrics"].get("passed") or not evidence["metrics"].get("gates")
-            or not all(evidence["metrics"]["gates"].values())):
+            or not evidence["metrics"]["passed"]):
         raise PlannerError("PREVIOUS_MODEL_EVIDENCE_INVALID", "Повреждён прежний допуск модели")
     # Старые версии software допустимы: обе модели повторно оцениваются текущим
     # L2–L4. Их прежние численные результаты в новое сравнение не переносятся.
@@ -94,7 +89,7 @@ def verify_holdouts(planner, previous, dataset, records):
 def run_previous(planner, previous, dataset, records, configuration, directory):
     """Один прогретый прежний bundle; отдельные method checkpoints и raw artifacts."""
     if previous is None:
-        return {"status": "not_available", "reason": "no_previous_production_for_role_and_scenario"}
+        return {"status": "not_available", "reason": 'no_previous_production_for_role_and_domain'}
     from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
     verify_holdouts(planner, previous, dataset, records)
     from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
@@ -196,7 +191,7 @@ def benchmark_model(planner, entry, dataset, configuration):
             continue
         instance = read_json(planner, row["reference"])
         intent = restore_intent(instance)
-        current = objective_definitions(intent.scenario)
+        current = objective_definitions(intent.snapshot)
         if outer:
             validate_configuration(config, current)
             if row["family_id"] not in config["variables_by_family"]:

@@ -35,24 +35,23 @@ class SpacecraftResourceLedger:
         Память FIFO зависит от числа действий/событий, а не числа регулярных
         отсчётов. Переданный вызывающим sink сам отвечает за своё хранение.
         """
-        if schedule.scenario.scenario not in {"spacecraft", "svlbi"}:
+        if schedule.snapshot.domain not in {"spacecraft", "svlbi"}:
             raise PlannerError("RESOURCE_LEDGER_UNSUPPORTED", "Этот ledger относится к КА/КРСДБ")
         if any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check)):
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Sink/check должны быть вызываемыми")
         from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
         from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-        registry, _ = checked_passport(schedule.scenario)
-        validate_battery(schedule.scenario, registry=registry)
-        validate_thermal(schedule.scenario)
+        registry, _ = checked_passport(schedule.snapshot)
+        validate_battery(schedule.snapshot, registry=registry)
+        validate_thermal(schedule.snapshot)
         missing = [action.name for action in schedule.actions if action.parameters.get("additional_power_w") is None]
         if missing:
-            # Legacy API сохраняет прежний default; новый ledger не превращает
-            # отсутствующую энергетическую цену в физический нуль.
+            # Неизвестная мощность действия не равна нулю.
             return ResourceLedgerReport("UNKNOWN", {}, {**dict.fromkeys(self._COUNTS, 0),
                 "missing_action_power": missing, "required_coverage": list(self.required_coverage)},
                 dict.fromkeys(self._COVERAGE, "not_evaluated"), dict.fromkeys(self._COUNTS, "1"), ())
-        config = schedule.scenario.config["resources"]
+        config = schedule.snapshot.config["resources"]
         battery = config["battery"]
         totals = {key: 0. for key in ("solar_energy_j", "load_energy_j", "curtailed_energy_j",
                                       "conversion_loss_j", "generated_bytes", "recorded_bytes", "unique_delivered_bytes")}
@@ -99,7 +98,7 @@ class SpacecraftResourceLedger:
                                       - totals["conversion_loss_j"] - energy_change)
         summary = {**deepcopy(final["resource_trace_summary"]), **totals,
                    "required_coverage": list(self.required_coverage),
-                   "source_kind": "synthetic" if schedule.scenario.sandbox else "unknown",
+                   "source_kind": "synthetic" if schedule.snapshot.sandbox else "unknown",
                    "measurement_source": "scheduled_actions_and_resource_model",
                    "native_telemetry_supplied": native_telemetry is not None}
         if any(not math.isfinite(value) for value in totals.values()):
@@ -119,7 +118,7 @@ class SpacecraftResourceLedger:
             if not checks[name]["passed"]:
                 violation = Violation(name=f"{name}-conservation", code=error_code(f"{name.upper()}_CONSERVATION"),
                     message="Не выполнено агрегатное тождество сохранения", observed=residual, limit=tolerance,
-                    time_range=[0., schedule.scenario.horizon_s])
+                    time_range=[0., schedule.snapshot.horizon_s])
                 summary["violation_records"] += 1
                 summary["violation_severity_counts"]["hard"] += 1
                 counts = summary["violation_counts"]

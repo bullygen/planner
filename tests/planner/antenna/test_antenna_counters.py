@@ -17,13 +17,8 @@ from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.scheduler.antenna.antenna_events import prepare_antenna_event
 
-from tests.fixtures.antenna import checked_plan, outage
+from tests.fixtures.antenna import Providers, checked_plan, outage
 from tests.planner.runtime.test_routine_conditions import rule
-
-
-class Providers:
-    def set_duration_provider(self, callback, *args): self.operation = callback
-    def set_transition_provider(self, callback, *args): self.transition = callback
 
 
 @pytest.mark.parametrize('path,elapsed,expected', [(9.9, 2., 7), (10., 1.99, 7), (10., 2., 8), (10.1, 5., 8)])
@@ -59,7 +54,7 @@ def test_gds_twin_snapshot_and_manual_edit_recalculate_counter(monkeypatch):
     import gds
     plan = checked_plan(monkeypatch, long_slew_threshold_deg=3., long_slew_count=7)
     before = deepcopy(plan.to_dict())
-    config = plan.scenario.config
+    config = plan.snapshot.config
     acquisition = plan.state_trace[0]['movement']['acquisition_s']
     assert antenna_state_at(plan, acquisition - .01)['states']['A']['long_slew_count'] == 7
     assert antenna_state_at(plan, acquisition)['states']['A']['long_slew_count'] == 8
@@ -70,7 +65,7 @@ def test_gds_twin_snapshot_and_manual_edit_recalculate_counter(monkeypatch):
     assert execution.telemetry_units['long_slew_count'] == '1'
     providers = Providers()
     sources = {'fixed': config['sources'][0]}
-    callbacks.install_callbacks(providers, plan.scenario, plan.goals.get_items(), sources, config['stations'])
+    callbacks.install_callbacks(providers, plan.snapshot, plan.goals.get_items(), sources, config['stations'])
     vector = callbacks.scheduler_state_vector(config['stations'], sources)
     moved = providers.transition(SimpleNamespace(state=vector, after=0, start_seconds=0.))
     assert moved.status == gds.DurationStatus.FEASIBLE
@@ -81,7 +76,7 @@ def test_gds_twin_snapshot_and_manual_edit_recalculate_counter(monkeypatch):
     assert scanned.status == gds.DurationStatus.FEASIBLE
     assert [scanned.end_state[i * width + 7] for i in range(4)] == [8., 8., 8., 7.]
     edited = plan.clone()
-    for station in edited.scenario.config['stations']:
+    for station in edited.snapshot.config['stations']:
         station['long_slew_threshold_deg'] = 100.
     checked = check_schedule(edited, dynamics=True)
     assert checked.status == 'FEASIBLE'
@@ -93,7 +88,7 @@ def test_gds_twin_snapshot_and_manual_edit_recalculate_counter(monkeypatch):
 def test_event_braking_and_resume_do_not_invent_completed_slew(monkeypatch, at, expected):
     plan = checked_plan(monkeypatch, long_slew_threshold_deg=3., long_slew_count=7)
     draft, _ = prepare_antenna_event(plan, outage(at=at, end=13))
-    checkpoint = execution_checkpoint(draft.scenario)
+    checkpoint = execution_checkpoint(draft.snapshot)
     assert checkpoint['snapshot']['states']['A']['long_slew_count'] == expected
     assert checkpoint['resume_states']['A']['long_slew_count'] == expected
     assert checkpoint['long_slew_thresholds_deg']['A'] == 3.
@@ -101,19 +96,19 @@ def test_event_braking_and_resume_do_not_invent_completed_slew(monkeypatch, at, 
     from planner.plugins.twin.antenna.tracking.state import forecast_state_reader
     state = forecast_state_reader(draft, [])((at + checkpoint['resume_s']) / 2.)['states']['A']
     assert state['long_slew_count'] == expected
-    draft.scenario.config['stations'][0]['long_slew_threshold_deg'] = 4.
+    draft.snapshot.config['stations'][0]['long_slew_threshold_deg'] = 4.
     with pytest.raises(PlannerError, match='ANTENNA_HISTORY_INVALID'):
-        execution_checkpoint(draft.scenario)
+        execution_checkpoint(draft.snapshot)
 
 
 def test_missing_checkpoint_count_is_rejected_even_with_valid_digest(monkeypatch):
     plan = checked_plan(monkeypatch, long_slew_threshold_deg=3.)
     draft, _ = prepare_antenna_event(plan, outage())
-    checkpoint = draft.scenario.config['antenna_execution']
+    checkpoint = draft.snapshot.config['antenna_execution']
     del checkpoint['resume_states']['A']['long_slew_count']
     seal_execution(checkpoint)
     with pytest.raises(PlannerError, match='ANTENNA_HISTORY_INVALID'):
-        execution_checkpoint(draft.scenario)
+        execution_checkpoint(draft.snapshot)
 
 
 def test_count_abort_preserves_state_and_stops_observations(monkeypatch):

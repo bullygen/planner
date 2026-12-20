@@ -10,9 +10,8 @@ import time
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
-from typing import Protocol
 
-from sqlalchemy import and_, case, delete, exists, insert, select, update
+from sqlalchemy import and_, delete, insert, select, update
 
 from aps_app.db.database import Database
 from aps_app.db.schema import (
@@ -32,37 +31,14 @@ STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLE
                     'COMPLETE', 'FAILED', 'UNKNOWN_EXTERNAL_OUTCOME'})
 
 
-class QueueStore(Protocol):
-    database: Database
-    resources: ResourceStore
-    def insert_job(self, record, kind, envelope=None, *, connection=None, resource_request=None): ...
-    def get(self, job_id, *, connection=None): ...
-    def list(self, project_id=None, *, limit=None, offset=0): ...
-    def claim(self, *, kind='worker', job_id=None, pool_id=None, executor='connected'): ...
-    def update(self, job_id, token, changes, *, allow_expired=False): ...
-    def transition(self, job_id, expected_status, status, requested, *, connection=None, expected_version=None): ...
-    def envelope_identity(self, job_id): ...
-    def check_claim(self, job_id, token, *, generation=None): ...
-    def heartbeat(self, job_id, token, generation): ...
-    def publication_guard(self, job_id, token, *, generation=None, allow_expired=False, allow_terminal=False): ...
-    def release_resources(self, job_id, token, generation, *, executor_stopped, receipt): ...
-    def record_resource_request(self, job_id, request, *, connection=None): ...
-
-
 class SQLQueueStore:
-    def __init__(self, database, *, training_operations=(), clock=time.time, lease_seconds=30.):
+    def __init__(self, database, *, clock=time.time, lease_seconds=30.):
         if not isinstance(database, Database):
-            raise TypeError('QueueStore requires the application Database')
+            raise TypeError('SQLQueueStore requires the application Database')
         if type(lease_seconds) not in (int, float) or not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise PlannerError('JOB_LEASE_INVALID', 'Нужен положительный конечный срок lease')
         self.database, self.clock, self.lease_seconds = database, clock, float(lease_seconds)
         self.resources = ResourceStore(database)
-        with database.transaction(write=True) as connection:
-            # Add queue metadata for jobs saved by an older release. Never
-            # reinterpret an already recorded trainer/worker assignment.
-            missing = select(jobs.c.id, case((jobs.c.operation.in_(tuple(training_operations)), 'trainer'),
-                                            else_='worker')).where(~exists().where(job_execution.c.job_id == jobs.c.id))
-            connection.execute(insert(job_execution).from_select(['job_id', 'execution_kind'], missing))
 
     def _stamp(self):
         return datetime.fromtimestamp(self.clock(), UTC).isoformat()
@@ -96,34 +72,22 @@ class SQLQueueStore:
                 .outerjoin(resource_reservations, and_(jobs.c.id == resource_reservations.c.job_id,
                     job_leases.c.generation == resource_reservations.c.generation)))
 
-    def insert_job(self, record, kind, envelope=None, *, connection=None, resource_request=None):
-        if kind not in {'worker', 'trainer'} or record['status'] != 'QUEUED':
-            raise PlannerError('JOB_KIND_INVALID', 'Некорректная начальная очередь задания')
+    def insert_job(self, request, *, connection=None):
+        kind, job_id = request['execution_kind'], request['job_id']
+        if kind not in {'worker', 'trainer'}:
+            raise PlannerError('JOB_KIND_INVALID', 'Некорректная очередь задания')
+        resources = request_resources(request)
+        stamp = self._stamp()
         with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
-            if resource_request is not None:
-                self.resources.admit(active, record, kind, request_resources(resource_request))
-            active.execute(insert(jobs).values(**record))
-            active.execute(insert(job_execution).values(job_id=record['id'], execution_kind=kind))
-            if envelope is not None:
-                active.execute(insert(job_envelopes).values(job_id=record['id'], **envelope))
-            if resource_request is not None:
-                self.record_resource_request(record['id'], resource_request, connection=active)
-
-    def record_resource_request(self, job_id, request, *, connection=None):
-        bound = request_resources(request)
-        with (nullcontext(connection) if connection is not None else self.database.transaction(write=True)) as active:
-            row, _ = self._locked(active, job_id)
-            identity = active.execute(select(job_envelopes.c.sha256).where(job_envelopes.c.job_id == job_id)).scalar_one_or_none()
-            if (identity != bound['request_sha256'] or request.get('job_id') != job_id
-                    or request.get('owner') != row['owner'] or request.get('project_id') != row['project_id']
-                    or request.get('attributes') != json.loads(row['attributes'])):
-                raise PlannerError('RESOURCE_REQUEST_CHANGED', 'Ресурсы не соответствуют закреплённому JobEnvelope')
-            previous = active.execute(select(job_resource_requests.c.document).where(job_resource_requests.c.job_id == job_id)).scalar_one_or_none()
-            if previous is not None and previous != encoded(bound):
-                raise PlannerError('RESOURCE_REQUEST_CHANGED', 'Ресурсный запрос уже закреплён')
-            if previous is None:
-                active.execute(insert(job_resource_requests).values(job_id=job_id, document=encoded(bound)))
-        return bound
+            self.resources.admit(active, request, kind, resources)
+            active.execute(insert(jobs).values(id=job_id, project_id=request['project_id'], owner=request['owner'],
+                operation=request['operation'], object_name=request['object_name'], status='QUEUED',
+                attributes=json_bytes(request['attributes']).decode(), progress='{}',
+                created_at=stamp, updated_at=stamp, fingerprint=request['project_fingerprint']))
+            active.execute(insert(job_execution).values(job_id=job_id, execution_kind=kind))
+            active.execute(insert(job_envelopes).values(job_id=job_id, sha256=resources['request_sha256'],
+                idempotency_key=request['idempotency_key']))
+            active.execute(insert(job_resource_requests).values(job_id=job_id, document=encoded(resources)))
 
     def envelope_identity(self, job_id):
         with self.database.transaction() as connection:

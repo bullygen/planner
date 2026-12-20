@@ -10,9 +10,9 @@ from planner.physics.units import convert_value
 
 
 class MinimumSlew:
-    """Компонент §4 антенного сценария, доступный также непосредственно из Python."""
+    """Компонент §4 антенного варианта, доступный также непосредственно из Python."""
 
-    SCENARIOS = ("antennaarray",)
+    DOMAINS = ("antennaarray",)
     METRIC_UNITS = {"max_network_slew_time_s": "s", "total_network_slew_time_s": "s",
                     "total_slew_path_deg": "deg"}
 
@@ -25,8 +25,8 @@ class MinimumSlew:
         Начальные cumulative counters не входят в стоимость нового плана.
         Требуются все участвующие станции, без повторов и пропусков.
         """
-        if execution.schedule.scenario.scenario not in self.SCENARIOS:
-            raise PlannerError("ENGINE_SCENARIO_MISMATCH", "minimum-slew применяется только к antennaarray")
+        if execution.schedule.snapshot.domain not in self.DOMAINS:
+            raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', "minimum-slew применяется только к antennaarray")
         if not execution.success:
             raise PlannerError("MINIMUM_SLEW_UNCONFIRMED", "Нельзя ранжировать неисполненный план как дешёвое перенаведение")
         scans = {}

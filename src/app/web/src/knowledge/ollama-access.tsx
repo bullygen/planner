@@ -1,4 +1,4 @@
-import {downloadText} from '../presentation.ts';
+import {diagnosticText,downloadText} from '../presentation.ts';
 import { useState } from 'react';
 import ModelTimingRow from '../world/model-timing.tsx';
 import type { ModelTiming } from '../world/model-timing.tsx';
@@ -44,7 +44,7 @@ export default function OllamaAccess({ project, user, branch, context, onArticle
           select(models.data.models.find(row => row.name === e.target.value) ?? null); setReport(null); setError(''); }}>
           <option value="">Выберите локальную модель</option>{models.data.models.map(row => <option key={row.name}>{row.name}</option>)}</select></label>
           <details open={compact ? undefined : true}><summary>Проверка подключения</summary><p>Ollama{matched && <>, {matched.quantization ?? 'квантование неизвестно'}</>}</p>
-          {selected && !matched && <p role="alert">Модель изменилась. Выберите её заново.</p>}
+          {selected && !matched && <p role="alert">{diagnosticText('2123_UI_OLLAMA_MODEL_CHANGED: Модель изменилась. Выберите её заново.')}</p>}
           <p>Прочитать руководство через MCP.</p>
           <button disabled={!matched || busy || !!models.error || models.isFetching} onClick={() => void probe()}>{busy ? 'Проверка модели…' : 'Проверить вызов инструмента'}</button></details>
         </>}

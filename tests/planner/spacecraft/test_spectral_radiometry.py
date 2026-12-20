@@ -12,7 +12,7 @@ from tests.planner.spacecraft.test_single_dish_radiometry import infer, on_off_f
 
 def instrument():
     twin = on_off_fixture()
-    scene = twin.schedule.scenario
+    scene = twin.schedule.snapshot
     scene.config['receiver_bands'] = {'test-band': {'rf_range_ghz': [90., 110.], 'max_bandwidth_hz': 1e6}}
     config = scene.config['science']['radiometer']
     records = config['parameter_registry']['parameters']
@@ -122,7 +122,7 @@ def test_invalid_spectrum(invalid, code):
     if invalid == 'memory':
         config['memory_budget_bytes'] = 128
     elif invalid == 'rf':
-        twin.schedule.scenario.config['receiver_bands']['test-band']['rf_range_ghz'] = [99., 'unavailable']
+        twin.schedule.snapshot.config['receiver_bands']['test-band']['rf_range_ghz'] = [99., 'unavailable']
     elif invalid == 'shape':
         spec['response'][0].pop()
     else:

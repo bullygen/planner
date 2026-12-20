@@ -9,7 +9,7 @@
 
 ## `state_features(configuration)` — явно заданное состояние
 
-`configuration` — словарь `scenario.config`. Ресурсы читаются из `resources`,
+`configuration` — словарь `snapshot.config`. Ресурсы читаются из `resources`,
 орбита и ориентация — из `soap_payload['spacecraft']`.
 Возвращается словарь только доступных признаков:
 

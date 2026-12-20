@@ -29,12 +29,12 @@ def stabilization_after_dump(delta_v_mm_s, *, policy):
 
 def propulsion_actions(schedule):
     """Выделить команды КА; переименование kind не позволяет скрыть SOAP dump."""
-    if schedule.scenario.scenario not in {"spacecraft", "svlbi"}:
+    if schedule.snapshot.domain not in {"spacecraft", "svlbi"}:
         return []
     return [a for a in schedule.actions if a.kind in PROPULSION_KINDS or a.parameters.get("soap", {}).get("kind") == "dump"]
 
 
-def compile_events(scenario, events, *, schedule=None, prefix=False, history=False):
+def compile_events(snapshot, events, *, schedule=None, prefix=False, history=False):
     """Применять только к явно названным разгрузкам; неизвестный ID не игнорируется."""
     if not isinstance(events, list):
         raise PlannerError('DUMP_FAULT_INVALID', 'Нужен список событий стабилизации')
@@ -51,12 +51,12 @@ def compile_events(scenario, events, *, schedule=None, prefix=False, history=Fal
         known = {g.name for g in schedule.goals.get_items() if g.kind == 'momentum_dump'}
         if selected - known:
             raise PlannerError('DUMP_FAULT_INVALID', 'Указана неизвестная цель разгрузки', goal_ids=sorted(selected-known))
-        if not history and any(a.goal_id in selected and a.start_s < scenario.config.get('past_until_s', 0.) for a in schedule.actions):
+        if not history and any(a.goal_id in selected and a.start_s < snapshot.config.get('past_until_s', 0.) for a in schedule.actions):
             raise PlannerError('DUMP_FAULT_INVALID', 'Новый отказ не меняет требование уже начатой разгрузки')
     return events
 
 
-def stabilization_policies(scenario):
+def stabilization_policies(snapshot):
     """Index checked requirements by goal, including goals outside the current prefix."""
-    events = compile_events(scenario, scenario.config.get('dump_stabilization_failures', []), prefix=True)
+    events = compile_events(snapshot, snapshot.config.get('dump_stabilization_failures', []), prefix=True)
     return {goal_id: event['policy'] for event in events for goal_id in event['dump_goal_ids']}

@@ -4,7 +4,7 @@
 
 ## Состав каталога
 
-В `scenario.config` задаются `array_id` и непустой список `stations`.
+В `snapshot.config` задаются `array_id` и непустой список `stations`.
 Каждая станция описывается следующими величинами:
 
 | Поле | Значение |
@@ -24,7 +24,7 @@
 Лишний ключ в `sefd_jy` не включает отсутствующий диапазон в `bands`.
 Наличие измерений SEFD также не подтверждает доступность станции во времени.
 
-## `validate_ground_array(scenario, *, require_sensitivity=True)`
+## `validate_ground_array(snapshot, *, require_sensitivity=True)`
 
 Функция проверяет структуру массива до расчёта геометрии и выделения
 научных массивов. Она возвращает список станций, а не исправленный каталог.
@@ -46,7 +46,7 @@
 ```python
 import erfa
 from astropy.time import Time
-from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.domain import EngineProfile, ModelSnapshot
 from planner.plugins.science.astrometry.ground_array import validate_ground_array
 
 epoch = Time(51544.5, format='mjd', scale='utc').isot + 'Z'
@@ -57,13 +57,13 @@ station = {
     'availability': [[0.0, 20.0]], 'min_elevation_deg': 10.0,
     'available': True, 'enabled': True, 'provenance': {'synthetic': True},
 }
-scenario = ScenarioSnapshot(
-    name='ground-catalogue', scenario='svlbi', epoch_utc=epoch,
+snapshot = ModelSnapshot(
+    name='ground-catalogue', domain='svlbi', epoch_utc=epoch,
     horizon_s=20.0, time_quantum_s=1.0, frame='GCRS',
     profile=EngineProfile(name='models', twin='soap'),
     config={'array_id': 'example-array', 'stations': [station]},
 )
-stations = validate_ground_array(scenario)
+stations = validate_ground_array(snapshot)
 assert stations[0]['station_id'] == 'example-station'
 ```
 

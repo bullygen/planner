@@ -11,7 +11,7 @@ const catalogue = { types: {
   DataProduct: { lineage: ['DataProduct'], description: '', field_descriptions: {}, presentation_schema: { properties: { data: { type: 'object' } } } },
 }, engines: [{ kind: 'scheduler', plugin_id: 'gds', plugin_version: 'test', capabilities: {} }],
 operations: { schedule: { level: null, contract: { operation: 'schedule', task: null, role: 'L2' } } },
-field_help: { entries: [{ owner: 'DataProduct', path: ['data', 'samples', '*', 'time'], scenarios: [], formats: ['time-series'],
+field_help: { entries: [{ owner: 'DataProduct', path: ['data', 'samples', '*', 'time'], domains: [], formats: ['time-series'],
   layer: 'L3', guide: 'physics/TIME.md', description: 'Время измерения', unit: 's' }] } } as ContextCatalogue;
 
 test('context lists real typed objects, never invents objects from arbitrary payload dictionaries', () => {
@@ -33,7 +33,7 @@ test('context lists real typed objects, never invents objects from arbitrary pay
 
 test('external L5 selections remain explicit configuration, not observed calls', () => {
   const records = [
-    { path: '/items/intent/scenario', name: 'scenario', type: 'ScenarioSnapshot', value: { config: { training_module: 'external-l5' } }, ancestors: [] },
+    { path: '/items/intent/snapshot', name: 'snapshot', type: 'ModelSnapshot', value: { config: { training_module: 'external-l5' } }, ancestors: [] },
     { path: '/items/training-flow', name: 'training-flow', type: 'PipelineDefinition', value: { steps: {
       train: { operation: 'train', attributes: { module: 'override-l5' } },
       dynamic: { operation: 'train', attributes: { module: '@module_result' } },

@@ -24,8 +24,8 @@ def labels(goal):
     return result
 
 
-def validate(scenario, goals):
+def validate(snapshot, goals):
     """Вызывается до вычислений; другие приборы свободны в своих parameters."""
-    if scenario.scenario in ('spacecraft', 'svlbi'):
+    if snapshot.domain in ('spacecraft', 'svlbi'):
         for goal in goals:
             labels(goal)

@@ -136,7 +136,7 @@ class ProjectForks:
             accepted = self._publish(connection, snapshot, actor, source_documents=source_documents, prepared_documents=prepared,
                                      model_inputs=model_inputs or {})
             connection.execute(insert(branches).values(project_id=target, id='main', owner=actor, protected=1, head_revision=accepted))
-            self._event(connection, target, 'project.created', 'main', accepted)
+            append_event(connection, target, 'project.created', 'main', accepted)
             if active_workflow:
                 append_event(connection, target, 'graph.changed', 'main', accepted, entity_ref=encode(('items', active_workflow)))
             connection.execute(update(project_forks).where(*match).values(revision=accepted))

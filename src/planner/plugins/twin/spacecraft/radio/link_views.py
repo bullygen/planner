@@ -25,7 +25,7 @@ STATUS_LABELS = {
 
 
 def description(field):
-    """Физические единицы и ограничения интерпретации задаёт сценарий."""
+    """Физические единицы и ограничения интерпретации задаёт вариант."""
     if field not in FIELDS:
         return None
     label, unit, _ = FIELDS[field]
@@ -37,7 +37,7 @@ def description(field):
             'status_labels': STATUS_LABELS}
 
 
-def project_rows(rows, scenario):
+def project_rows(rows, snapshot):
     """Итератор сохраняет исходные строки и раскрывает только числовую геометрию."""
     for row in rows:
         yield row
@@ -131,6 +131,6 @@ def draw_windows(figure, axis, entity, kind, field):
 def provide_link_plot(entity, kind):
     """Этот формат принадлежит КА/КРСДБ; неизвестному прибору не назначается."""
     schedule = getattr(entity, 'schedule', entity)
-    if kind != 'downlink_windows' or getattr(getattr(schedule, 'scenario', None), 'scenario', None) not in {'spacecraft', 'svlbi'}:
+    if kind != 'downlink_windows' or getattr(getattr(schedule, 'snapshot', None), 'domain', None) not in {'spacecraft', 'svlbi'}:
         return None
     return PlotView(draw=draw_windows, subject=lambda item, kind: item.twin if getattr(item, 'twin', None) is not None else item)

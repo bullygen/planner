@@ -192,11 +192,11 @@ def apply_screen_dimensions(original, edited):
     keys = ('width_m', 'height_m')
     if not all(key in before for key in keys) or all(before[key] == after.get(key) for key in keys):
         return edited
-    old = _screen_geometry(before, original.get('scenario', {}).get('config', {}))
+    old = _screen_geometry(before, original.get('snapshot', {}).get('config', {}))
     if old is None:
         return edited
     result = deepcopy(edited)
-    config = result['scenario']['config']
+    config = result['snapshot']['config']
     faces = _screen_faces(config)
     _, area, old_faces = old
     for index in (0, before['right_polygon_index']):
@@ -248,7 +248,7 @@ def configuration_records(config):
 def mounted_receiver(name, native, model, world, role):
     """Use the declared instrument model in preference to a shared single-dish profile."""
     from .program import MountedReceiver
-    config = model.scenario.config
+    config = model.snapshot.config
     entry = config.get('system_instruments', {}).get(native, {})
     if not entry.get('measurement_model') and 'radiometer' in config.get('science', {}):
         from planner.plugins.science.spacecraft.radiometer_model import MountedRadiometer

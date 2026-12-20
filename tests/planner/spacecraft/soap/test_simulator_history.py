@@ -177,29 +177,26 @@ class SimulatorHistoryTests(unittest.TestCase):
             self.assertTrue(all((result.run_directory / name).is_file()
                                 for name in ('ephemeris.txt', 'telemetry.txt', 'output_info.txt')))
 
-    def test_repeated_native_validation_keeps_mode_and_parent_chain(self):
-        result = self.simulator.validate(self.payload, native=True)
+    def repeated_validation(self, *, native):
+        result = self.simulator.validate(self.payload, native=native)
         for _ in range(2):
             previous = result
             result = self.simulator.rerun(previous.run_id)
             self.assertTrue(result.ok, result.issues)
             self.assertEqual(result.parent_run_id, previous.run_id)
             saved = json.loads(Path(result.artifacts['result']).read_text())
-            self.assertEqual(saved['execution_mode'], 'native_validation')
+            self.assertEqual(saved['execution_mode'], 'native_validation' if native else 'structural_validation')
+            yield result, saved
+
+    def test_repeated_native_validation_keeps_mode_and_parent_chain(self):
+        for result, saved in self.repeated_validation(native=True):
             self.assertEqual(saved['timeout_seconds'], 30.)
             self.assertEqual(json.loads(Path(result.artifacts['input']).read_text())['simulation']['interval'], 0.)
 
     def test_repeated_structural_validation_never_invokes_native(self):
         from unittest.mock import patch
         with patch.object(self.simulator, '_execute', side_effect=AssertionError('Native must not run')):
-            result = self.simulator.validate(self.payload, native=False)
-            for _ in range(2):
-                previous = result
-                result = self.simulator.rerun(previous.run_id)
-                self.assertTrue(result.ok, result.issues)
-                self.assertEqual(result.parent_run_id, previous.run_id)
-                saved = json.loads(Path(result.artifacts['result']).read_text())
-                self.assertEqual(saved['execution_mode'], 'structural_validation')
+            for result, _ in self.repeated_validation(native=False):
                 self.assertFalse((result.run_directory / 'ephemeris.txt').exists())
 
     def test_rerun_requires_intact_input_and_explicit_mode(self):
@@ -262,10 +259,10 @@ class SimulatorHistoryTests(unittest.TestCase):
         from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
         from types import SimpleNamespace
         twin = SoapTwin(simulator=self.simulator)
-        scenario = SimpleNamespace(config={'soap_payload': self.payload})
-        original = twin.scenario_provenance_inputs(scenario)
+        snapshot = SimpleNamespace(config={'soap_payload': self.payload})
+        original = twin.model_inputs(snapshot)
         override.write_text('external fixture v2')
-        self.assertNotEqual(twin.scenario_provenance_inputs(scenario), original)
+        self.assertNotEqual(twin.model_inputs(snapshot), original)
 
     def test_file_changed_during_fake_run_is_recorded_as_unreproducible(self):
         from unittest.mock import patch
@@ -340,7 +337,3 @@ class SimulatorHistoryTests(unittest.TestCase):
         self.assertFalse(second.ok)
         self.assertNotEqual(first.run_id, second.run_id)
         self.assertFalse(list(cache.directory.glob('*.json')))
-
-
-if __name__ == "__main__":
-    unittest.main()

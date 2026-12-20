@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../ide_extension/presentation.cjs';
 import {workflowNames} from '../../forms/blocks/fields.ts';
 import {pythonLanguage} from '@codemirror/lang-python';
 
@@ -87,11 +88,11 @@ function declaredOutputs(source:string){
         : /^\s*,\s*(mode\s*=\s*)?['"][wx][tb]?['"]/.test(source.slice(value.to,cursor.to));
       if(!write)return;
     }
-    if(!validInputName(name))throw Error('Укажите относительный путь к результату без «..».');
+    if(!validInputName(name))throw Error(diagnosticText('2126_UI_OUTPUT_NAME_INVALID: Укажите относительный путь к результату без «..».'));
     names.add(name==='report.json' && call!=='output_path'?'report':name);
   }});
   if(!names.size)names.add('report');
-  if(names.size>64)throw Error('Можно получить до 64 файлов за запуск.');
+  if(names.size>64)throw Error(diagnosticText('2125_UI_OUTPUT_COUNT_LIMIT: Можно получить до 64 файлов за запуск.'));
   const max=Math.min(16*MiB,Math.floor(480*MiB/names.size));
   return Object.fromEntries([...names].map(name=>{
     const path=name==='report'?'report.json':name, media_type=outputMedia(path);

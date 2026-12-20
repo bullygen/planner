@@ -23,13 +23,13 @@ def source():
 
 def frozen(source):
     contract = BlockContract(name="contract", start_windows=[TimeWindow(name="placement", start_s=0., end_s=180.)],
-                             validated_config_hashes=[configuration_hash(source.scenario)],
+                             validated_config_hashes=[configuration_hash(source.snapshot)],
                              duration={"nominal": 160., "quantiles": {}}, pre_state_envelope={"test_value": [1., 2.]})
     return freeze_selection(source, [a.name for a in source.actions], name="two-scans", contract=contract)
 
 
 def empty(source):
-    return ScheduleCandidate(name="empty", scenario=source.scenario.clone(), goals=Goals(name="goals"))
+    return ScheduleCandidate(name="empty", snapshot=source.snapshot.clone(), goals=Goals(name="goals"))
 
 
 def test_frozen_translation_and_real_gds_repair(source):
@@ -110,7 +110,7 @@ def test_rolling_preserves_in_progress_prefix_and_rejects_retroactive_changes(so
     repaired = GdsScheduler(physical_checks=False).repair(rolling, DynamicConstraintFeedback(name="none"))
     assert repaired.status == "FEASIBLE", repaired.violations
     assert repaired.actions[0].to_dict() == rolling.actions[0].to_dict()
-    assert repaired.actions[1].start_s >= rolling.scenario.config["past_until_s"]
+    assert repaired.actions[1].start_s >= rolling.snapshot.config["past_until_s"]
     with pytest.raises(PlannerError, match="LOCKED_PLAN"):
         GdsScheduler(physical_checks=False).repair(rolling,
             DynamicConstraintFeedback(name="changed", realized_durations={first.goal_id: 100.}))
@@ -149,14 +149,14 @@ def test_nested_frozen_stays_protected_under_free_parent(source):
         edit_node(parent, [{"path": "children", "value": [changed]}], name="bad")
 
 
-@pytest.mark.parametrize("scenario", ["spacecraft", "svlbi", "antennaarray"])
-def test_nested_goal_links_use_scenario_contract_without_rewriting_arbitrary_strings(source, scenario):
+@pytest.mark.parametrize("snapshot", ["spacecraft", "svlbi", "antennaarray"])
+def test_nested_goal_links_use_snapshot_contract_without_rewriting_arbitrary_strings(source, snapshot):
     """Структурная проверка ссылок; физическая конфигурация здесь не исполняется."""
     from planner.domain.hierarchy import realized_node
 
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
-    source.scenario.scenario = scenario
-    source.scenario.goal_reference_fields = goal_reference_fields(scenario)
+    source.snapshot.domain = snapshot
+    source.snapshot.goal_reference_fields = goal_reference_fields(snapshot)
     first, second = (a.clone() for a in source.actions)
     first.parameters.update(transition_to=second.goal_id, hold_for="external-goal",
                             catalogue_id=second.goal_id, note={"transition_to": second.goal_id})
@@ -166,21 +166,21 @@ def test_nested_goal_links_use_scenario_contract_without_rewriting_arbitrary_str
     original = block.to_dict()
     placed = insert_block(empty(source), block, 0., {}, name="placed", recheck=True)
     mapped_first, mapped_second = placed.actions
-    expected_second = "links:" + second.goal_id if scenario != "antennaarray" else second.goal_id
+    expected_second = "links:" + second.goal_id if snapshot != "antennaarray" else second.goal_id
     assert mapped_first.parameters["transition_to"] == expected_second
     assert mapped_first.parameters["hold_for"] == "external-goal"
     assert mapped_first.parameters["catalogue_id"] == second.goal_id
     assert mapped_first.parameters["note"]["transition_to"] == second.goal_id
-    expected_first = "links:" + first.goal_id if scenario != "antennaarray" else first.goal_id
+    expected_first = "links:" + first.goal_id if snapshot != "antennaarray" else first.goal_id
     assert mapped_second.parameters["calibration_goal_id"] == expected_first
     assert placed.goals.get(mapped_first.goal_id).parameters == mapped_first.parameters
     assert not block_violations(placed)
-    local = realized_node(placed.blocks[0], {a.name: a for a in placed.actions}, scenario=source.scenario)
+    local = realized_node(placed.blocks[0], {a.name: a for a in placed.actions}, snapshot=source.snapshot)
     assert local.actions[0].parameters == first.parameters
     assert block.to_dict() == original == placed.blocks[0].node.to_dict()
     # Второе размещение получает собственные ссылки, даже при тех же исходных ID.
     again = insert_block(placed, block, 0., {}, name="again", placement_id="next", recheck=True)
-    expected_second = "next:" + second.goal_id if scenario != "antennaarray" else second.goal_id
+    expected_second = "next:" + second.goal_id if snapshot != "antennaarray" else second.goal_id
     assert again.actions[-2].parameters["transition_to"] == expected_second
     assert not block_violations(again)
 
@@ -210,7 +210,7 @@ def hierarchy_action(source, name, start, *, kind="science_scan"):
 
 def hierarchy_contract(source, *, allowed=None, **kwargs):
     """Явный контракт того же сценария; все допуски предоставляет вызывающий тест."""
-    return BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.scenario)],
+    return BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.snapshot)],
                          allowed_external_transitions=allowed or [], **kwargs)
 
 

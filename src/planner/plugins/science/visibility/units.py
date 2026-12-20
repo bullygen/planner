@@ -28,6 +28,6 @@ CONFIGURATION_UNITS = {
 }
 
 
-def configuration_unit(path, scenario):
+def configuration_unit(path, snapshot):
     """Единицы модели видности, входного изображения и параметров восстановления."""
     return matched_unit(path, CONFIGURATION_UNITS)

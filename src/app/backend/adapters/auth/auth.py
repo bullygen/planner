@@ -1,6 +1,5 @@
 """Argon2id accounts and revocable credentials in the shared service database."""
 
-import fcntl
 import hashlib
 import hmac
 import json
@@ -22,7 +21,6 @@ from aps_app.db.schema import (
     auth_attempts,
     auth_audit,
     auth_control,
-    auth_migrations,
     auth_sessions,
     auth_tokens,
     members,
@@ -30,20 +28,15 @@ from aps_app.db.schema import (
     workspaces,
 )
 from planner.errors import PlannerError
-from planner.storage.local_project_store import atomic_write, json_bytes
+from planner.storage.local_project_store import json_bytes
 
 ROLE_LEVEL = {'viewer': 0, 'member': 1, 'planner': 2, 'admin': 3}
 TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'docs.edit'})
 TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
 DESKTOP_AUDIENCE = 'aps-desktop-v1'
 DESKTOP_IDLE = 90 * 86400
-MIGRATION_ID = 'auth-sqlite-1.0'
 SESSION_KEY_SECRET = Path('/run/secrets/session_key')
 ADMIN_SECRET = Path('/run/secrets/bootstrap_admin_password')
-
-
-def service_database(data_root, *, migrate=True):
-    return Database.for_root(data_root, migrate=migrate)
 
 
 def server_auth(data_root, *, database=None, auth_store=None):
@@ -70,50 +63,25 @@ def server_auth(data_root, *, database=None, auth_store=None):
     return auth
 
 
-def load_session_key(root, *, key=None, create=True):
-    """API, bootstrap and migration select the same configured key."""
-    key_file = Path(root) / 'session.key'
-    if key is None and SESSION_KEY_SECRET.is_file():
-        key = SESSION_KEY_SECRET.read_bytes()
-    if key is None:
-        if create:
-            with (Path(root) / '.session-key.lock').open('a+b') as stream:
-                fcntl.flock(stream, fcntl.LOCK_EX)
-                if not key_file.exists():
-                    atomic_write(key_file, secrets.token_bytes(64))
-                key_file.chmod(0o600)
-                key = key_file.read_bytes()
-        elif key_file.is_file():
-            key = key_file.read_bytes()
-    if not isinstance(key, bytes) or len(key) < 32:
-        raise PlannerError('SESSION_KEY_INVALID', 'Нужен сохранённый session key не короче 32 bytes')
-    return key
-
-
 class AuthStore:
     """No credentials in projects, job envelopes, journals or browser storage."""
 
     def __init__(self, data_root, *, database=None, session_seconds=28800, idle_seconds=3600,
                  key=None, clock=time.time):
         self.root = Path(data_root) / 'system'
-        self.database = database or service_database(data_root)
+        self.database = database or Database.for_root(data_root)
         self.clock, self.session_seconds, self.idle_seconds = clock, session_seconds, idle_seconds
-        with self.database.transaction() as connection:
-            migrated = connection.execute(select(auth_migrations.c.id).where(auth_migrations.c.id == MIGRATION_ID)).first()
-            legacy = self.root / 'auth.sqlite'
-            if (legacy.exists() or legacy.is_symlink()) and migrated is None:
-                raise PlannerError('AUTH_MIGRATION_REQUIRED', 'Сначала выполните auth-migrate с проверкой и резервной копией')
+        source = self.root / 'auth.sqlite'
+        if source.exists() or source.is_symlink():
+            raise PlannerError('AUTH_MIGRATION_REQUIRED', 'Выберите хранилище APS с общей базой учётных записей')
         with self.database.transaction(write=True) as connection:
             control = self._control(connection)
-            external_key = key is not None or SESSION_KEY_SECRET.is_file()
-            if external_key:
-                self.key = load_session_key(self.root, key=key, create=False)
-            elif control['local_key'] is not None:
-                self.key = bytes(control['local_key'])
-            elif (self.root/'session.key').exists():
-                self.key = load_session_key(self.root, create=False)
-            else:
-                self.key = secrets.token_bytes(64)
+            if key is None and SESSION_KEY_SECRET.is_file():
+                key = SESSION_KEY_SECRET.read_bytes()
+            external_key = key is not None
+            self.key = key if external_key else bytes(control['local_key'] or secrets.token_bytes(64))
+            if not isinstance(self.key, bytes) or len(self.key) < 32:
+                raise PlannerError('SESSION_KEY_INVALID', 'Нужен сохранённый session key не короче 32 bytes')
             digest = hashlib.sha256(self.key).hexdigest()
             if control['key_digest'] not in (None, digest):
                 raise PlannerError('AUTH_KEY_MISMATCH', 'Службы этой базы должны использовать один сохранённый session key')

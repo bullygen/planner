@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import type { CalendarAction, Interval } from './calendar-figure.tsx';
 
 type Block = {block_name:string; block_hash:string};
@@ -116,12 +117,12 @@ export async function scheduleUpload(file:Blob) {
       }
       // Whitespace inside a broken number must not turn it into a valid number.
       if (gap && length && !'[{,:'.includes(String.fromCharCode(compact[length-1]))
-          && !']},:'.includes(String.fromCharCode(byte))) throw Error('Проверьте разделители в JSON расписания.');
+          && !']},:'.includes(String.fromCharCode(byte))) throw Error(diagnosticText('2148_UI_SCHEDULE_JSON_SEPARATORS: Проверьте разделители в JSON расписания.'));
       gap=false;
       if (escaped) escaped=false;
       else if (quoted && byte===92) escaped=true;
       else if (byte===34) quoted=!quoted;
-      if (length>=maxBytes) throw Error('Выберите расписание JSON до 4 МиБ без отступов.');
+      if (length>=maxBytes) throw Error(diagnosticText('2149_UI_SCHEDULE_JSON_SIZE: Выберите расписание JSON до 4 МиБ без отступов.'));
       compact[length++]=byte;
     }
   }

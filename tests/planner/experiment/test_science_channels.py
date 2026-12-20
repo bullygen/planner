@@ -16,15 +16,15 @@ from planner.plugins.experiment.asset_studies import study_product
 from planner.storage.local_project_store import ProjectStore
 CHANNELS = [{'channel_id': 'events', 'observation': 'solar_observation', 'science': 'solar_events'}, {'channel_id': 'delivery', 'observation': 'packet_delivery', 'science': 'data_freshness'}]
 
-def add_delivery(scenario, goals, actions=(), *, asset='literal-asset', initial=0.0):
-    scenario.config['science']['delivery'] = {'asset_id': asset, 'receiver_id': 'earth', 'generation_timestamp': 'acquisition_end', 'product_granularity': 'action_band', 'streams': [{'stream_id': 'solar-images', 'initial_generated_at_s': initial, 'source_ref': 'explicit-initial-state'}]}
+def add_delivery(snapshot, goals, actions=(), *, asset='literal-asset', initial=0.0):
+    snapshot.config['science']['delivery'] = {'asset_id': asset, 'receiver_id': 'earth', 'generation_timestamp': 'acquisition_end', 'product_granularity': 'action_band', 'streams': [{'stream_id': 'solar-images', 'initial_generated_at_s': initial, 'source_ref': 'explicit-initial-state'}]}
     for item in [*goals.get_items(), *actions]:
         if item.parameters.get('produces_observations'):
             item.parameters.update(information_streams={'EUV': 'solar-images'}, delivery_deadline_s=5.0)
 
 def execution_fixture(*, initial=0.0):
     plan = solar_plan()
-    add_delivery(plan.scenario, plan.goals, plan.actions, initial=initial)
+    add_delivery(plan.snapshot, plan.goals, plan.actions, initial=initial)
     return resource_execution(plan)
 
 def test_common_task_keeps_source_and_both_scientific_results_with_save_open(tmp_path, monkeypatch):
@@ -45,8 +45,8 @@ def test_common_task_keeps_source_and_both_scientific_results_with_save_open(tmp
     assert all((row['l4_synthetic_runs'] == 1 for row in report['channels']))
     for row in report['channels']:
         data = mp.materialize(mp.project.get_item(row['dataset_name']))
-        assert data.scenario.profile.observation == row['observation']
-        assert data.scenario.profile.science == row['science']
+        assert data.snapshot.profile.observation == row['observation']
+        assert data.snapshot.profile.science == row['science']
         assert data.schedule_hash == report['source_schedule_hash']
         assert data.provenance['analysis_channel']['source_execution_hash'] == execution.fingerprint()
     assert execution.to_dict() == original
@@ -70,7 +70,7 @@ def test_unknown_age_does_not_disappear_behind_a_valid_event_result():
 def test_all_channel_ids_are_resolved_before_first_generation(monkeypatch):
     execution = execution_fixture()
     mp = MissionPlanner(MissionProject(name='invalid-channel'))
-    observer = mp.registry.resolve('observation', execution.schedule.scenario)
+    observer = mp.registry.resolve('observation', execution.schedule.snapshot)
     monkeypatch.setattr(observer, 'generate', lambda *args, **kwargs: pytest.fail('No generation before complete preflight'))
     channels = deepcopy(CHANNELS)
     channels[1]['science'] = 'not-installed'
@@ -80,7 +80,7 @@ def test_all_channel_ids_are_resolved_before_first_generation(monkeypatch):
 def test_wrong_source_schedule_is_rejected(monkeypatch):
     execution = execution_fixture()
     mp = MissionPlanner(MissionProject(name='wrong-lineage'))
-    observer = mp.registry.resolve('observation', execution.schedule.scenario)
+    observer = mp.registry.resolve('observation', execution.schedule.snapshot)
     original = observer.generate
 
     def changed_source(*args, **kwargs):
@@ -107,7 +107,7 @@ def test_changed_report_hash_is_rejected():
 def test_two_assets_run_two_twins_and_four_channels(tmp_path):
     main, oaim = inputs()
     for asset, intent in (('main', main), ('oaim', oaim)):
-        add_delivery(intent.scenario, intent.goals, asset=asset)
+        add_delivery(intent.snapshot, intent.goals, asset=asset)
     product = study_product(study_id='two-assets-four-channels', shared_resources={name: {'capacity': 1.0, 'unit': '1'} for name in ('main-link', 'oaim-link')}, required_scopes=['structural', 'model_feasible', 'science_evaluated'], assumptions=['Synthetic independent states and explicit receiver clocks'], assets=[{'asset_id': role, 'role': role, 'intent': value.to_dict(), 'shared_bindings': {asset: {'contact': asset + '-link'} for asset in ('main', 'oaim')}[role], **({'analysis_channels': {'main': CHANNELS, 'oaim': CHANNELS}[role]} if role in {'main': CHANNELS, 'oaim': CHANNELS} else {})} for role, value in (('main', main), ('oaim', oaim))])
     mp, _, twin = planner(tmp_path)
     mp.project.add_item(product)
@@ -136,8 +136,8 @@ def test_freshness_engine_obeys_bound_run_control():
 def test_estimator_objective_status_is_not_lost_in_multichannel_execution(monkeypatch):
     execution = execution_fixture()
     mp = MissionPlanner(MissionProject(name='objective-status'))
-    estimator = mp.registry.resolve('science', execution.schedule.scenario)
-    monkeypatch.setattr(estimator, 'evaluation_status', lambda scenario, result: {'feasibility_reason': 'DECLARED_SCIENCE_OBJECTIVE_UNAVAILABLE'}, raising=False)
+    estimator = mp.registry.resolve('science', execution.schedule.snapshot)
+    monkeypatch.setattr(estimator, 'evaluation_status', lambda snapshot, result: {'feasibility_reason': 'DECLARED_SCIENCE_OBJECTIVE_UNAVAILABLE'}, raising=False)
     product = mp.run_task(execution, task='analyze_execution_channels', channels=CHANNELS)
     report = read_channel_result(product)
     assert report['status'] == 'UNKNOWN'
@@ -146,15 +146,15 @@ def test_estimator_objective_status_is_not_lost_in_multichannel_execution(monkey
 
 
 def test_explicit_channel_scopes_keep_actual_times_and_do_not_choose_an_experiment(monkeypatch):
-    from planner.domain import Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TwinRunResult
-    scene = ScenarioSnapshot(name='physical-world', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    from planner.domain import Action, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate, TwinRunResult
+    scene = ModelSnapshot(name='physical-world', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=20., time_quantum_s=1., profile=EngineProfile(name='physical'))
     goals = Goals(name='user-goals')
     for name in ('observe', 'receive'):
         goals.add(ObservationGoal(name=name, kind=name, target_id='target', duration_s=2.))
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=3.+i*5, duration_s=2.) for i,g in enumerate(goals.get_items())]
-    plan = ScheduleCandidate(name='actual-plan', scenario=scene, goals=goals, actions=actions)
+    plan = ScheduleCandidate(name='actual-plan', snapshot=scene, goals=goals, actions=actions)
     execution = TwinRunResult(name='saved-physical-result', schedule=plan, success=True,
         executed_actions=[a.clone() for a in actions], feedback=DynamicConstraintFeedback(name='saved'),
         telemetry=[{'time_s': 5., 'temperature_k': 280.}], final_state={'temperature_k': 281.})
@@ -171,8 +171,8 @@ def test_explicit_channel_scopes_keep_actual_times_and_do_not_choose_an_experime
     for channel, row, action in zip(channels, report['channels'], actions, strict=True):
         data = mp.project.get_item(row['dataset_name'])
         assert row['metrics']['processed_records'] == 1
-        assert data.scenario.scenario == channel['domain']
-        assert data.scenario.config['science']['user_assumption'] == channel['channel_id']
+        assert data.snapshot.domain == channel['domain']
+        assert data.snapshot.config['science']['user_assumption'] == channel['channel_id']
         assert data.records[0]['start_s'] == action.start_s
         assert data.provenance['analysis_channel']['source_execution_hash'] == execution.fingerprint()
 

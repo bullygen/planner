@@ -80,8 +80,8 @@ assert math.isclose(sigma, math.sqrt(2))
 
 Для сценария аппарата выбираются
 `profile.observation='solar_observation'` и `profile.science='solar_events'`.
-Настройки генератора находятся в `scenario.config['science']['solar']`.
-Функция `configuration(scenario)` возвращает `(config, registry)` после
+Настройки генератора находятся в `snapshot.config['science']['solar']`.
+Функция `configuration(snapshot)` возвращает `(config, registry)` после
 проверки настроек; `observer_schema()` предоставляет используемую схему.
 
 Конфигурация содержит `schema_version='solar-observer-1.0'`,
@@ -347,7 +347,7 @@ print(result.inference['event_delivery_times'])
 <!-- example: signature planner.plugins.science.spacecraft.solar_events:solar_dataset,SolarEventScienceEngine,SolarEventScienceEngine.infer -->
 ```python
 solar_dataset(
-    scenario, *, context, measurements, schedule_hash, source_ref, source_kind,
+    snapshot, *, context, measurements, schedule_hash, source_ref, source_kind,
 )
 SolarEventScienceEngine().infer(dataset)
 ```

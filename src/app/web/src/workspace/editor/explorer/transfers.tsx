@@ -2,7 +2,7 @@ import {useRef,useState,type DragEvent} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import Upload from 'lucide-react/icons/upload';
 import {request,uploadInput} from '../../../api.ts';
-import {downloadText} from '../../../presentation.ts';
+import {diagnosticText,downloadText} from '../../../presentation.ts';
 import {Tool} from '../actions.tsx';
 import {filename} from './tree.ts';
 import {inspectFiles,importIssue,type Incoming} from './imports.ts';
@@ -29,7 +29,7 @@ export function useTransfers({project,base,head,files,changes,emptyProgram,canUp
     if(!selected.length||busy||disabled)return;
     setError('');setRows([]);setBusy(true);dialog.current?.showModal();
     try{setRows(await inspectFiles(selected,folder,shared));}
-    catch{setError('Не удалось прочитать файл. Перетащите отдельные файлы ещё раз.');}
+    catch{setError(diagnosticText('1986_UI_FILE_READ_FAILED: Не удалось прочитать файл. Перетащите отдельные файлы ещё раз.'));}
     finally{setBusy(false);}
   }
   async function accept(){

@@ -5,6 +5,11 @@ from planner.errors import PlannerError
 from planner.presets.tracking import recording_cycles, set_session_horizon
 
 
+COMPONENTS = {
+    'three': ('Группировка аппаратов, три цикла записи и доставки', {'rounds': 3}),
+}
+
+
 def change(project, value):
     world_input(project).data['transfers'][0]['duration_s'] = value
 
@@ -20,16 +25,16 @@ def score(result):
 def make_variant(*, rounds=1, first_delivery_deadline_s=None, acquisition_s=None):
     """Повторять запись и приём с теми же аппаратами из world.py."""
     if type(rounds) is not int or rounds < 1:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужно положительное число циклов', field='rounds', scenario='S05')
+        raise PlannerError('TRACKING_ROUNDS_INVALID', 'Нужно положительное число циклов', field='rounds', example='S05')
     if acquisition_s is not None:
         if acquisition_s < 0:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Время наведения не может быть отрицательным', field='acquisition_s', scenario='S05')
+            raise PlannerError('TRACKING_ACQUISITION_INVALID', 'Время наведения не может быть отрицательным', field='acquisition_s', example='S05')
         first_delivery_deadline_s = 15. + acquisition_s
     project = load_world_project(__file__)
     world = world_input(project).data
     first = world['transfers'][0]['deadline_s'] if first_delivery_deadline_s is None else first_delivery_deadline_s
     if first <= 0:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Срок поступления первой записи должен быть положительным', field='first_delivery_deadline_s', scenario='S05')
+        raise PlannerError('TRACKING_DEADLINE_INVALID', 'Срок поступления первой записи должен быть положительным', field='first_delivery_deadline_s', example='S05')
     set_session_horizon(project, world, first + 20. * (rounds-1) + 5.)
     recording_cycles(world, rounds=rounds, first_deadline_s=first)
     return project

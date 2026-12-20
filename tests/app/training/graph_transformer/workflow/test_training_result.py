@@ -1,23 +1,39 @@
 """Training §52: готовые metrics/evidence, без optimizer, inference и физических runs."""
 
+import pytest
+
 from planner.plugins.training.core.storage import by_role, read_json
 
-from tests.fixtures.benchmark import register_with_literal_benchmark
+from tests.fixtures.benchmark import admission_evidence, register_with_literal_benchmark, save_benchmark
 
 
-def test_http_report_request_runs_existing_task_without_model_state_change(result_fixture, monkeypatch):
+@pytest.mark.parametrize('expected', ['VALIDATED', 'REJECTED'])
+def test_http_report_request_runs_existing_task_without_model_state_change(result_fixture, monkeypatch, expected):
     from fastapi.testclient import TestClient
 
     from aps_app.adapters.web.api import create_app
     from aps_app.jobs import run_controller
     from aps_app.jobs.job_manager import JobManager
     planner, run, benchmark = result_fixture
-    names = [benchmark(role).name for role in ('l1', 'l2')]
+    contract = read_json(planner, by_role(run, 'model-contract'))
+    versions = contract['versions']
+    names = [benchmark('l1').name]
+    if expected == 'REJECTED':
+        failed = admission_evidence(model_hash=contract['weights_sha256'], dataset_hash=contract['training_dataset_id'],
+                                    versions=versions, passed=False)
+        for method, calls in (('gds', 10), ('learned', 13)):
+            failed['records'][0][method]['full_native_calls'] = calls
+            failed['metrics']['algorithms'][method]['full_native_calls'] = calls
+            failed['metrics']['native_calls'][method] = calls
+        result = save_benchmark(planner, failed, name='failed-l2')
+        planner.project.add_item(result)
+        names.append(result.name)
+    else:
+        names.append(benchmark('l2').name)
     entry = register_with_literal_benchmark(planner, run)
     original = entry.to_dict()
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)
-    versions = read_json(planner, by_role(run, 'model-contract'))['versions']
     monkeypatch.setattr(run_controller, 'software_manifest', lambda **kwargs: versions)
     monkeypatch.setattr('planner.runtime.provenance.software_manifest', run_controller.software_manifest)
     app = create_app(store.root, allow_insecure_lan=True, allowed_hosts=['testserver'])
@@ -40,5 +56,10 @@ def test_http_report_request_runs_existing_task_without_model_state_change(resul
         finished = jobs.get(job['id'])
         assert finished['status'] == 'COMPLETE', finished
         exported = client.get('/api/projects/' + planner.project.name + '/objects/' + finished['result_name']).json()
-        assert exported['data']['promotion_recommendation'] == 'VALIDATED'
+        assert exported['data']['promotion_recommendation'] == expected
+        if expected == 'REJECTED':
+            metrics = exported['data']['benchmark']['results']['l2']['metrics']
+            assert metrics['passed'] is False
+            calls = metrics['native_calls']
+            assert calls['gds'] - calls['learned'] == -3
         assert store.open(planner.project.name).get_item(entry.name).to_dict() == original

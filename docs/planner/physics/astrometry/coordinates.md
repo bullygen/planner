@@ -12,7 +12,7 @@
 `planner.run_task(intent, task='search_orbit_windows', source_id=...,
 orbit_path=..., search_start_utc=..., search_end_utc=..., max_mean_projection_m=...,
 search_step_s=..., max_gap_s=...)`. `source_id` выбирает запись из
-`intent.scenario.config['sources']`. При его отсутствии используется источник
+`intent.snapshot.config['sources']`. При его отсутствии используется источник
 `science.sky_model`, если он задан. Без обоих выборов возвращается
 `1297_SOURCE_REQUIRED`. Путь орбиты относителен папке `files` проекта.
 

@@ -20,7 +20,7 @@ def summarize(execution):
     if len(expected) != len(schedule.actions):
         raise PlannerError('EXECUTION_DATA_INVALID', 'Повторные ID запланированных команд')
     locked = {a.goal_id for a in schedule.actions if a.locked and a.goal_id in goals}
-    for raw in schedule.scenario.config.get('locked_actions', []):
+    for raw in schedule.snapshot.config.get('locked_actions', []):
         action = raw if isinstance(raw, Action) else Action.from_dict(raw)
         if action.goal_id in goals:
             locked.add(action.goal_id)

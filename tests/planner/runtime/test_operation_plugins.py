@@ -23,3 +23,31 @@ def test_installed_namespace_and_required_descriptors_cannot_be_bypassed():
         planner.register_operation(Double(planner))
     planner.register_operation(Double(planner), descriptor=CONTRACT)
     assert planner.get_catalogue()['public_operations'][Double.OPERATION]['provider_id'] == 'laboratory'
+
+
+def test_grouped_verbs_keep_typed_catalogue_and_publish_under_their_own_names():
+    from dataclasses import replace
+    from planner.domain import DataProduct
+
+    class Arithmetic(PlannerOperation):
+        VERBS = {'laboratory__sum': 'Добавить', 'laboratory__multiply': 'Умножить'}
+
+        def _laboratory__sum_dataproduct(self, obj, attributes):
+            return self.keep(DataProduct(name=self.OPERATION, format_id='laboratory-result-1.0',
+                                         data={'value': obj.data['value'] + attributes['factor']}))
+
+        def _laboratory__multiply_dataproduct(self, obj, attributes):
+            return self.keep(DataProduct(name=self.OPERATION, format_id='laboratory-result-1.0',
+                                         data={'value': obj.data['value'] * attributes['factor']}))
+
+    plugin = ApplicationPlugin(name='laboratory', operations=tuple(
+        (Arithmetic, replace(CONTRACT, id=name, operation=name)) for name in Arithmetic.VERBS))
+    item = DataProduct(name='input', format_id='laboratory-input-1.0', data={'value': 3})
+    with MissionPlanner(MissionProject(name='arithmetic'), plugins=(plugin,)) as planner:
+        assert planner.laboratory__sum(item).data['value'] == 5
+        assert planner.laboratory__multiply(item).data['value'] == 6
+        assert planner.laboratory__sum(item, factor=4).data['value'] == 7
+        catalogue = planner.get_catalogue()
+        for verb, description in Arithmetic.VERBS.items():
+            assert catalogue['public_operations'][verb]['description'] == description
+            assert catalogue['operations'][verb]['dataproduct']['accepts'] == ['factor']

@@ -43,17 +43,17 @@ def scheduler_state_vector(stations, sources, states=None, *, physical=False):
     return [*result, float(physical)]
 
 
-def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None, twin=None):
+def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0., operation_wrapper=None, visibility_trace=None, twin=None):
     """Зарегистрировать физические providers наземной сети в общей задаче GDS."""
     if twin is None:
         from planner.plugins.twin.antenna.antennaarray import AntennaTwin
         twin = AntennaTwin()
-    config, quantum = scenario.config, scenario.time_quantum_s
+    config, quantum = snapshot.config, snapshot.time_quantum_s
     from planner.plugins.experiment.antenna.instruments import (
         check_instrument_interval,
         instrument_definitions,
     )
-    instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
+    instruments = instrument_definitions(snapshot) if 'system_instruments' in config else None
     eop, source_ids = eop_values(config), sorted(sources)
     counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
 
@@ -101,7 +101,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
         source = sources[goal.target_id]
         try:
             if goal.kind == 'science_scan':
-                check_instrument_interval(scenario, goal.parameters, goal.resources, start, end, definitions=instruments)
+                check_instrument_interval(snapshot, goal.parameters, goal.resources, start, end, definitions=instruments)
             if not observing_available(source, start, end):
                 raise PlannerError("SOURCE_UNAVAILABLE", "Наблюдение источника запрещено на этом интервале")
             for station in stations:
@@ -110,7 +110,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                     continue
                 if not available(station, start, end) or not observing_available(station, start, end):
                     raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны")
-                view = visibility(source, station, scenario.epoch_utc, start, end, eop,
+                view = visibility(source, station, snapshot.epoch_utc, start, end, eop,
                                   step_s=config.get("geometry_step_s", quantum), retain_samples=False)
                 margin = view.get('elevation_margin_deg')
                 if visibility_trace is not None and margin is not None:
@@ -121,7 +121,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                 # domains. Тогда acquisition ещё отсутствует: проверяем сам scan.
                 previous = states[key]
                 tracking_begin = previous["ready_s"] if previous.get("tracking_source_id") == goal.target_id else start
-                tracked = track_until(station, source, scenario.epoch_utc, tracking_begin, end, eop,
+                tracked = track_until(station, source, snapshot.epoch_utc, tracking_begin, end, eop,
                                       reference_az_deg=previous["az_deg"])
                 states[key] = {field: tracked[field] for field in DRIVE_STATE_FIELDS}
                 states[key].update(ready_s=end, tracking_source_id=goal.target_id,
@@ -131,7 +131,7 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                 from planner.domain.plans import placed_action
                 from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
                 from planner.plugins.twin.antenna.tracking.routines import condition_samples, tracking_reader
-                context = SimpleNamespace(scenario=scenario, goals=SimpleNamespace(get_items=lambda: [goal]))
+                context = SimpleNamespace(snapshot=snapshot, goals=SimpleNamespace(get_items=lambda: [goal]))
                 if has_runtime_conditions(context):
                     action = placed_action(goal, start)
                     context.actions = [action]
@@ -143,13 +143,13 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                                 continue
                             previous = entry_states[key]
                             begin = previous["ready_s"] if previous.get("tracking_source_id") == goal.target_id else start
-                            tracked = track_until(station, source, scenario.epoch_utc, begin, at_s, eop,
+                            tracked = track_until(station, source, snapshot.epoch_utc, begin, at_s, eop,
                                                   reference_az_deg=previous["az_deg"])
                             values[key] = dict(tracked, ready_s=at_s, time_s=at_s,
                                                long_slew_count=previous["long_slew_count"],
                                                cumulative_slew_deg=previous["cumulative_slew_deg"], tracking_source_id=goal.target_id)
                         return {"states": values}
-                    reader = tracking_reader(scenario, action, read_state)
+                    reader = tracking_reader(snapshot, action, read_state)
                     event = first_termination(context, lambda a, r, entry: condition_samples(
                         a, r, entry, read_state=reader, quantum=quantum))
                     if event is not None:
@@ -173,8 +173,8 @@ def install_callbacks(problem, scenario, goals, sources, stations, *, origin_s=0
                 key = station["station_id"]
                 if key not in goal.resources:
                     continue
-                entry = advance_drive_state(station, states[key], sources, scenario.epoch_utc, start, eop)
-                movement = twin.station_transition(station, entry, sources[goal.target_id], scenario.epoch_utc, start, eop)
+                entry = advance_drive_state(station, states[key], sources, snapshot.epoch_utc, start, eop)
+                movement = twin.station_transition(station, entry, sources[goal.target_id], snapshot.epoch_utc, start, eop)
                 if not available(station, start, start + movement["duration_s"]):
                     raise PlannerError("STATION_UNAVAILABLE", "Станция недоступна при переходе")
                 answer.seconds = max(answer.seconds, movement["duration_s"])

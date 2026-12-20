@@ -13,28 +13,25 @@ from astropy.time import TimeDelta
 
 from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
+from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import (
-    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector, calibration_time,
-    calibration_sources as calibration_sources, measurement_windows,
+    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector,
+    measurement_windows,
     saved_catalogue, validate_calibration_requirements,
 )
 from planner.plugins.experiment.spacecraft.observation_goal import observation_goal
+from planner.ports.schema import finite_number
 
 
 def calibration_request(goal):
     """Научные пороги и допустимый разрыв задаются пользователем, без скрытых defaults."""
     request = goal.parameters.get("calibration_request", {})
-    try:
-        if (request["role"] not in CALIBRATION_ROLES
-                or request["position"] not in {"before", "after"}
-                or any(isinstance(request[k], bool) or not math.isfinite(request[k])
-                       for k in ("min_gap_s", "max_gap_s"))
-                or not 0 <= request["min_gap_s"] <= request["max_gap_s"]):
-            raise ValueError("role/gap")
-        for key in QUALITY_FIELDS:
-            request[key]
-    except (KeyError, ValueError, TypeError) as error:
-        raise PlannerError("CALIBRATION_REQUEST_INVALID", "Задайте роль, качество, положение и min/max разрыв калибровки", goal=goal.name) from error
+    if (not isinstance(request, dict) or not isinstance(request.get("role"), str)
+            or request["role"] not in CALIBRATION_ROLES or request.get("position") not in ("before", "after")
+            or not all(finite_number(request.get(key)) for key in ("min_gap_s", "max_gap_s"))
+            or not 0 <= request["min_gap_s"] <= request["max_gap_s"]
+            or not request.keys() >= set(QUALITY_FIELDS)):
+        raise PlannerError("CALIBRATION_REQUEST_INVALID", "Задайте роль, качество, положение и min/max разрыв калибровки", goal=goal.name)
     validate_calibration_requirements(**{key: request[key] for key in QUALITY_FIELDS})
     return request
 
@@ -54,18 +51,18 @@ def calibration_constraints(goals):
     return rules
 
 
-def calibration_options(scenario, science_goal):
+def calibration_options(snapshot, science_goal):
     """Качество каталога и точные окна возраста измерений; видимость проверяет L3."""
-    return _options(scenario, science_goal, calibration_request(science_goal))
+    return _options(snapshot, science_goal, calibration_request(science_goal))
 
 
-def _options(scenario, science_goal, request):
-    catalogue = saved_catalogue(scenario, "calibration")
-    source = next((s for s in scenario.config["sources"] if s["source_id"] == science_goal.target_id), None)
+def _options(snapshot, science_goal, request):
+    catalogue = saved_catalogue(snapshot, "calibration")
+    source = next((s for s in snapshot.config["sources"] if s["source_id"] == science_goal.target_id), None)
     if source is None:
         raise PlannerError("SOURCE_UNAVAILABLE", "Нет научного источника в каталоге")
-    epoch = calibration_time(scenario.epoch_utc)
-    contracts = scenario.config["calibration"].get("contracts", {})
+    epoch = utc_time(snapshot.epoch_utc)
+    contracts = snapshot.config["calibration"].get("contracts", {})
     options, rejected = [], []
     for calibrator in catalogue.data["sources"]:
         sid = calibrator["source_id"]
@@ -83,14 +80,14 @@ def _options(scenario, science_goal, request):
             rejected.append({"source_id": sid, "reasons": ["instrument_band_coverage"]})
             continue
         try:
-            windows = [(float(a), float(b)) for a, b in contract.get("windows_s", [[0., scenario.horizon_s]])]
+            windows = [(float(a), float(b)) for a, b in contract.get("windows_s", [[0., snapshot.horizon_s]])]
             duration = contract["required_exposure_s"]
             if (not windows or not math.isfinite(duration) or duration <= 0
                     or any(not 0 <= a < b < math.inf for a, b in windows)):
                 raise ValueError("windows/duration")
         except (KeyError, TypeError, ValueError) as error:
             raise PlannerError("CALIBRATION_CONTRACT_INVALID", "Проверьте длительность и границы интервалов калибратора", source_id=sid) from error
-        windows = [(a, min(b, scenario.horizon_s)) for a, b in windows]
+        windows = [(a, min(b, snapshot.horizon_s)) for a, b in windows]
         windows = measurement_windows(windows, calibrator, request, epoch, duration)
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band"]})
@@ -104,15 +101,15 @@ def _options(scenario, science_goal, request):
             continue
         # Calibration не получает научной ценности основной цели.
         target = dict(calibrator, mode="calibration", scientific_value=0., urgency=0.)
-        free_horizon = 'windows_s' not in contract and windows == [(0., scenario.horizon_s)]
+        free_horizon = 'windows_s' not in contract and windows == [(0., snapshot.horizon_s)]
         allowed = [] if free_horizon else [
             TimeWindow(name=f"calibration-{i}", start_s=a, end_s=b) for i, (a, b) in enumerate(windows)]
         goal = observation_goal(target, duration_s=duration, windows=allowed,
-            contract=contract, orientation=scenario.config["orientation"], time_quantum_s=scenario.time_quantum_s)
+            contract=contract, orientation=snapshot.config["orientation"], time_quantum_s=snapshot.time_quantum_s)
         goal.name = f"calibration-for-{science_goal.name}"
         goal.parameters.update(calibrates_goal_id=science_goal.name, calibration_role=request["role"])
         from planner.plugins.scheduler.spacecraft.calibrations.roll import calibration_roll
-        calibration_roll(goal, scenario, science_goal.parameters.get('calibration_roll_offset_rad'))
+        calibration_roll(goal, snapshot, science_goal.parameters.get('calibration_roll_offset_rad'))
         options.append({"source": deepcopy(calibrator), "goal": goal, "quality": quality["candidates"][0]})
     return options, rejected
 
@@ -124,7 +121,7 @@ def calibration_violations(schedule, *, allow_pending=False):
     будущая калибровка ещё может отсутствовать, но её ID уже обязан быть задан.
     Полный check и L4 всегда требуют завершённой цепочки.
     """
-    if schedule.scenario.scenario != "spacecraft":
+    if schedule.snapshot.domain != "spacecraft":
         return []
     errors = []
     by_goal = {a.goal_id: a for a in schedule.actions}
@@ -133,7 +130,6 @@ def calibration_violations(schedule, *, allow_pending=False):
             continue
         action = by_goal[goal.name]
         calibration = by_goal.get(goal.parameters.get("calibration_goal_id"))
-        code, message = None, None
         try:
             request = calibration_request(goal)
             if not goal.parameters.get("calibration_goal_id"):
@@ -142,7 +138,7 @@ def calibration_violations(schedule, *, allow_pending=False):
                 if allow_pending:
                     continue
                 raise PlannerError("CALIBRATION_MISSING", "Калибровочное действие отсутствует")
-            options, _ = _options(schedule.scenario, goal, request)
+            options, _ = _options(schedule.snapshot, goal, request)
             expected = next((o["goal"] for o in options if o["source"]["source_id"] == calibration.target_id), None)
             if (expected is None or calibration.kind != "calibration" or calibration.duration_s < expected.duration_s
                     or calibration.parameters != expected.parameters or set(calibration.resources) != set(expected.resources)
@@ -153,9 +149,7 @@ def calibration_violations(schedule, *, allow_pending=False):
             if not request["min_gap_s"] - 1e-8 <= gap <= request["max_gap_s"] + 1e-8:
                 raise PlannerError("CALIBRATION_GAP", "Калибровка нарушает заданный порядок или допустимый разрыв")
         except PlannerError as error:
-            code, message = error.code, error.message
-        if code:
-            errors.append(Violation(name=f"calibration-{len(errors)}", code=code, message=message,
+            errors.append(Violation(name=f"calibration-{len(errors)}", code=error.code, message=error.message,
                 activity_ids=[action.name, *([calibration.name] if calibration else [])],
                 time_range=[action.start_s, action.get_end_s()]))
     return errors

@@ -30,15 +30,15 @@ def fixture(monkeypatch=None, *, science=False):
         from tests.fixtures.ariadna_cases import scientific_intent
         intent = scientific_intent()
     else:
-        intent.scenario.profile.observation, intent.scenario.profile.science = 'eop', 'fisher'
-        intent.scenario.config['science'] = {'delay_sigma_ps': 20.}
-        for station in intent.scenario.config['stations']:
+        intent.snapshot.profile.observation, intent.snapshot.profile.science = 'eop', 'fisher'
+        intent.snapshot.config['science'] = {'delay_sigma_ps': 20.}
+        for station in intent.snapshot.config['stations']:
             station['clock_noise'] = {'random_walk_s2_per_s': 1e-26, 'integrated_walk_s2_per_s3': 1e-33}
             station['wet_turbulence'] = {'cn_m_minus_one_third': 1e-7}
     goal = intent.goals.get_items()[0]
     action = Action(name='actual-scan', goal_id=goal.name, kind='science_scan', target_id=goal.target_id,
                     resources=goal.resources, start_s=60., duration_s=25.)
-    plan = ScheduleCandidate(name='small', scenario=intent.scenario, goals=intent.goals, actions=[action])
+    plan = ScheduleCandidate(name='small', snapshot=intent.snapshot, goals=intent.goals, actions=[action])
     if monkeypatch is not None:
         from planner.physics.antenna import antenna
         import planner.plugins.twin.antenna.antennaarray as twin
@@ -48,7 +48,7 @@ def fixture(monkeypatch=None, *, science=False):
         assert plan.status == 'FEASIBLE'
     engines = {'twin': AntennaTwin(), 'observation': EopObservationEngine(), 'science': FisherScienceEngine()}
     from planner.plugins.builtin import application_plugin
-    return plan, SimpleNamespace(resolve=lambda kind, scenario: engines[kind],
+    return plan, SimpleNamespace(resolve=lambda kind, snapshot: engines[kind],
                                  application_plugins=lambda: (application_plugin(),))
 
 
@@ -66,11 +66,11 @@ def test_complete_registry_matches_explicit_engine_capabilities_and_unmodeled_tr
     plan, registry = fixture()
     catalogue = failure_catalogue()
     assert catalogue['schema'] == SCHEMA and len(catalogue['models']) == 10
-    assert set(registry.resolve('twin', plan.scenario).spec.capabilities['fault_models']) == set(TWIN_FAILURES)
-    assert set(registry.resolve('observation', plan.scenario).spec.capabilities['fault_models']) == set(OBSERVATION_FAILURES)
+    assert set(registry.resolve('twin', plan.snapshot).spec.capabilities['fault_models']) == set(TWIN_FAILURES)
+    assert set(registry.resolve('observation', plan.snapshot).spec.capabilities['fault_models']) == set(OBSERVATION_FAILURES)
     assert catalogue['models'][-1]['status'] == 'not_modeled'
     with pytest.raises(PlannerError, match='FAULT_MODEL_NOT_AVAILABLE'):
-        compile_failures(plan.scenario, [{'type': 'data_link_outage'}], registry=registry)
+        compile_failures(plan.snapshot, [{'type': 'data_link_outage'}], registry=registry)
 
 
 @pytest.mark.parametrize('kind', ['station_outage', 'weather_station_outage', 'maintenance_window'])
@@ -79,12 +79,12 @@ def test_observation_outages_preserve_drive_and_append_intervals(kind):
     before = deepcopy(plan.to_dict())
     variant = plan.clone()
     faults = [interval(kind), interval(kind, at_utc='2026-10-09T00:00:30Z', end_utc='2026-10-09T00:00:40Z')]
-    compile_failures(plan.scenario, faults, registry=registry)
+    compile_failures(plan.snapshot, faults, registry=registry)
     apply_failures(variant, faults)
-    station = variant.scenario.config['stations'][0]
+    station = variant.snapshot.config['stations'][0]
     assert station['observation_unavailable'] == [[10., 20.], [30., 40.]]
     for field in ['available', 'initial_state', 'max_az_speed_deg_s', 'az_acceleration_deg_s2']:
-        assert station.get(field) == plan.scenario.config['stations'][0].get(field)
+        assert station.get(field) == plan.snapshot.config['stations'][0].get(field)
     assert plan.to_dict() == before
 
 
@@ -96,14 +96,14 @@ def test_observation_outages_preserve_drive_and_append_intervals(kind):
 ])
 def test_degradation_uses_explicit_existing_physical_input(failure, path, value):
     plan, registry = fixture()
-    assert compile_failures(plan.scenario, [failure], registry=registry) == [('set', path, value)]
+    assert compile_failures(plan.snapshot, [failure], registry=registry) == [('set', path, value)]
     variant = plan.clone(); apply_failures(variant, [failure])
-    actual = variant.scenario.config
+    actual = variant.snapshot.config
     for key in path: actual = actual[key]
     assert actual == value
     config = assessment([failure]); config['fault_strata'][0]['changes'] = [{'path': path, 'value': value}]
     with pytest.raises(PlannerError, match='FAULT_PARAMETER_CONFLICT'):
-        validate_named_failures(plan.scenario, registry, config, schedule=plan)
+        validate_named_failures(plan.snapshot, registry, config, schedule=plan)
 
 
 def test_source_and_scan_selectors_are_resolved_in_actual_plan():
@@ -111,15 +111,15 @@ def test_source_and_scan_selectors_are_resolved_in_actual_plan():
     source = {'type':'source_unavailable','source_ids':[plan.actions[0].target_id],
               'at_utc':'2026-10-09T00:00:10Z','end_utc':'2026-10-09T00:00:20Z'}
     faults = [source, {'type':'scan_failure','goal_ids':[plan.actions[0].goal_id]}]
-    compile_failures(plan.scenario, faults, registry=registry)
+    compile_failures(plan.snapshot, faults, registry=registry)
     variant = plan.clone(); apply_failures(variant, faults)
-    assert variant.scenario.config['sources'][0]['observation_unavailable'] == [[10.,20.]]
+    assert variant.snapshot.config['sources'][0]['observation_unavailable'] == [[10.,20.]]
     assert failed_scan_mask(variant) == {'actual-scan':'scan_failure'}
     with pytest.raises(PlannerError, match='ANTENNA_FAULT_INVALID'):
-        compile_failures(plan.scenario, [{'type':'scan_failure','scan_ids':['typo']}], schedule=plan)
-    variant = plan.clone(); variant.scenario.config['past_until_s'] = 70.
+        compile_failures(plan.snapshot, [{'type':'scan_failure','scan_ids':['typo']}], schedule=plan)
+    variant = plan.clone(); variant.snapshot.config['past_until_s'] = 70.
     with pytest.raises(PlannerError, match='ANTENNA_FAULT_INVALID'):
-        compile_failures(variant.scenario, [{'type':'scan_failure','scan_ids':['actual-scan']}], schedule=variant)
+        compile_failures(variant.snapshot, [{'type':'scan_failure','scan_ids':['actual-scan']}], schedule=variant)
 
 
 @pytest.mark.parametrize('failure', [
@@ -136,30 +136,30 @@ def test_source_and_scan_selectors_are_resolved_in_actual_plan():
 ])
 def test_bad_faults_fail_before_expensive_evaluation(failure):
     plan, registry = fixture()
-    with pytest.raises(PlannerError): compile_failures(plan.scenario, [failure], registry=registry)
+    with pytest.raises(PlannerError): compile_failures(plan.snapshot, [failure], registry=registry)
 
 
 def test_preflight_scope_engine_support_duplicates_and_stratum_typos():
     from planner.runtime.fidelity import validate_assessment
     plan, registry = fixture()
-    validate_assessment(plan.scenario, registry, {'configuration': assessment([interval()])})
-    plan.scenario.scenario = 'svlbi'
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
-        validate_assessment(plan.scenario, registry, {'configuration': assessment([interval()])})
-    plan.scenario.scenario = 'antennaarray'
-    registry.resolve('twin', plan.scenario).spec.capabilities['fault_models'] = []
+    validate_assessment(plan.snapshot, registry, {'configuration': assessment([interval()])})
+    plan.snapshot.domain = 'svlbi'
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
+        validate_assessment(plan.snapshot, registry, {'configuration': assessment([interval()])})
+    plan.snapshot.domain = 'antennaarray'
+    registry.resolve('twin', plan.snapshot).spec.capabilities['fault_models'] = []
     with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_MISSING'):
-        validate_assessment(plan.scenario, registry, {'configuration': assessment([interval()])})
+        validate_assessment(plan.snapshot, registry, {'configuration': assessment([interval()])})
     duplicate = [{'type':'rfi_degradation','delay_sigma_ps':40.}]*2
     with pytest.raises(PlannerError, match='ANTENNA_FAULT_INVALID'):
-        compile_failures(plan.scenario, duplicate)
+        compile_failures(plan.snapshot, duplicate)
     bad = assessment([]); bad['fault_strata'][0]['failure'] = interval()
     with pytest.raises(PlannerError, match='FAULT_PROBABILITIES_INVALID'): _validate_configuration(bad)
 
 
 def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monkeypatch):
     plan, registry = fixture(monkeypatch, science=True)
-    twin, observation = registry.resolve('twin', plan.scenario), registry.resolve('observation', plan.scenario)
+    twin, observation = registry.resolve('twin', plan.snapshot), registry.resolve('observation', plan.snapshot)
     nominal = twin.simulate_nominal(plan)
     data = observation.generate(nominal, seed=53)
     assert len(data.records) == 3
@@ -177,7 +177,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
     failed = observation.generate(execution, seed=53)
     assert not failed.records and failed.provenance['model_scope'] == data.provenance['model_scope']
     assert failed.provenance['observation_failures'] == [{'scan_id':'actual-scan','goal_id':plan.actions[0].goal_id,'reason':'scan_failure'}]
-    science = registry.resolve('science', plan.scenario).infer(failed)
+    science = registry.resolve('science', plan.snapshot).infer(failed)
     assert science.metrics['scans_total'] == science.metrics['physically_completed_scans'] == science.metrics['failed_scans'] == 1
     assert science.metrics['successful_scans'] == science.metrics['science_duty_cycle'] == 0
     assert science.metrics['idle_fraction'] == pytest.approx(data.arrays['speed_metrics']['idle_fraction'])
@@ -187,7 +187,7 @@ def test_scan_failure_keeps_physical_state_but_has_no_science_or_false_idle(monk
     assert row['loss_exposure_fraction'] == 1. and '1121_SCAN_OBSERVATION_FAILURE' in row['failure_modes']
     assert row['failures'] == faults and report['failure_model_registry']['schema'] == SCHEMA
     assert report['success_probability'] == 0.
-    assert 'failed_scans' not in plan.scenario.config['science']
+    assert 'failed_scans' not in plan.snapshot.config['science']
 
 
 def test_exposure_contract_accepts_completed_history_once(monkeypatch):
@@ -195,13 +195,13 @@ def test_exposure_contract_accepts_completed_history_once(monkeypatch):
     plan, registry = fixture(monkeypatch)
     draft, receipt = prepare_antenna_event(plan, interval(at_utc='2026-10-09T00:01:40Z', end_utc='2026-10-09T00:02:00Z'))
     assert not draft.actions
-    assert exposure_seconds(draft, registry.resolve('observation', plan.scenario)) == 25.
+    assert exposure_seconds(draft, registry.resolve('observation', plan.snapshot)) == 25.
 
 
 def test_explicit_station_removal_uses_scan_interval_and_keeps_minimum_and_original(monkeypatch):
     plan, _ = fixture(monkeypatch)
-    fourth = deepcopy(plan.scenario.config['stations'][0]); fourth['station_id'] = 'fourth'
-    plan.scenario.config['stations'].append(fourth)
+    fourth = deepcopy(plan.snapshot.config['stations'][0]); fourth['station_id'] = 'fourth'
+    plan.snapshot.config['stations'].append(fourth)
     plan.actions[0].resources.append('fourth')
     plan.goals.get(plan.actions[0].goal_id).resources.append('fourth')
     plan = check_schedule(plan, dynamics=True)

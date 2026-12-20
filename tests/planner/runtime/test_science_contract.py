@@ -19,7 +19,7 @@ SCHEMA = {'type': 'object', 'properties': {'arrays': {'type': 'object', 'require
 
 
 class Observation:
-    SCENARIOS = ('external-device',)
+    DOMAINS = ('external-device',)
 
     def __init__(self):
         self.calls = 0
@@ -27,12 +27,12 @@ class Observation:
 
     def generate(self, execution, seed=42):
         self.calls += 1
-        return SyntheticDataset(name='literal-data', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='literal-data', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule), arrays={'format': 'literal-1'})
 
 
 class Science:
-    SCENARIOS = ('external-device',)
+    DOMAINS = ('external-device',)
 
     def __init__(self):
         self.calls = 0
@@ -45,8 +45,8 @@ class Science:
 
 def context():
     plan = schedule()
-    plan.scenario.profile.observation = 'contract-observation'
-    plan.scenario.profile.science = 'contract-science'
+    plan.snapshot.profile.observation = 'contract-observation'
+    plan.snapshot.profile.science = 'contract-science'
     execution = ContractTwin().simulate_nominal(check_schedule(plan))
     registry = EngineRegistry(plugins=())
     observer, science = Observation(), Science()
@@ -96,7 +96,7 @@ def test_public_pipeline_records_actual_inputs_and_preserves_originals():
 
 
 @pytest.mark.parametrize('damage,code', [('type', '0766_OBSERVATION_RESULT_INVALID'),
-    ('schedule', '0767_OBSERVATION_RESULT_MISMATCH'), ('scenario', '0767_OBSERVATION_RESULT_MISMATCH'),
+    ('schedule', '0767_OBSERVATION_RESULT_MISMATCH'), ('snapshot', '0767_OBSERVATION_RESULT_MISMATCH'),
     ('schema', '1146_SCIENCE_DATA_INVALID'), ('mutation', '1149_SCIENCE_INPUT_CHANGED')])
 def test_invalid_generator_cannot_change_project(damage, code):
     planner, execution, observer, _ = context()
@@ -107,8 +107,8 @@ def test_invalid_generator_cannot_change_project(damage, code):
             return {'records': []}
         if damage == 'schedule':
             result.schedule_hash = 'another-plan'
-        if damage == 'scenario':
-            result.scenario.horizon_s += 1.
+        if damage == 'snapshot':
+            result.snapshot.horizon_s += 1.
         if damage == 'schema':
             result.arrays['format'] = 'other'
         if damage == 'mutation':
@@ -150,12 +150,16 @@ def test_invalid_inference_cannot_change_project(damage, code):
     assert planner.project.to_dict() == before
 
 
-def test_incompatible_data_rejected_before_scientific_algorithm():
+@pytest.mark.parametrize("field,value,code", [
+    ("format", "wrong", "1146_SCIENCE_DATA_INVALID"),
+    ("invalid_measurement", float("nan"), "1150_SCIENCE_INPUT_INVALID"),
+])
+def test_invalid_dataset_stops_before_scientific_algorithm(field, value, code):
     planner, execution, _, science = context()
     data = planner.synthesize(execution).clone()
-    data.arrays['format'] = 'wrong'
+    data.arrays[field] = value
     response = planner.infer(data, raise_on_error=False)
-    assert not response.ok and '1146_SCIENCE_DATA_INVALID' in response.error
+    assert not response.ok and code in response.error
     assert science.calls == 0
 
 
@@ -186,12 +190,3 @@ def test_invalid_seed_does_not_call_generator():
     response = planner.synthesize(execution, seed=True, raise_on_error=False)
     assert not response.ok and '0797_OPERATION_PARAMETERS_INVALID' in response.error
     assert observer.calls == 0
-
-
-def test_nonfinite_input_rejected_before_external_inference():
-    planner, execution, _, science = context()
-    data = planner.synthesize(execution).clone()
-    data.arrays['invalid_measurement'] = float('nan')
-    response = planner.infer(data, raise_on_error=False)
-    assert not response.ok and '1150_SCIENCE_INPUT_INVALID' in response.error
-    assert science.calls == 0

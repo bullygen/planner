@@ -1,4 +1,4 @@
-"""Проверка перехода spacecraft/svlbi через общий ScenarioTask и MSB run_task."""
+"""Проверка перехода spacecraft/svlbi через общий ProjectTask и MSB run_task."""
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
@@ -9,10 +9,10 @@ from planner.plugins.scheduler.spacecraft.spacecraft_transition_api import (
     transition_schema,
 )
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 
 
-class CheckSpacecraftTransition(ScenarioTask):
+class CheckSpacecraftTransition(ProjectTask):
     """Проверить переход к цели по полному префиксу с ресурсами и native SOAP."""
 
     TASK = "check_spacecraft_transition"
@@ -29,7 +29,7 @@ class CheckSpacecraftTransition(ScenarioTask):
     def validate_parameters(cls, obj, attributes, context):
         """Check canonical transition input and units before enqueue; do not call the twin."""
         cls._request(context, obj, attributes)
-        context.registry.resolve('twin', obj.scenario)
+        context.registry.resolve('twin', obj.snapshot)
 
     @staticmethod
     def _request(context, obj, attributes):
@@ -44,7 +44,7 @@ class CheckSpacecraftTransition(ScenarioTask):
         if attributes.get('prefix_name') == '':
             raise PlannerError("TRANSITION_PREFIX_INVALID", "prefix_name должен ссылаться на сохранённый план")
         obj, request = self._request(self.planner, obj, attributes)
-        response = check_transition(request, twin=self.engine("twin", obj.scenario))
+        response = check_transition(request, twin=self.engine("twin", obj.snapshot))
         return self.keep(DataProduct(name="transition-check", format_id=RESULT_FORMAT,
             data=response, data_schema=transition_schema(RESULT_FORMAT), provenance={
                 "source_intent": obj.name, "source_intent_fingerprint": obj.fingerprint(),

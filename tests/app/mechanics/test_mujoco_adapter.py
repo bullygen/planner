@@ -14,7 +14,7 @@ def test_zero_worker_budget_stops_before_native_model_creation(module, monkeypat
     from aps_app.jobs.compute_budget import RuntimeBudget
     from planner.ports.runtime_budget import budget_scope
     intent = module.example_intent()
-    plan = check_schedule(ScheduleCandidate(name='budget-check', scenario=intent.scenario,
+    plan = check_schedule(ScheduleCandidate(name='budget-check', snapshot=intent.snapshot,
                                            goals=Goals(name='none'), actions=[]))
     class ForbiddenModel:
         @staticmethod

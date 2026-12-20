@@ -18,7 +18,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     from planner.runtime.telemetry.schedule_activities import ActivityProjection, drive_intervals, participant_intervals, visible_activities
     from aps_app.projects.calendar.axes import axis_ticks, clock_ticks, utc_labels
     from aps_app.projects.calendar.solver import solver_metadata
-    horizon = plan.scenario.horizon_s
+    horizon = plan.snapshot.horizon_s
     start = 0. if start_s is None else start_s
     end = horizon if end_s is None else end_s
     if not finite(start) or not finite(end) or start >= end or not 1 <= limit <= 100 or offset < 0:
@@ -63,8 +63,8 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     if isinstance(engine, dict):
         diagnostics['solver_methods'] = capabilities.get('solver_methods',[])
         diagnostics['engine'] = {k:engine[k] for k in ('name','plugin_id','plugin_version','implementation_digest') if k in engine}
-    clock = clock_ticks(plan.scenario.epoch_utc,start,end)
-    instants = utc_labels(plan.scenario.epoch_utc, clock + [row['start_s'] for row in rows])
+    clock = clock_ticks(plan.snapshot.epoch_utc,start,end)
+    instants = utc_labels(plan.snapshot.epoch_utc, clock + [row['start_s'] for row in rows])
     for row, instant in zip(rows, instants[len(clock):], strict=True):
         row['start_utc'] = instant
     movements = drive_intervals(plan.state_trace if trace is None else trace, start, end, roles,
@@ -94,9 +94,9 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
             'local_window':capabilities.get('local_window') is True,
             'global_repair':capabilities.get('global_repair') is not False,
             'drive_intervals':movements, 'solver_origin':origin,
-            'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.scenario.epoch_utc, 'time_scale': plan.scenario.time_scale,
+            'source': source, 'matched':matched, 'density':density, 'diagnostics': diagnostics, 'entry_states': boundary[:100], 'entry_state_count': len(boundary), 'epoch_utc': plan.snapshot.epoch_utc, 'time_scale': plan.snapshot.time_scale,
             'time_axis':axis_ticks(start,end,count=6,locations=clock if len(clock)>1 else None),
-            'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'quantum_s':plan.scenario.time_quantum_s, 'scheduler_id': plan.scenario.profile.scheduler, 'program_source': (plan.scenario.provenance.get('system_program') or {}).get('system_name'),
+            'clock_ticks_s':clock, 'clock_ticks_utc':instants[:len(clock)], 'horizon_s': horizon, 'quantum_s':plan.snapshot.time_quantum_s, 'scheduler_id': plan.snapshot.profile.scheduler, 'program_source': (plan.snapshot.provenance.get('system_program') or {}).get('system_name'),
             'status': plan.status, 'recalculate': plan.provenance.get('calendar_overlay', {}).get('recalculate', []),
             'checked_hash': plan.checked_hash, 'actions': rows,
             'next_offset': offset + limit if matched > offset + limit else None,
@@ -138,7 +138,7 @@ def selection(service, project_id, job_id, actor, branch, step, variant, *, incl
             v is not None and not isinstance(v, str) for v in (step, variant, revision)):
         raise PlannerError('INPUT_INVALID', 'Выберите расчёт и действие')
     plan, source = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
-    stamp = plan.scenario.provenance.get('system_program')
+    stamp = plan.snapshot.provenance.get('system_program')
     if stamp:
         snapshot = service.read(project_id, branch, actor, revision=source['revision'])['project']
         return plan, source, snapshot['items'].get(stamp['system_name']), None

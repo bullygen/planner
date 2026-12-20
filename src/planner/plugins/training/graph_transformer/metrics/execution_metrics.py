@@ -1,6 +1,5 @@
 """§38: измеренное исполнение и ресурсы, без общей физической модели для всех задач."""
 
-from planner.plugins.training.core.evaluation import execution_summary as execution_summary
 from planner.ports.schema import finite_number
 
 
@@ -24,8 +23,8 @@ class ExecutionAccumulator:
             self.completion_plans += 1
             self.completion_sum += completion
         for key, value in summary["minimum_margins"].items():
-            # Сценарии не смешиваются, даже если случайно совпало имя поля.
-            name = summary["scenario"] + ":" + key
+            # Варианты не смешиваются, даже если случайно совпало имя поля.
+            name = summary['domain'] + ":" + key
             item = self.minimum_margins.setdefault(name, {**value, "plans": 0})
             item["plans"] += 1
             item["value"] = min(item["value"], value["value"])

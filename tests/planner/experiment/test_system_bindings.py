@@ -34,11 +34,11 @@ def test_restore_uses_frozen_input_after_current_project_input_changes():
     planner, source, product = prepared()
     expected = source.to_dict()
     bound = bind_system(planner,product)
-    source.scenario.config['stations'][0]['max_az_speed_deg_s'] = 2.
+    source.snapshot.config['stations'][0]['max_az_speed_deg_s'] = 2.
     snapshot = read_bound_system(planner.materialize(bound))
     restored, _ = restore_model(planner, snapshot, source.name)
     assert restored.to_dict() == expected
-    restored.scenario.config['stations'][0]['max_az_speed_deg_s'] = 3.
+    restored.snapshot.config['stations'][0]['max_az_speed_deg_s'] = 3.
     assert restore_model(planner, snapshot, source.name)[0].to_dict() == expected
 
 
@@ -50,7 +50,7 @@ def test_bad_assignments_are_rejected_without_duplicating_state(failure):
     planner.project.add_item(other)
     other = planner.project.get_item(other.name)
     if failure == 'clock':
-        other.scenario.horizon_s += 1
+        other.snapshot.horizon_s += 1
         value['model_bindings'][0]['input_ref'] = other.name
     elif failure == 'object': value['model_bindings'][0]['object_id'] = 'absent'
     elif failure == 'second_state':
@@ -74,7 +74,7 @@ def test_static_target_can_be_shared_but_conflicting_coordinates_are_rejected():
     bound = bind_system(planner,system_product('shared-target',value))
     data = read_bound_system(bound,require_complete=True)
     assert data['reference_inputs'] == [other.name]
-    other.scenario.config['sources'][0]['ra_rad'] = (other.scenario.config['sources'][0]['ra_rad'] + .1) % 6.283185307179586
+    other.snapshot.config['sources'][0]['ra_rad'] = (other.snapshot.config['sources'][0]['ra_rad'] + .1) % 6.283185307179586
     with pytest.raises(PlannerError,match='SYSTEM_BINDING_IDENTITY_CONFLICT'):
         bind_system(planner,system_product('different-target',value))
 
@@ -121,7 +121,7 @@ def test_adapter_choice_applies_to_whole_input_independently_of_row_order():
     from planner.plugins.experiment.antenna.system_inputs import describe_antenna_input
     planner,source,product=prepared()
     extra=ApplicationPlugin(name='alternative-description',system_inputs=(SystemInputAdapter(
-        'alternative',ExperimentIntent,describe_antenna_input,scenarios=('antennaarray',)),))
+        'alternative',ExperimentIntent,describe_antenna_input,domains=('antennaarray',)),))
     planner=MissionPlanner(planner.project,plugins=(*planner.registry.application_plugins(),extra))
     value=deepcopy(product.data)
     value['model_bindings'][-1]['adapter']='alternative'

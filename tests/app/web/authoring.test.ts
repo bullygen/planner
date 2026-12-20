@@ -5,6 +5,7 @@ import {gunzipSync} from 'node:zlib';
 import * as fields from '../../../src/app/web/src/forms/blocks/fields.ts';
 import {worldProjection,type World} from '../../../src/app/web/src/world/world.ts';
 import {newPipeline} from '../../../src/app/web/src/workflow/graph.ts';
+import {inputContract} from '../../../src/app/web/src/forms/input-contracts.ts';
 import {technicalField} from '../../../src/app/web/src/presentation.ts';
 
 function inputs(code:string){
@@ -41,7 +42,17 @@ for(let n=1;n<=9;n++)test('S0'+n+' visible input values and world links',()=>{
         assert.ok(selected.some(id=>visible.has(id)),section+' '+JSON.stringify(row));
         if(section==='mounts')assert.deepEqual(selected.sort(),['component:'+row.carrier_id,'component:'+row.instrument_id].sort());
         if(section==='connections')assert.ok(selected.includes('component:'+row.receiver_id));
-        if(section==='model_bindings')assert.ok(selected.includes('model:'+row.input_ref));
+        if(section==='model_bindings'){
+          assert.ok(selected.includes('model:'+row.input_ref));
+          const model=models[row.input_ref];
+          const sections=fields.modelSections(model,row.object_id);
+          for(const key of Object.keys(model.snapshot.config))
+            assert.ok(sections.some(({path})=>path.length===3&&path[1]==='config'&&path[2]===key),row.input_ref+' '+key);
+          for(const {title,path} of sections){
+            assert.ok(title.trim());
+            assert.notEqual(inputContract.read(model,path),undefined);
+          }
+        }
       }
     }
   }
@@ -56,4 +67,15 @@ test('source file names and sizes are visible before applying an individual inpu
   assert.equal(files.length,5);
   assert.equal(fields.recordFiles(models['session-families']).length,5);
   assert.equal(JSON.stringify(files).includes('sha256'),false);
+});
+
+test('session scope shows the split and shared equipment separately from the control',()=>{
+  const families=fields.sessionRows(inputs('S06')['session-families']);
+  assert.equal(families.length,8);
+  assert.match(families[0],/sweep-east.*обучение.*560 с.*BADARY/);
+  assert.equal(families.filter(line=>line.includes('вне распределения')).length,2);
+  const held=fields.sessionRows(inputs('S07')['transfer-holdouts']);
+  assert.equal(held.length,4);
+  assert.ok(held.every(line=>line.includes('проверка')&&!line.includes('обучение')));
+  assert.deepEqual(fields.sessionRows({type:'DataProduct',data:{cases:[{}]}}),[]);
 });

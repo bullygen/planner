@@ -10,7 +10,7 @@ from planner.domain import (
     EngineProfile,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     TwinRunResult,
 )
@@ -20,7 +20,7 @@ from planner.plugins.scheduler.checker import check_schedule
 
 
 def schedule():
-    scene = ScenarioSnapshot(name='external-scene', scenario='external-device',
+    scene = ModelSnapshot(name='external-scene', domain='external-device',
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=2, time_quantum_s=1,
         profile=EngineProfile(name='external', twin='external-contract-test'))
     goal = ObservationGoal(name='command', target_id='device', kind='command', duration_s=1,
@@ -28,12 +28,12 @@ def schedule():
     goals = Goals(name='goals'); goals.add(goal)
     action = Action(name='command', goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
                     start_s=0, duration_s=1, resources=goal.resources)
-    return ScheduleCandidate(name='external-plan', scenario=scene, goals=goals, actions=[action])
+    return ScheduleCandidate(name='external-plan', snapshot=scene, goals=goals, actions=[action])
 
 
 class ContractTwin:
     """Ответ только для проверки маршрутизации: ни одного расчёта физики."""
-    SCENARIOS = ('external-device', 'antennaarray')
+    DOMAINS = ('external-device', 'antennaarray')
 
     def __init__(self, *, success=True):
         self.calls = []
@@ -51,7 +51,7 @@ class ContractTwin:
             provenance={'source_kind': 'literal_contract_test'})
 
 
-def test_unknown_scenario_without_twin_never_gets_a_dynamic_certificate():
+def test_unknown_snapshot_without_twin_never_gets_a_dynamic_certificate():
     result = check_schedule(schedule(), dynamics=True)
     assert result.status == 'INFEASIBLE'
     assert result.checked_hash is None
@@ -76,11 +76,6 @@ def test_unconfirmed_twin_is_not_success_without_reported_violations():
     assert '1603_TWIN_UNCONFIRMED' in {v.code for v in result.violations}
 
 
-def test_conflicting_twin_arguments_are_rejected():
-    with pytest.raises(PlannerError, match='TWIN_BINDING_CONFLICT'):
-        check_schedule(schedule(), dynamics=True, twin=ContractTwin(), spacecraft_twin=ContractTwin())
-
-
 def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
     from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=1)
@@ -88,13 +83,13 @@ def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
     action = Action(name='scan', goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
                     start_s=goal.windows[0].start_s, duration_s=goal.duration_s,
                     resources=goal.resources, parameters=goal.parameters)
-    plan = ScheduleCandidate(name='explicit-antenna-model', scenario=intent.scenario,
+    plan = ScheduleCandidate(name='explicit-antenna-model', snapshot=intent.snapshot,
                              goals=intent.goals, actions=[action])
     def forbidden(_):
         pytest.fail('Должен вызываться выбранный исполнитель, а не встроенная физика')
     monkeypatch.setattr('planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
     twin = ContractTwin()
-    plan.scenario.profile.twin = twin.spec.plugin_id
+    plan.snapshot.profile.twin = twin.spec.plugin_id
     missing = check_schedule(plan, dynamics=True)
     assert missing.status == 'INFEASIBLE' and [v.code for v in missing.violations] == ['1599_TWIN_REQUIRED']
     result = check_schedule(plan, dynamics=True, twin=twin)
@@ -127,7 +122,7 @@ def test_result_must_refer_to_the_same_schedule():
     class WrongSchedule(ContractTwin):
         def simulate_nominal(self, plan, seed=42):
             result = super().simulate_nominal(plan, seed)
-            result.schedule.scenario.horizon_s = 3
+            result.schedule.snapshot.horizon_s = 3
             return result
     with pytest.raises(PlannerError, match='TWIN_RESULT_MISMATCH'):
         check_schedule(schedule(), dynamics=True, twin=WrongSchedule())
@@ -148,7 +143,7 @@ def test_public_simulate_rejects_bad_output_without_changing_project(damage, cod
             if damage == 'input':
                 plan.actions[0].duration_s = 2
             else:
-                result.schedule.scenario.horizon_s = 3
+                result.schedule.snapshot.horizon_s = 3
             return result
 
     registry = EngineRegistry(plugins=())

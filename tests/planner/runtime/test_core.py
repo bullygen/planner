@@ -8,16 +8,16 @@ import pytest
 from msb_arch import RequestJournal, Super
 
 from planner import MissionPlanner
-from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot, TimeWindow
+from planner.domain import EngineProfile, MissionProject, ModelSnapshot, TimeWindow
 from planner.domain.rules.expressions import evaluate_expression
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor, object_schema
 from planner.storage.local_project_store import ArtifactCache, ProjectStore, safe_path
 
 
-def scenario():
+def snapshot():
     """Минимальная версия контекста без физических утверждений."""
-    return ScenarioSnapshot(frame="ICRF", name="fixture", scenario="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
+    return ModelSnapshot(frame="ICRF", name="fixture", domain="antennaarray", epoch_utc="2026-10-09T00:00:00Z",
                             horizon_s=600., time_quantum_s=5., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="classic"))
 
 
@@ -30,18 +30,18 @@ def test_msb_validate_write_restore():
     with pytest.raises(ValueError):
         TimeWindow.from_dict(window.to_dict() | {"end_s": -2.})
     with pytest.raises((ValueError, TypeError)):
-        ScenarioSnapshot.from_dict(scenario().to_dict() | {"time_scale": "TAI"})
+        ModelSnapshot.from_dict(snapshot().to_dict() | {"time_scale": "TAI"})
 
 
 def test_project_polymorphic_save_load(tmp_path):
     """Сохраняются MSB типы и содержимое вложенных сущностей."""
     store = ProjectStore(tmp_path)
     project = store.create("demo")
-    project.add_item(scenario())
+    project.add_item(snapshot())
     store.save("demo", project)
     restored = store.open("demo")
     assert project == restored
-    assert isinstance(restored.get_item("fixture"), ScenarioSnapshot)
+    assert isinstance(restored.get_item("fixture"), ModelSnapshot)
     assert restored.fingerprint() == project.fingerprint()
 
 
@@ -49,8 +49,8 @@ def test_snapshot_journal_replay_and_catalogue(tmp_path):
     """Журнал MSB переносится в другой объектный граф после перезапуска."""
     project = MissionProject(name="test")
     planner = MissionPlanner(project, journal_path=tmp_path / "journal.json")
-    answer = planner.snapshot(project, scenario=scenario().to_dict())
-    assert isinstance(answer, ScenarioSnapshot)
+    answer = planner.configure(project, entity=snapshot().to_dict())
+    assert isinstance(answer, ModelSnapshot)
     restored = MissionProject(name="test")
     another = MissionPlanner(restored)
     journal = RequestJournal.from_entries(json.loads((tmp_path / "journal.json").read_text()))
@@ -123,20 +123,34 @@ def test_symlink_and_malicious_bundle(tmp_path):
 def test_artifact_bundle_trash_and_reopen(tmp_path):
     """Проект переносится self-contained и выявляет порчу bytes."""
     store = ProjectStore(tmp_path / "data")
-    store.create("demo")
+    from planner.domain import DataProduct
+    project = store.create("demo")
     ref = store.put_artifact("demo", b"large-data")
+    payload = DataProduct(name="sensor", format_id="literal", data={"type": "vendor.Signal", "value": None},
+                          artifacts={"input": ref})
+    project.add_item(payload)
+    store.save("demo", project)
+    original = (store.project_path("demo") / "project.json").read_bytes()
     assert store.read_artifact("demo", ref) == b"large-data"
     store.upload("demo", "config.json", b"{}")
     token = store.trash("demo", "config.json")
     store.restore("demo", token)
     archive = store.export_bundle("demo", tmp_path / "bundle.tar.gz")
-    store.import_bundle("copied", archive)
+    copy = store.import_bundle("copied", archive)
+    assert copy.get_item("sensor").to_dict() == payload.to_dict()
+    with pytest.raises(PlannerError, match="PROJECT_EXISTS"):
+        store.import_bundle("demo", archive)
+    assert (store.project_path("demo") / "project.json").read_bytes() == original
     assert ProjectStore(tmp_path / "data").verify("copied")["ok"]
     assert store.read_artifact("copied", ref) == b"large-data"
     (store.project_path("copied") / ref.relative_path).write_bytes(b"corrupted!")
     assert not store.verify("copied")["ok"]
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match="ARTIFACT_CORRUPTED"):
         store.read_artifact("copied", ref)
+    with pytest.raises(PlannerError, match="ARTIFACT_CORRUPTED"):
+        store.clone("copied", "retry", initial_project=copy, references=[ref])
+    assert not store.project_path("retry").exists()
+    assert store.read_artifact("demo", ref) == b"large-data"
 
 
 def test_bounded_cache(tmp_path):

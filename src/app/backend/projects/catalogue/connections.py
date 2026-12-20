@@ -1,6 +1,9 @@
 """Structural port compatibility from declared metadata, never numerical inference."""
 
 
+from planner.errors import error_code
+
+
 def compatibility(source, target, types):
     incompatible, unknown = [], []
     sources, targets = source.get('types', []), target.get('types', [])
@@ -15,7 +18,7 @@ def compatibility(source, target, types):
             if narrower:
                 unknown.append({'field': 'type', 'message': 'Вход требует более узкого типа, чем гарантирует результат'})
             else:
-                incompatible.append({'field': 'type', 'source': sources, 'target': targets,
+                incompatible.append({'code': error_code('PORT_TYPE_INCOMPATIBLE'), 'field': 'type', 'source': sources, 'target': targets,
                                      'message': 'Тип результата не подходит для входа'})
         elif not all(matches):
             unknown.append({'field': 'type', 'message': 'Подходит только часть возможных типов результата'})
@@ -26,7 +29,7 @@ def compatibility(source, target, types):
         if provided is None:
             unknown.append({'field': name, 'target': required, 'message': 'Требование входа нельзя подтвердить по метаданным'})
         elif provided != required:
-            incompatible.append({'field': name, 'source': provided, 'target': required,
+            incompatible.append({'code': error_code('PORT_CONVERSION_REQUIRED'), 'field': name, 'source': provided, 'target': required,
                                  'message': 'Нужно явное преобразование; автоматического преобразования нет'})
     variants = target.get('format_variants', {})
     restrictions = [next((variants[base] for base in types.get(actual, {}).get('lineage', [actual]) if base in variants),
@@ -38,7 +41,7 @@ def compatibility(source, target, types):
         if not supplied:
             unknown.append({'field': 'format', 'message': 'Формат результата не описан'})
         elif not set(supplied) & set(accepted):
-            incompatible.append({'field': 'format', 'source': supplied, 'target': accepted, 'message': 'Формат результата не подходит'})
+            incompatible.append({'code': error_code('PORT_FORMAT_INCOMPATIBLE'), 'field': 'format', 'source': supplied, 'target': accepted, 'message': 'Формат результата не подходит'})
         elif not set(supplied) <= set(accepted):
             unknown.append({'field': 'format', 'message': 'Подходит только часть возможных форматов'})
     return {'status': 'INCOMPATIBLE' if incompatible else 'UNKNOWN' if unknown else 'COMPATIBLE',

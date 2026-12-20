@@ -1,6 +1,6 @@
-"""Контракт установленных расширений приложения, без знания сценариев.
+"""Контракт установленных расширений приложения, для расчёта.
 
-Только доверенный Python пакет объявляет шаги сценария, движки и представления.
+Только доверенный Python пакет объявляет шаги расчёта, движки и представления.
 JSON проекта выбирает зарегистрированные имена, но никогда не импортирует код.
 Новый прибор поставляется через entry point ``planner.plugins``.
 """
@@ -13,7 +13,6 @@ from planner.errors import PlannerError
 from planner.ports import (
     ApplicationPlugin,
     AssessmentMode as AssessmentMode,
-    ExampleTemplate,
     PlotView as PlotView,
     SystemInputAdapter as SystemInputAdapter,
     TelemetryView as TelemetryView,
@@ -28,11 +27,11 @@ def web_descriptors(plugins):
             for plugin in plugins for view in plugin.web_extensions]
 
 
-def telemetry_view(scenario, plugins=None):
+def telemetry_view(snapshot, plugins=None):
     """Ровно один владелец физического формата; неизвестный формат остаётся без единиц."""
     plugins = installed_plugins() if plugins is None else plugins
     views = [view for plugin in plugins for provider in plugin.telemetry_providers
-             if (view := provider(scenario)) is not None]
+             if (view := provider(snapshot)) is not None]
     if len(views) > 1:
         raise PlannerError("PLUGIN_VIEW_DUPLICATE", "Повторное представление телеметрии")
     return views[0] if views else None
@@ -118,8 +117,6 @@ def validate_plugins(plugins):
     names = set()
     operations = set()
     formats = set()
-    examples = set()
-    default_example = None
     web_names = set()
     training_domains = set()
     experiment_families = set()
@@ -151,7 +148,8 @@ def validate_plugins(plugins):
             if (not isinstance(binding, tuple) or len(binding) != 2
                     or not isinstance(binding[0], type) or not issubclass(binding[0], Super)
                     or not isinstance(binding[1], OperationDescriptor)
-                    or binding[1].task is not None or binding[0].OPERATION != binding[1].operation
+                    or binding[1].task is not None
+                    or binding[1].operation not in getattr(binding[0], 'VERBS', (binding[0].OPERATION,))
                     or (binding[1].provider_id, binding[1].provider_version) != (plugin.name, plugin.version)):
                 raise PlannerError('PLUGIN_OPERATION_INVALID', 'Нужны согласованные Super и контракт своего провайдера')
         if plugin.evaluation_inputs is not None and not callable(plugin.evaluation_inputs):
@@ -175,10 +173,10 @@ def validate_plugins(plugins):
                 raise PlannerError('PLUGIN_INPUT_FILES_INVALID', 'Нужны кортежи уникальных имён входных файлов и ключей без путей')
         if not isinstance(plugin.training_domains, dict):
             raise PlannerError('PLUGIN_TRAINING_INVALID', 'Нужен словарь учебных адаптеров')
-        for scenario in plugin.training_domains:
-            if not isinstance(scenario, str) or not scenario or scenario in training_domains:
-                raise PlannerError('PLUGIN_TRAINING_INVALID', 'Нужен единственный учебный адаптер сценария', scenario=scenario)
-            training_domains.add(scenario)
+        for domain in plugin.training_domains:
+            if not isinstance(domain, str) or not domain or domain in training_domains:
+                raise PlannerError('PLUGIN_TRAINING_INVALID', 'Нужен единственный учебный адаптер модели', domain=domain)
+            training_domains.add(domain)
         for view in plugin.web_extensions:
             valid_name = lambda value: isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", value) and value not in {".", ".."}
             if (not isinstance(view, WebExtension) or not valid_name(view.name) or view.name in web_names
@@ -189,26 +187,19 @@ def validate_plugins(plugins):
                            for slot, asset in view.fragments.items())):
                 raise PlannerError("PLUGIN_WEB_INVALID", "Неверное объявление файлов интерфейса")
             web_names.add(view.name)
-        for key, template in plugin.examples.items():
-            if key in examples or not isinstance(template, ExampleTemplate):
-                raise PlannerError("PLUGIN_EXAMPLE_INVALID", "Нужны уникальное имя и ExampleTemplate", example=key)
-            examples.add(key)
-            if template.default:
-                if default_example is not None:
-                    raise PlannerError("PLUGIN_EXAMPLE_INVALID", "Объявлено несколько примеров по умолчанию")
-                default_example = key
         for format_id in plugin.data_views:
             if format_id in formats:
                 raise PlannerError("PLUGIN_VIEW_DUPLICATE", "Повторный формат представления", format_id=format_id)
             formats.add(format_id)
         for operation in plugin.tasks:
-            from planner.ports.tasks import ScenarioTask
-            if (not isinstance(operation, type) or not issubclass(operation, ScenarioTask)
-                    or not isinstance(operation.TASK, str) or not operation.TASK
+            from planner.ports.tasks import ProjectTask
+            registered = (issubclass(operation, ProjectTask) if isinstance(operation, type)
+                          else type(operation) is ProjectTask and callable(getattr(operation, 'function', None)))
+            if (not registered or not isinstance(operation.TASK, str) or not operation.TASK
                     or type(operation.READ_ONLY) is not bool
                     or operation.EXECUTION_KIND not in ('worker', 'trainer')):
-                raise PlannerError('PLUGIN_TASK_INVALID', 'Нужен ScenarioTask с именем, READ_ONLY и очередью worker/trainer')
+                raise PlannerError('PLUGIN_TASK_INVALID', 'Нужен ProjectTask с именем, READ_ONLY и очередью worker/trainer')
             if operation.TASK in operations:
-                raise PlannerError('PLUGIN_TASK_DUPLICATE', 'Повторный шаг сценария', operation=operation.TASK)
+                raise PlannerError('PLUGIN_TASK_DUPLICATE', 'Повторный шаг расчёта', operation=operation.TASK)
             operations.add(operation.TASK)
     return result

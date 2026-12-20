@@ -112,7 +112,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             .order_by(chain.c.depth, events.c.cursor.desc()).limit(1)).scalar_one_or_none()
         if ref is not None:
             return paths[ref]
-        original = items.get('metadata', {}).get('provenance', {}).get('scenario_graph')
+        original = items.get('metadata', {}).get('provenance', {}).get('example_graph')
         return original if original in paths.values() else min(paths.values())
 
     def _revision_inputs(self, project_id, row):
@@ -158,21 +158,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             fingerprint=project.fingerprint(), created_at=datetime.now(UTC).isoformat()))
         return revision_id
 
-    @staticmethod
-    def _event(connection, project_id, kind, branch_id=None, revision=None):
-        # All mutations hold the project row lock (BEGIN IMMEDIATE on SQLite).
-        # A per-project counter has commit order, unlike a PostgreSQL sequence.
-        return append_event(connection, project_id, kind, branch_id, revision)
-
-    def create(self, actor, *, title='Научный эксперимент', scenario=None):
+    def create(self, actor, *, title='Научный эксперимент', example=None):
         source = None
-        if scenario is not None:
-            from aps_app.projects.inputs.scenarios import SCENARIOS, input_files, load, populate
-            if not isinstance(scenario, str) or scenario not in SCENARIOS:
-                raise PlannerError('INPUT_INVALID', 'Выберите сценарий S01–S09')
-            label, snapshot, source = load(scenario)
+        if example is not None:
+            from aps_app.projects.inputs.examples import EXAMPLES, input_files, load, populate
+            if not isinstance(example, str) or example not in EXAMPLES:
+                raise PlannerError('INPUT_INVALID', 'Выберите проект из учебника')
+            label, snapshot, source = load(example)
             inputs = input_files(self.store.root, snapshot)
-            title = scenario + '. ' + label
+            title = example + '. ' + label
         if not isinstance(title, str) or not 1 <= len(title) <= 256:
             raise PlannerError('INPUT_INVALID', 'Название должно содержать от 1 до 256 символов')
         project_id = MANAGED_PREFIX + uuid.uuid4().hex
@@ -184,14 +178,14 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         project = self.store.create(project_id, title)
         if source is not None:
             populate(self.store, project, snapshot, source, inputs)
-            project.get_item('metadata').provenance.update(scenario=scenario,
-                scenario_world=source['bindings']['world'], scenario_graph=source['entity']['name'])
+            project.get_item('metadata').provenance.update(example=example,
+                example_world=source['bindings']['world'], example_graph=source['entity']['name'])
             self.store.save(project_id, project)
         with self.store.lock(project_id), self.database.transaction(write=True) as connection:
             revision_id = self._publish(connection, project, actor, source_document=source)
             connection.execute(insert(branches).values(project_id=project_id, id='main',
                 head_revision=revision_id, owner=actor, protected=1))
-            self._event(connection, project_id, 'project.created', 'main', revision_id)
+            append_event(connection, project_id, 'project.created', 'main', revision_id)
             if source is not None:
                 from aps_app.db.schema import project_inputs
                 for path, ref in inputs:
@@ -308,7 +302,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
                 auth_tokens.c.account_id == user_id).values(revoked=1))
             connection.execute(insert(members).values(project_id=project_id, user_id=user_id, policy=wire(access)))
-            self._event(connection, project_id, 'access.changed')
+            append_event(connection, project_id, 'access.changed')
 
     def remove_member(self, project_id, actor, user_id, *, expected=None):
         with self.database.transaction(write=True) as connection:
@@ -319,7 +313,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             connection.execute(delete(members).where(members.c.project_id == project_id, members.c.user_id == user_id))
             connection.execute(update(auth_tokens).where(auth_tokens.c.project_id == project_id,
                 auth_tokens.c.account_id == user_id).values(revoked=1))
-            self._event(connection, project_id, 'access.changed')
+            append_event(connection, project_id, 'access.changed')
 
     def personal_branch(self, project_id, actor):
         """Resume the owner's editable branch, including projects copied before work existed."""
@@ -339,7 +333,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             name = 'work-' + uuid.uuid4().hex[:12] if taken else 'work'
             connection.execute(insert(branches).values(project_id=project_id, id=name, head_revision=revision,
                 owner=actor, protected=0, base_revision=revision))
-            self._event(connection, project_id, 'branch.created', name, revision)
+            append_event(connection, project_id, 'branch.created', name, revision)
             return {'project_id': project_id, 'branch_id': name, 'revision': revision}
 
     def fork(self, project_id, revision_id, branch_id, actor, *, request_key=None):
@@ -362,7 +356,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 raise PlannerError('BRANCH_EXISTS', 'Ветвь уже существует')
             connection.execute(insert(branches).values(project_id=project_id, id=branch_id,
                 head_revision=revision_id, owner=actor, protected=0, base_revision=revision_id, request_key=request_key))
-            self._event(connection, project_id, 'branch.created', branch_id, revision_id)
+            append_event(connection, project_id, 'branch.created', branch_id, revision_id)
         return {'project_id': project_id, 'branch_id': branch_id, 'revision': revision_id}
 
     def configure(self, project_id, branch_id, actor, *, base_revision, entity, source_text=None,
@@ -567,7 +561,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             published = publication.accepted(connection, revision_id, draft_id) if publication is not None else {}
             connection.execute(update(branches).where(branches.c.project_id == project_id,
                 branches.c.id == branch_id).values(head_revision=revision_id))
-            self._event(connection, project_id, 'revision.changed', branch_id, revision_id)
+            append_event(connection, project_id, 'revision.changed', branch_id, revision_id)
             if source_document:
                 append_event(connection, project_id, 'graph.changed', branch_id, revision_id,
                     entity_ref=path, payload={'source_hash': source_document['source_hash'],
@@ -903,7 +897,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 streams = channels(project, publications, job_id, selected, plan, participants=calendar in ('map', 'orbit', 'series'))
                 world = None
                 from aps_app.projects.results.observations import pinned_world, report
-                if calendar in ('window', 'map', 'orbit', 'catalogue') or (calendar == 'series' and plot_field is None and plan.scenario.config.get('system_programs')):
+                if calendar in ('window', 'map', 'orbit', 'catalogue') or (calendar == 'series' and plot_field is None and plan.snapshot.config.get('system_programs')):
                     world = pinned_world(self, connection, project_id, submission['revision'], plan)
                 if calendar == 'catalogue':
                     return report(self.store, project_id, plan, source, world, streams)
@@ -916,12 +910,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     from aps_app.projects.calendar import window
                     twins = [owner for _, _, _, owner, field in streams if field == 'telemetry']
                     executed = saved_rows(self.store, project_id, twins[0], 'executed_actions') if len(twins)==1 else ()
-                    trace = saved_rows(self.store, project_id, plan, 'state_trace') if plan.scenario.scenario=='antennaarray' or plan.scenario.config.get('ground_drive') else None
+                    trace = saved_rows(self.store, project_id, plan, 'state_trace') if plan.snapshot.domain=='antennaarray' or plan.snapshot.config.get('ground_drive') else None
                     participants = []
-                    if len(twins) == 1 and plan.scenario.config.get('system_programs'):
+                    if len(twins) == 1 and plan.snapshot.config.get('system_programs'):
                         for model, child in model_executions(project, publications, job_id, twins[0]):
                             participants.append((model, saved_rows(self.store, project_id, child, 'telemetry')))
-                    elif len(twins) == 1 and plan.scenario.scenario in ('spacecraft','svlbi') and any(
+                    elif len(twins) == 1 and plan.snapshot.domain in ('spacecraft','svlbi') and any(
                         'axis_drive' in link.get('mount', {}) for action in plan.actions
                         if action.kind.startswith('downlink') for link in action.parameters.get('ground_links', [])
                     ):
@@ -963,7 +957,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if content is not None:
             imported = imported_draft(plan, program, content, blocks)
             changes, movable = imported['changes'], imported['movable']
-        revise = bool(changes or movable) and 'system_program' in plan.scenario.provenance
+        revise = bool(changes or movable) and 'system_program' in plan.snapshot.provenance
         if revise:
             value = revised_program(plan, program, source, name, changes, movable).to_dict()
         else:

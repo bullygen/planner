@@ -34,7 +34,7 @@ def test_nuisance_marginalization_and_compact_ensemble_keep_same_science():
     data.arrays['design']=np.column_stack((data.arrays['design'],np.arange(6)/10)).tolist()
     data.arrays['parameter_scales']=[1.,1.,1.,1.]
     data.arrays['parameter_names'].append('clock_offset:A');data.arrays['truth_scaled'].append(0.)
-    data.scenario.config['science']['prior_covariance_scaled']=(np.eye(4)*100.).tolist()
+    data.snapshot.config['science']['prior_covariance_scaled']=(np.eye(4)*100.).tolist()
     engine=FisherScienceEngine();full=engine.infer(data);compact=engine.infer(data,retain_curve=False)
     np.testing.assert_allclose(full.inference['information_accumulation']['curve'][-1]['fisher_eop_scaled'],full.inference['fisher_effective_scaled'])
     assert full.metrics==compact.metrics
@@ -45,7 +45,7 @@ def test_nuisance_marginalization_and_compact_ensemble_keep_same_science():
 
 
 def test_singular_prefix_is_unknown_not_zero_and_future_data_do_not_leak():
-    data=linear_data();data.scenario.config['science'].pop('prior_covariance_scaled')
+    data=linear_data();data.snapshot.config['science'].pop('prior_covariance_scaled')
     data.arrays['design'][:3]=[[1.,0.,0.]]*3
     report=eop_information_curve(data)
     assert report['curve'][1]['sigma'] is None and report['curve'][1]['fisher_logdet_scaled'] is None
@@ -53,7 +53,7 @@ def test_singular_prefix_is_unknown_not_zero_and_future_data_do_not_leak():
     assert eop_information_curve(data)['curve'][1]==report['curve'][1]
     data.records=[{} for _ in data.records]
     assert eop_information_curve(data)['status']=='timing_unavailable'
-    data.scenario.config['science']['eop_sigma_thresholds']={'sigma_xp_rad':1.,'sigma_yp_rad':1.,'sigma_ut1_s':1.}
+    data.snapshot.config['science']['eop_sigma_thresholds']={'sigma_xp_rad':1.,'sigma_yp_rad':1.,'sigma_ut1_s':1.}
     with pytest.raises(PlannerError,match='EOP_THRESHOLD_INVALID'):eop_information_curve(data)
 
 
@@ -82,10 +82,10 @@ def test_weighted_ecdf_uses_identifiable_probability_mass_and_combines_ties():
 
 
 def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity():
-    scenario=linear_data().scenario;scenario.horizon_s=20.
+    snapshot=linear_data().snapshot;snapshot.horizon_s=20.
     actions=[Action(name=str(i),goal_id=str(i),target_id='s',kind='science_scan',resources=['A','B','C'],
                     start_s=5.+i,duration_s=5.) for i in range(2)]
-    execution=NS(schedule=NS(scenario=scenario,actions=actions),executed_actions=actions,
+    execution=NS(schedule=NS(snapshot=snapshot,actions=actions),executed_actions=actions,
                  telemetry=[{'action_id':'0','slew_start_s':0.,'slew_duration_s':5.},
                             {'action_id':'0','slew_start_s':0.,'slew_duration_s':3.}])
     progress=observation_progress(execution,[{'scan_id':'0'}]*3)
@@ -105,11 +105,11 @@ def test_retention_unknown_is_annotation_without_zero_bar():
 
 def test_progress_includes_completed_history_once_and_rejects_unknown_measurement(monkeypatch):
     import planner.plugins.science.antenna.antenna_progress as module
-    scenario=linear_data().scenario
+    snapshot=linear_data().snapshot
     past=Action(name='past',goal_id='past',target_id='s',kind='science_scan',start_s=0.,duration_s=5.,resources=['A','B','C'])
     future=Action(name='future',goal_id='future',target_id='s',kind='science_scan',start_s=10.,duration_s=5.,resources=['A','B','C'])
-    monkeypatch.setattr(module,'completed_history_actions',lambda scenario:[past])
-    execution=NS(schedule=NS(scenario=scenario,actions=[future]),executed_actions=[past,future])
+    monkeypatch.setattr(module,'completed_history_actions',lambda snapshot:[past])
+    execution=NS(schedule=NS(snapshot=snapshot,actions=[future]),executed_actions=[past,future])
     report=observation_progress(execution,[{'scan_id':'past'}]*3+[{'scan_id':'future'}]*3)
     assert [r['scan_id'] for r in report['scans']]==['past','future']
     with pytest.raises(PlannerError,match='ANTENNA_PROGRESS_INVALID'):

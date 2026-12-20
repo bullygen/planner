@@ -13,7 +13,7 @@ export const workflowNames: Record<string,string> = {
   optimize_experiment_system:'Поиск L1',
   inspect:'Чтение данных', synthesize_instrument:'Измерение прибора',
   bind_experiment_system:'Привязка приборов и целей', compile_experiment_system:'Сборка программы целей',
-  ScenarioGeneratorConfig:'Семейства сеансов',
+  GenerationConfig:'Семейства сеансов',
 };
 
 const titles:Record<string,string>={
@@ -57,7 +57,7 @@ const titles:Record<string,string>={
   area:'Площадь, м²',position:'Положение, м',normal:'Нормаль',reflectivity:'Доля отражения',specularity:'Зеркальная доля',
   mount:'Монтировка',axis_drive:'Привод осей',ground_drive:'Наземный привод',profile:'Профиль',goals:'Цели',
   config:'Настройки',generation:'Генерация задач',families:'Семейства сеансов',family_id:'Семейство',instances:'Задачи',
-  split:'Часть выборки',intent:'Условия сеанса',data:'Данные',scenario:'Сценарий',time_quantum_s:'Шаг времени, с',
+  split:'Часть выборки',intent:'Условия сеанса',data:'Данные',snapshot:'Физическая модель',domain:'Вид модели',time_quantum_s:'Шаг времени, с',
   horizon_s:'Горизонт, с',epoch_utc:'Эпоха, UTC',initial_schedule:'Начальное расписание',sunshade:'Экран',
   ra_rad:'Прямое восхождение, рад',dec_rad:'Склонение, рад',source_id:'Источник',frame:'Система координат'
 };
@@ -87,7 +87,7 @@ export function stepFields(step:Step,contract:Contract,types:string[]){
 
 export type Section={title:string;path:(string|number)[]};
 export function modelSections(model:Record<string,any>,objectId=''):Section[]{
-  const config=model.scenario?.config, base=['scenario','config'];
+  const config=model.snapshot?.config, base=['snapshot','config'];
   const sections:Section[]=[];
   const id=objectId.slice(objectId.indexOf(':')+1);
   function add(title:string,...path:(string|number)[]){sections.push({title,path});}
@@ -103,10 +103,10 @@ export function modelSections(model:Record<string,any>,objectId=''):Section[]{
     const keys=Object.keys(config);
     if(keys.includes('soap_payload'))keys.unshift(...keys.splice(keys.indexOf('soap_payload'),1));
     for(const key of keys)if(!technicalField(key))add(blockTitle(key),...base,key);
-    for(const key of Object.keys(model.scenario))if(!['config','name','type','provenance','goal_reference_fields'].includes(key)&&!technicalField(key))
-      add(blockTitle(key),'scenario',key);
+    for(const key of Object.keys(model.snapshot))if(!['config','name','type','provenance','goal_reference_fields'].includes(key)&&!technicalField(key))
+      add(blockTitle(key),'snapshot',key);
   }
-  for(const key of Object.keys(model))if(!['type','name','provenance','scenario','data_schema','artifacts'].includes(key)&&!technicalField(key))
+  for(const key of Object.keys(model))if(!['type','name','provenance','snapshot','data_schema','artifacts'].includes(key)&&!technicalField(key))
     add(key==='seed'?'Зерно опыта':blockTitle(key),key);
   if(model.provenance?.screen)add('Экран','provenance','screen');
   return sections;
@@ -174,4 +174,17 @@ export function recordNodes(world:World,kind:string,row:Record<string,any>){
     default:nodes.add('world');
   }
   return [...nodes];
+}
+
+export function sessionRows(item:any):string[]{
+  const rows=item?.type==='GenerationConfig' ? item.config?.generation?.families :
+    item?.format_id==='vlbi-heldout-sessions-1.0' ? item.data?.cases : null;
+  if(!Array.isArray(rows))return [];
+  const split:Record<string,string>={train:'обучение',validation:'валидация',test:'проверка',ood_test:'проверка вне распределения'};
+  return rows.map(row=>{
+    const scene=row?.intent?.snapshot, stations=scene?.config?.stations;
+    return [row?.family_id, Object.hasOwn(split,row?.split)?split[row.split]:row?.split,
+      row?.instances!=null&&`сеансов ${row.instances}`,scene?.horizon_s!=null&&`${scene.horizon_s} с`,
+      Array.isArray(stations)&&stations.map(s=>s?.station_id).filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  });
 }

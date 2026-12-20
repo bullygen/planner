@@ -5,14 +5,14 @@ from planner.domain.data.documentation import section
 
 def entries():
     """Смысл полей следует из DecisionCodec, objective_values и GDS adapter."""
-    common = dict(owner="ScenarioSnapshot", scenarios=("antennaarray", "spacecraft", "svlbi"))
+    common = dict(owner='ModelSnapshot', domains=("antennaarray", "spacecraft", "svlbi"))
     rows = [
-        *section(owner='ScenarioSnapshot', prefix='config.concurrent_actions', layer='L2', guide='L2_scheduler/README.md', fields={
+        *section(owner='ModelSnapshot', prefix='config.concurrent_actions', layer='L2', guide='L2_scheduler/README.md', fields={
             'compatible_pairs': ('Разрешённые неупорядоченные пары compatibility_class (по умолчанию kind). Неуказанная пара не исполняется одновременно, даже на разных ресурсах.', None),
             'resource_limits': ('Ёмкость, единица и окна доступности именованных ресурсов. Неописанный ресурс эксклюзивен, capacity=1, unit=1.', None),
             'resource_limits.*.capacity': ('Положительная конечная ёмкость. Сумма resource_demands всех одновременно активных действий не может её превысить.', None),
             'resource_limits.*.unit': ('Общая единица capacity и resource_demands этого ресурса: например bit/s. Пересчёт единиц не выполняется.', None),
-            'resource_limits.*.availability_s': ('Доступные интервалы [start, end) от эпохи сценария. Пропущенное поле означает постоянную доступность; [] — недоступность.', 's'),
+            'resource_limits.*.availability_s': ('Доступные интервалы [start, end) от эпохи варианта. Пропущенное поле означает постоянную доступность; [] — недоступность.', 's'),
         }),
         *[entry for owner in ('ObservationGoal', 'Action') for entry in section(owner=owner, prefix='parameters', layer='L2', guide='L2_scheduler/README.md', fields={
             'compatibility_class': ('Класс действия в матрице одновременной совместимости; по умолчанию kind. У Action должен совпадать с целью.', None),
@@ -81,7 +81,7 @@ def entries():
         *section(**common, prefix="config.objectives.*", layer="L1", guide="physics/README.md", fields={
             "name": ("Уникальное имя компоненты целевого вектора; используется в отчётах и выборе целей оптимизации.", None),
             "source": ("Источник значения: science, planning, telemetry, execution или robustness. planning.negative_log_suitability — безразмерная сумма −ln(s) заданных soft constraints. Значение должно быть реально вычислено соответствующим уровнем.", None),
-            "metric": ("Имя показателя в выходе источника; отсутствующий показатель не заменяется нулём. Для source=execution плагин L3 возвращает metrics и metric_units; для source=science эти поля возвращает L4. Метрики выбранного сценария описаны в его инструкции.", None),
+            "metric": ("Имя показателя в выходе источника; отсутствующий показатель не заменяется нулём. Для source=execution плагин L3 возвращает metrics и metric_units; для source=science эти поля возвращает L4. Метрики выбранного варианта описаны в его инструкции.", None),
             "direction": ("min — уменьшать показатель; max — увеличивать. Физическая единица при этом сохраняется.", None),
             "unit": ("Единица представления цели: s, rad, deg, A h (также Ah), byte, 1 и другие единицы Astropy. Проверяется относительно единицы результата L3/L4; совместимые величины преобразуются, неизвестные/несовместимые отклоняются. Компоненты не складываются в общий балл.", None),
             "reduction": ("Свёртка телеметрии по времени: min — минимум, max — максимум.", None),
@@ -102,8 +102,8 @@ def entries():
         'min_gap_s': ('Неотрицательный минимальный разрыв; по умолчанию 0. Для hard обязателен, для soft задаёт предпочтение.', 's'),
         'max_gap_s': ('Необязательный максимальный разрыв, не меньше min_gap_s. Для hard это верхняя граница допустимости.', 's'),
     }
-    roots = [('ConstraintSpec', 'expression'), ('ScenarioSnapshot', 'config.constraints.*.expression')]
+    roots = [('ConstraintSpec', 'expression'), ('ModelSnapshot', 'config.constraints.*.expression')]
     roots += [('PlanNode', '.'.join(['children', '*'] * level + ['constraints', '*', 'expression'])) for level in range(6)]
-    rows.extend(row for owner, prefix in roots for row in section(owner=owner, scenarios=('antennaarray', 'spacecraft', 'svlbi'),
+    rows.extend(row for owner, prefix in roots for row in section(owner=owner, domains=('antennaarray', 'spacecraft', 'svlbi'),
         prefix=prefix, layer='L2, предпочтения для L1', guide='L2_scheduler/README.md', fields=fields))
     return rows

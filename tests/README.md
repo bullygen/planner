@@ -49,11 +49,10 @@ python3 scripts/local_check.py -- "$P" -I scripts/planner/check_tests.py --mode 
 
 Для полного прогона используйте `check_batches.py` своего компонента. Выполните `collection`, `prepare`, затем `run` для каждого индекса и `report`. Прежние измерения времени помогают распределить тесты по группам. Итог текущего прогона подтверждают новые отчёты JUnit. Общие команды находятся в `scripts/checks`. `scripts/local_check.py` задаёт пределы ресурсов.
 
-Проверьте конструктор и расширение IDE установленной в проекте версией Node.
+Одна команда запускает проверки конструктора, поиска L1 и расширения IDE (файлы `*.test.ts` и `*.test.cjs`) закреплённой в проекте версией Node.
 
 ```bash
 python3 scripts/local_check.py -- python3 scripts/app/check_web.py test
-python3 scripts/local_check.py -- build/tools/node-v26.13.1-linux-x64/bin/node --test --test-concurrency=1 tests/app/web/workspace-*.test.cjs
 ```
 
 Проверьте вход и Git на установленной сборке. Укажите в `PYTHON` путь к Python проверяемого окружения, в `NODE` путь к Node.
@@ -82,6 +81,6 @@ python3 scripts/local_check.py -- "$NODE" tests/app/web/browser-ide.mjs "$PYTHON
   evidence=$(mktemp -d)
   trap 'rm -rf -- "$evidence"' EXIT
   python3 scripts/local_check.py -- env APS_BROWSER_EVIDENCE_DIRECTORY="$evidence" "$NODE" tests/app/web/world-files.mjs S01 "$APS" "$C04"
-  python3 scripts/local_check.py -- env APS_BROWSER_EVIDENCE_DIRECTORY="$evidence" "$NODE" tests/app/web/scenario-ide.mjs "$APS" S01
+  python3 scripts/local_check.py -- env APS_BROWSER_EVIDENCE_DIRECTORY="$evidence" "$NODE" tests/app/web/example-ide.mjs "$APS" S01
 )
 ```

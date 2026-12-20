@@ -17,8 +17,8 @@ def schema():
     return packaged_validator(__package__, 'single-dish-radiometry-1.0').schema
 
 
-def configuration(scenario):
-    value = deepcopy(scenario.config.get("science", {}).get("radiometer"))
+def configuration(snapshot):
+    value = deepcopy(snapshot.config.get("science", {}).get("radiometer"))
     validate_science_data(value, packaged_validator(__package__, 'single-dish-radiometry-1.0'),
         code='0961_RADIOMETER_CONFIG_INVALID', invalid_json='Нужна конечная JSON конфигурация радиометра',
         invalid_schema='Задайте science.radiometer по схеме модели')
@@ -69,26 +69,11 @@ def receiver_values(registry, definition):
                 polarizations=int(values["polarizations"]), efficiency=values["efficiency"])
 
 
-def assign_reference(model, *, band, on, reference):
-    """Associate each science exposure with its actual reference, preserving the other pairs."""
-    names = [goal.name for goal in on]
-    _pair(model, band, names, reference.name)
-
-
-def _pair(model, band, names, off):
-    if not names or len(set(names)) != len(names) or off in names:
-        raise ValueError('Укажите разные научные экспозиции и отдельную опорную экспозицию')
-    pairs = {(row['band'], row['on_goal']): row for row in model.get('on_off_pairs', [])}
-    for name in names:
-        pairs[band, name] = {'on_goal': name, 'off_goal': off, 'band': band}
-    model['on_off_pairs'] = list(pairs.values())
-
-
 class MountedRadiometer(MountedReceiver):
     """Set the sensitivity and reference scans of a single-band radiometer."""
 
     def _radiometer(self):
-        config = self.model.scenario.config
+        config = self.model.snapshot.config
         profile = config.get('science', {}).get('radiometer', {})
         entry = config.get('system_instruments', {}).get(self.native, {})
         bands = entry.get('observation_contract', {}).get('instrument', {}).get('bands', [])
@@ -121,8 +106,8 @@ class MountedRadiometer(MountedReceiver):
         if mode not in ('spectrum', 'on_off') or parameters.keys() != {'on', 'reference'}:
             raise PlannerError('RECEIVER_CONFIGURATION_INVALID', 'Выберите парный режим, рабочие и опорную экспозиции')
         profile, band = self._radiometer()
-        _pair(profile, band, parameters['on'], parameters['reference'])
-
-    def spectrum(self, *, on, reference):
-        """Keep earlier single-dish programs readable."""
-        self.configure(mode='spectrum', on=on, reference=reference)
+        names, off = parameters['on'], parameters['reference']
+        pairs = {(row['band'], row['on_goal']): row for row in profile.get('on_off_pairs', [])}
+        for name in names:
+            pairs[band, name] = {'on_goal': name, 'off_goal': off, 'band': band}
+        profile['on_off_pairs'] = list(pairs.values())

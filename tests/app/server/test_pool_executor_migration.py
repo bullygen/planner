@@ -1,31 +1,12 @@
 """Executor migration preserves prior pool policies and cannot retype live reservations."""
 
-import json
-
 import pytest
-from aps_app.db.database import Database, upgrade_schema
-from sqlalchemy import text
 
 from planner.errors import PlannerError
 
 from .test_resource_leases import pool, queue, stop, submit
 
 __all__ = ['queue']
-
-
-def test_old_pool_defaults_to_process_without_rewriting_policy(tmp_path):
-    database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
-    capacity = json.dumps({'cpu_count': 1, 'rss_bytes': 1024, 'max_jobs': 1})
-    with database.transaction(write=True) as connection:
-        upgrade_schema(connection, '0010_workspaces')
-        connection.execute(text('INSERT INTO resource_pools (id,revision,enabled,capacity,kinds,environments) VALUES (:id,7,1,:capacity,:kinds,:env)'),
-            {'id': 'existing', 'capacity': capacity, 'kinds': '["worker"]', 'env': 'null'})
-    database.migrate()
-    with database.transaction() as connection:
-        row = connection.execute(text('SELECT * FROM resource_pools')).mappings().one()
-        assert row['executor'] == 'process' and row['revision'] == 7
-        assert row['capacity'] == capacity and row['kinds'] == '["worker"]' and row['environments'] == 'null'
-    database.close()
 
 
 def test_live_pool_cannot_be_retyped_and_process_worker_cannot_borrow_podman_pool(queue):

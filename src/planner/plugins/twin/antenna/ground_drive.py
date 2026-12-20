@@ -1,5 +1,5 @@
 """Apply the existing antenna drive model to synchronized space–ground observations."""
-from planner.domain import EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import EngineProfile, Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 
 
@@ -32,10 +32,10 @@ def first_ground_acquisition(scene, goals, sources, driver):
 
 def ground_drive_trace(schedule, driver):
     """Use the same scan IDs, targets and epochs as SOAP. No second scheduling pass."""
-    scene = schedule.scenario
+    scene = schedule.snapshot
     config = scene.config
     setting = config['ground_drive']
-    if (not isinstance(setting,dict) or setting.get('engine') != 'antenna' or scene.scenario != 'svlbi'
+    if (not isinstance(setting,dict) or setting.get('engine') != 'antenna' or scene.domain != 'svlbi'
             or setting.get('profile','continuous-tracking-v3') != 'continuous-tracking-v3'):
         raise PlannerError('GROUND_DRIVE_INVALID','Для совместного сеанса укажите модель привода antenna')
     stations = config['stations']
@@ -49,7 +49,7 @@ def ground_drive_trace(schedule, driver):
                 or sid in delays and delays[sid].get('mount') != 'AZEL'):
             raise PlannerError('GROUND_DRIVE_INVALID','Для этой кинематики нужны механические входы и монтировка Az–El',station=sid)
     from planner.physics.astrometry.calibration import resolved_sources
-    native = ScenarioSnapshot(name='ground-drives',scenario='antennaarray',epoch_utc=scene.epoch_utc,
+    native = ModelSnapshot(name='ground-drives',domain='antennaarray',epoch_utc=scene.epoch_utc,
         horizon_s=scene.horizon_s,time_quantum_s=scene.time_quantum_s,frame=scene.frame,seed=scene.seed,
         sandbox=scene.sandbox,profile=EngineProfile(name='ground-drives',twin='antenna'),
         config={'stations':stations,'sources':list(resolved_sources(scene).values()),'eop':config['eop'],
@@ -67,7 +67,7 @@ def ground_drive_trace(schedule, driver):
         goals.add(ObservationGoal(name=local.goal_id,kind=local.kind,target_id=local.target_id,
                                   resources=local.resources,duration_s=local.duration_s))
         actions.append(local)
-    projection = ScheduleCandidate(name='ground-'+schedule.name, scenario=native, goals=goals,actions=actions)
+    projection = ScheduleCandidate(name='ground-'+schedule.name, snapshot=native, goals=goals,actions=actions)
     errors, trace, states, completed = driver.drive_trace(projection)
     for row in trace:
         row['table'] = 'ground_drive'

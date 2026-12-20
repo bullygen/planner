@@ -47,17 +47,17 @@ def precedence_satisfied(expression, before_start_s, before_duration_s, after_st
     return gap >= expression.get('min_gap_s', 0.) and ('max_gap_s' not in expression or gap <= expression['max_gap_s'])
 
 
-def snapshot_precedences(scenario, goals):
+def snapshot_precedences(snapshot, goals):
     """Проверенные обязательные отношения snapshot, без вычисления размещений."""
     result = []
-    for rule, known, _ in snapshot_rules(scenario, goals,
+    for rule, known, _ in snapshot_rules(snapshot, goals,
             lambda r: r.get('kind') != 'soft' and r.get('expression', {}).get('kind') == 'precedence'):
-        validate_precedence(rule, known, sandbox=scenario.sandbox)
+        validate_precedence(rule, known, sandbox=snapshot.sandbox)
         result.append(rule)
     return result
 
 
-def block_precedences(scenario, placements):
+def block_precedences(snapshot, placements):
     """Перевести local IDs каждого узла в ID плана; временные разрывы инвариантны к сдвигу."""
     result = []
     for placement, node, _, path in placed_nodes(placements):
@@ -66,7 +66,7 @@ def block_precedences(scenario, placements):
             continue
         known = set(node_goal_ids(node))
         for rule in rules:
-            expression = validate_precedence(rule, known, sandbox=scenario.sandbox)
+            expression = validate_precedence(rule, known, sandbox=snapshot.sandbox)
             try:
                 before, after = (placement.goal_map[expression[key]] for key in ('before', 'after'))
             except KeyError as error:

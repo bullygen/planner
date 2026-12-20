@@ -60,64 +60,29 @@ def make_world():
     world = World.draft('space-space-array', inputs={
         'input_files': {
             'VLBI_atmload4_12.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-3633d160e1a7f103',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/36/3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
-                'role': 'project-input',
                 'sha256': '3633d160e1a7f10330bd61d60f2b61043bdc64fb28476d38b5f5f52c36ec71a2',
                 'size_bytes': 39451,
-                'type': 'ArtifactRef',
+                'media_type': 'text/plain',
             },
             'VLBI_ocload_40.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-df1b787eef346556',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/df/df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
-                'role': 'project-input',
                 'sha256': 'df1b787eef346556ec5e28e5b42f0aea3c828e512ea64e3e114e7eb7bc4c4405',
                 'size_bytes': 137510,
-                'type': 'ArtifactRef',
+                'media_type': 'text/plain',
             },
             'antenna-info.cat': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-e4c1fce023cdb689',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/e4/e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
-                'role': 'project-input',
                 'sha256': 'e4c1fce023cdb689761e2aa60f7ba3e42da082094320f3e89b50a1ef7f472fb5',
                 'size_bytes': 85979,
-                'type': 'ArtifactRef',
+                'media_type': 'text/plain',
             },
             'eop': {
-                'isactive': True,
-                'media_type': 'text/plain',
-                'name': 'project-input-632cbf01c825c74e',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/63/632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
-                'role': 'project-input',
                 'sha256': '632cbf01c825c74e5cd2d32b47f81450bffed1de89155be90f9fbf9baee45694',
                 'size_bytes': 3478920,
-                'type': 'ArtifactRef',
+                'media_type': 'text/plain',
             },
             'ephemeris': {
-                'isactive': True,
-                'media_type': 'application/octet-stream',
-                'name': 'project-input-ddd474135f5322c1',
-                'payload_refs': {},
-                'provenance': {},
-                'relative_path': 'objects/sha256/dd/ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
-                'role': 'project-input',
                 'sha256': 'ddd474135f5322c11e205a36cdc8c2c80b440554bc1d9f38f9b4649d85970c8b',
                 'size_bytes': 112720608,
-                'type': 'ArtifactRef',
+                'media_type': 'application/octet-stream',
             },
         },
         'calibrations': {
@@ -159,21 +124,7 @@ def make_world():
         },
         'model_headers': {
             'transmitting-spacecraft': {
-                'scenario': {
-                    'name': 'spacecraft-demo',
-                    'goal_reference_fields': {
-                        'batch_anchor_goal_id': 'one',
-                        'calibrates_goal_id': 'one',
-                        'calibrates_goal_ids': 'many',
-                        'calibration_goal_id': 'one',
-                        'dump_goal_id': 'one',
-                        'hold_for': 'one',
-                        'service_goal_id': 'one',
-                        'services_goal_id': 'one',
-                        'stabilization_goal_id': 'one',
-                        'transition_to': 'one',
-                    },
-                },
+                'snapshot': {'name': 'spacecraft-demo', 'goal_reference_fields': 'spacecraft'},
                 'profile': {'name': 'spacecraft'},
                 'collection': {'name': 'no-observation-program'},
                 'configuration': {
@@ -194,26 +145,12 @@ def make_world():
                 },
             },
             'ground-network': {
-                'scenario': {'name': 'ground-conditions', 'goal_reference_fields': {}},
+                'snapshot': {'name': 'ground-conditions', 'goal_reference_fields': {}},
                 'profile': {'name': 'ground'},
                 'collection': {'name': 'empty'},
             },
             'second-spacecraft': {
-                'scenario': {
-                    'name': 'spacecraft-demo',
-                    'goal_reference_fields': {
-                        'batch_anchor_goal_id': 'one',
-                        'calibrates_goal_id': 'one',
-                        'calibrates_goal_ids': 'many',
-                        'calibration_goal_id': 'one',
-                        'dump_goal_id': 'one',
-                        'hold_for': 'one',
-                        'service_goal_id': 'one',
-                        'services_goal_id': 'one',
-                        'stabilization_goal_id': 'one',
-                        'transition_to': 'one',
-                    },
-                },
+                'snapshot': {'name': 'spacecraft-demo', 'goal_reference_fields': 'spacecraft'},
                 'profile': {'name': 'spacecraft'},
                 'collection': {'name': 'no-observation-program'},
                 'configuration': {
@@ -333,7 +270,7 @@ def make_world():
             },
             'initial_used_bytes': [0.0] * 7,
             'mapping': {'GP2': [0], 'GP3': [1, 2], 'GP4': [3, 4], 'GP5': [5, 6]},
-            'mapping_status': 'unconfirmed_scenario_input',
+            'mapping_status': 'unconfirmed_model_input',
         },
         'thermal': {
             'electrical_heat_fraction': 1.0,
@@ -957,7 +894,7 @@ def make_world():
                         {
                             'input_ref': 'transmitting-spacecraft',
                             'path': [
-                                'scenario',
+                                'snapshot',
                                 'config',
                                 'system_instruments',
                                 'receiver',
@@ -972,7 +909,7 @@ def make_world():
                         {
                             'input_ref': 'second-spacecraft',
                             'path': [
-                                'scenario',
+                                'snapshot',
                                 'config',
                                 'system_instruments',
                                 'receiver',

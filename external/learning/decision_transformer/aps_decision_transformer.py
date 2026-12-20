@@ -9,13 +9,12 @@ import time
 
 from planner.domain import Action, BenchmarkRun, DataProduct, ExperimentIntent, ScheduleCandidate
 from planner.errors import PlannerError
-from planner.integration import Module, ScenarioTask, evaluate_plan, object_schema, plugin, publish_json, verified_model
+from planner.integration import Module, ProjectTask, evaluate_plan, object_schema, plugin, publish_json, verified_model
 from planner.storage.local_project_store import digest
 
 MODULE = 'vlbi-decision-transformer'
 FORMAT = 'vlbi-slot-trajectories-1.0'
 CASES = 'vlbi-heldout-sessions-1.0'
-LEGACY_SLOT_COUNT = 5
 MAX_SLOT_COUNT = 4096
 FEATURES = ('sin_ra','cos_ra','sin_dec','cos_dec','start_over_horizon','duration_over_30s',
             'window_over_60s','time_since_last_end_over_200s','station_count_over_3',
@@ -29,8 +28,8 @@ class OutsideDomain(ValueError):
 
 
 def scan_sequence(intent):
-    scene=intent.scenario
-    if scene.scenario!='antennaarray' or intent.blocks or intent.initial_schedule is not None:
+    scene=intent.snapshot
+    if scene.domain!='antennaarray' or intent.blocks or intent.initial_schedule is not None:
         raise OutsideDomain('1613_UNSUPPORTED_PROGRAM')
     if scene.config.get('past_until_s',0.) or scene.config.get('locked_actions'):
         raise OutsideDomain('0463_FIXED_PREFIX')
@@ -73,18 +72,18 @@ def trajectory(intent,actions):
     end=0.
     for row in rows:
         g,first,last,_,_=row; action=by_goal[g.name]
-        slot=round(action['start_s']/intent.scenario.time_quantum_s)
-        if (not math.isclose(slot*intent.scenario.time_quantum_s,action['start_s'],rel_tol=0.,abs_tol=1e-8)
+        slot=round(action['start_s']/intent.snapshot.time_quantum_s)
+        if (not math.isclose(slot*intent.snapshot.time_quantum_s,action['start_s'],rel_tol=0.,abs_tol=1e-8)
                 or not first<=slot<=last or action['target_id']!=g.target_id or action['duration_s']!=g.duration_s
                 or action['kind']!=g.kind or set(action['resources'])!=set(g.resources)):
             raise OutsideDomain('0010_ACTION_OUTSIDE_CONTRACT')
-        states.append(state_vector(intent.scenario,row,end))
+        states.append(state_vector(intent.snapshot,row,end))
         choices.append(slot-first);counts.append(last-first+1)
         end=action['start_s']+g.duration_s
     return {'states':states,'slots':choices,'slot_counts':counts}
 
 
-def network(slot_count=LEGACY_SLOT_COUNT):
+def network(slot_count):
     from transformers import DecisionTransformerConfig, DecisionTransformerModel
     config=DecisionTransformerConfig(state_dim=len(FEATURES),act_dim=slot_count,hidden_size=32,n_layer=2,n_head=4,
         n_positions=3*MAX_SCANS,max_ep_len=MAX_SCANS,action_tanh=False,use_cache=False,
@@ -118,7 +117,7 @@ def train(intent,context):
     batch=[s for s in samples if s['family_id']==family]
     if not batch:
         raise PlannerError('DECISION_SPLIT_INVALID','Обучающее семейство отсутствует')
-    slot_count=LEGACY_SLOT_COUNT
+    slot_count=0
     for sample in samples:
         states,slots,counts=sample['states'],sample['slots'],sample['slot_counts']
         if (not 1<=len(states)==len(slots)==len(counts)<=MAX_SCANS
@@ -200,7 +199,7 @@ def predict(intent,context):
                 for row in rows:
                     context.check()
                     g,first,last,_,_=row
-                    states.append(state_vector(intent.scenario,row,end))
+                    states.append(state_vector(intent.snapshot,row,end))
                     scores=logits(model,states,[*choices,0],desired)[-1,:last-first+1]
                     if not torch.isfinite(scores).all():
                         raise PlannerError('DECISION_PREDICTION_INVALID','Логиты выбора старта должны быть конечными')
@@ -209,7 +208,7 @@ def predict(intent,context):
                         alternate=logits(model,states,[*choices,0],context.parameters['contrast_return'])[-1,:last-first+1]
                         contrasts.append({'goal':g.name,'counterfactual_slot':int(alternate.argmax()),
                             'max_probability_change':float((scores.softmax(0)-alternate.softmax(0)).abs().max())})
-                    start=(first+selected)*intent.scenario.time_quantum_s
+                    start=(first+selected)*intent.snapshot.time_quantum_s
                     choices.append(selected)
                     actions.append(Action(name=g.name,goal_id=g.name,kind=g.kind,target_id=g.target_id,
                         resources=list(g.resources),start_s=start,duration_s=g.duration_s,parameters=deepcopy(g.parameters)))
@@ -233,7 +232,7 @@ module=Module(MODULE,'L5',train,('antennaarray',),predict=predict,parameters=PAR
               packages=('torch','transformers','safetensors'))
 
 
-class ComparePolicies(ScenarioTask):
+class ComparePolicies(ProjectTask):
     """Compare a transferred and a scratch policy on the same immutable held-out sessions."""
     TASK='compare_decision_policies'
     EXECUTION_KIND='trainer'
@@ -267,9 +266,9 @@ class ComparePolicies(ScenarioTask):
             if digest(restored)!=case['intent_sha256']:
                 raise PlannerError('DECISION_COMPARISON_INVALID','Сохранённая физическая задача изменилась')
             intent=ExperimentIntent.from_dict(restored)
-            if not intent.scenario.sandbox or intent.seed!=case['seed'] or intent.scenario.profile.scheduler!='gds':
+            if not intent.snapshot.sandbox or intent.seed!=case['seed'] or intent.snapshot.profile.scheduler!='gds':
                 raise PlannerError('DECISION_COMPARISON_INVALID','Требуется закреплённый учебный сеанс и его seed')
-            twin=self.planner.registry.resolve('twin',intent.scenario)
+            twin=self.planner.registry.resolve('twin',intent.snapshot)
             row={k:case[k] for k in ('instance_id','family_id','split','seed')}
             order=['gds','graph','scratch','learned']
             if len(rows)%2:order.reverse()
@@ -282,8 +281,8 @@ class ComparePolicies(ScenarioTask):
                 elif method=='graph':
                     recorded=case['graph_choice']
                     if digest(recorded)!=case['choice_sha256']:
-                        raise PlannerError('DECISION_COMPARISON_INVALID','Сохранённая версия предложения S06 изменилась')
-                    original=ScheduleCandidate.from_dict({**recorded,'scenario':restored['scenario'],
+                        raise PlannerError('DECISION_COMPARISON_INVALID','Изменился сохранённый план для сравнения')
+                    original=ScheduleCandidate.from_dict({**recorded,'snapshot':restored['snapshot'],
                                                          'goals':restored['goals'],'blocks':restored['blocks']})
                     proposal=self.planner.check(original) if original.status=='FEASIBLE' else original
                 else:
@@ -300,7 +299,7 @@ class ComparePolicies(ScenarioTask):
                     wall_s=None if method=='graph' else timing, verification_wall_s=timing if method=='graph' else None)
                 row[method]=outcome
             rows.append(row)
-        labels={'gds':'GDS','graph':'Графовый Transformer S06, сохранённый план',
+        labels={'gds':'GDS','graph':'Графовый Transformer, сохранённый план',
                 'scratch':'Decision Transformer, с нуля','learned':'Decision Transformer, перенос'}
         evidence={'records':rows,'dataset_id':cases['dataset_id'],'models':{k:v[2] for k,v in models.items()},
                   'graph_weights_sha256':cases['graph_weights_sha256']}

@@ -1,12 +1,12 @@
 """Скалярные выходы SoapAdapter и ресурсной модели для условий общего опыта."""
 
 
-def spacecraft_state_sources(scenario):
+def spacecraft_state_sources(snapshot):
     """Не включать отсутствующую тепловую модель или необъявленные маховики."""
     from planner.plugins.twin.spacecraft.telemetry.units import _orientation_margins, telemetry_units
 
-    wheels = len(scenario.config.get("wheel_momentum_limits_nms", []))
-    orientation = scenario.config.get("orientation", {})
+    wheels = len(snapshot.config.get("wheel_momentum_limits_nms", []))
+    orientation = snapshot.config.get("orientation", {})
     units = telemetry_units(wheels, orientation)
     telemetry = {f"omega_{axis}": f"Угловая скорость, {axis}" for axis in "xyz"}
     telemetry.update({f"rw_{i}": f"Момент маховика {i}" for i in range(1, wheels + 1)})
@@ -22,7 +22,7 @@ def spacecraft_state_sources(scenario):
         "memory_free_bytes": "Свободная память",
         "propellant_kg": "Масса рабочего тела",
     }
-    if scenario.config.get("resources", {}).get("thermal"):
+    if snapshot.config.get("resources", {}).get("thermal"):
         resources["temperature_k"] = "Температура теплового узла"
 
     def group(title, fields, source="Выходные отсчёты SOAP"):

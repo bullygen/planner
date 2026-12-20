@@ -7,7 +7,7 @@ import pytest
 from planner.errors import PlannerError
 from planner.plugins.twin.antenna.tracking.state import antenna_state_at
 from planner.storage.local_project_store import digest
-from tests.fixtures.antenna import checked_plan
+from tests.fixtures.antenna import Providers, checked_plan
 
 
 def test_snapshot_inside_slew_and_settle_preserves_parent(monkeypatch):
@@ -57,15 +57,12 @@ def test_l2_advances_window_state_with_tracking_velocity(monkeypatch):
     from types import SimpleNamespace
     from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
     from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
-    class Providers:
-        def set_duration_provider(self, callback, *args): self.operation = callback
-        def set_transition_provider(self, callback, *args): self.transition = callback
     plan = checked_plan(monkeypatch)
-    sources = {'fixed': plan.scenario.config['sources'][0]}
-    dish = plan.scenario.config['stations'][0]
+    sources = {'fixed': plan.snapshot.config['sources'][0]}
+    dish = plan.snapshot.config['stations'][0]
     states = antenna_state_at(plan, 12.)['states']
     provider = Providers()
-    install_callbacks(provider, plan.scenario, plan.goals.get_items(), sources, [dish], origin_s=15.)
+    install_callbacks(provider, plan.snapshot, plan.goals.get_items(), sources, [dish], origin_s=15.)
     vector = scheduler_state_vector([dish], sources, states)
     response = provider.transition(SimpleNamespace(state=vector, after=0, start_seconds=0.))
     assert response.status == gds.DurationStatus.FEASIBLE
@@ -81,7 +78,7 @@ def test_initial_path_survives_l2_l3_and_snapshots_without_charging_new_plan(mon
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from planner.plugins.outer.antenna.minimum_slew import MinimumSlew
     plan = checked_plan(monkeypatch, cumulative_slew_deg=700.)
-    config = plan.scenario.config
+    config = plan.snapshot.config
     original = deepcopy(config)
     vector = scheduler_state_vector(config['stations'], {'fixed': config['sources'][0]})
     assert [vector[i * GDS_STATE_WIDTH + 6] for i in range(4)] == [700.] * 4

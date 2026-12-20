@@ -55,17 +55,6 @@ def _validate_form(entity):
     validate_system(entity['data'])
 
 
-def revise_program_time(product, *, name, request_id, start_s, duration_s=None):
-    """Подготовить новую версию времени наблюдения/передачи без запуска моделей.
-
-    start_s — секунды от эпохи опыта; None возвращает выбор времени L2.
-    duration_s=None сохраняет длительность. Допустимое window_s сохраняется.
-    Результат следует сохранить через planner.configure: там проверяется сетка
-    и перевод в нативные цели относительно текущего проекта.
-    """
-    return revise_program_times(product, name=name, timings={request_id: (start_s, duration_s)})
-
-
 def _repeat_observations(value, sources, additions):
     """Копировать только наблюдения. Данные прежней передачи остаются прежними."""
     from planner.domain.plans import repeat_constraints

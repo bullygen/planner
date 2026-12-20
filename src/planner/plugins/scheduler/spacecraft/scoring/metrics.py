@@ -8,7 +8,8 @@
 import math
 
 from planner.errors import PlannerError
-from planner.physics.data_transport.coverage import intersection
+from planner.physics.data_transport.coverage import intersection, union
+from planner.plugins.outer.spacecraft.spacecraft_metrics import wheel_statistics
 from planner.physics.units import metric_converter
 from planner.plugins.scheduler.spacecraft.program.labels import observation_goals
 from planner.plugins.scheduler.spacecraft.scoring.contract import METRICS
@@ -17,51 +18,7 @@ from planner.plugins.scheduler.spacecraft.scoring.contract import mode_value
 
 def intervals(actions):
     """Непересекающееся объединение интервалов; параллельные команды не удваивают время."""
-    result = []
-    for action in sorted(actions, key=lambda item: (item.start_s, item.name)):
-        begin, end = action.start_s, action.get_end_s()
-        if result and begin <= result[-1][1]:
-            result[-1] = (result[-1][0], max(result[-1][1], end))
-        else:
-            result.append((begin, end))
-    return result
-
-
-def momentum_growth(execution):
-    """Σ_i Σ_k max(0, |h_i(t_k)| − |h_i(t_{k−1})|) на выходной сетке SOAP.
-
-    Это дискретная положительная вариация, не максимум и не непрерывная
-    интегральная оценка между отсчётами. Пропуск отсчёта делает результат
-    неизвестным. Начальный момент берётся из той же модели h=I_axis*omega,
-    что используется в существующей сводке native wheel margins.
-    """
-    config = execution.schedule.scenario.config
-    groups = config['soap_payload']['control_systems']['reaction_wheels']['parameters']
-    previous_values = [abs(group['inertia'][2] * speed) for group in groups for speed in group['initial_speed']]
-    if len(previous_values) != len(config['wheel_momentum_limits_nms']):
-        raise PlannerError('PHYSICAL_INPUT_INVALID', 'Начальные моменты и состав маховиков не согласованы')
-    converters = [metric_converter(execution.telemetry_units.get(f'rw_{i+1}'), 'N m s', field=f'rw_{i+1}')
-                  for i in range(len(previous_values))]
-    previous_time, total = None, 0.
-    horizon = execution.schedule.scenario.horizon_s
-    step = config['soap_payload']['simulation']['output_step']
-    for row in execution.telemetry:
-        if row.get('table') != 'telemetry':
-            continue
-        time = row['time_s']
-        if (not 0 <= time <= horizon or previous_time is not None and time <= previous_time
-                or time - (previous_time or 0.) > step + 1e-7):
-            return None
-        for i, convert in enumerate(converters):
-            if f'rw_{i+1}' not in row:
-                return None
-            value = abs(convert(row[f'rw_{i+1}']))
-            total += max(0., value - previous_values[i])
-            previous_values[i] = value
-        previous_time = time
-    if previous_time is None or not math.isclose(previous_time, horizon, rel_tol=0., abs_tol=1e-7):
-        return None
-    return total
+    return union((action.start_s, action.get_end_s()) for action in actions)
 
 
 def summarize(execution, goals, policy, *, origin_s=0., locked_actions=()):
@@ -85,7 +42,7 @@ def summarize(execution, goals, policy, *, origin_s=0., locked_actions=()):
         if name in selected and execution.metrics.get(name) is not None:
             values[name] = metric_converter(execution.metric_units.get(name), units[name], field=name)(execution.metrics[name])
     if 'wheel_momentum_growth_nms' in selected:
-        values['wheel_momentum_growth_nms'] = momentum_growth(execution)
+        _, values['wheel_momentum_growth_nms'] = wheel_statistics(execution)
     observations = sorted((a for a in actions if a.parameters.get('produces_observations')),
                           key=lambda item: (item.start_s, item.name))
     by_goal = {a.goal_id: a for a in observations}
@@ -125,7 +82,4 @@ def summarize(execution, goals, policy, *, origin_s=0., locked_actions=()):
                 and a.get_end_s() <= action.start_s), default=origin_s)
             slack.append(action.start_s - previous_end - math.fsum(a.duration_s for a in incoming))
         values['minimum_locked_slack_s'] = min(slack)
-    elif not locked_ids and not locked:
-        # Нет locked-сеансов: метрика неприменима, а не нулевой запас.
-        values['minimum_locked_slack_s'] = None
     return report

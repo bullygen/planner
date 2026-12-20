@@ -1,3 +1,5 @@
+"""Графовый Transformer"""
+
 from planner import experiment
 
 

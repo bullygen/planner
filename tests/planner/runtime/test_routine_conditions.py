@@ -16,9 +16,9 @@ def rule(source="elapsed >= 1", *, fields=None, units=None, state_source="clock"
 def spacecraft_result(condition, phase="abort"):
     from tests.fixtures.procedures import routine_input as fixture
     intent, _, _ = fixture("spacecraft")
-    scenario = intent.scenario
-    scenario.horizon_s = 4.
-    scenario.config.update(resources={"battery": {"initial_charge_ah": 2., "reserve_ah": .1},
+    snapshot = intent.snapshot
+    snapshot.horizon_s = 4.
+    snapshot.config.update(resources={"battery": {"initial_charge_ah": 2., "reserve_ah": .1},
         "storage": {"capacity_bytes": [100.], "initial_used_bytes": [0.]}, "initial_propellant_kg": 10.},
         wheel_momentum_limits_nms=[5.])
     goals, actions = Goals(name="goals"), []
@@ -26,7 +26,7 @@ def spacecraft_result(condition, phase="abort"):
         params = {"routine_" + ("abort_conditions" if phase == "abort" else "preconditions"): [condition]} if name == "routine" else {}
         goals.add(ObservationGoal(name=name, kind="observe", target_id="target", duration_s=duration, parameters=params))
         actions.append(Action(name=name, goal_id=name, kind="observe", target_id="target", start_s=start, duration_s=duration))
-    schedule = ScheduleCandidate(name="plan", scenario=scenario, goals=goals, actions=actions)
+    schedule = ScheduleCandidate(name="plan", snapshot=snapshot, goals=goals, actions=actions)
     resources = [{"time_s": float(t), "battery_charge_ah": 2. - .5*t} for t in (1, 2, 3, 4)]
     telemetry = []
     for t in range(5):
@@ -82,7 +82,7 @@ def test_units_and_non_boolean_scores_are_rejected():
         condition_value(rule("elapsed + 1"), action, sample)
 
 
-def test_factory_rejects_other_scenario_state_and_unknown_station():
+def test_factory_rejects_other_snapshot_state_and_unknown_station():
     from tests.fixtures.procedures import routine_input as fixture
     from tests.fixtures.procedures import instantiate
     intent, definition, engines = fixture()
@@ -150,9 +150,9 @@ def test_callback_does_not_apply_state_condition_to_unknown_domain_history(monke
         def set_duration_provider(self, value, *args): self.operation = value
         def set_transition_provider(self, value, *args): self.transition = value
     providers = Providers()
-    stations = plan.scenario.config["stations"]
-    sources = {source["source_id"]: source for source in plan.scenario.config["sources"]}
-    callbacks.install_callbacks(providers, plan.scenario, [goal], sources, stations)
+    stations = plan.snapshot.config["stations"]
+    sources = {source["source_id"]: source for source in plan.snapshot.config["sources"]}
+    callbacks.install_callbacks(providers, plan.snapshot, [goal], sources, stations)
     initial = callbacks.scheduler_state_vector(stations, sources)
     request = SimpleNamespace(after=0, state=initial, start_seconds=10.)
     assert providers.operation(request).status == gds.DurationStatus.FEASIBLE
@@ -173,7 +173,7 @@ def test_native_gds_checks_conditions_after_transition_not_during_domain_compila
     monkeypatch.setattr(callbacks, "visibility", lambda *args, **kwargs: {"visible": True})
     plan.goals.get("scan").parameters["routine_preconditions"] = [rule(f"az > {threshold}",
         fields={"az": "az_deg"}, units={"az": "deg"}, state_source="antenna_station", state_selector={"station_id": "*"})]
-    intent = ExperimentIntent(name="intent", scenario=plan.scenario, goals=plan.goals)
+    intent = ExperimentIntent(name="intent", snapshot=plan.snapshot, goals=plan.goals)
     problem, _ = GdsScheduler().compile(intent)
     compiled = problem.compile()
     position = next(index for index, placement in enumerate(compiled.domains[0]) if placement.start == 10)
@@ -185,7 +185,7 @@ def test_compiler_requires_runtime_condition_capability():
     from tests.fixtures.procedures import instantiate
     intent, definition, _ = fixture()
     definition.abort_conditions = ["condition"]
-    engines = SimpleNamespace(resolve=lambda kind, scenario: SimpleNamespace(spec=SimpleNamespace(
-        plugin_id=getattr(scenario.profile, kind), capabilities={})))
+    engines = SimpleNamespace(resolve=lambda kind, snapshot: SimpleNamespace(spec=SimpleNamespace(
+        plugin_id=getattr(snapshot.profile, kind), capabilities={})))
     with pytest.raises(PlannerError, match="ENGINE_CAPABILITY_MISSING"):
         instantiate(intent, definition, engines, constraints={"condition": ConstraintSpec.from_dict(rule())})

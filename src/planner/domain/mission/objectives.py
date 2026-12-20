@@ -8,9 +8,9 @@ from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
 
 
-def objective_units(scenario, *, script=None):
+def objective_units(snapshot, *, script=None):
     """Проверить декларации до вычислений и вернуть единицы по уникальным именам."""
-    specs = scenario.config.get("objectives", [])
+    specs = snapshot.config.get("objectives", [])
     if not isinstance(specs, list):
         raise PlannerError("OBJECTIVE_INVALID", "objectives должен быть списком")
     units = {}
@@ -52,9 +52,9 @@ def script_evaluation(evaluation, units, scores):
                                                        objective_units=units, objective_uncertainty={})))
 
 
-def checked_evaluation(evaluation, scenario):
+def checked_evaluation(evaluation, snapshot):
     """Проверить ответ любого evaluator и привести его цели к контракту запроса L1."""
-    units = objective_units(scenario)
+    units = objective_units(snapshot)
     if not evaluation.feasible:
         return evaluation
     values = {}

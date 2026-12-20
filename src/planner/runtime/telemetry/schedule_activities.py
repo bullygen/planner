@@ -13,8 +13,8 @@ class ActivityProjection:
     """Read the world that produced this plan; keep logical action IDs for edits and replay."""
 
     def __init__(self, plan, world=None, executed=()):
-        scene = plan.scenario
-        self.domain = getattr(scene, 'scenario', '')
+        scene = plan.snapshot
+        self.domain = getattr(scene, 'domain', '')
         cfg = scene.config
         self.geometric_ground = self.domain=='svlbi' and not cfg.get('ground_drive')
         self.transfers = cfg.get('system_transfers', {})
@@ -235,8 +235,8 @@ def participant_intervals(plan, world, streams, start, end, page_ids, offset, li
     """Place saved motion of native ground and spacecraft antennas on the common clock."""
     from types import SimpleNamespace
     actions = {a.goal_id: a for a in plan.actions}
-    programs = plan.scenario.config.get('system_programs', {})
-    links = plan.scenario.config.get('system_transfers', {})
+    programs = plan.snapshot.config.get('system_programs', {})
+    links = plan.snapshot.config.get('system_transfers', {})
     result = []
     for model, rows in streams:
         record = programs.get(model)

@@ -3,7 +3,7 @@
 import pytest
 
 from planner.domain import (DynamicConstraintFeedback, EngineProfile, ExperimentIntent,
-                                   Goals, ObservationGoal, ScenarioSnapshot, TimeWindow, TwinRunResult, Violation)
+                                   Goals, ObservationGoal, ModelSnapshot, TimeWindow, TwinRunResult, Violation)
 from planner.errors import PlannerError
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
@@ -16,7 +16,7 @@ def intent():
               "transition": {"duration_grid_s": [1., 2.], "max_native_evaluations": 100,
                              "angular_rate_tolerance_rad_s": .001, "routine_parameters": {}},
               "gds": {"iterations": 20, "restarts": 1, "repair_steps": 20}, "constraints": []}
-    scenario = ScenarioSnapshot(frame="ICRF", name="fixture", scenario="spacecraft", epoch_utc="2020-01-01T00:00:00Z",
+    snapshot = ModelSnapshot(frame="ICRF", name="fixture", domain="spacecraft", epoch_utc="2020-01-01T00:00:00Z",
                                 horizon_s=20., time_quantum_s=1., config=config,
                                 profile=EngineProfile(observation="eop", science="fisher", name="test", twin="soap"))
     goals = Goals(name="goals")
@@ -25,7 +25,7 @@ def intent():
                                   windows=[TimeWindow(name="window", start_s=5. + index * 8, end_s=7. + index * 8)],
                                   parameters={"target_quaternion_wxyz": quaternion, "pointing_tolerance_rad": .01,
                                               "produces_observations": True, "soap": {"kind": "none"}}))
-    return ExperimentIntent(name="intent", scenario=scenario, goals=goals)
+    return ExperimentIntent(name="intent", snapshot=snapshot, goals=goals)
 
 
 class ReplayFixture:
@@ -59,7 +59,7 @@ class ReplayFixture:
 def test_compile_does_not_invoke_native_and_plan_preserves_both_transitions():
     """Компиляция не запускает native для каждого слота; итог сохраняет slew и prefix."""
     model = ReplayFixture()
-    scheduler = GdsScheduler(spacecraft_twin=model)
+    scheduler = GdsScheduler(twin=model)
     source = intent()
     problem, _ = scheduler.compile(source)
     problem.compile()
@@ -81,8 +81,8 @@ def test_compile_does_not_invoke_native_and_plan_preserves_both_transitions():
 
 def test_resource_failure_cannot_become_structural_feasibility():
     """При неудаче полного prefix формально непересекающиеся интервалы недостаточны."""
-    good = GdsScheduler(spacecraft_twin=ReplayFixture()).plan(intent())
-    checked = check_schedule(good, dynamics=True, spacecraft_twin=ReplayFixture(fail_second=True))
+    good = GdsScheduler(twin=ReplayFixture()).plan(intent())
+    checked = check_schedule(good, dynamics=True, twin=ReplayFixture(fail_second=True))
     assert checked.status == "INFEASIBLE" and checked.checked_hash is None
     assert checked.violations[0].code == "0118_BATTERY_RESERVE"
 
@@ -90,9 +90,9 @@ def test_resource_failure_cannot_become_structural_feasibility():
 def test_native_budget_exhaustion_is_explicit():
     """Лимит вычислений не выдаётся за физическое доказательство infeasible."""
     source = intent()
-    source.scenario.config["transition"]["max_native_evaluations"] = 1
+    source.snapshot.config["transition"]["max_native_evaluations"] = 1
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
-        GdsScheduler(spacecraft_twin=ReplayFixture()).plan(source)
+        GdsScheduler(twin=ReplayFixture()).plan(source)
 
 
 def test_duration_skips_native_when_measured_transition_cannot_fit():
@@ -100,7 +100,7 @@ def test_duration_skips_native_when_measured_transition_cannot_fit():
     import gds
     from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
-    callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
+    callback = SpacecraftCallbacks(source.snapshot, source.goals.get_items(), model)
     request = gds.DurationRequest()
     request.after, request.start_seconds, request.state = 0, 0., [1.]
     transition = callback.transition(request)
@@ -120,9 +120,9 @@ def test_frozen_spacecraft_prefix_preserves_distinct_action_and_goal_ids():
     from planner.domain.hierarchy import configuration_hash
     from planner.domain.plans import freeze_selection, insert_block
     model = ReplayFixture()
-    scheduler = GdsScheduler(spacecraft_twin=model)
+    scheduler = GdsScheduler(twin=model)
     source = scheduler.plan(intent())
-    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.scenario)])
+    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.snapshot)])
     block = freeze_selection(source, [a.name for a in source.actions], name="block", contract=contract)
     target = source.clone()
     target.set({"name": "target", "actions": [], "status": "DRAFT", "checked_hash": None})
@@ -138,10 +138,10 @@ def test_frozen_spacecraft_prefix_preserves_distinct_action_and_goal_ids():
 
 def test_spacecraft_local_window_replays_original_prefix_at_absolute_times():
     model = ReplayFixture()
-    solver = GdsScheduler(spacecraft_twin=model)
+    solver = GdsScheduler(twin=model)
     plan = solver.plan(intent())
     original_prefix = [a.to_dict() for a in plan.actions if a.get_end_s() <= 7.]
-    plan.scenario.config["max_gds_grid_cells"] = 15
+    plan.snapshot.config["max_gds_grid_cells"] = 15
     model.calls.clear()
     repaired = solver.repair(plan, DynamicConstraintFeedback(name="feedback"), window_s=[7., 20.], goal_ids=["obs-1"])
     assert repaired.status == "FEASIBLE", repaired.to_dict()
@@ -151,7 +151,7 @@ def test_spacecraft_local_window_replays_original_prefix_at_absolute_times():
     assert any(a.start_s == 13. and a.goal_id == "obs-1" for call in model.calls for a in call.actions)
     assert all(a.start_s >= 7 for a in repaired.actions if a.goal_id == "slew-to-obs-1")
     # Ошибка downstream должна отвергнуть полный результат, даже если локальная сетка решена.
-    rejected = GdsScheduler(spacecraft_twin=ReplayFixture(fail_second=True)).repair(
+    rejected = GdsScheduler(twin=ReplayFixture(fail_second=True)).repair(
         plan, DynamicConstraintFeedback(name="feedback"), window_s=[7., 20.], goal_ids=["obs-1"])
     assert rejected.status != "FEASIBLE"
 
@@ -159,12 +159,12 @@ def test_spacecraft_local_window_replays_original_prefix_at_absolute_times():
 def test_explicit_idle_holds_are_replayed_saved_and_rebuilt_by_repair():
     """GDS callbacks и конечный L3 получают одни и те же команды в паузах."""
     source = intent()
-    source.scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 17.}
+    source.snapshot.config['transition']['idle_hold_parameters'] = {'additional_power_w': 17.}
     for goal in source.goals.get_items():
         goal.parameters['soap'] = {'kind': 'stop'}
     original = source.to_dict()
     model = ReplayFixture()
-    solver = GdsScheduler(spacecraft_twin=model)
+    solver = GdsScheduler(twin=model)
     result = solver.plan(source)
     assert result.status == 'FEASIBLE'
     holds = [a for a in result.actions if a.kind == 'attitude_hold']
@@ -202,24 +202,24 @@ def test_idle_holds_require_explicit_power_and_do_not_rewrite_scan_gaps():
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                     start_s=5., duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
     action.parameters['soap'] = {'kind': 'stop'}
-    assert not idle_hold_actions([action], source.scenario.config)
+    assert not idle_hold_actions([action], source.snapshot.config)
     for invalid in ({}, {'additional_power_w': -1.}, {'additional_power_w': float('nan')},
                     {'additional_power_w': True}, {'additional_power_w': 10**400}):
-        source.scenario.config['transition']['idle_hold_parameters'] = invalid
+        source.snapshot.config['transition']['idle_hold_parameters'] = invalid
         with pytest.raises(PlannerError, match='IDLE_HOLD_CONFIG_INVALID'):
-            idle_hold_actions([action], source.scenario.config)
-    source.scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
-    hold = idle_hold_actions([action], source.scenario.config)[0]
+            idle_hold_actions([action], source.snapshot.config)
+    source.snapshot.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
+    hold = idle_hold_actions([action], source.snapshot.config)[0]
     assert [hold.start_s, hold.get_end_s()] == [0., 5.]
     action.parameters['soap'] = {'kind': 'scan'}
-    assert not idle_hold_actions([action], source.scenario.config)
+    assert not idle_hold_actions([action], source.snapshot.config)
 
 
 def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     """Одинаковый prefix из Python и GDS double-state не рассчитывается повторно."""
     from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
     source, model = intent(), ReplayFixture()
-    callback = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model)
+    callback = SpacecraftCallbacks(source.snapshot, source.goals.get_items(), model)
     first = callback.replay([(-1, 0, 2)], 2)
     second = callback.replay([(-1., 0., 2.)], 2.)
     assert first == second and model.calls and callback.native_evaluations == 1
@@ -231,7 +231,7 @@ def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     with pytest.raises(PlannerError, match='GDS_STATE_INVALID'):
         callback.replay([(-1.1, 0., 2.)], 2.)
     # В размещениях есть только цели. Отрицательный индекс поворота допустим лишь в журнале.
-    parallel = SpacecraftCallbacks(source.scenario, source.goals.get_items(), model, parallel=True)
+    parallel = SpacecraftCallbacks(source.snapshot, source.goals.get_items(), model, parallel=True)
     for index in (0.5, -1., 2., float('nan')):
         with pytest.raises(PlannerError, match='0471_GDS_STATE_INVALID'):
             parallel.replay([], 2., context=(index, 0., 2.))
@@ -243,7 +243,7 @@ def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
     import gds
 
     study = intent()
-    del study.scenario.config['transition']['duration_grid_s']
+    del study.snapshot.config['transition']['duration_grid_s']
     goals = study.goals.get_items()
     goal = goals[0]
     seen = []
@@ -259,7 +259,7 @@ def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
     for windows, deadline in ((goal.windows, 5.), ([], 18.)):
         goal.windows = windows
         report = {}
-        GdsScheduler(spacecraft_twin=ReplayFixture()).compile(study, _callback_report=report)
+        GdsScheduler(twin=ReplayFixture()).compile(study, _callback_report=report)
         callbacks = report['spacecraft']
         monkeypatch.setattr(callbacks, 'replay', record)
         with pytest.raises(ProbeReached):
@@ -279,7 +279,7 @@ def test_native_search_retains_a_verified_placement_after_the_soap_budget():
     second = study.goals.get('obs-1')
     second.windows[0].end_s += 1.
     observations = {}
-    problem, _ = GdsScheduler(spacecraft_twin=ReplayFixture()).compile(study, _callback_report=observations)
+    problem, _ = GdsScheduler(twin=ReplayFixture()).compile(study, _callback_report=observations)
     compiled = problem.compile()
     assert compiled.domain_sizes == [1, 2]
     assert compiled.evaluate_summary([0, 0]).feasible

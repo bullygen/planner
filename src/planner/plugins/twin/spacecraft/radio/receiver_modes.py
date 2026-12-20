@@ -7,19 +7,19 @@ from planner.domain import Violation
 from planner.ports.schema import finite_number
 
 
-def receiver_mode(scenario, name):
+def receiver_mode(snapshot, name):
     """No recording rate or power is inferred from a band label or RF width."""
-    modes = scenario.config.get('receiver_modes')
+    modes = snapshot.config.get('receiver_modes')
     if not isinstance(name, str) or not name or not isinstance(modes, dict) or name not in modes:
         raise PlannerError('RECEIVER_MODE_INVALID', 'Неизвестный режим приёмников', mode=name)
-    return physical_mode(scenario, name, modes[name])
+    return physical_mode(snapshot, name, modes[name])
 
 
-def physical_mode(scenario, name, configuration_mode):
+def physical_mode(snapshot, name, configuration_mode):
     """Validate explicit science or calibrator recording/power against the same hardware."""
     from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
     from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel, recording_rates
-    configuration = scenario.config
+    configuration = snapshot.config
     try:
         mode = deepcopy(configuration_mode)
         required = {'bands', 'recording_streams', 'additional_power_w', 'provenance'}
@@ -41,7 +41,7 @@ def physical_mode(scenario, name, configuration_mode):
         streams = mode['recording_streams']
         if not isinstance(streams, list):
             raise ValueError('recording_streams')
-        if not streams and scenario.profile.observation == 'visibility':
+        if not streams and snapshot.profile.observation == 'visibility':
             raise ValueError('visibility requires explicitly recorded streams')
         seen = set()
         for stream in streams:
@@ -75,7 +75,7 @@ def mode_violations(schedule):
         if name is None or action.kind not in {'science_scan', 'calibration_scan', 'service_scan'}:
             continue
         try:
-            mode = receiver_mode(schedule.scenario, name)
+            mode = receiver_mode(schedule.snapshot, name)
             if action.kind == 'service_scan':
                 if not {'service_power_w', 'service_duration_s'} <= set(mode):
                     raise PlannerError('RECEIVER_MODE_INVALID', 'Для выбранного обслуживания нужны его мощность и длительность')
@@ -84,15 +84,15 @@ def mode_violations(schedule):
                     raise PlannerError('RECEIVER_MODE_MISMATCH', 'Длительность обслуживания не соответствует режиму')
             else:
                 expected = {key: mode[key] for key in ('bands', 'recording_streams', 'additional_power_w')}
-                if action.kind == 'calibration_scan' and schedule.scenario.config.get('svlbi_calibration'):
+                if action.kind == 'calibration_scan' and schedule.snapshot.config.get('svlbi_calibration'):
                     from planner.plugins.scheduler.spacecraft.calibrations.interferometry import receiver_contract
-                    contract = receiver_contract(schedule.scenario.config['svlbi_calibration'].get(
+                    contract = receiver_contract(schedule.snapshot.config['svlbi_calibration'].get(
                         'contracts', {}).get(action.target_id), name)
                     if contract is None:
                         raise PlannerError('RECEIVER_MODE_MISMATCH', 'Нет режима выбранного калибратора')
                     expected = {key: contract[key] for key in expected}
                     # Только у калибратора есть дополнительные входы поверх проверенного режима.
-                    physical_mode(schedule.scenario, name, {**mode, **expected})
+                    physical_mode(schedule.snapshot, name, {**mode, **expected})
             if any(action.parameters.get(key) != value for key, value in expected.items()):
                 raise PlannerError('RECEIVER_MODE_MISMATCH', 'Физические параметры действия не соответствуют режиму')
         except PlannerError as error:
@@ -108,10 +108,10 @@ def configure_receiver_mode(intent, *, goal_ids, mode):
     if (not isinstance(goal_ids, list) or not goal_ids or any(not isinstance(key, str) for key in goal_ids)
             or len(set(goal_ids)) != len(goal_ids)):
         raise PlannerError('RECEIVER_MODE_INVALID', 'Перечислите различные цели для изменения режима')
-    setting = receiver_mode(intent.scenario, mode)
+    setting = receiver_mode(intent.snapshot, mode)
     result = intent.clone()
     protected = {identifier for placement in intent.blocks for identifier in placement.goal_map.values()}
-    protected.update(row['goal_id'] for row in intent.scenario.config.get('locked_actions', []) if 'goal_id' in row)
+    protected.update(row['goal_id'] for row in intent.snapshot.config.get('locked_actions', []) if 'goal_id' in row)
     if intent.initial_schedule is not None:
         protected.update(action.goal_id for action in intent.initial_schedule.actions if action.locked)
     if protected & set(goal_ids):
@@ -135,7 +135,7 @@ def configure_receiver_mode(intent, *, goal_ids, mode):
         if bus is not None:
             goal.parameters.setdefault('resource_demands', {}).pop(bus, None)
             if setting['recording_streams']:
-                apply_recording_bus(goal, bus, parameter_registry=result.scenario.config.get('parameter_registry'))
+                apply_recording_bus(goal, bus, parameter_registry=result.snapshot.config.get('parameter_registry'))
             else:
                 goal.resources = [key for key in goal.resources if key != bus]
     return result

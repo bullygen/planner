@@ -33,10 +33,10 @@ def test_resource_mutex_uses_linear_incidence_edges():
 def test_hard_mask_blocks_known_unavailability_and_eos():
     """Сеть не может отменить outage, уже выбранное действие или обязательность."""
     source = demo_intent(scan_count=2)
-    source.scenario.config["stations"][0]["unavailable"] = [[0., source.scenario.horizon_s]]
+    source.snapshot.config["stations"][0]["unavailable"] = [[0., source.snapshot.horizon_s]]
     blocked = hard_mask(source, [])
     assert blocked["mask"] == [False, False, False]
-    source.scenario.config["stations"][0]["unavailable"] = []
+    source.snapshot.config["stations"][0]["unavailable"] = []
     allowed = hard_mask(source, [])
     assert allowed["mask"][:2] == [True, True]
     assert not allowed["mask"][-1]
@@ -93,7 +93,7 @@ def test_spacecraft_prefix_uses_body_momentum_and_only_past_telemetry():
     from planner.domain import Action
     from tests.fixtures.spacecraft import demo_intent as spacecraft_demo
     intent = spacecraft_demo(exposure_s=3, scan_count=1)
-    intent.scenario.config["soap_payload"]["spacecraft"]["inertia_tensor"] = [2., 3., 4.]
+    intent.snapshot.config["soap_payload"]["spacecraft"]["inertia_tensor"] = [2., 3., 4.]
     goal = intent.goals.get_items()[0]
     prefix = [Action(name="scan", goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                      start_s=0., duration_s=5., resources=["spacecraft"])]

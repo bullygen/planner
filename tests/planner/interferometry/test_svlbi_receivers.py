@@ -34,7 +34,7 @@ def warm_start(candidate, gap=None):
             last = candidate.goals.get(goal.parameters['calibrates_goal_ids'][-1])
             starts[goal.parameters['service_goal_id']] = starts[last.name] + last.duration_s
             starts[goal.name] = starts[goal.parameters['service_goal_id']] + 1.
-    return check_schedule(ScheduleCandidate(name='literal-start', scenario=candidate.scenario.clone(),
+    return check_schedule(ScheduleCandidate(name='literal-start', snapshot=candidate.snapshot.clone(),
         goals=candidate.goals.clone(), actions=[Action(name=g.name, goal_id=g.name, target_id=g.target_id,
             kind=g.kind, start_s=starts[g.name], duration_s=g.duration_s, resources=g.resources,
             parameters=deepcopy(g.parameters)) for g in candidate.goals.get_items()]))
@@ -42,12 +42,12 @@ def warm_start(candidate, gap=None):
 def intent():
     """Четыре scan дают также переход через обязательную калибровку тройки."""
     source = demo_intent(scan_count=4, service_s=1.)
-    source.scenario.horizon_s = 160.
-    source.scenario.config['soap_payload']['simulation']['interval'] = 160.
-    source.scenario.config['resources'] = demo_resources(160.)
+    source.snapshot.horizon_s = 160.
+    source.snapshot.config['soap_payload']['simulation']['interval'] = 160.
+    source.snapshot.config['resources'] = demo_resources(160.)
     for goal in source.goals.get_items():
         goal.windows = [TimeWindow(name='free', start_s=0., end_s=160.)]
-    for station in source.scenario.config['stations']:
+    for station in source.snapshot.config['stations']:
         station['availability'] = [[0., 160.]]
     return source
 
@@ -69,8 +69,8 @@ def modes():
 
 def configured(source=None):
     source = intent() if source is None else source
-    source.scenario.config['receiver_modes'] = modes()
-    for station in source.scenario.config['stations']:
+    source.snapshot.config['receiver_modes'] = modes()
+    for station in source.snapshot.config['stations']:
         station['bands'] = ['GP3', 'GP4']
         station['sefd_jy']['GP4'] = 2500.
     return source
@@ -107,7 +107,7 @@ def test_bus_rate_and_no_recording_mode_are_updated_without_touching_other_deman
     candidate = select_mode(source, 1)
     changed = candidate.goals.get(scan.name)
     assert changed.parameters['resource_demands'] == {'spacecraft': 1., 'recording-bus': 16e6}
-    source.scenario.config['receiver_modes']['high']['recording_streams'] = []
+    source.snapshot.config['receiver_modes']['high']['recording_streams'] = []
     changed = select_mode(source, 1).goals.get(scan.name)
     assert changed.parameters['resource_demands'] == {'spacecraft': 1.}
     assert 'recording-bus' not in changed.resources
@@ -117,7 +117,7 @@ def test_bus_rate_and_no_recording_mode_are_updated_without_touching_other_deman
                                   'missing_provenance'])
 def test_invalid_mode_is_rejected_before_search(change):
     source = configured()
-    mode = source.scenario.config['receiver_modes']['high']
+    mode = source.snapshot.config['receiver_modes']['high']
     if change == 'missing_power':
         del mode['additional_power_w']
     elif change == 'route':
@@ -134,17 +134,17 @@ def test_invalid_mode_is_rejected_before_search(change):
 
 def catalogue_input():
     source = configured(catalogue_demo_intent())
-    for mode in source.scenario.config['receiver_modes'].values():
+    for mode in source.snapshot.config['receiver_modes'].values():
         mode['service_duration_s'] = 2.
     cal = next(g for g in source.goals.get_items() if g.kind == 'calibration_scan')
     cal.parameters['calibration_request']['minimum_flux_jy']['GP4'] = 1.
-    config = source.scenario.config['svlbi_calibration']
+    config = source.snapshot.config['svlbi_calibration']
     for row in config['catalogue']['data']['sources']:
         row['measurements']['GP4'] = deepcopy(row['measurements']['GP3'])
     for contract in config['contracts'].values():
         contract['receiver_modes'] = {name: {key: deepcopy(mode[key]) for key in
             ('bands', 'recording_streams', 'additional_power_w', 'provenance')}
-            for name, mode in source.scenario.config['receiver_modes'].items()}
+            for name, mode in source.snapshot.config['receiver_modes'].items()}
         for variant in contract['receiver_modes'].values():
             variant['additional_power_w'] = 17.
             variant['recording_streams'][0]['sample_rate_hz'] /= 2
@@ -171,8 +171,8 @@ def test_catalogue_keeps_its_own_power_and_recording_for_selected_mode():
 
 def test_visibility_mode_cannot_claim_science_without_recording():
     source = configured()
-    source.scenario.profile.observation = 'visibility'
-    source.scenario.config['receiver_modes']['low']['recording_streams'] = []
+    source.snapshot.profile.observation = 'visibility'
+    source.snapshot.config['receiver_modes']['low']['recording_streams'] = []
     with pytest.raises(PlannerError, match='RECEIVER_MODE_INVALID'):
         select_mode(source, 0)
 
@@ -195,18 +195,18 @@ def test_selected_band_reaches_full_ariadna_visibility_and_noise():
     from tests.fixtures.svlbi_cases import scientific_execution
     from planner.plugins.science.svlbi import VisibilityObservationEngine
     execution = scientific_execution(station_count=1, scan_count=1)
-    source = configured(ExperimentIntent(name='scientific-modes', scenario=execution.schedule.scenario,
+    source = configured(ExperimentIntent(name='scientific-modes', snapshot=execution.schedule.snapshot,
                                          goals=execution.schedule.goals))
-    for mode in source.scenario.config['receiver_modes'].values():
+    for mode in source.snapshot.config['receiver_modes'].values():
         mode['service_duration_s'] = 2.
-    science = source.scenario.config['science']
+    science = source.snapshot.config['science']
     science['bands']['GP4'] = {**science['bands']['GP3'], 'frequency_hz': 230e9}
     science['spacecraft_sefd_jy']['GP4'] = 1500.
     datasets = []
     for index in (0, 1):
         candidate = select_mode(source, index)
         run = execution.clone()
-        run.schedule.scenario, run.schedule.goals = candidate.scenario, candidate.goals
+        run.schedule.snapshot, run.schedule.goals = candidate.snapshot, candidate.goals
         for action in run.schedule.actions:
             action.parameters = deepcopy(candidate.goals.get(action.goal_id).parameters)
         run.executed_actions = [action.clone() for action in run.schedule.actions]

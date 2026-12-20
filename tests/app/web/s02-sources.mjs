@@ -57,11 +57,11 @@ export async function checkSources(page) {
   assert.deepEqual(world.data.state_conditions.find(r=>r.name==='charge').goal_ids,on);
   assert.equal(world.data.observations.length,6);
   const name=world.data.model_bindings.find(row=>row.component_id==='sky-00003').input_ref;
-  const rows=items[name].scenario.config.sources;
+  const rows=items[name].snapshot.config.sources;
   assert.equal(rows.length,5);
   assert.ok(rows.slice(2).every(r=>r.provenance.seed===37 && (r.ra_rad>350*Math.PI/180 || r.ra_rad<10*Math.PI/180)));
   assert.ok(Math.abs(rows[0].ra_rad*180/Math.PI-39.5)<1e-8);
   assert.ok(Math.abs(rows[0].dec_rad*180/Math.PI+25.75)<1e-8);
-  assert.equal(items['spacecraft-demo'].scenario.config.sources.length,2);
+  assert.equal(items['spacecraft-demo'].snapshot.config.sources.length,2);
   console.log('S02, координаты, условия и генерация',state.revision,world.name,name);
 }

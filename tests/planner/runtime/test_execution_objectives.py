@@ -16,9 +16,9 @@ from tests.fixtures.spacecraft import demo_intent
 
 def execution():
     source = demo_intent(exposure_s=2., scan_count=1)
-    scenario = source.scenario
-    scenario.horizon_s = 6.
-    config = scenario.config
+    snapshot = source.snapshot
+    snapshot.horizon_s = 6.
+    config = snapshot.config
     config['wheel_momentum_limits_nms'] = [10., 20., 20., 20.]
     config['soap_payload']['simulation']['output_step'] = 3.
     config['soap_payload']['control_systems']['reaction_wheels']['parameters'][0].update(
@@ -31,7 +31,7 @@ def execution():
         ('turn', 'slew', 0., 1., {'soap': {'kind': 'slew'}, 'transition_to': 'cal'}), ('cal', 'calibration', 1., 1., {}),
         ('observe', 'point', 2., 2., {'produces_observations': True}), ('link', 'downlink', 2., 1., {}),
         ('wait', 'attitude_hold', 4., 2., {'generated_idle_hold': True}))]
-    plan = ScheduleCandidate(name='fixture', scenario=scenario, goals=source.goals, actions=actions)
+    plan = ScheduleCandidate(name='fixture', snapshot=snapshot, goals=source.goals, actions=actions)
     rows = [dict(start_s=0., time_s=3., battery_charge_ah=59., storage_used_bytes=[35., 10.],
                  memory_free_bytes=155., sent_bytes=[10., 0.], generated_bytes=40., recorded_bytes=35., propellant_kg=2.5),
             dict(start_s=3., time_s=6., battery_charge_ah=58., storage_used_bytes=[50., 15.],
@@ -44,9 +44,9 @@ def execution():
 
 def test_unknown_instrument_exports_scalar_with_unit_without_core_branch_and_roundtrips():
     twin = execution()
-    twin.schedule.scenario.scenario = 'laboratory_instrument'
+    twin.schedule.snapshot.domain = 'laboratory_instrument'
     twin.metrics, twin.metric_units = {'integrated_current': 2.}, {'integrated_current': 'A h'}
-    twin.schedule.scenario.config['objectives'] = [dict(name='charge', source='execution', metric='integrated_current', direction='max', unit='C')]
+    twin.schedule.snapshot.config['objectives'] = [dict(name='charge', source='execution', metric='integrated_current', direction='max', unit='C')]
     assert objective_values(twin.schedule, NS(), twin) == {'charge': 7200.}
     project = MissionProject(name='metrics')
     project.add_item(twin)
@@ -62,7 +62,7 @@ def test_unknown_instrument_exports_scalar_with_unit_without_core_branch_and_rou
 
 def test_spacecraft_summary_counts_time_union_bytes_initial_wheels_and_explicit_scales():
     twin = execution()
-    twin.schedule.scenario.config['resource_margin_normalization'] = {
+    twin.schedule.snapshot.config['resource_margin_normalization'] = {
         'minimum_battery_reserve_margin_ah': {'value': 96.*3600., 'unit': 'C'},
         'minimum_memory_free_bytes': {'value': 270., 'unit': 'byte'},
         'minimum_wheel_1_margin_nms': {'value': 8., 'unit': 'N m s'},
@@ -80,7 +80,7 @@ def test_spacecraft_summary_counts_time_union_bytes_initial_wheels_and_explicit_
     assert {key: values[key] for key in expected} == pytest.approx(expected)
     assert twin.to_dict() == original
     twin.metrics, twin.metric_units = values, result['metric_units']
-    twin.schedule.scenario.config['objectives'] = [dict(name='time', source='execution', metric='total_slew_time_s', direction='min', unit='min')]
+    twin.schedule.snapshot.config['objectives'] = [dict(name='time', source='execution', metric='total_slew_time_s', direction='min', unit='min')]
     assert objective_values(twin.schedule, NS(), twin) == {'time': 1/60}
 
 
@@ -110,9 +110,9 @@ def test_incomplete_data_never_produce_a_cheap_plan(failure):
     {'minimum_memory_free_bytes': {'value': True, 'unit': 'byte'}}])
 def test_normalization_requires_explicit_valid_physical_scales(spec):
     twin = execution()
-    twin.schedule.scenario.config['resource_margin_normalization'] = spec
+    twin.schedule.snapshot.config['resource_margin_normalization'] = spec
     with pytest.raises(PlannerError):
-        normalization(twin.schedule.scenario)
+        normalization(twin.schedule.snapshot)
 
 
 def test_no_default_scales_or_clipping_of_data_ratio():
@@ -146,7 +146,7 @@ def test_invalid_normalization_is_rejected_before_native_start():
     from planner.plugins.scheduler.checker import check_schedule
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     candidate = plan()
-    candidate.scenario.config['resource_margin_normalization'] = {
+    candidate.snapshot.config['resource_margin_normalization'] = {
         'minimum_memory_free_bytes': {'value': -1., 'unit': 'byte'}}
     with pytest.raises(PlannerError, match='MARGIN_NORMALIZATION_INVALID'):
         SoapTwin(simulator=NoNative()).simulate_nominal(check_schedule(candidate))

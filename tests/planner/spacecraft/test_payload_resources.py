@@ -16,13 +16,13 @@ from planner.plugins.scheduler.spacecraft.program.downlink import apply_recordin
 
 def payload_plan():
     plan = plan_with_clock()
-    data = deepcopy(plan.scenario.config['parameter_registry'])
+    data = deepcopy(plan.snapshot.config['parameter_registry'])
     data['parameters'].append({**data['parameters'][0], 'parameter_id': 'payload.rate', 'label': 'Encoded payload rate',
         'quantity': 'data_rate', 'unit': 'bit/s', 'value': 80., 'parameter_bounds': None})
     registry = ParameterRegistry.from_dict(data)
-    plan.scenario = attach_passport(ExperimentIntent(name='payload-input', scenario=plan.scenario, goals=plan.goals),
-                                   registry_product(registry)).scenario
-    resources = plan.scenario.config['resources']
+    plan.snapshot = attach_passport(ExperimentIntent(name='payload-input', snapshot=plan.snapshot, goals=plan.goals),
+                                   registry_product(registry)).snapshot
+    resources = plan.snapshot.config['resources']
     resources.update(cryogenic_receiver_groups=[], cryocooler_available=False,
         formatter={'receiver_groups': ['EUV'], 'idle_power_w': 0., 'authoritative_mode_power_w': {'EUV': 12.}})
     action = plan.actions[0]
@@ -64,7 +64,7 @@ def test_encoded_rate_requires_a_positive_explicit_rate_passport(change, code):
 
 def test_custom_payload_declares_its_cold_chain_even_when_empty():
     plan, _ = payload_plan()
-    del plan.scenario.config['resources']['cryogenic_receiver_groups']
+    del plan.snapshot.config['resources']['cryogenic_receiver_groups']
     with pytest.raises(PlannerError, match='PHYSICAL_INPUT_MISSING'):
         spacecraft_resource_trace(plan)
 
@@ -73,7 +73,7 @@ def test_custom_payload_declares_its_cold_chain_even_when_empty():
     ('cryocooler_failure', {}, 20.), ('one_receiver_group_failure', {'band': 'EUV'}, 10.)])
 def test_faults_only_disable_the_declared_payload_dependencies(kind, extra, expected_bytes):
     plan, _ = payload_plan()
-    plan.scenario.config['hardware_failures'] = [{'type': kind, 'at_s': 1.,
+    plan.snapshot.config['hardware_failures'] = [{'type': kind, 'at_s': 1.,
         'load_w': [{'start_s': 0., 'end_s': 6., 'value': 280.}], **extra}]
     _, _, state = spacecraft_resource_trace(plan)
     assert sum(row['bytes'] for row in state['data_delivery_events']) == expected_bytes

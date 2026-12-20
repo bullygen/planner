@@ -85,12 +85,20 @@ reply = {'code': 'INPUT_INVALID'}
 error_code('SECOND_EXAMPLE')
 check_cycles(graph, 'NEW_CYCLE', 'Есть цикл')
 reply = {'code': '511_INPUT_INVALID'}
+step_arguments(step, keys, 'WORKFLOW_BROKEN')
+raise ValueError('Укажите длительность')
 """)
     with pytest.raises(ValueError) as rejected:
         check_sources(tmp_path, catalogue)
     for problem in ['1: UNKNOWN_EXAMPLE', '2: INPUT_INVALID', '3: SECOND_EXAMPLE', '4: NEW_CYCLE',
-                    '5: 511_INPUT_INVALID']:
+                    '5: 511_INPUT_INVALID', '6: WORKFLOW_BROKEN', '7: Укажите код']:
         assert 'src/planner/example.py:' + problem in str(rejected.value)
+    client = tmp_path / 'src/app/web/src/example.ts'
+    client.parent.mkdir(parents=True)
+    client.write_text("throw new Error('Проверьте входные параметры')")
+    with pytest.raises(ValueError, match='example.ts:1: Укажите код'):
+        check_sources(tmp_path, catalogue)
+    client.write_text("throw new Error('" + PlannerError('INPUT_INVALID', 'Проверьте параметры').code + ": Проверьте параметры')")
     source.write_text("reply = {'code': error_code('INPUT_INVALID')}\n")
     check_sources(tmp_path, [PlannerError("INPUT_INVALID", "").code])
 
@@ -221,3 +229,26 @@ def test_gap_in_previous_release_cannot_be_filled(tmp_path):
     guide.write_text(''.join(f'| `{code}` | Проверьте ввод. |\n' for code in entries))
     with pytest.raises(ValueError, match='номер'):
         synchronize(tmp_path, baseline=entries[::2])
+
+
+def test_science_and_standalone_plot_rejections_have_status_codes(tmp_path):
+    import pytest
+    from planner.plugins.experiment.forms.workflow import analysis_workflow
+    from planner.plugins.experiment.runs.plotting import plot_saved
+
+    channel = dict(channel_id='Main', observation='ariadna_nominal', science='workflow_science')
+    with pytest.raises(PlannerError, match='^1164_SCIENCE_SEED_INVALID:'):
+        analysis_workflow('name', [channel], seed=-1)
+    with pytest.raises(ValueError, match=r'^\d{4}_PLOT_FORMAT_UNSUPPORTED:'):
+        plot_saved({}, {}, tmp_path, ())
+    with pytest.raises(ValueError, match=r'^\d{4}_PLOT_PROTOCOL_MISMATCH:'):
+        plot_saved({'protocol_hash':'a'}, {'protocol_hash':'b'}, tmp_path, ('png',))
+
+
+def test_duplicate_help_fields_report_a_numbered_error():
+    import pytest
+    from types import SimpleNamespace
+    from planner.domain.data.configuration_help import configuration_help
+    row = dict(owner='demo', path=['voltage'], domains=[])
+    with pytest.raises(PlannerError, match=r'^\d{4}_HELP_PATH_DUPLICATE:'):
+        configuration_help([SimpleNamespace(configuration_entries=lambda: [row, row])])

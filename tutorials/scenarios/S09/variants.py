@@ -11,9 +11,15 @@ from planner.presets.tracking import recording_cycles, set_session_horizon
 from planner.plugins.experiment.antenna.instruments import attach_observing_instrument as attach_ground_instrument
 
 
+COMPONENTS = {
+    'shared': ('РСДБ, одна станция для наблюдения и приёма', {'ground_mode': 'shared'}),
+    'separate': ('РСДБ, раздельные станции наблюдения и приёма', {'ground_mode': 'separate'}),
+}
+
+
 def change(project, value):
     for component in ('body', 'second-body'):
-        receiver = world_input(project, component).scenario.config['system_instruments']['receiver']
+        receiver = world_input(project, component).snapshot.config['system_instruments']['receiver']
         stream = receiver['observation_contract']['instrument']['recording_streams'][0]
         stream['correlation_channel']['bandwidth_hz'] = value
 
@@ -36,20 +42,20 @@ def add_ground_observer(project, world, ground, mode, participants):
     # XYZ и параметры CFX из ITRF2014/IVS, как в примере наземной РСДБ S03.
     from planner.physics.antenna.antenna import az_el
     craft = world_input(project, 'body')
-    sky = deepcopy(craft.scenario.config["sources"])
+    sky = deepcopy(craft.snapshot.config["sources"])
     sid = "ground-a" if mode=="shared" else "HART15M"
     feed = "feed-ground-a" if mode=="shared" else "hart-feed"
     instrument = {"site_id":sid,"band":"GP2","sample_rate_hz":1000.,"bits_per_sample":2,"streams":1,"representation":"real",
         "capacity_bytes":1000000,"writer_bps":10000.,
         "correlation_channel":{"frequency_hz":40e9,"bandwidth_hz":400.,"polarization":"R","sefd_jy":150.}}
     # XYZ и параметры CFX из ITRF2014/IVS, как в примере наземной РСДБ S03.
-    station = {**deepcopy(ground.scenario.config["stations"][0]),"station_id":sid,"name":"HART15M",
+    station = {**deepcopy(ground.snapshot.config["stations"][0]),"station_id":sid,"name":"HART15M",
         "ecef_m":[5085490.8006,2668161.4281,-2768692.6691], "max_az_speed_deg_s":2., "max_el_speed_deg_s":1.}
-    az,el = az_el(sky[0],station,ground.scenario.epoch_utc,0.,eop_values(ground.scenario.config))
+    az,el = az_el(sky[0],station,ground.snapshot.epoch_utc,0.,eop_values(ground.snapshot.config))
     station["initial_state"]={"az_deg":az-2.,"el_deg":el}
     if mode=="shared":
         observer = ground
-        cfg = observer.scenario.config
+        cfg = observer.snapshot.config
         cfg["stations"][0]=station
         cfg["sources"].extend(sky)
         cfg["system_instruments"][feed]["observation_contract"]["recorder"]=instrument
@@ -58,8 +64,8 @@ def add_ground_observer(project, world, ground, mode, participants):
                 comp["title"]="HART15M"
     else:
         station.pop("receiver",None)
-        observer=ExperimentIntent(name="hart-observatory",goals=Goals(name="ground-goals"),scenario=ground.scenario.clone())
-        cfg=observer.scenario.config
+        observer=ExperimentIntent(name="hart-observatory",goals=Goals(name="ground-goals"),snapshot=ground.snapshot.clone())
+        cfg=observer.snapshot.config
         cfg.update(stations=[station],sources=sky)
         cfg.pop("system_instruments",None)
         observer=attach_ground_instrument(observer,instrument_id=feed,title="Приёмник GP2 HART15M",carrier_id=sid,
@@ -70,8 +76,8 @@ def add_ground_observer(project, world, ground, mode, participants):
         world["mounts"].append({"carrier_id":sid,"instrument_id":feed,"position_m":[0.,0.,0.],"quaternion_wxyz":[1.,0.,0.,0.]})
         world["model_bindings"].extend([{"component_id":sid,"input_ref":observer.name,"object_id":"station:"+sid},
             {"component_id":feed,"input_ref":observer.name,"object_id":"instrument:"+feed}])
-    observer.scenario.config["minimum_stations_per_science_scan"]=1
-    observer.scenario.config["sample_axis_rates"]=True
+    observer.snapshot.config["minimum_stations_per_science_scan"]=1
+    observer.snapshot.config["sample_axis_rates"]=True
     for key,source in zip(("target","science-target"),sky,strict=True):
         world["model_bindings"].append({"component_id":key,"input_ref":observer.name,"object_id":"source:"+source["source_id"]})
     for obs in world["observations"]:
@@ -87,14 +93,14 @@ def add_ground_observer(project, world, ground, mode, participants):
 def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=None, ground_mode='none'):
     """Добавить наземный телескоп или изменить число записей в существующей программе."""
     if ground_mode not in ('none', 'separate', 'shared'):
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'ground_mode должен быть none, separate или shared', field='ground_mode', scenario='S09')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'ground_mode должен быть none, separate или shared', field='ground_mode', example='S09')
     project = load_world_project(__file__)
     world = world_input(project).data
     config = world['joint_science']['config']
     delay = config['delay_model']
     if file_refs is not None:
         if ephemeris_path is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', scenario='S09')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', example='S09')
         delay['file_refs'] = file_refs
     elif ephemeris_path is not None:
         if eop_path is None:
@@ -106,13 +112,13 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=N
         orientation = earth_orientation(world['epoch_utc'], eop_path, None)
         for model in project.get_items():
             if isinstance(model, ExperimentIntent):
-                model.scenario.config['eop'] = orientation.copy()
+                model.snapshot.config['eop'] = orientation.copy()
     if rounds is None and ground_mode == 'none':
         return project
     if rounds is None:
         rounds = len(world['observations'])
     if type(rounds) is not int or rounds < 2:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужны скан калибратора и хотя бы один скан научной цели', field='rounds', scenario='S09')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужны скан калибратора и хотя бы один скан научной цели', field='rounds', example='S09')
     set_session_horizon(project, world, (300. if ground_mode == 'shared' else 85.) * rounds)
     first, target = world['observations'][:2]
     del world['observations'][1:]
@@ -126,13 +132,13 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=N
     config['as_of_s'] = world['horizon_s']
     for component in ('body', 'second-body'):
         item = world_input(project, component)
-        scene = item.scenario
+        scene = item.snapshot
         cfg = scene.config
         cfg['system_transmitters']['radio']['mount']['axis_drive']['prepoint_s'] = 82. + 20. * (rounds - 1)
         if ground_mode == 'separate':
             from planner.plugins.experiment.data_transport.routes import configure_delivery_routes
             routed = configure_delivery_routes(item, {'ground-a': {'receiver_id':'HART15M','latency_parameter':'latency'}})
-            item.scenario = routed.scenario
+            item.snapshot = routed.snapshot
         if ground_mode == 'shared':
             from planner.physics.spacecraft.orientation import virk_geometry_batch
             mount = cfg['system_transmitters']['radio']['mount']
@@ -154,7 +160,7 @@ def bandwidth_design(participants):
     """Одна переменная L1 настраивает все потоки на одинаковую полосу корреляции."""
     targets=[]
     for name,spec in participants.items():
-        path=["scenario","config","system_instruments",spec["instrument"],"observation_contract"]
+        path=["snapshot","config","system_instruments",spec["instrument"],"observation_contract"]
         if "station_id" in spec:
             path+=["recorder","correlation_channel","bandwidth_hz"]
         else:

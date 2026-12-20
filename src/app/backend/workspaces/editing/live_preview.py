@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from aps_app.db.schema import events, workspaces
 from aps_app.workspaces.editing.live_projection import board_projection, editor_files, editor_projection
 from aps_app.projects.code.storage import source_identity
-from planner.errors import PlannerError
+from planner.errors import PlannerError, error_code
 
 TTL = 45
 CONTEXT = ('graph_name', 'base_revision', 'head_commit')
@@ -20,14 +20,17 @@ SIDES = {'board': 'editor', 'editor': 'board'}
 METADATA = 'graph_name, base_revision, head_commit, access_epoch, cursor, status, client_id, seq'
 
 
-def receipt(row):
-    return {key:row[key] for key in ('cursor', 'status', 'client_id', 'seq', *CONTEXT)}
+def receipt(row, payload=None):
+    summary = {key:row[key] for key in ('cursor', 'status', 'client_id', 'seq', *CONTEXT)}
+    if row['status'] == 'incomplete':
+        summary.update(payload if payload is not None else json.loads(row['payload']))
+    return summary
 
 
 class LivePreviews:
     def __init__(self, service):
         self.service = service
-        self.directory = service.root / 'live-preview'
+        self.directory = service.projects.store.root / 'services/workspaces/live-preview'
         self._timer_lock = Lock()
         self._timer_pending = False
         if (self.directory / 'preview.sqlite').is_file():
@@ -136,7 +139,7 @@ class LivePreviews:
 
     @staticmethod
     def active(db, workspace, side, epoch, row):
-        select_item = 'SELECT ' + METADATA + ' FROM previews WHERE workspace=? AND side=?'
+        select_item = f"SELECT {METADATA}, CASE WHEN status='incomplete' THEN payload END AS payload FROM previews WHERE workspace=? AND side=?"
         previous = db.execute(select_item, (workspace, side)).fetchone()
         if previous and all(previous[k] == row[k] for k in CONTEXT):
             if previous['access_epoch'] != epoch:
@@ -163,9 +166,11 @@ class LivePreviews:
                                (time.time()+TTL, workspace, client_id, epoch, row['head_commit']))
                 item = self.active(db, workspace, SIDES[side], epoch, row)
                 if item and item['cursor'] > after:
+                    if item['status'] != 'ready':
+                        return receipt(item)
                     payload = db.execute('SELECT payload FROM previews WHERE workspace=? AND side=?',
                                          (workspace, SIDES[side])).fetchone()[0]
-                    return {**receipt(item), **json.loads(payload or '{}')}
+                    return {**receipt(item), **json.loads(payload)}
 
     @staticmethod
     def previous(item, client_id, seq):
@@ -209,10 +214,11 @@ class LivePreviews:
                     status = 'ready'
                 except PlannerError as error:
                     status = 'incomplete'
-                    payload = {'message':error.message if error.symbol == 'WORKSPACE_CONFLICT' else
+                    payload = {'code': error.code, 'message':error.message if error.symbol == 'WORKSPACE_CONFLICT' else
                                'Проверьте описание полей и связей графа или мира.'}
                 except (ValueError, KeyError, TypeError, IndexError, AttributeError, SyntaxError, RecursionError):
-                    status, payload = 'incomplete', {'message':'Завершите описание графа или мира, чтобы обновить предпросмотр.'}
+                    status, payload = 'incomplete', {'code': error_code('WORKSPACE_PREVIEW_INCOMPLETE'),
+                        'message':'Завершите описание графа или мира, чтобы обновить предпросмотр.'}
         with self.service.projects.store.lock(project), self.service.database.transaction(write=True) as connection:
             row, latest = self.context(connection, project, actor, workspace, body, write=True, lock=True)
             if epoch != latest:
@@ -228,4 +234,4 @@ class LivePreviews:
                             json.dumps(payload,ensure_ascii=False), time.time()+TTL))
         if status != 'clear':
             self.schedule_expiry(TTL)
-        return {**{k:row[k] for k in CONTEXT}, 'cursor':cursor, 'seq':seq, 'status':status, 'client_id':client_id}
+        return receipt({**row, 'cursor':cursor, 'seq':seq, 'status':status, 'client_id':client_id}, payload)

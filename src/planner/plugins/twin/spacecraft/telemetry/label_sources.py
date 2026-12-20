@@ -40,7 +40,7 @@ def sources(execution):
         # При abort в t=0 monitor публикует заданное начальное состояние.
         if state.get('time_s') == 0 and state.get('routine_termination') is not None:
             state_field(result['state'], state, ['resources', 'propellant_kg'],
-                origin('scenario.initial_state', 'propellant_kg', 'kg', 'configured_initial_value'))
+                origin('snapshot.initial_state', 'propellant_kg', 'kg', 'configured_initial_value'))
         else:
             from planner.errors import PlannerError
             raise PlannerError('LABEL_SOURCE_INVALID', 'Для остатка топлива нужен явный propellant_source')
@@ -77,11 +77,11 @@ def sources(execution):
     for name, values in fidelities.items():
         telemetry[name] = {**telemetry[name],
             'fidelity': next(iter(values)) if len(values) == 1 else 'mixed:' + json.dumps(sorted(values))}
-    for index in range(len(execution.schedule.scenario.config['wheel_momentum_limits_nms'])):
+    for index in range(len(execution.schedule.snapshot.config['wheel_momentum_limits_nms'])):
         telemetry[f'rw_{index+1}'] = origin('SOAP', f'telemetry.rw_{index+1}', 'N m s', 'native_sample')
         telemetry[f'wheel_{index+1}_margin_nms'] = origin('spacecraft.wheel_limits',
             f'wheel_{index+1}_margin_nms', 'N m s', 'configured_limit_minus_native_momentum')
-    orientation = execution.schedule.scenario.config.get('orientation', {})
+    orientation = execution.schedule.snapshot.config.get('orientation', {})
     geometry = {'pointing_error_rad', 'angular_rate_margin_rad_s', *_orientation_margins(orientation)}
     for name, unit in execution.telemetry_units.items():
         if name in geometry:

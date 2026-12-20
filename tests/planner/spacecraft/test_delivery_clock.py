@@ -33,7 +33,7 @@ def test_queue_drain_creates_exact_piecewise_clock_and_late_arrivals_are_clipped
                                     'production_bytes_s': 10., 'service_bytes_s': 20.})
     events = lineage.snapshot()['data_delivery_events']
     assert [(row['start_s'], row['end_s'], row['sent_start_s'], row['sent_end_s']) for row in events] == [(0., 4., 2., 4.), (4., 10., 4., 10.)]
-    plan = schedule(); plan.scenario.horizon_s = 10.
+    plan = schedule(); plan.snapshot.horizon_s = 10.
     action = Action(name='observe', goal_id='observe', target_id='fixture', kind='point', start_s=0., duration_s=10.,
                     parameters={'bands': ['band'], 'recording_streams': [{'band': 'band', 'group_fractions': [1.]}]})
     twin = TwinRunResult(name='fixture', schedule=plan, success=True, feedback=DynamicConstraintFeedback(name='none'),
@@ -102,9 +102,9 @@ def plan_with_clock(step=2., latency=1.):
             'value': latency, 'parameter_bounds': [0., 100.], 'source_kind': 'synthetic', 'calibration_status': 'not_calibrated',
             'coverage': ['clock-fixture'], 'model_assumptions': ['Common receiver and constant delay'],
             'source_url_or_ref': 'analytic-fixture', 'retrieval_date': '2026-10-30', 'unknown_reason': None}]})
-    intent = ExperimentIntent(name='input', scenario=plan.scenario, goals=plan.goals)
-    plan.scenario = attach_passport(intent, registry_product(registry)).scenario
-    resources = plan.scenario.config['resources']
+    intent = ExperimentIntent(name='input', snapshot=plan.snapshot, goals=plan.goals)
+    plan.snapshot = attach_passport(intent, registry_product(registry)).snapshot
+    resources = plan.snapshot.config['resources']
     resources['integration_step_s'] = step
     resources['storage']['delivery_clock'] = {'model': 'common_receiver_constant_delay', 'receiver_id': 'earth', 'latency_parameter': 'latency'}
     count = len(resources['storage']['capacity_bytes'])
@@ -127,7 +127,7 @@ def test_resource_clock_is_grid_invariant_and_uses_the_bound_parameter_registry(
         receipt = delivery_receipt(twin, plan.actions[0], 'GP2', receiver_id='earth')
         assert receipt['status'] == 'DELIVERED' and receipt['received_at_s'] == 4.
         assert delivered_intervals(twin, plan.actions[0], 'GP2', as_of_s=3.5) == [[0., 1.]]
-        assert state['data_delivery_clock']['registry_hash'] == plan.scenario.config['parameter_registry_binding']['registry_hash']
+        assert state['data_delivery_clock']['registry_hash'] == plan.snapshot.config['parameter_registry_binding']['registry_hash']
         results.append(state['data_delivery_events'])
     assert results[0] == results[1]
 

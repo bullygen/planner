@@ -5,7 +5,7 @@ from planner.domain.data.documentation import section
 
 def entries():
     """Инженерные единицы и численные допуски из physics.antenna/atmosphere."""
-    antenna = dict(owner="ScenarioSnapshot", scenarios=("antennaarray",))
+    antenna = dict(owner='ModelSnapshot', domains=("antennaarray",))
     visit_fields = {
         "source_ids": ("Источники одного правила antenna_visit. Один ID задаёт revisit источника, несколько — посещения группы. Вместо списка можно задать sky_pixels.", None),
         "sky_pixels": ("Сектор ICRF из ячеек HEALPix NESTED; содержит nside и pixel_ids. Не является локальным горизонтом az/el.", None),
@@ -24,14 +24,14 @@ def entries():
             'pointing_error_deg': ('Верхняя граница ошибки слежения за КА за весь контакт.', 'deg'),
             'pointing_source': ('Укажите источник оценки ошибки или учебное допущение.', None),
         }),
-        *section(owner="ScenarioSnapshot", scenarios=("antennaarray", "svlbi"), prefix="config.stations.*",
+        *section(owner='ModelSnapshot', domains=("antennaarray", "svlbi"), prefix="config.stations.*",
                  layer="L2–L4", guide="L3_simulator/antenna/simulator.md", fields={
             "horizon_mask_deg": ("Кусочно-линейная маска препятствий [азимут, высота]; азимуты возрастают от 0 до 360°, крайние высоты совпадают. Проверяется локальная часть маски с запасом между отсчётами.", "deg"),
             "visibility_numerics": ("Допущение о скорости видимого направления и бюджет сохранения диагностических отсчётов. Общие для наземных станций antennaarray и svlbi.", None),
             "visibility_numerics.angular_speed_bound_rad_s": ("Положительная верхняя граница угловой скорости направления на небесной сфере, не скорость азимутального привода. По умолчанию прежний модельный запас 7.4e-5; это допущение для фиксированных ICRF источников, не универсальная константа IERS.", "rad/s"),
             "visibility_numerics.memory_budget_bytes": ("Бюджет диагностических отсчётов Python API; по умолчанию бюджет задания, либо 64 МиБ без controller. Не может превысить бюджет задания. Встроенные потребители не сохраняют отсчёты.", "B"),
         }),
-        *section(owner="ConstraintSpec", scenarios=("antennaarray",), prefix="expression", layer="L2", guide="L2_scheduler/antenna/network.md", fields=visit_fields),
+        *section(owner="ConstraintSpec", domains=("antennaarray",), prefix="expression", layer="L2", guide="L2_scheduler/antenna/network.md", fields=visit_fields),
         *section(**antenna, prefix="config.constraints.*.expression", layer="L2", guide="L2_scheduler/antenna/network.md", fields=visit_fields),
         *section(**antenna, prefix="config", layer="L2–L4", guide="L4_science/astrometry/eop.md", fields={
             "stations": ("Станции сети с геодезическими координатами, механикой приводов и параметрами шумов.", None),

@@ -15,14 +15,14 @@ from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURE
 from tests.fixtures.dataset import FixtureTrainingDomain
 
 
-def values(adapter, *, scenario='laboratory', config=None, prefix=(), telemetry=()):
+def values(adapter, *, domain='laboratory', config=None, prefix=(), telemetry=()):
     if isinstance(adapter, NS):
         complete = FixtureTrainingDomain()
         complete.__dict__.update(vars(adapter))
         adapter = complete
-    intent = NS(scenario=NS(scenario=scenario, horizon_s=20., config=config or {}),
+    intent = NS(snapshot=NS(domain=domain, horizon_s=20., config=config or {}),
                 goals=NS(get_items=lambda: [1, 2]))
-    plugins = (ApplicationPlugin(name='fixture', training_domains={scenario: adapter}),)
+    plugins = (ApplicationPlugin(name='fixture', training_domains={domain: adapter}),)
     # Итератор установленных плагинов читается один раз для всего префикса.
     result = prefix_state(intent, prefix, telemetry, plugins=iter(plugins))
     return {name: result[2*i:2*i+2] for i, name in enumerate(STATE_FEATURES)}
@@ -38,7 +38,7 @@ def native_row():
 def test_unknown_instrument_controls_channel_meaning_and_does_not_inherit_soap():
     initial = {'temperature_k': 12.}
     observed = []
-    def measured(scenario, row):
+    def measured(snapshot, row):
         observed.append(row)
         return {'temperature_k': row['thermometer_reading']}
     adapter = NS(initial_features=lambda scene: initial, measured_features=measured)
@@ -75,10 +75,10 @@ def test_bad_snapshot_time_is_not_a_zero_epoch(time):
         values(adapter)
 
 
-@pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_soap_adapter_retains_known_native_channels_and_ignores_future(scenario):
+@pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
+def test_soap_adapter_retains_known_native_channels_and_ignores_future(snapshot):
     row = native_row()
-    result = values(SpacecraftTrainingDomain(), scenario=scenario,
+    result = values(SpacecraftTrainingDomain(), domain=snapshot,
         config={'soap_payload': {'spacecraft': {'inertia_tensor': [2., 3., 4.]}}},
         prefix=[NS(get_end_s=lambda: 5.)], telemetry=[{**row, 'time_s': 6., 'rw_2': 999.}, row])
     assert [result[f'angular_velocity_{i}'] for i in range(3)] == [[1., 1.], [2., 1.], [3., 1.]]
@@ -90,7 +90,7 @@ def test_soap_adapter_retains_known_native_channels_and_ignores_future(scenario)
 
 
 def test_explicit_soap_rates_are_used_without_body_momentum_or_inertia():
-    result = values(SpacecraftTrainingDomain(), scenario='spacecraft',
+    result = values(SpacecraftTrainingDomain(), domain='spacecraft',
         prefix=[NS(get_end_s=lambda: 5.)],
         telemetry=[{'time_s': 5., 'omega_x': .01, 'omega_y': -.02, 'omega_z': 0.}])
     assert [result[f'angular_velocity_{i}'] for i in range(3)] == [[.01, 1.], [-.02, 1.], [0., 1.]]
@@ -99,7 +99,7 @@ def test_explicit_soap_rates_are_used_without_body_momentum_or_inertia():
 def test_invalid_explicit_rates_do_not_gain_values_from_other_channels():
     row = {**native_row(), 'omega_x': .01, 'omega_y': float('nan'), 'omega_z': None,
            'rw_1': True, 'rw_2': float('inf')}
-    result = values(SpacecraftTrainingDomain(), scenario='svlbi',
+    result = values(SpacecraftTrainingDomain(), domain='svlbi',
         config={'soap_payload': {'spacecraft': {'inertia_tensor': [2., 3., 4.]}}},
         prefix=[NS(get_end_s=lambda: 5.)], telemetry=[row])
     assert result['angular_velocity_0'] == [.01, 1.]
@@ -108,7 +108,7 @@ def test_invalid_explicit_rates_do_not_gain_values_from_other_channels():
 
 
 def test_canonical_rate_has_priority_over_native_alias():
-    result = values(SpacecraftTrainingDomain(), scenario='spacecraft',
+    result = values(SpacecraftTrainingDomain(), domain='spacecraft',
         prefix=[NS(get_end_s=lambda: 5.)],
         telemetry=[{'time_s': 5., 'omega_x': .01, 'angular_velocity_0': .02}])
     assert result['angular_velocity_0'] == [.02, 1.]
@@ -116,7 +116,7 @@ def test_canonical_rate_has_priority_over_native_alias():
 
 def test_antenna_owns_resume_time_and_does_not_gain_spacecraft_resources():
     row = {**native_row(), 'time_s': 7., 'elevation_margin_deg': 2.}
-    result = values(AntennaTrainingDomain(), scenario='antennaarray', config={
+    result = values(AntennaTrainingDomain(), domain='antennaarray', config={
         'stations': [{'available': True}, {'available': False}], 'antenna_execution': {'resume_s': 7.}},
         telemetry=[row])
     assert result['elapsed_s'] == [7., 1.] and result['available_resource_fraction'] == [.5, 1.]

@@ -39,6 +39,17 @@ from planner.storage.local_project_store import atomic_json, digest
 from planner.storage.payloads import externalize, hydrate
 
 
+def _evaluation_error(error, engines):
+    """Keep the original APS status or identify the failed external call."""
+    if isinstance(error, PlannerError):
+        return str(error)
+    for name, code in (('twin', '2201_TRAINING_TWIN_FAILED'), ('observation', '2200_TRAINING_OBSERVATION_FAILED'),
+                       ('science', '2198_TRAINING_INFERENCE_FAILED')):
+        if engines.get(name, {}).get('call_status') == 'raised':
+            return str(PlannerError(code, str(error)))
+    return str(PlannerError('TRAINING_LABEL_FAILED', str(error)))
+
+
 class ValidationCache:
     """Один preflight одинакового immutable входа в пределах данной стадии."""
 
@@ -140,7 +151,7 @@ class _Batch(BatchControl):
                     or row['instance_id'] != instance['instance_id'] or row['family_id'] != instance['instance_family_id']
                     or row['split'] != instance['split']):
                 raise PlannerError('TRAINING_EXECUTION_INVALID', 'Индекс и план относятся к разным входам или разделам')
-            adapter = self.gate.domain(self.planner, intent.scenario.scenario)
+            adapter = self.gate.domain(self.planner, intent.snapshot.domain)
             return evaluate(row, record, instance, intent, schedule, adapter)
 
         rows = _records(self.planner, self.teachers, self.workers, stage, process, self)
@@ -162,10 +173,10 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
         """Один episode, без изменения MSB project graph в worker threads."""
         adapter_version = passport(adapter)
         with _registry(planner) if schedule.status == 'FEASIBLE' else nullcontext() as registry:
-            twin = registry.resolve('twin', intent.scenario) if registry is not None else None
+            twin = registry.resolve('twin', intent.snapshot) if registry is not None else None
             if twin is not None:
                 gate.engine(twin)
-            engines = {'twin': prepared(twin, intent.scenario)} if twin is not None else {}
+            engines = {'twin': prepared(twin, intent.snapshot)} if twin is not None else {}
             cached = control.checkpoint(row, 'training-l3-4', engines, adapter=adapter_version, diagnostic_every=diagnostic_every)
             if cached.is_file():
                 return json.loads(cached.read_text())
@@ -190,7 +201,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                         prepare = getattr(adapter, 'prepare_rollout', None)
                         if prepare is not None:
                             prepare(planner, twin, intent, validations, label)
-                        execution = invoke(twin, engines['twin'], 'simulate_nominal', schedule, record['seed'], scenario=intent.scenario)
+                        execution = invoke(twin, engines['twin'], 'simulate_nominal', schedule, record['seed'], snapshot=intent.snapshot)
                     finally:
                         if (intent.fingerprint() != input_fingerprint
                                 or schedule_hash(schedule) != label['provenance']['plan_hash']):
@@ -218,7 +229,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                             values = objective_values(schedule, None, execution, plugins=plugins,
                                 source_kinds={'planning', 'execution', 'telemetry'})
                             if values:
-                                units = objective_units(schedule.scenario)
+                                units = objective_units(schedule.snapshot)
                                 label['objectives'] = values
                                 label['objective_units'] = {name: units[name] for name in values}
                         except PlannerError as error:
@@ -233,10 +244,10 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                 control.check()
                 if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith('LABEL_SOURCE_')):
                     raise
-                label.update(status='evaluation_error', error=str(error))
+                label.update(status='evaluation_error', error=_evaluation_error(error, engines))
             unchanged(adapter, adapter_version)
             if twin is not None:
-                unchanged(twin, engines['twin']['passport'], intent.scenario)
+                unchanged(twin, engines['twin']['passport'], intent.snapshot)
         label['evaluation_wall_s'] = time.monotonic() - started
         label['execution_ref'] = execution_ref
         reference = publish_json(planner, 'l3-label', label)
@@ -266,30 +277,30 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
         if not source_ref:
             raise PlannerError('TRAINING_EXECUTION_REQUIRED', 'Сначала выполните simulate_training')
         label = read_json(planner, source_ref)
-        gate.label(label, intent.scenario.scenario)
+        gate.label(label, intent.snapshot.domain)
         if not row.get('execution_ref'):
             if label['simulation_success'] is None:
                 return row  # structural rejection или ошибка до получения исполнения
             raise PlannerError('TRAINING_EXECUTION_REQUIRED', 'Нет сохранённого исполнения L3')
         if label.get('execution_ref') != row['execution_ref']:
             raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 label и execution reference не совпадают')
-        profile = intent.scenario.profile
+        profile = intent.snapshot.profile
         if not profile.observation and not profile.science:
             return row
         if not profile.observation or not profile.science:
             raise PlannerError('TRAINING_SCIENCE_INVALID', 'L4 требует observation и science вместе')
         with _registry(planner) as registry:
-            observation = registry.resolve('observation', intent.scenario)
-            science_engine = registry.resolve('science', intent.scenario)
+            observation = registry.resolve('observation', intent.snapshot)
+            science_engine = registry.resolve('science', intent.snapshot)
             for engine in (observation, science_engine):
                 gate.engine(engine)
-            engines = {'observation': prepared(observation, intent.scenario), 'science': prepared(science_engine, intent.scenario)}
+            engines = {'observation': prepared(observation, intent.snapshot), 'science': prepared(science_engine, intent.snapshot)}
             assessment_engines = {}
-            if schedule.scenario.config.get('robustness'):
+            if schedule.snapshot.config.get('robustness'):
                 for kind in ('scheduler', 'twin'):
-                    engine = registry.resolve(kind, intent.scenario)
+                    engine = registry.resolve(kind, intent.snapshot)
                     gate.engine(engine)
-                    assessment_engines[kind] = passport(engine, intent.scenario)
+                    assessment_engines[kind] = passport(engine, intent.snapshot)
             cached = control.checkpoint(row, 'training-l4-3', engines, execution=row['execution_ref'],
                                         l3_label=source_ref, assessment_engines=assessment_engines)
             if cached.is_file():
@@ -322,20 +333,20 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                     if hasattr(engine, 'cancelled'):
                         engine.cancelled = control.cancelled
                 # Частичная неудача L3 тоже может оставить исполненные наблюдения.
-                dataset = invoke(observation, engines['observation'], 'generate', execution, record['seed'], scenario=intent.scenario)
+                dataset = invoke(observation, engines['observation'], 'generate', execution, record['seed'], snapshot=intent.snapshot)
                 control.check()
                 from planner.plugins.training.graph_transformer.metrics.science_labels import (
                     summarize,
                     validate_dataset,
                 )
                 validate_dataset(dataset, schedule)
-                science = invoke(science_engine, engines['science'], 'infer', dataset, scenario=intent.scenario)
+                science = invoke(science_engine, engines['science'], 'infer', dataset, snapshot=intent.snapshot)
                 control.check()
                 validate_dataset(dataset, schedule)
                 label['science'], label['science_summary'] = summarize(planner, dataset, science)
                 try:
                     robustness = {}
-                    if schedule.scenario.config.get('robustness'):
+                    if schedule.snapshot.config.get('robustness'):
                         from planner.runtime.fidelity import assess_configuration
                         from planner.plugins.training.graph_transformer.metrics.rollout_records import (
                             RolloutRecorder,
@@ -345,7 +356,7 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                                                   diagnostic_every=teachers.configuration.get('diagnostic_every', 0), version_gate=gate)
                         try:
                             with recorder:
-                                robustness = assess_configuration(schedule, registry, schedule.scenario.config['robustness'],
+                                robustness = assess_configuration(schedule, registry, schedule.snapshot.config['robustness'],
                                     control=control.check, rollout_recorder=recorder)
                         finally:
                             label['robustness_rollouts_ref'] = recorder.reference
@@ -360,7 +371,7 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                             label['full_native_calls'] += counter(robustness)
                     label['objectives'] = objective_values(schedule, science, execution, robustness, observation=observation,
                                                            plugins=planner.registry.application_plugins())
-                    label['objective_units'] = objective_units(schedule.scenario)
+                    label['objective_units'] = objective_units(schedule.snapshot)
                 except PlannerError as error:
                     if error.code in PROVENANCE_ERRORS:
                         raise
@@ -370,9 +381,9 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                 if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or
                         error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID'):
                     raise
-                label.update(status='evaluation_error', error=str(error))
-            unchanged(observation, engines['observation']['passport'], intent.scenario)
-            unchanged(science_engine, engines['science']['passport'], intent.scenario)
+                label.update(status='evaluation_error', error=_evaluation_error(error, engines))
+            unchanged(observation, engines['observation']['passport'], intent.snapshot)
+            unchanged(science_engine, engines['science']['passport'], intent.snapshot)
         label['science_wall_s'] = time.monotonic() - started
         label['evaluation_wall_s'] += label['science_wall_s']
         reference = publish_json(planner, 'expensive-label', label)

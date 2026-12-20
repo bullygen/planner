@@ -11,7 +11,7 @@ def describe_spacecraft_input(intent):
     Ground links внутри входа КА не означают независимого состояния привода
     наземной антенны. Приборы/передатчики требуют собственных явных связок.
     """
-    scene = intent.scenario
+    scene = intent.snapshot
     from planner.plugins.experiment.spacecraft.system_program import instrument_definitions
     from planner.plugins.experiment.spacecraft.system_transfers import transmitter_definitions
     from planner.plugins.twin.spacecraft.telemetry.state_conditions import spacecraft_state_sources
@@ -21,7 +21,7 @@ def describe_spacecraft_input(intent):
             raise ValueError('spacecraft')
         objects = [{'id': 'spacecraft', 'title': 'Аппарат', 'roles': ['carrier'], 'stateful': True,
                     'identity': deepcopy(native), 'state_sources': spacecraft_state_sources(scene)}]
-        if scene.scenario == 'svlbi' and 'svlbi_receivers' in scene.config:
+        if scene.domain == 'svlbi' and 'svlbi_receivers' in scene.config:
             from .array_program import array_objects
             objects.extend(array_objects(intent))
         for name, instrument in instrument_definitions(intent).items():

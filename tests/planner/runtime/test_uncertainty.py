@@ -47,7 +47,7 @@ def test_service_duration_is_not_lost_science_exposure(workflow):
 
 def test_adaptive_cache_and_simultaneous_confidence(workflow):
     planner, evaluation = workflow
-    twin = planner.registry.resolve("twin", evaluation.schedule.scenario)
+    twin = planner.registry.resolve("twin", evaluation.schedule.snapshot)
     original, calls = twin.simulate_nominal, []
     def counted(*args, **kwargs):
         calls.append(kwargs.get("seed"))
@@ -86,9 +86,9 @@ def test_precision_stop_and_raw_engineering_margins(workflow):
 def test_frozen_fault_revalidates_physics_without_reusing_certificate(workflow):
     planner, evaluation = workflow
     source = evaluation.schedule
-    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.scenario)])
+    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.snapshot)])
     node = freeze_selection(source, [a.name for a in source.actions], name="frozen", contract=contract)
-    empty = ScheduleCandidate(name="empty", scenario=source.scenario.clone(), goals=Goals(name="goals"))
+    empty = ScheduleCandidate(name="empty", snapshot=source.snapshot.clone(), goals=Goals(name="goals"))
     placed = check_schedule(insert_block(empty, node, min(a.start_s for a in source.actions), {}, name="placed"), dynamics=True)
     before = placed.to_dict()
     config = {"seed": 5, "samples_per_stratum": 1, "fault_strata": [{"name": "outage", "probability": 1.,
@@ -116,9 +116,9 @@ def test_explicit_science_requirement_is_part_of_success():
 def test_science_requirement_needs_selected_l4_before_any_simulation(adaptive, partial):
     from tests.planner.runtime.test_science_degradation import fixture
     plan, registry = fixture()
-    plan.scenario.profile.science = ''
+    plan.snapshot.profile.science = ''
     if not partial:
-        plan.scenario.profile.observation = ''
+        plan.snapshot.profile.observation = ''
     plan = check_schedule(plan)
     config = {'seed': 6, 'science_requirements': [
         {'metric': 'duration', 'relation': 'min', 'threshold': 1., 'unit': 's'}]}
@@ -127,13 +127,13 @@ def test_science_requirement_needs_selected_l4_before_any_simulation(adaptive, p
             assess_fidelity(plan, registry, config, {'stages': [{'tier': 'F2', 'samples_per_stratum': 1}]})
         else:
             assess_ensemble(plan, registry, config | {'samples_per_stratum': 1})
-    assert registry.resolve('twin', plan.scenario).calls == []
+    assert registry.resolve('twin', plan.snapshot).calls == []
 
 
 def test_robustness_objective_enters_actual_msb_evaluation():
     intent = demo_intent(scan_count=2)
-    intent.scenario.config["robustness"] = {"configuration": {"seed": 7, "samples_per_stratum": 2}}
-    intent.scenario.config["objectives"].append({"name": "reliability_lower", "source": "robustness", "metric": "success_interval",
+    intent.snapshot.config["robustness"] = {"configuration": {"seed": 7, "samples_per_stratum": 2}}
+    intent.snapshot.config["objectives"].append({"name": "reliability_lower", "source": "robustness", "metric": "success_interval",
                                                 "bound": "lower", "direction": "max", "unit": "1"})
     project = MissionProject(name="robust-objective")
     project.add_item(intent)
@@ -150,11 +150,11 @@ def test_benchmark_counts_ensemble_calls(tmp_path):
     )
     from planner.storage.local_project_store import ProjectStore
     intent = demo_intent(scan_count=2)
-    intent.scenario.config["robustness"] = {"configuration": {"seed": 9, "samples_per_stratum": 3}}
+    intent.snapshot.config["robustness"] = {"configuration": {"seed": 9, "samples_per_stratum": 3}}
     store = ProjectStore(tmp_path)
     planner = MissionPlanner(store.create("counted-ensemble"), artifact_store=store, run_directory=tmp_path / "run")
-    plan = planner.registry.resolve("scheduler", intent.scenario).plan(intent)
-    counting = CountingTwin(planner.registry.resolve("twin", intent.scenario))
+    plan = planner.registry.resolve("scheduler", intent.snapshot).plan(intent)
+    counting = CountingTwin(planner.registry.resolve("twin", intent.snapshot))
     result = evaluate_plan(planner, plan, 9, counting)
     assert result["simulation_success"]
     assert counting.calls == 4  # Номинальный run и три реализации, всё в cost benchmark.

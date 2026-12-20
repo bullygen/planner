@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../ide_extension/presentation.cjs';
 import {addSourceRule,sourceLinks} from '../goals.ts';
 import type {World} from '../world.ts';
 
@@ -7,12 +8,12 @@ export type Point=[number,number];
 
 export function curveSource(points:Point[]) {
   if(!Array.isArray(points) || points.length<2 || points.length>curveLimit)
-    throw Error('Для графика нужно от 2 до '+curveLimit+' точек.');
+    throw Error(diagnosticText('1969_UI_CURVE_POINT_COUNT: Для графика нужно от 2 до ')+curveLimit+' точек.');
   let source=String(points[0][1]);
   for (const [i,[start,score]] of points.entries()) {
-    if(!Number.isFinite(score) || score<=0 || score>1)throw Error('Пригодность должна быть больше 0 и не больше 1.');
+    if(!Number.isFinite(score) || score<=0 || score>1)throw Error(diagnosticText('1970_UI_CURVE_SCORE_RANGE: Пригодность должна быть больше 0 и не больше 1.'));
     if(!Number.isFinite(start) || start<0 || (i && start<=points[i-1][0]))
-      throw Error('Время начала должно возрастать от точки к точке.');
+      throw Error(diagnosticText('1971_UI_CURVE_TIME_ORDER: Время начала должно возрастать от точки к точке.'));
     if(!i)continue;
     const [previous,value]=points[i-1];
     // Before the segment its contribution is zero. After it the full increment is retained.
@@ -36,7 +37,7 @@ export function readCurve(world:World,id:string):{name:string;points:Point[]}|un
 
 export function saveCurve(world:World,id:string,points:Point[]) {
   const source=curveSource(points);
-  if(points.at(-1)![0]>world.data.horizon_s)throw Error('Укажите время в пределах опыта.');
+  if(points.at(-1)![0]>world.data.horizon_s)throw Error(diagnosticText('1968_UI_CURVE_OUTSIDE_HORIZON: Укажите время в пределах опыта.'));
   const saved=readCurve(world,id);
   if(saved){
     const draft=structuredClone(world);

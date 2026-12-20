@@ -125,7 +125,7 @@ def test_parameter_targets_follow_named_records_after_reordering():
         verify_snapshot(entries, [data], {'world':'world'})
 
 
-def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
+def test_receiver_fields_follow_the_named_records_in_a_copied_snapshot():
     import gzip
     import json
     from pathlib import Path
@@ -139,7 +139,7 @@ def test_receiver_fields_follow_the_named_records_in_a_copied_scenario():
     with gzip.open(bundle) as stream:
         products = json.load(stream)['project']['items']
     model, world = products['spacecraft-demo'], products['radiometer-world']
-    model['scenario']['config']['science']['radiometer']['parameter_registry']['parameters'].reverse()
+    model['snapshot']['config']['science']['radiometer']['parameter_registry']['parameters'].reverse()
     world['data']['components'].reverse()
     selected = {name: fields[name] for name in ('receiver-sefd', 'receiver-title')}
     verify_snapshot(selected, products.values(), {'physical': model['name'], 'world': world['name']})

@@ -1,18 +1,21 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {candidate,runSearch}=require('../../../src/app/web/src/forms/population.ts');
+const {acceptedSearch,runSearch}=require('../../../src/app/web/src/forms/population.ts');
 
 const search={variables:{x:'train/configuration/steps'},metrics:{m:'score/metrics/q'},
   generations:2,execution_kind:'trainer',initial:[{x:2},{x:7}],algorithm:'def next_population(rows): return []'};
 const graph={type:'PipelineDefinition',name:'g',steps:{
   train:{operation:'train',attributes:{configuration:{steps:3}}},
   score:{operation:'benchmark'}},provenance:{l1_search:search}};
-test('only finite declared values on a copy of the pipeline',()=>{
-  const edited=candidate(graph,search,{x:2});
-  assert.equal(edited.steps.train.attributes.configuration.steps,2);
-  assert.equal(graph.steps.train.attributes.configuration.steps,3);
-  for(const values of [{x:Infinity},{other:2},{x:2,extra:3}])assert.throws(()=>candidate(graph,search,values));
-  assert.throws(()=>candidate(graph,{...search,variables:{x:'train/operation'}},{x:2}));
+test('a malformed last candidate or a path without a numerical field cannot open an L1 branch',async()=>{
+  for(const [x,point,code] of [['train',{x:2},2092],['train/operation',{x:2},2092],
+    ['train/unknown',{x:2},2087],['train/configuration',{x:2},2086],
+    [search.variables.x,{x:Infinity},2092],[search.variables.x,{other:2},2092],[search.variables.x,{x:2,extra:3},2091]]){
+    const l1_search={...search,variables:{x},initial:[{x:1},point]};
+    const entity={...graph,provenance:{l1_search}};
+    await assert.rejects(runSearch({entity},{signal:new AbortController().signal,request:assert.fail}),
+      error=>error.message.startsWith('['+code+']'));
+  }
 });
 test('controller submits before waiting, checks job identity, uses feedback and never mutates source',async()=>{
   let rev=0,waiting=true;
@@ -41,12 +44,14 @@ test('controller submits before waiting, checks job identity, uses feedback and 
   });
   assert.deepEqual(results.map(r=>r.job_id),['j2','j1','j3']);
   assert.deepEqual(results.map(r=>r.values.x),[7,2,8]);
+  const configured=requests.filter(r=>r.url.endsWith('/configure'));
+  assert.deepEqual(configured.map(r=>r.body.entity.steps.train.attributes.configuration.steps),[2,7,8]);
+  assert.equal(graph.steps.train.attributes.configuration.steps,3);
   assert.equal(requests.filter(r=>r.url.endsWith('/branches')).length,1);
   assert.ok(requests.filter(r=>r.body).every(r=>r.key));
 });
 
 test('L1 runs against the saved variants file, independent of the measurement program',()=>{
-  const {acceptedSearch}=require('../../../src/app/web/src/forms/population.ts');
   const code='L1_SEARCH = {}\n'+search.algorithm;
   const workflow={entity:graph,revision:'r0',source_text:'def run_experiment(planner, project): pass',
     files:{'variants.py':code}};

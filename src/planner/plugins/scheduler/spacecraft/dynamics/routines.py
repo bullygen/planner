@@ -8,7 +8,7 @@ from planner.plugins.scheduler.constraints.routine_common import require_conditi
 class SoapActionRoutine:
     """Параметры эффекта идут в штатный L3; значения состояния вручную не присваиваются."""
 
-    ID, VERSION, SCENARIOS = "soap_action", "1.1", ("spacecraft", "svlbi")
+    ID, VERSION, DOMAINS = "soap_action", "1.1", ("spacecraft", "svlbi")
     IMPLEMENTATION_FILES = {"common": '../../constraints/routine_common.py', "registry": '../../../../runtime/engines/routines.py',
                             "contract": '../../../../domain/simulation/routines.py',
                             "conditions": '../../../../domain/simulation/routine_conditions.py',
@@ -18,13 +18,13 @@ class SoapActionRoutine:
 
     recompile_bound = recompile_bound_goal
 
-    def compile(self, definition, parameters, scenario, *, engines, **arguments):
+    def compile(self, definition, parameters, snapshot, *, engines, **arguments):
         """Новая процедура использует явное отображение на доступную native команду."""
-        if engines.resolve("twin", scenario).spec.plugin_id != "soap" or definition.simulator_action not in {"stop", "scan", "slew", "dump"}:
+        if engines.resolve("twin", snapshot).spec.plugin_id != "soap" or definition.simulator_action not in {"stop", "scan", "slew", "dump"}:
             raise PlannerError("ROUTINE_ADAPTER_MISMATCH", "soap_action требует twin soap и поддерживаемую native команду")
-        if definition.science_hook is not None and definition.science_hook != engines.resolve("observation", scenario).spec.plugin_id:
+        if definition.science_hook is not None and definition.science_hook != engines.resolve("observation", snapshot).spec.plugin_id:
             raise PlannerError("ROUTINE_SCIENCE_MISMATCH", "science_hook должен соответствовать выбранному observation engine")
-        goal = build_goal(definition, parameters, scenario, **arguments,
+        goal = build_goal(definition, parameters, snapshot, **arguments,
             state_sources=("soap_telemetry", "soap_ephemeris", "spacecraft_resources"), model_refs={
             "nominal_duration_model": "explicit_duration_s", "resource_effect_model": "spacecraft_resources",
             "state_effect_model": "soap_attitude"})
@@ -45,5 +45,5 @@ class SoapActionRoutine:
             raise
         except (KeyError, TypeError, ValueError) as error:
             raise PlannerError("ROUTINE_PARAMETERS_INVALID", "Неполные параметры native команды SOAP") from error
-        require_condition_capability(goal, engines.resolve("twin", scenario))
+        require_condition_capability(goal, engines.resolve("twin", snapshot))
         return goal

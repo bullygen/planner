@@ -16,7 +16,7 @@ def trajectory_from_execution(execution, *, max_gap_s):
     if (
         not isinstance(execution, TwinRunResult)
         or not execution.success
-        or execution.schedule.scenario.scenario not in {"spacecraft", "svlbi"}
+        or execution.schedule.snapshot.domain not in {"spacecraft", "svlbi"}
     ):
         raise PlannerError(
             "TRAJECTORY_EXECUTION_REQUIRED", "Нужен подтверждённый результат исполнения аппарата"
@@ -53,7 +53,7 @@ def trajectory_from_telemetry(schedule, telemetry, units, *, max_gap_s, provenan
     Используется также для сверки повторного native rollout с орбитой,
     по которой приёмник разрешил контакт.
     """
-    if schedule.scenario.config.get("orientation", {}).get("frame") != "geometric_ICRF":
+    if schedule.snapshot.config.get("orientation", {}).get("frame") != "geometric_ICRF":
         raise PlannerError(
             "TRAJECTORY_FRAME_UNSUPPORTED", "Результат должен объявлять геометрическую систему SOAP"
         )
@@ -79,7 +79,7 @@ def trajectory_from_telemetry(schedule, telemetry, units, *, max_gap_s, provenan
             "TRAJECTORY_TELEMETRY_INVALID", "Нужны положения, скорости и явные единицы эфемериды"
         ) from error
     return SampledTrajectory(
-        epoch_utc=schedule.scenario.epoch_utc,
+        epoch_utc=schedule.snapshot.epoch_utc,
         offsets_s=offsets,
         positions_m=positions,
         velocities_m_s=velocities,

@@ -1,15 +1,15 @@
 """Read the coordinates, frame and units of a published telemetry series."""
 
 
-def soap_position_series(scenario, release):
+def soap_position_series(snapshot, release):
     """Describe the geocentric GCRF ephemeris produced by SoapTwin."""
-    step = scenario.config.get('soap_payload', {}).get('simulation', {}).get('output_step')
+    step = snapshot.config.get('soap_payload', {}).get('simulation', {}).get('output_step')
     return {'frame': 'GCRF', 'center': 'Earth', 'table': 'ephemeris',
             'fields': ['coord_x', 'coord_y', 'coord_z'], 'max_gap_s': step,
-            'epoch_utc': scenario.epoch_utc, 'object_id': 'spacecraft', 'provider': f'SOAP {release}'}
+            'epoch_utc': snapshot.epoch_utc, 'object_id': 'spacecraft', 'provider': f'SOAP {release}'}
 
 
-def position_series(twin, scenario):
+def position_series(twin, snapshot):
     """Read declared positions, including supported SOAP records which predate series metadata."""
     saved = twin.provenance.get('position_series')
     if saved is None:
@@ -18,8 +18,8 @@ def position_series(twin, scenario):
                                        for k in ('simulator', 'release', 'format_id'))
         if simulator != 'soap' or release not in ('v0.2.0', 'v0.2.3') or format_id != 'simulator-result-1.0':
             return None
-        saved = soap_position_series(scenario, release)
-    if (not isinstance(saved, dict) or saved.get('center') != 'Earth' or saved.get('epoch_utc') != scenario.epoch_utc
+        saved = soap_position_series(snapshot, release)
+    if (not isinstance(saved, dict) or saved.get('center') != 'Earth' or saved.get('epoch_utc') != snapshot.epoch_utc
             or saved.get('frame') not in ('ITRS', 'GCRS', 'GCRF') or not isinstance(saved.get('object_id'), str)):
         return None
     fields = saved.get('fields')

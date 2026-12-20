@@ -13,7 +13,7 @@ PROVENANCE_ERRORS = frozenset({'0953_PROVENANCE_INPUT_CHANGED', '0373_ENGINE_PRO
     '1067_ROLLOUT_CONTRACT_INVALID', '0084_ARTIFACT_CHANGED', '0085_ARTIFACT_CORRUPTED'})
 
 
-def passport(component, scenario=None):
+def passport(component, snapshot=None):
     """Неизменяемый конечный JSON: класс, код, spec/version и внешние входы."""
     cls = type(component)
     value = {'class': cls.__module__ + '.' + cls.__qualname__,
@@ -24,29 +24,30 @@ def passport(component, scenario=None):
         value['version'] = component.VERSION
     if hasattr(component, 'provenance_inputs'):
         value['inputs'] = component.provenance_inputs()
-    if scenario is not None and hasattr(component, 'scenario_provenance_inputs'):
-        value['scenario_inputs'] = component.scenario_provenance_inputs(scenario)
+    inputs = getattr(component, 'model_inputs', None)
+    if snapshot is not None and callable(inputs):
+        value['model_inputs'] = inputs(snapshot)
     try:
         return json.loads(json.dumps(value, allow_nan=False))
     except (TypeError, ValueError) as error:
         raise PlannerError('ENGINE_PROVENANCE_INVALID', 'Паспорт исполнителя должен быть конечным JSON') from error
 
 
-def prepared(component, scenario=None):
+def prepared(component, snapshot=None):
     """Наличие экземпляра ещё не означает вызов его физической/научной модели."""
-    return {'passport': passport(component, scenario), 'call_status': 'not_called'}
+    return {'passport': passport(component, snapshot), 'call_status': 'not_called'}
 
 
-def unchanged(component, expected, scenario=None):
+def unchanged(component, expected, snapshot=None):
     """Изменённые во время вычисления входы не могут дать воспроизводимый label."""
-    if passport(component, scenario) != expected:
+    if passport(component, snapshot) != expected:
         raise PlannerError('PROVENANCE_INPUT_CHANGED', 'Код или внешние входы исполнителя изменились во время расчёта')
 
 
-def invoke(component, record, method, *args, scenario=None, **kwargs):
+def invoke(component, record, method, *args, snapshot=None, **kwargs):
     """Научные вызовы проходят общий контракт; статус описывает сам вызов библиотеки."""
     def call(*inputs, **options):
-        unchanged(component, record['passport'], scenario)
+        unchanged(component, record['passport'], snapshot)
         record['call_status'] = 'running'
         try:
             value = getattr(component, method)(*inputs, **options)
@@ -57,7 +58,7 @@ def invoke(component, record, method, *args, scenario=None, **kwargs):
             record['call_status'] = 'returned'
             return value
         finally:
-            unchanged(component, record['passport'], scenario)
+            unchanged(component, record['passport'], snapshot)
 
     kind = getattr(getattr(component, 'spec', None), 'kind', None)
     if (kind, method) in {('observation', 'generate'), ('science', 'infer')}:

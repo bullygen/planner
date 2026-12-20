@@ -46,7 +46,7 @@ def bkna_intent():
     goal = observation_goal(source, duration_s=3660., windows=[TimeWindow(name='w', start_s=0., end_s=7200.)],
                             contract=value, orientation=ORIENTATION)
     intent = demo_intent(exposure_s=2., scan_count=1)
-    intent.scenario.horizon_s = 7200.
+    intent.snapshot.horizon_s = 7200.
     intent.goals = Goals(name='bkna-goals')
     intent.goals.add(goal)
     return intent, goal.name

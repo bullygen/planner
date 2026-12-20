@@ -44,7 +44,7 @@ class EvaluationCache:
         versions = {"software": context.software_manifest(), "project": context.project_id}
         return cls(context.run_directory / "evaluations", versions=versions, input_provider=context.evaluation_inputs)
 
-    def read(self, key, scenario):
+    def read(self, key, snapshot):
         """Check the stored evaluation before reuse or inclusion in the final front."""
         path = safe_path(self.root, f"{key}.json")
         try:
@@ -55,11 +55,11 @@ class EvaluationCache:
             raise PlannerError("CACHE_CORRUPTED", "Не удалось прочитать сохранённую оценку") from error
         if digest(evaluation) != checksum:
             raise PlannerError("CACHE_CORRUPTED", "Повреждена сохранённая оценка")
-        return checked_evaluation(PlanEvaluation.from_dict(evaluation), scenario)
+        return checked_evaluation(PlanEvaluation.from_dict(evaluation), snapshot)
 
     def evaluate(self, intent, evaluator):
         """Повторный кандидат не запускает SOAP или синтез, если версии идентичны."""
-        objective_units(intent.scenario)
+        objective_units(intent.snapshot)
         provider = getattr(evaluator, 'evaluation_inputs', self.input_provider)
         inputs = provider(intent)
         if 'evaluation_inputs' in self.versions and self.versions['evaluation_inputs'] != inputs:
@@ -67,10 +67,10 @@ class EvaluationCache:
         key = digest({"intent": intent.to_dict(), "versions": self.versions, "inputs": inputs})
         path = self.root / f"{key}.json"
         if path.exists():
-            return self.read(key, intent.scenario), key
+            return self.read(key, intent.snapshot), key
         with preserve_random_state():
             result = evaluator(intent)
-        result = checked_evaluation(result, intent.scenario)
+        result = checked_evaluation(result, intent.snapshot)
         if provider(intent) != inputs:
             raise PlannerError('EVALUATION_INPUT_CHANGED', 'Внешние входы изменились во время оценки')
         value = result.to_dict()

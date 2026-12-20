@@ -13,7 +13,7 @@ from planner.errors import error_code
 from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import require_checked, schedule_hash
 from planner.plugins.experiment.design.programs import (
-    SYSTEM_SCENARIO,
+    SYSTEM_DOMAIN,
     model_programs,
     project_schedule,
     transfer_program,
@@ -27,7 +27,7 @@ from planner.ports.runtime_budget import check_budget
 class SystemTwin:
     """Одна программа, отдельные состояния объектов и общий признак выполненного наблюдения."""
 
-    SCENARIOS = (SYSTEM_SCENARIO,)
+    DOMAINS = (SYSTEM_DOMAIN,)
     IMPLEMENTATION_FILES: ClassVar = {"projection": "../experiment/design/programs.py",
         'ground_drive_limits': '../experiment/antenna/system_transfers.py',
         'spacecraft_pointing': 'spacecraft/telemetry/transition.py',
@@ -76,7 +76,7 @@ class SystemTwin:
         programs = model_programs(scene)
         if receiver not in programs:
             return set()
-        ground = programs[receiver][0].scenario
+        ground = programs[receiver][0].snapshot
         drive = unwrap(self.registry.resolve('twin', ground))
         if type(drive) is not AntennaTwin or drive.trajectories or 'antenna_execution' in ground.config:
             return set()
@@ -85,9 +85,9 @@ class SystemTwin:
             if link['receiver'] != receiver or link['sender'] not in programs:
                 continue
             native, mapping = programs[link['sender']]
-            if native.scenario.scenario != 'spacecraft':
+            if native.snapshot.domain != 'spacecraft':
                 continue
-            twin = unwrap(self.registry.resolve('twin', native.scenario))
+            twin = unwrap(self.registry.resolve('twin', native.snapshot))
             independent = getattr(twin, 'independent_radio_contacts', None)
             if callable(independent) and mapping[name] and independent(
                 [native.goals.items[local] for local in mapping[name]]
@@ -95,7 +95,7 @@ class SystemTwin:
                 contacts.add(name)
         return contacts
 
-    def preparation_limits(self, scenario, precedences):
+    def preparation_limits(self, snapshot, precedences):
         """Measure drive readiness and collect the operations that share a ground station."""
         from planner.plugins.experiment.antenna.system_transfers import station_limits
         import gds
@@ -105,15 +105,15 @@ class SystemTwin:
 
         dependencies = [(rule['expression']['before'], rule['expression']['after']) for rule in precedences]
         lower, station_groups = {}, []
-        for native, mapping in model_programs(scenario).values():
-            if native.scenario.scenario == 'antennaarray':
-                driver = self.registry.resolve('twin', native.scenario)
+        for native, mapping in model_programs(snapshot).values():
+            if native.snapshot.domain == 'antennaarray':
+                driver = self.registry.resolve('twin', native.snapshot)
                 for earliest, settle, operations in station_limits(native, mapping, driver, dependencies):
                     station_groups.append((settle, operations))
                     for name in operations:
                         lower[name] = max(lower.get(name, 0.), earliest)
                 continue
-            if native.scenario.scenario != 'spacecraft' or native.scenario.profile.twin != 'soap':
+            if native.snapshot.domain != 'spacecraft' or native.snapshot.profile.twin != 'soap':
                 continue
             goals = native.goals.get_items()
             by_local = {local:common for common, names in mapping.items() for local in names}
@@ -124,7 +124,7 @@ class SystemTwin:
             candidates = [(i,g) for i,g in enumerate(goals) if by_local[g.name] in primary - after_science]
             if not candidates or any(not g.parameters.get('target_quaternion_wxyz') for _,g in candidates):
                 continue
-            callbacks = SpacecraftCallbacks(native.scenario, goals, self.registry.resolve('twin', native.scenario))
+            callbacks = SpacecraftCallbacks(native.snapshot, goals, self.registry.resolve('twin', native.snapshot))
             times = []
             for index, _ in candidates:
                 motion = callbacks.transition(SimpleNamespace(after=index, start_seconds=0., state=[0.], context=()))
@@ -165,7 +165,7 @@ class SystemTwin:
                 references[port] = value.name
             result = self.context.simulate(local, seed=seed, **({'inputs': references} if references else {}))
             return self.context.materialize(result)
-        twin = self.registry.resolve("twin", local.scenario)
+        twin = self.registry.resolve("twin", local.snapshot)
         from planner.runtime.runs.runtime_inputs import bind_inputs, check_inputs
         twin, identities = bind_inputs(twin, inputs or {})
         expected = schedule_hash(local)
@@ -174,18 +174,18 @@ class SystemTwin:
         return checked_twin_result(result, local, expected_hash=expected)
 
     def _run(self, schedule, *, seed, keep):
-        validate_system_goals(schedule.scenario, schedule.goals)
-        programs = model_programs(schedule.scenario)
-        links = transfer_program(schedule.scenario)
+        validate_system_goals(schedule.snapshot, schedule.goals)
+        programs = model_programs(schedule.snapshot)
+        links = transfer_program(schedule.snapshot)
         projected, reverses, model_controls = {}, {}, {}
         for name, (native, mapping) in programs.items():
             local, reverse = project_schedule(schedule, native, mapping)
             checked = check_schedule(local, dynamics=False)
-            transition = local.scenario.config.get("transition")
-            if (checked.status == "FEASIBLE" and local.scenario.scenario == "spacecraft"
+            transition = local.snapshot.config.get("transition")
+            if (checked.status == "FEASIBLE" and local.snapshot.domain == "spacecraft"
                     and isinstance(transition, dict) and "duration_grid_s" not in transition):
                 from planner.plugins.scheduler.spacecraft.dynamics.callbacks import complete_projected_pointing
-                controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.scenario))
+                controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.snapshot))
                 if error is not None:
                     checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]
                 elif controls:

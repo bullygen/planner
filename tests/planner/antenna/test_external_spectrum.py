@@ -71,7 +71,7 @@ def test_no_measurement_stays_unknown(module, execution, missing):
         source.success = False
         source.executed_actions = []
     else:
-        source.schedule.scenario.config['external_spectrum']['true_flux_jy' if missing == 'source' else 'sefd_jy'] = None
+        source.schedule.snapshot.config['external_spectrum']['true_flux_jy' if missing == 'source' else 'sefd_jy'] = None
     data = module.SpectrumObservation().generate(source)
     result = module.SpectrumScience().infer(data)
     assert data.records == [] and result.inference['status'] == 'NO_DATA'
@@ -112,8 +112,8 @@ def test_changed_measurement_is_rejected(module, execution):
 def test_changed_true_spectrum_does_not_leak_into_inference(module, execution):
     data = module.SpectrumObservation().generate(execution)
     original = module.SpectrumScience().infer(data)
-    data.scenario.config['external_spectrum']['true_flux_jy'] = None
-    data.scenario.config['external_spectrum']['true_index'] = 100.
+    data.snapshot.config['external_spectrum']['true_flux_jy'] = None
+    data.snapshot.config['external_spectrum']['true_index'] = 100.
     assert module.SpectrumScience().infer(data).metrics == original.metrics
 
 

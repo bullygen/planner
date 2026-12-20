@@ -22,7 +22,7 @@ def test_standalone_check_catches_the_same_recorder_overflow_as_execution(monkey
                         observation_contract=dict(available=True, unavailable=[], exclusive_resources=[]))
              for site in action.resources}
     action.parameters['instrument_ids'] = plan.goals.get(action.goal_id).parameters['instrument_ids'] = list(feeds)
-    plan.scenario.config['system_instruments'] = feeds
+    plan.snapshot.config['system_instruments'] = feeds
     feeds['A']['observation_contract']['recorder'] = {
         'site_id': 'A', 'band': 'X', 'capacity_bytes': 499, 'writer_bps': 3000.,
         'sample_rate_hz': 1000., 'bits_per_sample': 2, 'streams': 1, 'representation': 'real',
@@ -42,7 +42,7 @@ def test_standalone_check_catches_the_same_recorder_overflow_as_execution(monkey
 
 
 class BoundScheduler:
-    SCENARIOS = ('external-device',)
+    DOMAINS = ('external-device',)
 
     def __init__(self):
         self.twin = None
@@ -57,7 +57,7 @@ class BoundScheduler:
     def plan(self, intent):
         self.calls.append(('plan', self.twin))
         result = schedule()
-        result.scenario = intent.scenario.clone()
+        result.snapshot = intent.snapshot.clone()
         return check_schedule(result, dynamics=True, twin=self.twin)
 
     def check(self, plan, *, twin, **options):
@@ -72,8 +72,8 @@ class BoundScheduler:
 
 def context():
     source = schedule()
-    source.scenario.profile.scheduler = 'binding-test'
-    intent = ExperimentIntent(name='binding-intent', scenario=source.scenario, goals=source.goals)
+    source.snapshot.profile.scheduler = 'binding-test'
+    intent = ExperimentIntent(name='binding-intent', snapshot=source.snapshot, goals=source.goals)
     twin, scheduler = ContractTwin(), BoundScheduler()
     registry = EngineRegistry(plugins=())
     registry.register(twin)
@@ -105,7 +105,7 @@ def test_physical_scheduler_without_binding_is_rejected_before_planning():
     planner, intent, _, scheduler = context()
     scheduler.with_twin = None
     with pytest.raises(PlannerError, match='SCHEDULER_BINDING_REQUIRED'):
-        planning_engine(planner, intent.scenario)
+        planning_engine(planner, intent.snapshot)
     assert scheduler.calls == []
 
 
@@ -113,14 +113,14 @@ def test_binder_cannot_return_shared_registry_instance():
     planner, intent, _, scheduler = context()
     scheduler.with_twin = lambda _: scheduler
     with pytest.raises(PlannerError, match='SCHEDULER_BINDING_INVALID'):
-        planning_engine(planner, intent.scenario)
+        planning_engine(planner, intent.snapshot)
 
 
 def test_structural_scheduler_does_not_require_a_twin():
     planner, intent, _, scheduler = context()
     scheduler.spec.capabilities['physical_checks'] = False
-    intent.scenario.profile.twin = ''
-    assert planning_engine(planner, intent.scenario) is scheduler
+    intent.snapshot.profile.twin = ''
+    assert planning_engine(planner, intent.snapshot) is scheduler
 
 
 def test_bad_bound_descriptor_is_reported_as_a_contract_error():
@@ -128,4 +128,4 @@ def test_bad_bound_descriptor_is_reported_as_a_contract_error():
     planner, intent, _, scheduler = context()
     scheduler.with_twin = lambda _: SimpleNamespace(spec=SimpleNamespace(kind='scheduler'))
     with pytest.raises(PlannerError, match='SCHEDULER_BINDING_INVALID'):
-        planning_engine(planner, intent.scenario)
+        planning_engine(planner, intent.snapshot)

@@ -1,7 +1,7 @@
 """Дополнительные интерфейсы L3 и его соединения с публичным GDS API."""
 from typing import Protocol
 
-from planner.domain import ScenarioSnapshot, ScheduleCandidate, TwinRunResult
+from planner.domain import ModelSnapshot, ScheduleCandidate, TwinRunResult
 from planner.ports.engines import TwinEngine
 
 
@@ -28,7 +28,7 @@ class GdsDynamicsContext(Protocol):
 class GdsDynamicsAdapter(Protocol):
     """Связующий модуль объявляет правила обмена; общий GDS не знает новую физику."""
 
-    def prepare(self, scenario: ScenarioSnapshot, goals: list, *, twin: PlanningTwinEngine,
+    def prepare(self, snapshot: ModelSnapshot, goals: list, *, twin: PlanningTwinEngine,
                 origin_s: float, planning_quantum_s: float, prefix: ScheduleCandidate | None,
                 forecast_end_s: float, constraint_goals: list) -> GdsDynamicsContext:
         """Создать независимый контекст из явных входов и полного предшествующего плана."""

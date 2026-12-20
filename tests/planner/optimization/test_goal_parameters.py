@@ -4,19 +4,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from planner.domain import Action, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import Action, EngineProfile, ExperimentIntent, Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import DecisionCodec
 
 
 def intent():
-    scene = ScenarioSnapshot(name='inputs', scenario='user-system', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='inputs', domain='user-system', epoch_utc='2026-01-01T00:00:00Z',
                              horizon_s=20., time_quantum_s=1., profile=EngineProfile(name='user-modules'))
     goals = Goals(name='requests')
     for name, kind, resource in [('observe', 'science_scan', 'antenna'), ('transmit', 'downlink', 'radio')]:
         goals.add(ObservationGoal(name=name, kind=kind, target_id='target', duration_s=1., resources=[resource],
                                   parameters={'gain': 1., 'mode': {'label': 'a', 'power_w': 2.}}))
-    return ExperimentIntent(name='experiment', scenario=scene, goals=goals)
+    return ExperimentIntent(name='experiment', snapshot=scene, goals=goals)
 
 
 def test_numeric_parameter_has_no_domain_or_batch_requirement():
@@ -36,7 +36,7 @@ def test_explicit_parameter_choice_preserves_other_action_and_reads_executed_val
     assert result.goals.get('observe').parameters['mode']['label'] == 'a'
     goal = result.goals.get('transmit')
     assert goal.parameters['mode'] == {'label': 'b', 'power_w': 5.}
-    schedule = ScheduleCandidate(name='executed', scenario=result.scenario, goals=result.goals,
+    schedule = ScheduleCandidate(name='executed', snapshot=result.snapshot, goals=result.goals,
         actions=[Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                         duration_s=goal.duration_s, start_s=0., resources=goal.resources, parameters=goal.parameters)])
     assert codec.repaired([0], SimpleNamespace(feasible=True, schedule=schedule)).tolist() == [1.]

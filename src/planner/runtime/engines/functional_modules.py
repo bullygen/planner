@@ -45,7 +45,7 @@ class Module:
     name: str
     level: str
     run: Callable
-    scenarios: tuple[str, ...]
+    domains: tuple[str, ...]
     parameters: dict = field(default_factory=lambda: deepcopy(EMPTY_PARAMETERS))
     version: str = '1.0'
     packages: tuple[str, ...] = ()
@@ -63,9 +63,9 @@ class Module:
 
     def __post_init__(self):
         if (not isinstance(self.name, str) or not self.name.strip() or self.level not in LEVELS
-                or not callable(self.run) or not self.scenarios
-                or any(not isinstance(name, str) or not name for name in self.scenarios)):
-            raise PlannerError('MODULE_INVALID', 'Нужны имя, уровень и поддерживаемые сценарии')
+                or not callable(self.run) or not self.domains
+                or any(not isinstance(name, str) or not name for name in self.domains)):
+            raise PlannerError('MODULE_INVALID', 'Нужны имя, уровень и поддерживаемые виды моделей')
         if self.oracle is not None and self.level != 'L2' or self.forecast and self.level != 'L3':
             raise PlannerError('MODULE_INVALID', 'oracle относится к L2, forecast — к L3')
         if type(self.runtime_inputs) is not bool or self.runtime_inputs and self.level != 'L3':
@@ -98,10 +98,10 @@ class Module:
 
     def use(self, intent, **parameters):
         """Выбрать модуль для опыта и проверить его настройки до изменения входа."""
-        scene = intent.scenario
-        if scene.scenario not in self.scenarios:
-            raise PlannerError('MODULE_SCENARIO_UNSUPPORTED', 'Модуль не поддерживает этот тип опыта',
-                               module=self.name, scenario=scene.scenario)
+        scene = intent.snapshot
+        if scene.domain not in self.domains:
+            raise PlannerError('MODULE_DOMAIN_UNSUPPORTED', 'Модуль не поддерживает этот тип опыта',
+                               module=self.name, domain=scene.domain)
         settings = module_settings(scene, self.name, deepcopy(parameters))
         _parameters(self.parameters, settings)
         if self.level == 'L5':
@@ -157,7 +157,7 @@ class FunctionScheduler(FunctionEngine):
             candidate = context.schedule(candidate)
         if not isinstance(candidate, ScheduleCandidate):
             raise PlannerError('SCHEDULER_RESULT_INVALID', 'Функция L2 возвращает действия или ScheduleCandidate')
-        candidate.scenario.config['locked_actions'] = [a.to_dict() for a in context.fixed_actions]
+        candidate.snapshot.config['locked_actions'] = [a.to_dict() for a in context.fixed_actions]
         if candidate.status in {'TIMEOUT', 'PARTIAL', 'INFEASIBLE'}:
             checked = candidate.clone()
             checked.checked_hash = None
@@ -240,8 +240,8 @@ class FunctionScience(FunctionEngine):
             raise PlannerError('SCIENCE_DATA_CHANGED', 'Измерения или их описание изменились')
         return self.module.run(dataset, self.context(dataset, 'infer'))
 
-    def evaluation_status(self, scenario, result):
-        missing = [item['metric'] for item in scenario.config.get('objectives', [])
+    def evaluation_status(self, snapshot, result):
+        missing = [item['metric'] for item in snapshot.config.get('objectives', [])
                    if item['source'] == 'science' and result.metrics.get(item['metric']) is None]
         return {'feasibility_reason': '1155_SCIENCE_OBJECTIVE_UNAVAILABLE', 'unavailable_metrics': missing} if missing else {}
 

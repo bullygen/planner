@@ -30,7 +30,7 @@ def register_previous(planner, name="prior", role="l1", dataset="d"):
     evidence = admission_evidence(role, model_hash=name + '-weights', dataset_hash=dataset, versions={'code': 'old'})
     benchmark = save_benchmark(planner, evidence)
     previous = ModelRegistryEntry(name=name, state="PRODUCTION", contract={"weights_sha256": evidence["model_hash"],
-        "training_dataset_id": dataset, "supported_scenarios": ["antennaarray"]},
+        "training_dataset_id": dataset, "supported_domains": ["antennaarray"]},
         benchmark={"roles": {role: {**evidence, "results_ref": benchmark.provenance["results_ref"],
             "summary_ref": next(ref.to_dict() for ref in benchmark.artifacts if ref.role == "benchmark-summary")}}})
     planner.project.add_item(previous)
@@ -40,7 +40,7 @@ def register_previous(planner, name="prior", role="l1", dataset="d"):
 def test_selection_pins_role_weights_settings_and_does_not_ignore_existing_model(tmp_path, monkeypatch):
     planner = planner_fixture(tmp_path)
     candidate = ModelRegistryEntry(name="candidate")
-    dataset = DatasetManifest(name="dataset", manifest={"dataset_id": "d", "supported_scenarios": ["antennaarray"]})
+    dataset = DatasetManifest(name="dataset", manifest={"dataset_id": "d", "supported_domains": ["antennaarray"]})
     config = configuration()
     assert prepare_previous(planner, candidate, dataset, config) is None
     assert config["previous_production"]["status"] == "not_available"
@@ -113,7 +113,7 @@ def test_previous_l1_uses_own_settings_and_same_intent_without_torch(monkeypatch
     config = configuration()
     prepare_previous(planner, ModelRegistryEntry(name="candidate"), dataset, config)
     parent = checked_plan(monkeypatch)
-    intent = ExperimentIntent(name="fixture", scenario=parent.scenario, goals=parent.goals)
+    intent = ExperimentIntent(name="fixture", snapshot=parent.snapshot, goals=parent.goals)
     from planner import MissionPlanner
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     planner.registry = MissionPlanner(planner.project, artifact_store=planner.artifact_store, run_directory=planner.run_directory).registry
@@ -142,10 +142,10 @@ def test_public_l2_benchmark_completes_previous_comparison_and_resumes(monkeypat
     planner = MissionPlanner(base.project, artifact_store=base.artifact_store, run_directory=base.run_directory)
     register_previous(planner, role="l2")
     plan = checked_plan(monkeypatch)
-    plan.scenario.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
+    plan.snapshot.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
     indexed = []
     for name, split in (("a", "test"), ("b", "test"), ("ood", "ood_test")):
-        intent = ExperimentIntent(name=name, scenario=plan.scenario, goals=plan.goals)
+        intent = ExperimentIntent(name=name, snapshot=plan.snapshot, goals=plan.goals)
         from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
         ref = publish_json(planner, "instance", build_instance(planner, intent, instance_id=name, family_id=name, split=split))
         indexed.append(dict(instance_id=name, family_id=name, split=split, reference=ref.to_dict()))

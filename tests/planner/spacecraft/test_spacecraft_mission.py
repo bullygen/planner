@@ -92,7 +92,7 @@ def test_bkna_is_an_instrument_contract_and_real_body_hold():
                  "position_angle_rad": 0., "rate_rad_s": 1e-5}}
     goal = observation_goal(source, duration_s=3660., windows=[TimeWindow(name="w", start_s=0., end_s=7200.)],
                             contract=value, orientation=ORIENTATION)
-    plan = ScheduleCandidate(name="bkna", scenario=demo_intent().scenario, goals=Goals(name="goals"), actions=[action_for(goal)])
+    plan = ScheduleCandidate(name="bkna", snapshot=demo_intent().snapshot, goals=Goals(name="goals"), actions=[action_for(goal)])
     assert action_sequence(plan)[0].kind == "stop"
     plan.actions[0].parameters["soap"] = {"kind": "scan", "velocity_rad_s": [0, 0, 1e-5]}
     with pytest.raises(PlannerError, match="INSTRUMENT_CONTRACT_INVALID"):
@@ -119,24 +119,24 @@ def test_spacecraft_scan_uses_time_varying_reference_and_strict_coverage():
 
 
 def test_survey_twenty_four_points_are_one_movable_block_and_preserve_science():
-    scenario = demo_intent().scenario
-    scenario.horizon_s = 28800.
+    snapshot = demo_intent().snapshot
+    snapshot.horizon_s = 28800.
     rows = survey_sources()
-    scenario.config["sources"] = rows
+    snapshot.config["sources"] = rows
     contracts = {s["source_id"]: contract() | {"required_exposure_s": 600.} for s in rows}
-    survey = spectral_survey_intent(scenario, rows, name="survey", start_s=0., end_s=14400.,
+    survey = spectral_survey_intent(snapshot, rows, name="survey", start_s=0., end_s=14400.,
                                     contracts=contracts, orientation=ORIENTATION)
-    plan = ScheduleCandidate(name="survey-plan", scenario=survey.scenario, goals=survey.goals,
+    plan = ScheduleCandidate(name="survey-plan", snapshot=survey.snapshot, goals=survey.goals,
                               actions=[action_for(g, i * 600.) for i, g in enumerate(survey.goals.get_items())])
     class ReplayFixture:
         def simulate_nominal(self, plan, seed):
             return TwinRunResult(name="contract-only", schedule=plan, success=True, executed_actions=plan.actions,
                                  feedback=DynamicConstraintFeedback(name="feedback"))
-    checked = check_schedule(plan, dynamics=True, spacecraft_twin=ReplayFixture())
+    checked = check_schedule(plan, dynamics=True, twin=ReplayFixture())
     block = spectral_survey_block(checked, "survey", start_s=0., end_s=14400.)
     assert len(block.children) == 24 and len(flatten_node(block)) == 24
     assert block.mode == "EXPANDABLE" and block.expansion_allowed
-    empty = ScheduleCandidate(name="empty", scenario=scenario.clone(), goals=Goals(name="empty-goals"))
+    empty = ScheduleCandidate(name="empty", snapshot=snapshot.clone(), goals=Goals(name="empty-goals"))
     moved = insert_block(empty, block, 14400., {}, name="afternoon")
     assert moved.status == "DRAFT" and moved.actions[-1].get_end_s() == 28800
     assert check_schedule(moved).status == "FEASIBLE"
@@ -144,7 +144,7 @@ def test_survey_twenty_four_points_are_one_movable_block_and_preserve_science():
         assert goal.priority == original.priority and goal.parameters == original.parameters
     contracts[rows[0]["source_id"]]["required_exposure_s"] = 660.
     with pytest.raises(PlannerError, match="SURVEY_EXPOSURE_OVERFLOW"):
-        spectral_survey_intent(scenario, rows, name="overflow", start_s=0., end_s=14400., contracts=contracts, orientation=ORIENTATION)
+        spectral_survey_intent(snapshot, rows, name="overflow", start_s=0., end_s=14400., contracts=contracts, orientation=ORIENTATION)
 
 
 def test_scientific_value_urgency_and_too_are_not_priority_weighted_sum():
@@ -154,7 +154,7 @@ def test_scientific_value_urgency_and_too_are_not_priority_weighted_sum():
     first.priority = .1
     second.parameters.update(scientific_value=1., urgency=100., low_priority_too=True, survey_id="survey")
     second.optional = True
-    plan = ScheduleCandidate(name="partial", scenario=source.scenario, goals=source.goals,
+    plan = ScheduleCandidate(name="partial", snapshot=source.snapshot, goals=source.goals,
                               actions=[action_for(first, first.windows[0].start_s)])
     twin = TwinRunResult(name="partial", schedule=plan, success=True, executed_actions=plan.actions,
                          feedback=DynamicConstraintFeedback(name="feedback"))
@@ -170,29 +170,29 @@ def test_scientific_value_urgency_and_too_are_not_priority_weighted_sum():
 
 
 def test_survey_multistart_uses_gds_and_physical_callback_receipts():
-    scenario = demo_intent().scenario
-    scenario.horizon_s, scenario.time_quantum_s = 18000., 60.
-    scenario.config["transition"].update(duration_grid_s=[60.], max_native_evaluations=1000)
-    scenario.config["gds"].update(iterations=5, repair_steps=5)
+    snapshot = demo_intent().snapshot
+    snapshot.horizon_s, snapshot.time_quantum_s = 18000., 60.
+    snapshot.config["transition"].update(duration_grid_s=[60.], max_native_evaluations=1000)
+    snapshot.config["gds"].update(iterations=5, repair_steps=5)
     rows = survey_sources()[:3]
-    scenario.config["sources"] = rows
-    survey = spectral_survey_intent(scenario, rows, name="survey", start_s=0., end_s=18000.,
+    snapshot.config["sources"] = rows
+    survey = spectral_survey_intent(snapshot, rows, name="survey", start_s=0., end_s=18000.,
         contracts={s["source_id"]: contract() | {"required_exposure_s": 600.} for s in rows}, orientation=ORIENTATION)
     survey.decisions["preferred_starts_s"] = {g.name: 120. + i * 720. for i, g in enumerate(survey.goals.get_items())}
-    empty = ScheduleCandidate(name="mission", scenario=scenario.clone(), goals=Goals(name="goals"))
+    empty = ScheduleCandidate(name="mission", snapshot=snapshot.clone(), goals=Goals(name="goals"))
     class StateReplay:
-        SCENARIOS = ('spacecraft',)
+        DOMAINS = ('spacecraft',)
         calls = 0
         def simulate_nominal(self, plan, seed):
             self.calls += 1
             ordered = sorted(plan.actions, key=lambda a: a.start_s)
-            quat = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else scenario.config["soap_payload"]["spacecraft"]["quaternion"]
+            quat = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else snapshot.config["soap_payload"]["spacecraft"]["quaternion"]
             return TwinRunResult(name="contract-fixture", schedule=plan, success=True,
                 final_state={"quaternion_wxyz": quat, "angular_velocity_body_rad_s": [0., 0., 0.]},
                 executed_actions=plan.actions, feedback=DynamicConstraintFeedback(name="feedback"))
     replay = StateReplay()
     original = survey.to_dict()
-    result = plan_spectral_survey(empty, survey, restarts=2, spacecraft_twin=replay)
+    result = plan_spectral_survey(empty, survey, restarts=2, twin=replay)
     assert survey.to_dict() == original
     receipt = result.diagnostics["survey_search"]
     assert [trial['seed'] for trial in receipt['trials']] == [survey.seed, survey.seed + 1]
@@ -228,13 +228,13 @@ def test_survey_multistart_uses_gds_and_physical_callback_receipts():
     # its actual times and passes each retained point through the same L3 callbacks.
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     full_rows = survey_sources()
-    full_scenario = scenario.clone()
-    full_scenario.config['sources'] = full_rows
-    full_survey = spectral_survey_intent(full_scenario, full_rows, name='full-survey', start_s=0., end_s=18000.,
+    full_snapshot = snapshot.clone()
+    full_snapshot.config['sources'] = full_rows
+    full_survey = spectral_survey_intent(full_snapshot, full_rows, name='full-survey', start_s=0., end_s=18000.,
         contracts={s['source_id']: contract() | {'required_exposure_s': 600.} for s in full_rows}, orientation=ORIENTATION)
-    prior = ScheduleCandidate(name='commissioned-plan', scenario=full_survey.scenario, goals=full_survey.goals,
+    prior = ScheduleCandidate(name='commissioned-plan', snapshot=full_survey.snapshot, goals=full_survey.goals,
         actions=[action_for(g, 120. + i * 720.) for i, g in enumerate(full_survey.goals.get_items())])
-    updated = GdsScheduler(spacecraft_twin=replay).repair(prior, DynamicConstraintFeedback(name='feedback'))
+    updated = GdsScheduler(twin=replay).repair(prior, DynamicConstraintFeedback(name='feedback'))
     assert updated.status == 'FEASIBLE'
     assert sum(a.kind == 'spectral_survey' for a in updated.actions) == 24
 
@@ -268,13 +268,13 @@ def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatc
     from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
     from planner.plugins.scheduler.spacecraft.dynamics.callbacks import transition_action
     from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition
-    scenario = demo_intent(exposure_s=2., scan_count=1).scenario
-    scenario.horizon_s = 18000.
+    snapshot = demo_intent(exposure_s=2., scan_count=1).snapshot
+    snapshot.horizon_s = 18000.
     rows = survey_sources()
-    scenario.config["sources"] = rows
-    survey = spectral_survey_intent(scenario, rows, name="survey", start_s=0., end_s=18000.,
+    snapshot.config["sources"] = rows
+    survey = spectral_survey_intent(snapshot, rows, name="survey", start_s=0., end_s=18000.,
         contracts={s["source_id"]: contract() | {"required_exposure_s": 600.} for s in rows}, orientation=ORIENTATION)
-    empty = ScheduleCandidate(name="empty", scenario=scenario.clone(), goals=Goals(name="empty-goals"))
+    empty = ScheduleCandidate(name="empty", snapshot=snapshot.clone(), goals=Goals(name="empty-goals"))
     durations = iter([(2., 100.), (5., 1.)])
 
     class AcceptedLayout:
@@ -291,16 +291,16 @@ def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatc
         cal.parameters.pop("survey_id")
         cal.parameters.update(calibrates_goal_id=first.name, produces_observations=False)
         goals.add(cal)
-        science_transition = transition_action(first, calibration_s + 1., science_s, candidate.scenario.config)
-        cal_transition = transition_action(cal, 0., calibration_s, candidate.scenario.config)
+        science_transition = transition_action(first, calibration_s + 1., science_s, candidate.snapshot.config)
+        cal_transition = transition_action(cal, 0., calibration_s, candidate.snapshot.config)
         science_transition.kind = 'slew_spacecraft'
         cal_transition.kind = 'custom_calibration_slew'
         actions = [action_for(goal, 120. + index * 600.) for index, goal in enumerate(candidate.goals.get_items())]
         actions.extend([action_for(cal, calibration_s), science_transition, cal_transition])
         for transition in (science_transition, cal_transition):
             goals.add(goal_for_transition(transition))
-        result = check_schedule(ScheduleCandidate(name="layout", scenario=candidate.scenario, goals=goals, actions=actions),
-                                dynamics=True, spacecraft_twin=AcceptedLayout())
+        result = check_schedule(ScheduleCandidate(name="layout", snapshot=candidate.snapshot, goals=goals, actions=actions),
+                                dynamics=True, twin=AcceptedLayout())
         assert result.status == "FEASIBLE", [v.code for v in result.violations]
         return result
 
@@ -317,24 +317,24 @@ def test_survey_rejects_foreign_activity_inside_block_but_keeps_explicit_holds()
     from planner.domain import ObservationGoal
     from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition
     from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
-    scenario = demo_intent().scenario
-    scenario.horizon_s = 18000.
-    scenario.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
+    snapshot = demo_intent().snapshot
+    snapshot.horizon_s = 18000.
+    snapshot.config['transition']['idle_hold_parameters'] = {'additional_power_w': 20.}
     rows = survey_sources()
-    scenario.config['sources'] = rows
-    survey = spectral_survey_intent(scenario, rows, name='survey', start_s=0., end_s=18000.,
+    snapshot.config['sources'] = rows
+    survey = spectral_survey_intent(snapshot, rows, name='survey', start_s=0., end_s=18000.,
         contracts={s['source_id']: contract() | {'required_exposure_s': 600.} for s in rows}, orientation=ORIENTATION)
     actions = [action_for(g, 120. + i * 720.) for i, g in enumerate(survey.goals.get_items())]
     goals = survey.goals.clone()
-    for hold in idle_hold_actions(actions, scenario.config):
+    for hold in idle_hold_actions(actions, snapshot.config):
         actions.append(hold)
         goals.add(goal_for_transition(hold))
     class ContractFixture:
         def simulate_nominal(self, schedule, seed):
             return TwinRunResult(name='structure-fixture', schedule=schedule, success=True,
                                  feedback=DynamicConstraintFeedback(name='feedback'))
-    checked = check_schedule(ScheduleCandidate(name='with-holds', scenario=scenario, goals=goals, actions=actions),
-                             dynamics=True, spacecraft_twin=ContractFixture())
+    checked = check_schedule(ScheduleCandidate(name='with-holds', snapshot=snapshot, goals=goals, actions=actions),
+                             dynamics=True, twin=ContractFixture())
     assert checked.status == 'FEASIBLE'
     block = spectral_survey_block(checked, 'survey', start_s=0., end_s=18000.)
     assert len(block.children) == 24
@@ -349,7 +349,7 @@ def test_survey_rejects_foreign_activity_inside_block_but_keeps_explicit_holds()
                                duration_s=held.duration_s, resources=['spacecraft'])
     edited.goals.add(external)
     edited.actions.append(action_for(external, held.start_s))
-    verified = check_schedule(edited, dynamics=True, spacecraft_twin=ContractFixture())
+    verified = check_schedule(edited, dynamics=True, twin=ContractFixture())
     assert verified.status == 'FEASIBLE'
     with pytest.raises(PlannerError, match='SURVEY_INTERRUPTED'):
         spectral_survey_block(verified, 'survey', start_s=0., end_s=18000.)

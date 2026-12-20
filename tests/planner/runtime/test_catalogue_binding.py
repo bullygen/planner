@@ -1,10 +1,9 @@
 """Spacecraft: происхождение готовых строк, без генератора/solver/L3/L4."""
 
-from copy import deepcopy
 
 import pytest
 
-from planner.domain import DataProduct, EngineProfile, PlanEvaluation, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import DataProduct, EngineProfile, PlanEvaluation, ModelSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
 from planner.plugins.science.spacecraft.spacecraft_catalogue import FORMAT
@@ -12,7 +11,6 @@ from planner.plugins.science.spacecraft.spacecraft_catalogue import catalogue_ro
 from planner.plugins.science.spacecraft.spacecraft_catalogue import schema
 from planner.plugins.science.spacecraft.catalogue_inputs.identity import KEY
 from planner.plugins.science.spacecraft.catalogue_inputs.identity import catalogue_identity
-from planner.plugins.science.spacecraft.catalogue_inputs.identity import catalogue_report
 
 
 @pytest.fixture(autouse=True)
@@ -43,13 +41,13 @@ def schedule(catalogue, source_id='s0'):
                        'additional_power_w': 0., 'bands': [], 'recording_streams': []}}
     goals = goals_from_catalogue(catalogue, 3600., source_ids=[source_id], contracts={source_id: contract},
         orientation={'telescope_axis_body': [1., 0., 0.], 'reference_axis_body': [0., 0., 1.]})
-    scene = ScenarioSnapshot(name='context', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='context', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=3600., time_quantum_s=60., profile=EngineProfile(name='unused'),
         config={'sources': catalogue_rows(catalogue)})
-    return ScheduleCandidate(name='plan', scenario=scene, goals=goals)
+    return ScheduleCandidate(name='plan', snapshot=scene, goals=goals)
 
 
-def test_catalogue_subset_keeps_full_version_through_goal_snapshot_and_report():
+def test_catalogue_subset_keeps_full_version_through_goal_snapshot():
     catalogue = product(); before = catalogue.to_dict()
     plan = schedule(catalogue)
     identity = catalogue_identity(catalogue)
@@ -57,14 +55,11 @@ def test_catalogue_subset_keeps_full_version_through_goal_snapshot_and_report():
     assert plan.goals.get('observe-s0').provenance[KEY]['reference'] == identity['reference']
     restored = ScheduleCandidate.from_dict(plan.to_dict())
     evaluation = PlanEvaluation(name='evaluation', schedule=restored, feasible=False)
-    reference, metadata = catalogue_report(evaluation.schedule)
-    assert reference == identity['reference']
-    assert metadata['status'] == 'bound' and metadata['source_projection_verified']
-    assert metadata['versions'][0]['source_ids'] == ['s0'] and not metadata['unbound_goal_ids']
+    assert evaluation.schedule.goals.get('observe-s0').provenance[KEY]['reference'] == identity['reference']
     assert catalogue.to_dict() == before
 
 
-def test_identity_survives_storage_name_and_payload_placement(tmp_path, monkeypatch):
+def test_identity_survives_storage_name_and_payload_placement(tmp_path):
     from planner.storage.local_project_store import ProjectStore
     from planner.storage.payloads import externalize, hydrate
     store = ProjectStore(tmp_path); project = store.create('bound-catalogue')
@@ -77,43 +72,8 @@ def test_identity_survives_storage_name_and_payload_placement(tmp_path, monkeypa
     evaluation = PlanEvaluation(name='evaluation', schedule=schedule(restored), feasible=False)
     project.add_item(evaluation); project.add_item(stored); store.save(project.name, project)
     reopened = store.open(project.name)
-    monkeypatch.setattr(store, 'read_artifact', lambda *args, **kwargs: pytest.fail('Отчёт не читает CAS'))
-    before = reopened.fingerprint()
-    reference, metadata = catalogue_report(reopened.get_item('evaluation').schedule)
-    assert reference == expected
-    assert metadata['versions'][0]['object_names'] == ['renamed-object']
-    assert reopened.fingerprint() == before
-
-
-@pytest.mark.parametrize('change', ['coordinate', 'remove', 'duplicate', 'hash', 'declaration', 'rows_type'])
-def test_changed_or_missing_source_is_rejected(change):
-    plan = schedule(product())
-    rows = plan.scenario.config['sources']
-    if change == 'coordinate': rows[0]['ra_rad'] = .25
-    elif change == 'remove': rows.pop(0)
-    elif change == 'duplicate': rows.append(deepcopy(rows[0]))
-    elif change == 'hash': plan.goals.get('observe-s0').provenance[KEY]['content_sha256'] = 'broken'
-    elif change == 'declaration': plan.scenario.config['catalogue_ref'] = 'another-catalogue'
-    else: plan.scenario.config['sources'] = None
-    with pytest.raises(PlannerError, match='REPORT_SOURCE_MISMATCH'):
-        catalogue_report(plan)
-
-
-def test_two_versions_with_same_name_and_unbound_goals_are_not_one_catalogue():
-    first = product(); second = product()
-    second.data['sources'][1]['priority'] = 2.
-    plan = schedule(first); another = schedule(second, 's1')
-    plan.goals.add(another.goals.get('observe-s1'))
-    plan.scenario.config['sources'][1] = another.scenario.config['sources'][1]
-    reference, metadata = catalogue_report(plan)
-    assert reference is None and metadata['status'] == 'multiple_catalogues'
-    assert len(metadata['versions']) == 2
-    plan = schedule(first)
-    unbound = plan.goals.get('observe-s0').clone(); unbound.name = 'manual'
-    unbound.provenance = {}; plan.goals.add(unbound)
-    reference, metadata = catalogue_report(plan)
-    assert reference == catalogue_identity(first)['reference']
-    assert metadata['status'] == 'partial_binding' and metadata['unbound_goal_ids'] == ['manual']
+    binding = reopened.get_item('evaluation').schedule.goals.get('observe-s0').provenance[KEY]
+    assert binding['reference'] == expected and binding['object_name'] == 'renamed-object'
 
 
 @pytest.mark.parametrize('selection', [[], ['missing'], ['s0', 's0'], [False], 's0'])
@@ -128,7 +88,7 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     from planner.plugins.science.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
     from planner.runtime.extensions import ApplicationPlugin
     catalogue = product(); old = schedule(catalogue)
-    template = ExperimentIntent(name='template', scenario=old.scenario, goals=old.goals,
+    template = ExperimentIntent(name='template', snapshot=old.snapshot, goals=old.goals,
                                 decisions={'old': 'not-transferred'}, seed=17)
     project = MissionProject(name='project'); project.add_item(template); project.add_item(catalogue)
     planner = MissionPlanner(project, plugins=(ApplicationPlugin(name='catalogue', tasks=(CreateCatalogueIntent,)),))
@@ -143,7 +103,7 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     assert [goal.name for goal in intent.goals.get_items()] == ['observe-s1']
     assert not intent.goals.get('observe-s1').optional and intent.seed == 17
     assert intent.decisions == {} and not intent.blocks
-    assert intent.scenario.config['catalogue_ref'] == catalogue_identity(catalogue)['reference']
+    assert intent.snapshot.config['catalogue_ref'] == catalogue_identity(catalogue)['reference']
     assert 'create_catalogue_intent' not in planner.describe_operations()
     assert planner.get_catalogue()['tasks']['create_catalogue_intent']['execution_kind'] == 'worker'
 
@@ -152,13 +112,19 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'optional': 'false'},
     {'template_name': 'template', 'contracts': {}, 'orientation': {}, 'unknown': 1}])
 def test_task_rejects_bad_attributes_before_project_lookup(attributes):
+    from msb_arch import HandlerError
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
     from planner.plugins.science.spacecraft.spacecraft_catalogue import CreateCatalogueIntent
-    with pytest.raises(PlannerError, match='CATALOGUE_CONFIG'):
-        CreateCatalogueIntent(None).run_dataproduct(product(), attributes)
+    from planner.runtime.extensions import ApplicationPlugin
+    plugin = ApplicationPlugin(name='catalogue', tasks=(CreateCatalogueIntent,))
+    with MissionPlanner(MissionProject(name='project'), plugins=(plugin,)) as planner:
+        with pytest.raises(HandlerError, match='CATALOGUE_CONFIG'):
+            planner.run_task(product(), task='create_catalogue_intent', **attributes)
 
 
 def test_nonfinite_catalogue_content_has_a_controlled_error():
-    plan = schedule(product())
-    plan.scenario.config['sources'][0]['ra_rad'] = float('nan')
+    catalogue = product()
+    catalogue.data['sources'][0]['ra_rad'] = float('nan')
     with pytest.raises(PlannerError, match='DATA_CONTENT_INVALID'):
-        catalogue_report(plan)
+        catalogue_identity(catalogue)

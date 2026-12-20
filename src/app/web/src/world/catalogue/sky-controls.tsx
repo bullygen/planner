@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../ide_extension/presentation.cjs';
 import CurveEditor from './curve-editor.tsx';
 import {readCurve} from './curve.ts';
 import {useState} from 'react';
@@ -149,7 +150,7 @@ export function Conditions({actions,id}:Props) {
             const soft=kind==='early'||kind==='prefer'||kind==='score';
             const begin=numeric(form,'start'),end=numeric(form,'end');
             if((kind==='window'||kind==='prefer') && (!(begin<end) || (!soft && requests.some((row:any)=>row.duration_s>end-begin))))
-              throw Error('Конец окна должен быть позже начала. Проверьте длительность экспозиции.');
+              throw Error(diagnosticText('2185_UI_WINDOW_ORDER: Конец окна должен быть позже начала. Проверьте длительность экспозиции.'));
             const source=kind==='early'?'1 / (1 + start / '+world.data.horizon_s+')':kind==='formula'||kind==='score'?String(form.get('source')):
               'start >= '+begin+' and start + duration <= '+end;
             rule={name,kind:soft?'soft':'hard',units:{start:'s',duration:'s',...(soft?{suitability:'1'}:{})},

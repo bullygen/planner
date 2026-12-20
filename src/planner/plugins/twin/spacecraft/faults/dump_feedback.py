@@ -26,8 +26,8 @@ def dump_feedback(schedule, telemetry):
     by_goal = {a.goal_id: a for a in actions}
     rows = [r for r in telemetry if r.get("table") == "telemetry"]
     errors, durations, measurements = [], {}, []
-    horizon = schedule.scenario.horizon_s
-    policies = stabilization_policies(schedule.scenario) if dumps else {}
+    horizon = schedule.snapshot.horizon_s
+    policies = stabilization_policies(schedule.snapshot) if dumps else {}
 
     def fail(code, message, action, observed=None, limit=None):
         # Невосстановленное управление запрещает и последующую науку.
@@ -74,7 +74,7 @@ def dump_feedback(schedule, telemetry):
         required = stabilization_after_dump(delta_v * 1000., policy=receipt['policy'])
         # Физическое правило остаётся вещественным. Repair получает ближайшую
         # допустимую длительность на сетке планирования, округлённую вверх.
-        scheduled = repair_duration(required, schedule.scenario.time_quantum_s)
+        scheduled = repair_duration(required, schedule.snapshot.time_quantum_s)
         durations[p["stabilization_goal_id"]] = scheduled
         receipt.update(delta_v_for_policy_mm_s=delta_v * 1000., required_stabilization_s=required,
                        scheduled_minimum_s=scheduled)
@@ -117,7 +117,7 @@ def confirm_recovery_execution(schedule, executed, measurements):
     Pending dump в конце prefix ещё не должен иметь будущую стабилизацию.
     """
     confirmed = {action.goal_id for action in executed}
-    cutoff = schedule.scenario.horizon_s
+    cutoff = schedule.snapshot.horizon_s
     errors, rejected_dumps = [], set()
     for recovery in sorted(measurements, key=lambda item: item["start_s"]):
         recovery["complete"] = bool(recovery["complete"] and
@@ -132,5 +132,5 @@ def confirm_recovery_execution(schedule, executed, measurements):
             message="После разгрузки не подтверждено восстановление; последующая наука исключена",
             activity_ids=[a.name for a in schedule.actions if a.goal_id in
                           (recovery["dump_goal_id"], recovery["stabilization_goal_id"])],
-            time_range=[recovery["start_s"], schedule.scenario.horizon_s], causal_tags=["native_dump", "stabilization"]))
+            time_range=[recovery["start_s"], schedule.snapshot.horizon_s], causal_tags=["native_dump", "stabilization"]))
     return [a for a in executed if a.goal_id not in rejected_dumps and a.get_end_s() <= cutoff], errors

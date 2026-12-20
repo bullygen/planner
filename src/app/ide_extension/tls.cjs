@@ -9,14 +9,14 @@ function tlsTransport(filename) {
   let ca;
   try {
     const info = fs.fstatSync(fd);
-    if (!info.isFile() || (info.mode & 0o022) || info.size > 1024 * 1024) throw new Error('Недопустимый CA-файл APS.');
+    if (!info.isFile() || (info.mode & 0o022) || info.size > 1024 * 1024) throw new Error('1995_UI_IDE_CA_FILE_INVALID: Недопустимый CA-файл APS.');
     const buffer = Buffer.alloc(1024 * 1024 + 1), length = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    if (length > 1024 * 1024) throw new Error('CA-файл APS слишком большой.');
+    if (length > 1024 * 1024) throw new Error('1996_UI_IDE_CA_FILE_TOO_LARGE: CA-файл APS слишком большой.');
     ca = buffer.subarray(0, length);
   } finally { fs.closeSync(fd); }
   const agent = new https.Agent({ ca, rejectUnauthorized: true, keepAlive: true });
   const transport = (url, options = {}) => new Promise((resolve, reject) => {
-    if (new URL(url).protocol !== 'https:') { reject(new Error('Для настроенного CA нужен HTTPS.')); return; }
+    if (new URL(url).protocol !== 'https:') { reject(new Error('1997_UI_IDE_CA_REQUIRES_HTTPS: Для настроенного CA нужен HTTPS.')); return; }
     const request = https.request(url, { agent, method: options.method || 'GET', headers: options.headers, signal: options.signal }, response => {
       if (options.headers?.Accept === 'application/octet-stream' && response.statusCode === 200) {
         resolve({ ok: true, status: 200, body: response });
@@ -25,7 +25,7 @@ function tlsTransport(filename) {
       const chunks = []; let size = 0;
       response.on('data', chunk => {
         size += chunk.length;
-        if (size > 8 * 1024 * 1024) response.destroy(new Error('Ответ APS превышает 8 MiB.'));
+        if (size > 8 * 1024 * 1024) response.destroy(new Error('2049_UI_IDE_RESPONSE_TOO_LARGE: Ответ APS превышает 8 MiB.'));
         else chunks.push(chunk);
       });
       response.on('error', reject);
@@ -33,7 +33,7 @@ function tlsTransport(filename) {
         status: response.statusCode, headers: new Headers(response.headers),
         json: async () => {
           try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
-          catch { throw new Error('APS вернул ответ, который не является JSON.'); }
+          catch { throw new Error('2048_UI_IDE_RESPONSE_NOT_JSON: APS вернул ответ, который не является JSON.'); }
         } }));
     });
     request.on('error', reject);

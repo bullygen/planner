@@ -20,7 +20,7 @@ def downlink(name, channel, rate=8., *, mode='independent', group=0, **parameter
 @pytest.mark.parametrize('mode,expected', [('independent', (6., 12., 18.)), ('duplicate', (6., 6., 6.))])
 def test_combined_channel_counts_follow_explicit_ids_and_unique_data(mode, expected):
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 30.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 30.
     plan.actions = [downlink('dual', 'dual', mode=mode)]
     plan.actions[0].parameters.update(channel_ids=['b', 'a'], channel_rates_bps=[16., 8.])
     errors, rows, final = spacecraft_resource_trace(plan)
@@ -35,7 +35,7 @@ def test_combined_channel_counts_follow_explicit_ids_and_unique_data(mode, expec
 @pytest.mark.parametrize('failed', [(), ('a',), ('a', 'b')])
 def test_shared_duplicate_copies_have_separate_channel_totals_without_double_read(failed):
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 3.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 3.
     plan.actions = [downlink(c, c, mode='duplicate', data_stream_id='one') for c in ('a', 'b')]
     _, rows, final = spacecraft_resource_trace(plan, failed_downlinks=failed)
     for c in ('a', 'b'):
@@ -47,7 +47,7 @@ def test_shared_duplicate_copies_have_separate_channel_totals_without_double_rea
 
 def test_short_shared_queue_preserves_unique_total_without_inventing_channel_arbitration():
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 3.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 3.
     plan.actions = [downlink('a', 'a'), downlink('b', 'b')]
     _, rows, final = spacecraft_resource_trace(plan)
     assert rows[0]['downlink_a_bytes'] is None and rows[0]['downlink_b_bytes'] is None
@@ -59,7 +59,7 @@ def test_short_shared_queue_preserves_unique_total_without_inventing_channel_arb
 
 def test_separate_ssd_queues_are_attributed_even_when_each_empties():
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][:2] = [1., 3.]
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][:2] = [1., 3.]
     plan.actions = [downlink('a', 'a'), downlink('b', 'b', group=1)]
     _, rows, _ = spacecraft_resource_trace(plan)
     assert sum(r['downlink_a_bytes'] for r in rows) == 1.
@@ -69,7 +69,7 @@ def test_separate_ssd_queues_are_attributed_even_when_each_empties():
 @pytest.mark.parametrize('buffer', [0., 10.])
 def test_unbound_channel_reports_zero_only_when_nothing_was_sent(buffer):
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = buffer
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = buffer
     plan.actions = [downlink('unnamed', 'dual')]
     _, rows, _ = spacecraft_resource_trace(plan)
     for row in rows:
@@ -88,7 +88,7 @@ def test_channel_and_ssd_failures_stop_counts_at_event_boundaries():
     from planner.plugins.twin.spacecraft.faults.failures import apply_failures
     from tests.planner.spacecraft.test_spacecraft_data_failures import fault
     plan = schedule()
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 30.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 30.
     plan.actions = [downlink('a', 'a'), downlink('b', 'b')]
     apply_failures(plan, [fault('downlink_a_failure', at=2.), fault(at=4., group_indices=[0])])
     _, rows, final = spacecraft_resource_trace(plan)
@@ -127,7 +127,7 @@ def test_summary_does_not_hide_missing_channel_interval(missing):
 
 def test_empty_input_has_zero_volume_and_undefined_percentage():
     twin = execution()
-    twin.schedule.scenario.config['resources']['storage']['initial_used_bytes'] = [0., 0.]
+    twin.schedule.snapshot.config['resources']['storage']['initial_used_bytes'] = [0., 0.]
     for row in twin.feedback.resource_profiles:
         row.update(generated_bytes=0., recorded_bytes=0., sent_bytes=[0., 0.], storage_used_bytes=[0., 0.])
     metrics = summarize(twin)['metrics']

@@ -8,4 +8,4 @@
 
 Внешний Codex через MCP прочитал справку, скопировал открытый туториал, изменил постановку и сравнил результаты двух заданий. Проект прошёл перенос из SQLite в PostgreSQL 16 и восстановление зашифрованной копии вместе с ревизиями, Git и файлами IDE. [Подключение агента](app/architecture/MCP.md), [Хранилище и перенос](app/deployment/STORAGE.md)
 
-[Состояние приложения](app/PROGRESS.md), [Текущая работа](agents/SESSION.md), [Ручные проверки](agents/goal/CURRENT.md), [Библиотека planner](planner/README.md), [Маршруты девяти сценариев](agents/goal/SCENARIOS.md)
+[Состояние приложения](app/PROGRESS.md), [Текущая работа](agents/SESSION.md), [Ручные проверки](agents/goal/CURRENT.md), [Библиотека planner](planner/README.md), [Маршруты девяти сценариев](agents/goal/DOMAINS.md)

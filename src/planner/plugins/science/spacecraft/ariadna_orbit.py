@@ -24,8 +24,8 @@ class AriadnaSpaceProgram:
 
     def __init__(self, execution, actions, *, station_members=None, sources=None, configuration=None,
                  artifact_store=None, project_id=None, ground_stations=None):
-        scenario = execution.schedule.scenario
-        configuration = deepcopy(scenario.config.get('science', {}).get('delay_model')
+        snapshot = execution.schedule.snapshot
+        configuration = deepcopy(snapshot.config.get('science', {}).get('delay_model')
                                  if configuration is None else configuration)
         if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
             raise PlannerError('DELAY_MODEL_REQUIRED', 'КРСДБ требует явно настроенную полную ARIADNA')
@@ -39,8 +39,8 @@ class AriadnaSpaceProgram:
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны GCRS и положительные шаги орбиты/полиномов')
         actions = list(actions)
         if station_members is None:
-            station_members = {action.name: [s['station_id'] for s in scenario.config.get('stations', [])] for action in actions}
-        self.program = CfxProgram(scenario, actions, configuration, station_members=station_members,
+            station_members = {action.name: [s['station_id'] for s in snapshot.config.get('stations', [])] for action in actions}
+        self.program = CfxProgram(snapshot, actions, configuration, station_members=station_members,
                                   space=True, sources=sources, ground_stations=ground_stations)
         if any(abs(start - action.start_s) > 1e-7
                for action, (start, duration) in zip(actions, self.program.scan_intervals, strict=True)):

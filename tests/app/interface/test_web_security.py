@@ -49,13 +49,13 @@ def test_configuration_versions_keep_original_and_publish_supported_types(server
     _app, client = server
     login(client)
     catalogue = client.get("/api/catalogue").json()
-    assert "ScenarioGeneratorConfig" in catalogue["configuration_types"]
+    assert "GenerationConfig" in catalogue["configuration_types"]
     assert "TwinRunResult" not in catalogue["configuration_types"]
     assert client.get('/workbench/').status_code == 200
     assert client.post("/api/projects", json={"id": "configuration-versions"}).status_code == 200
     url = "/api/projects/configuration-versions"
     fingerprint = client.get(url).json()["fingerprint"]
-    original = {"type": "ScenarioGeneratorConfig", "name": "original", "config": {"teacher": {"restarts": 2}}}
+    original = {"type": "GenerationConfig", "name": "original", "config": {"teacher": {"restarts": 2}}}
     response = client.post(url + "/operations/configure", json={"fingerprint": fingerprint, "attributes": {"entity": original}})
     assert response.status_code == 200, response.text
     fingerprint = response.json()["fingerprint"]
@@ -184,8 +184,8 @@ def test_paths_upload_trash_optimistic_concurrency(server):
     assert client.post(f"/api/projects/files/restore/{token}").status_code == 200
     assert client.get("/api/projects/files/files/readme.txt").content == b"first"
     assert client.put("/api/projects/files/files/..%2F..%2Fsystem/session.key", content=b"bad").status_code == 400
-    body = {"fingerprint": fingerprint, "attributes": {"scenario": {"config": {"egm_path": "/etc/passwd"}}}}
-    response = client.post("/api/projects/files/operations/snapshot", json=body)
+    body = {"fingerprint": fingerprint, "attributes": {"entity": {"type": "DataProduct", "name": "input", "format_id": "explicit-input-1.0", "data": {"egm_path": "/etc/passwd"}}}}
+    response = client.post("/api/projects/files/operations/configure", json=body)
     assert response.json()["code"] == "0221_CONFIG_PATH_FORBIDDEN"
     entity = {"type": "DataProduct", "name": "input", "format_id": "explicit-input-1.0", "data": {}}
     body = {"fingerprint": fingerprint, "attributes": {"entity": entity}}

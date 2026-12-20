@@ -1,6 +1,6 @@
 """Общий L1/L2 dataset: целые episodes, компактный prefix index и Pareto pairs.
 
-Физические labels приходят только от scenario-specific L3/L4. Здесь нет
+Физические labels приходят только от snapshot-specific L3/L4. Здесь нет
 суррогатной физики: неполученные метрики остаются null и не участвуют в loss.
 """
 
@@ -60,6 +60,7 @@ def unpack_masks(value):
 
 def episode_record(planner, row):
     """Одна физическая траектория даёт T+1 states, а не T копий instance/telemetry."""
+    from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
     plan_record = read_json(planner, row["reference"])
     instance, intent, plan = restore_plan(planner, plan_record)
     graph = instance["graph"]
@@ -97,24 +98,19 @@ def episode_record(planner, row):
     for name, value in (labels.get("objectives") or {}).items() if labels else ():
         if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
             metrics["objective:" + name] = float(value)
-    if labels and labels['simulation_success'] is not None:
-        from planner.plugins.training.graph_transformer.metrics.physical_labels import selected_values
-        for name, value in selected_values(labels):
-            metrics["resource:" + name] = value
     episode = {"schema_version": "planner-training-episode-1.0", "episode_id": row["plan_id"],
                "instance_id": row["instance_id"], "instance_ref": plan_record["instance_ref"],
                "plan_ref": row["reference"], "evaluation_ref": row.get("evaluation_ref"),
                "family_id": row["family_id"], "split": row["split"],
-               "generator": {"engine_id": plan_record["generator_id"], "engine": plan_record["generator"], "seed": plan_record["seed"]},
+               "generator": {"engine_id": plan_record["generator_id"], "seed": plan_record["seed"]},
                "teacher_actions": targets, "policy_eligible": eligible, "action_goal_ids": graph['goal_ids'],
                "valid_action_masks": masks, "state_trace_summary": measured or states,
                "structural_feasible": plan.status == "FEASIBLE",
                "simulation_success": labels["simulation_success"] if labels else None,
                "simulation_summary": {"status": labels["status"], "full_native_calls": labels["full_native_calls"]} if labels else None,
-               "metrics": metrics, "objective_directions": {"objective:" + item["name"]: item["direction"]
-                                                             for item in intent.scenario.config.get("objectives", [])},
-               "objective_definitions": {"objective:" + item["name"]: {key: item.get(key) for key in ("source", "metric", "direction", "unit", "reduction", "bound")}
-                                         for item in intent.scenario.config.get("objectives", [])},
+               "metrics": metrics,
+               "objective_definitions": {"objective:" + name: spec
+                                         for name, spec in objective_definitions(intent.snapshot).items()},
                "violations": [v.to_dict() for v in plan.violations], "provenance": provenance}
     from planner.plugins.training.graph_transformer.data.episode_contract import (
         canonical_fields,
@@ -141,7 +137,7 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
         empty_ranges,
     )
     validation_graph_size = empty_ranges()
-    target_statistics, types, scenarios, constraints = {}, set(), set(), set()
+    target_statistics, types, domains, constraints = {}, set(), set(), set()
     splits, sources, seeds, definitions = {}, {}, set(), {}
     prefixes = rollouts = native_calls = 0
     measured_by_split = {}
@@ -168,10 +164,10 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                     )
                     plan_record = read_json(planner, row['reference'])
                     saved_instance = read_instance(planner, plan_record['instance_ref'])
-                    scenario_id = saved_instance['scenario_type']
-                    gate.domain(planner, scenario_id)
+                    domain_id = saved_instance['domain_type']
+                    gate.domain(planner, domain_id)
                     if row.get('evaluation_ref'):
-                        gate.label(read_json(planner, row['evaluation_ref']), scenario_id)
+                        gate.label(read_json(planner, row['evaluation_ref']), domain_id)
                     del plan_record, saved_instance
                 episode = episode_record(planner, row)
                 # Сверяем завершённый эпизод и с планом, и с исходным индексом.
@@ -212,15 +208,16 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                             statistics["node"].add(graph["node_features"])
                             statistics["edge"].add(graph["edge_features"])
                             types.update(graph["node_types"])
-                            scenarios.add(graph["scenario"])
+                            domains.add(graph['domain'])
                             constraints.update(graph["constraint_types"])
                 if split == "train":
                     statistics["state"].add(episode["state_trace_summary"])
                     for name, value in episode["metrics"].items():
                         target_statistics.setdefault(name, RunningStatistics()).add([[value]])
+                directions = {name: spec["direction"] for name, spec in episode["objective_definitions"].items()}
                 ref = publish_json(planner, "training-episode", episode)
                 database.execute("INSERT INTO episodes VALUES (?,?,?,?,?,?,?)", (episode["episode_id"], episode["instance_id"], split,
-                                 json.dumps(ref.to_dict()), json.dumps(episode["metrics"]), json.dumps(episode["objective_directions"]), steps))
+                                 json.dumps(ref.to_dict()), json.dumps(episode["metrics"]), json.dumps(directions), steps))
                 control_progress(planner, stage="build_dataset", episodes=sum(splits.values()), prefixes=prefixes)
                 yield {"episode_id": episode["episode_id"], "instance_id": episode["instance_id"], "split": split, "reference": ref.to_dict()}
 
@@ -269,7 +266,7 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                     "expensive_rollout_count": sum(measured_by_split.values()), "measured_by_split": measured_by_split,
                     "full_native_calls": native_calls,
                     "feature_schema": FEATURE_SCHEMA, "action_schema": "goal-order-1.0", "sources": sources,
-                    "splits": splits, "family_splits": families, "supported_scenarios": sorted(scenarios),
+                    "splits": splits, "family_splits": families, 'supported_domains': sorted(domains),
                     "type_vocabulary": sorted(types), "constraint_types": sorted(constraints), "normalization": normalization,
                     "target_normalization": {name: stat.export() for name, stat in target_statistics.items()},
                     "objective_definitions": definitions,

@@ -12,11 +12,11 @@ from planner.plugins.training.graph_transformer.metrics.label_sources import (
     merge_sources,
 )
 
-from planner.plugins.training.graph_transformer.metrics.physical_labels import capture, selected_values
+from planner.plugins.training.graph_transformer.metrics.physical_labels import capture
 from planner.plugins.twin.antenna.antenna_label_sources import sources as antenna_sources
 from planner.plugins.twin.label_sources import empty_sources, origin, state_field
 from planner.plugins.twin.spacecraft.telemetry.label_sources import sources as spacecraft_sources
-from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation
+from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation as ready_evaluation
 
 
 def execution(*, fuel_source='soap_native'):
@@ -28,7 +28,7 @@ def execution(*, fuel_source='soap_native'):
             'storage_disabled_groups': [5], 'storage_lineage': [[{'start_s': 0., 'end_s': 10., 'bytes': 500.}]]},
         'diagnostic_row': 999}
     config = {'wheel_momentum_limits_nms': [5.], 'orientation': {}}
-    return NS(final_state=state, schedule=NS(scenario=NS(config=config)),
+    return NS(final_state=state, schedule=NS(snapshot=NS(config=config)),
         telemetry_units={'rw_1': 'N m s', 'battery_charge_ah': 'A h', 'formatter_power_w': 'W'},
         telemetry=[{'table': 'telemetry', 'rw_1': .5}, {'battery_charge_ah': 7., 'formatter_power_w': 1.,
                     'formatter_power_status': 'configured'}, {'formatter_power_w': 5., 'formatter_power_status': 'authoritative'}],
@@ -38,7 +38,7 @@ def execution(*, fuel_source='soap_native'):
 
 @pytest.mark.parametrize('fuel_source,fidelity', [('soap_native', 'initial_mass_minus_native_SOAP_consumption'),
                                                   ('explicit_flow_profile', 'explicit_flow_profile')])
-def test_spacecraft_sources_separate_native_resources_and_unconfirmed_models(fuel_source, fidelity):
+def test_spacecraft_sources_separate_native_resources_and_unconfirmed_models(fuel_source, fidelity, ready_episode):
     result = execution(fuel_source=fuel_source)
     before = deepcopy(result.final_state)
     result.provenance['label_sources'] = spacecraft_sources(result)
@@ -56,9 +56,9 @@ def test_spacecraft_sources_separate_native_resources_and_unconfirmed_models(fue
     assert saved['telemetry']['coord_x']['quantity'] == 'ephemeris.coord_x'
     assert saved['telemetry']['formatter_power_w']['fidelity'] == 'mixed:["authoritative", "configured"]'
     assert saved['execution']['completed_actions']['producer'] == 'L3.executed_actions'
-    labels = {'physical_outcome': result.final_state, 'physical_label_sources': saved}
-    values = dict(selected_values(labels))
-    assert values['resources.battery_charge_ah'] == 7. and values['resources.storage_used_bytes[1]'] == 9.
+    labels = dict(ready_episode.labels, physical_outcome=result.final_state, physical_label_sources=saved)
+    values = ready_episode.make(labels)['metrics']
+    assert values['resource:resources.battery_charge_ah'] == 7. and values['resource:resources.storage_used_bytes[1]'] == 9.
     assert not any('lineage' in name or 'disabled_groups' in name or 'diagnostic' in name for name in values)
     assert result.final_state == before
 
@@ -101,14 +101,16 @@ def test_invalid_sources_rejected_before_any_learning(damage):
         capture(result)
 
 
-def test_unknown_instrument_exports_only_explicit_vector_and_does_not_alias_input():
+def test_unknown_instrument_exports_only_explicit_vector_and_does_not_alias_input(ready_episode):
     state = {'detector': {'dose': [1., 2.], 'row_id': 999, 'disabled': False}, 'diagnostics': [99.]*3}
     declared = empty_sources()
     state_field(declared['state'], state, ['detector', 'dose'], origin('laboratory.detector', 'dose', 'Gy', 'measured'))
     result = NS(final_state=state, provenance={'label_sources': declared}, metric_units={}, telemetry_units={})
     saved = capture(result)
-    values = dict(selected_values({'physical_outcome': state, 'physical_label_sources': saved}))
-    assert values == {'detector.dose[0]': 1., 'detector.dose[1]': 2.}
+    labels = dict(ready_episode.labels, physical_outcome=state, physical_label_sources=saved)
+    values = ready_episode.make(labels)['metrics']
+    assert {k: v for k, v in values.items() if k.startswith('resource:')} == {
+        'resource:detector.dose[0]': 1., 'resource:detector.dose[1]': 2.}
     saved['state']['detector.dose[0]']['producer'] = 'changed'
     assert declared['state']['detector.dose[0]']['producer'] == 'laboratory.detector'
 
@@ -131,7 +133,7 @@ def test_episode_keeps_component_origin_and_rejects_undeclared_or_changed_metric
 def test_objective_keeps_producer_while_declared_units_are_converted(ready_episode, kind):
     from planner.domain.plans import schedule_hash
     data = ready_episode
-    data.plan.scenario.config['objectives'] = [dict(name='cold', source=kind, metric='heat', unit='kJ',
+    data.plan.snapshot.config['objectives'] = [dict(name='cold', source=kind, metric='heat', unit='kJ',
                                                   reduction='max', direction='min')]
     labels = deepcopy(data.labels)
     labels['provenance']['plan_hash'] = schedule_hash(data.plan)
@@ -191,10 +193,7 @@ def test_public_stage_rejects_missing_producer_without_negative_training_checkpo
 
 def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(ready_evaluation, monkeypatch):
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
-    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
-    from planner.storage.local_project_store import digest
-    from tests.fixtures.training import contract_inputs
+    from tests.fixtures.training import check_model_label
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
     simulated = data.planner.simulate_training(data.selected)
@@ -205,15 +204,5 @@ def test_public_dataset_manifest_and_model_keep_unknown_instrument_producer(read
     assert descriptor['origin']['producer'] == 'laboratory.thermometer' and descriptor['unit'] == 'K'
     assert manifest['head_label_sources'][head]['counts'] == {'train': 2}
     assert manifest['target_normalization'][head]['mean'] == [13.]
-    _, _, args = contract_inputs()
-    args.update(heads=[head], head_usage={head: 2},
-        stages=[{'name': name, 'epochs': 1} for name in ('gds_imitation_pretrain', 'simulator_value_training')],
-        selected={'stage': 'simulator_value_training', 'epoch': 2})
-    model = build_model_contract(manifest, **args)
-    assert model['head_label_sources'][head]['label_source'] == descriptor
-    bad = deepcopy(manifest)
-    del bad['head_label_sources'][head]['source']['origin']
-    bad['dataset_id'] = digest({key: value for key, value in bad.items() if key != 'dataset_id'})
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_MISSING'):
-        validate_dataset_manifest(bad)
+    check_model_label(manifest, head, missing='origin', code='LABEL_SOURCE_MISSING')
     assert data.calls == [('twin', 42), ('twin', 43)]

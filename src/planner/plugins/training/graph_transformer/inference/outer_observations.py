@@ -45,15 +45,15 @@ def validate_observation(intent, evaluation):
     require_checked(evaluation.schedule)
     if schedule_hash(evaluation.twin.schedule) != schedule_hash(evaluation.schedule):
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'L3 относится к другой версии плана')
-    if _physical_input(intent.scenario) != _physical_input(evaluation.schedule.scenario):
+    if _physical_input(intent.snapshot) != _physical_input(evaluation.schedule.snapshot):
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'Оценка относится к другому физическому snapshot')
     for goal in intent.goals.get_all().values():
         saved = evaluation.schedule.goals.items.get(goal.name)
         if saved is None or saved.kind != goal.kind or saved.target_id != goal.target_id:
             raise PlannerError('OUTER_ARCHIVE_INVALID', 'Оценка относится к другому набору целей')
-    if any(spec['source'] == 'science' for spec in intent.scenario.config.get('objectives', [])) and evaluation.science is None:
+    if any(spec['source'] == 'science' for spec in intent.snapshot.config.get('objectives', [])) and evaluation.science is None:
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'Научные цели требуют сохранённого L4')
-    return checked_evaluation(evaluation, intent.scenario)
+    return checked_evaluation(evaluation, intent.snapshot)
 
 
 def save_outer_observation(planner, intent, variables, vector, evaluation):
@@ -85,7 +85,7 @@ def read_archive(planner, intent, variables, codec, records):
     from planner.plugins.outer.optimization.nsga import _minimize
     points, origins, hashes = [], [], set()
     identity = problem_identity(intent, variables)
-    specs = intent.scenario.config['objectives']
+    specs = intent.snapshot.config['objectives']
     for row in records:
         sha = row['evaluation_ref']['sha256']
         if sha in hashes:

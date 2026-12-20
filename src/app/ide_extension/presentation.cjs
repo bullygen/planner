@@ -68,4 +68,12 @@ function shownJson(value) {
   },2);
 }
 
-module.exports = {distinctTitles, projectLabels, readableName, technicalField, shownJson};
+// Keep the full code in receipts and logs, with only its number before the visible explanation.
+function diagnosticText(text, source) {
+  const code = typeof source === 'string' ? source : source?.body?.code ?? source?.body?.error_code;
+  const number = /^(\d{4})_[A-Z][A-Z0-9_]*$/.exec(code)?.[1];
+  if (number && text !== code) return '[' + number + '] ' + text.replace(/^(?:\d{4}_[A-Z0-9_]+: |\[\d{4}\] )/, '');
+  return text.replace(/\b(\d{4})_[A-Z][A-Z0-9_]*: /g, '[$1] ');
+}
+
+module.exports = {diagnosticText, distinctTitles, projectLabels, readableName, technicalField, shownJson};

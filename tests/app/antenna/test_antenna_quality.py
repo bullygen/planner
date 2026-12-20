@@ -18,14 +18,14 @@ def test_saved_quality_reaches_l1_and_plots_without_rerunning_geometry(monkeypat
     execution, records, calls = fixture(monkeypatch)
     quality = antenna_quality(execution, records)
     # Независимая малая линейная задача подтверждает перенос результатов через infer.
-    scenario = demo_intent(scan_count=1).scenario
-    scenario.config['science'] = {'prior_covariance_scaled': np.eye(3).tolist()}
-    data = SyntheticDataset(name='fixture', scenario=scenario, schedule_hash='fixture',
+    snapshot = demo_intent(scan_count=1).snapshot
+    snapshot.config['science'] = {'prior_covariance_scaled': np.eye(3).tolist()}
+    data = SyntheticDataset(name='fixture', snapshot=snapshot, schedule_hash='fixture',
         records=[{'scan_end_s': 20.}]*3, arrays={'antenna_quality': quality, 'design': np.eye(3).tolist(),
         'covariance': np.eye(3).tolist(), 'residual': [0., 0., 0.], 'truth_scaled': [0., 0., 0.],
         'parameter_scales': [1., 1., 1.], 'parameter_names': ['xp', 'yp', 'ut1']})
     science = FisherScienceEngine().infer(data)
-    execution.schedule.scenario.config['objectives'] = [dict(name='sky', source='science',
+    execution.schedule.snapshot.config['objectives'] = [dict(name='sky', source='science',
         metric='celestial_occupied_pixel_fraction', direction='max', unit='%')]
     assert objective_values(execution.schedule, science, execution)['sky'] == pytest.approx(100./6)
     before = len(calls)

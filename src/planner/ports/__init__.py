@@ -14,7 +14,6 @@ class ApplicationPlugin:
     tasks: tuple = ()
     routine_compilers: tuple = ()
     configuration_entries: Callable | None = None
-    operation_defaults: Callable | None = None
     configure_planner: Callable | None = None
     provenance_inputs: Callable | None = None
     measurement_scopes: dict = field(default_factory=dict)
@@ -24,10 +23,8 @@ class ApplicationPlugin:
     plot_providers: tuple = ()
     telemetry_providers: tuple = ()
     training_domains: dict = field(default_factory=dict)
-    """Учебные адаптеры по ID сценария; интерфейс принадлежит training-плагину."""
+    """Учебные адаптеры по типу модели; интерфейс принадлежит training-плагину."""
     data_views: dict = field(default_factory=dict)
-    examples: dict = field(default_factory=dict)
-    scenario_labels: dict = field(default_factory=dict)
     web_extensions: tuple = ()
     configuration_files: tuple[str, ...] = ()
     """Разрешённые имена установленных входных файлов; не пути сервера и не загрузчики."""
@@ -96,20 +93,10 @@ class SystemInputAdapter:
     name: str
     input_type: type
     describe: Callable
-    scenarios: tuple[str, ...] = ()
+    domains: tuple[str, ...] = ()
     formats: tuple[str, ...] = ()
     prepare: Callable | None = None
     """Необязательная prepare(input, context): новая программа для существующих L1–L4."""
-
-
-@dataclass(frozen=True)
-class ExampleTemplate:
-    """Установленная фабрика примера; содержимое и инструкция принадлежат модели."""
-
-    title: str
-    factory: Callable
-    instruction: str
-    default: bool = False
 
 
 @dataclass(frozen=True)

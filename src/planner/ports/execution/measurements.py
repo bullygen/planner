@@ -1,4 +1,4 @@
-"""Измерение входов вычислительных методов, без зависимостей от сценария и MSB.
+"""Измерение входов вычислительных методов, без зависимостей от модели и MSB.
 
 Плагин явно декорирует полный simulate_nominal или generate. Дешёвые проверки
 переходов не являются полными прогнозами. Scope хранит только суммы; вложенные
@@ -11,9 +11,16 @@ from contextvars import ContextVar
 from functools import wraps
 from threading import Lock
 
+from planner.errors import PlannerError
+
 _ACTIVE = ContextVar('aps_execution_measurements', default=())
 _METHODS = ContextVar('aps_measured_methods', default=frozenset())
 STAGES = ('l3_simulator_calls', 'l4_synthetic_runs')
+
+
+def _check_stage(stage):
+    if stage not in STAGES:
+        raise PlannerError('MEASUREMENT_STAGE_INVALID', 'Неизвестный измеряемый этап', stage=stage)
 
 
 class _Counts(dict):
@@ -46,8 +53,7 @@ def measured_engine_method(stage):
 Вызовы разных экземпляров учитываются отдельно. Внутренняя параллельная работа
 плагина не трактуется как дополнительные входы его публичного метода.
 """
-    if stage not in STAGES:
-        raise ValueError('Неизвестный измеряемый этап')
+    _check_stage(stage)
 
     def decorate(method):
         @wraps(method)
@@ -84,8 +90,7 @@ def measured_engine_adapter(stage):
     Если внешняя библиотека не имеет наших измерителей, вход адаптера учитывается
     один раз. Несколько реально вызванных вложенных движков сохраняют свои счётчики.
     """
-    if stage not in STAGES:
-        raise ValueError('Неизвестный измеряемый этап')
+    _check_stage(stage)
     def decorate(method):
         @wraps(method)
         def call(self, *args, **kwargs):

@@ -14,8 +14,8 @@ from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
 def inputs(*, ground=True):
     first = scientific_execution(station_count=2)
     if not ground:
-        first.schedule.scenario.config['stations'] = []
-        first.schedule.scenario.config['science']['delay_model']['stations'] = {}
+        first.schedule.snapshot.config['stations'] = []
+        first.schedule.snapshot.config['science']['delay_model']['stations'] = {}
     second = first.clone()
     second.name = 'second-synthetic-orbit'
     for row in second.telemetry:
@@ -95,11 +95,11 @@ def test_mismatched_contexts_are_rejected_before_any_native_call(change,monkeypa
     if change=='time':
         for action in second.executed_actions:action.start_s+=1.
     elif change=='source':
-        second.schedule.scenario.config['sources'][0]['ra_rad']+=.01
+        second.schedule.snapshot.config['sources'][0]['ra_rad']+=.01
     elif change=='ground':
-        second.schedule.scenario.config['stations'][0]['ecef_m'][0]+=1.
+        second.schedule.snapshot.config['stations'][0]['ecef_m'][0]+=1.
     else:
-        second.schedule.scenario.config['science']['delay_model']['tropo']=False
+        second.schedule.snapshot.config['science']['delay_model']['tropo']=False
     from planner.plugins.science.astrometry import ariadna
     monkeypatch.setattr(ariadna,'compute_polynomials',lambda **kwargs:pytest.fail('Invalid common context reached native'))
     with pytest.raises(PlannerError,match='DELAY_MODEL_ARRAY_CONTEXT'):
@@ -139,7 +139,7 @@ def test_two_spacecraft_example_offers_every_start_with_complete_delay_samples()
     with planner:
         intent = planner.prepare(world)
     goal, = intent.goals.get_items()
-    clock = intent.scenario
+    clock = intent.snapshot
     left, right = orbit_sampling_offsets(goal.duration_s, 0.2, 0.1)
     starts = [i * clock.time_quantum_s for i in range(int(clock.horizon_s / clock.time_quantum_s) + 1)
               if i * clock.time_quantum_s + goal.duration_s <= clock.horizon_s]
@@ -156,8 +156,8 @@ def test_array_visibility_uses_copied_orbits_and_losses_but_stable_baselines(mon
 
     left, right = inputs(ground=False)
     common = left.clone()
-    scene = common.schedule.scenario
-    scene.scenario = 'composed-system'
+    scene = common.schedule.snapshot
+    scene.domain = 'composed-system'
     scan = next(row for row in common.executed_actions if row.kind == 'science_scan')
     scan.kind = common.schedule.goals.get(scan.goal_id).kind = 'system_observation'
     stations = {key: dict(instrument='feed', band='GP3', log_gain_std=.01, phase_std_rad=.02,

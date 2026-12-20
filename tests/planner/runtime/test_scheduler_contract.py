@@ -41,7 +41,7 @@ def test_bad_plan_does_not_change_project(damage):
     planner, intent, _, engine = context()
     before = planner.project.to_dict()
     def plan(source):
-        source.scenario.horizon_s = 123.
+        source.snapshot.horizon_s = 123.
         if damage == 'mutate_then_fail':
             raise PlannerError('EXTERNAL_FAILED', 'Расчёт оборвался')
         if damage == 'wrong_type':
@@ -77,9 +77,9 @@ def test_repair_cannot_change_protected_action(protected):
     if protected == 'locked':
         plan.actions[0].locked = True
     elif protected == 'record':
-        plan.scenario.config['locked_actions'] = [plan.actions[0].to_dict()]
+        plan.snapshot.config['locked_actions'] = [plan.actions[0].to_dict()]
     else:
-        plan.scenario.config['past_until_s'] = 1.
+        plan.snapshot.config['past_until_s'] = 1.
     before = plan.to_dict()
     def repair(source, feedback):
         source.actions[0].start_s = 1.
@@ -107,7 +107,7 @@ def test_changed_input_cannot_be_certified_by_an_external_class():
     planner, intent, _, engine = context()
     plan = planner.schedule(intent)
     def change(source, feedback):
-        source.scenario.horizon_s += 5.
+        source.snapshot.horizon_s += 5.
         return check_schedule(source)
     engine.repair = change
     response = planner.repair(plan, raise_on_error=False)
@@ -116,22 +116,22 @@ def test_changed_input_cannot_be_certified_by_an_external_class():
     intent.initial_schedule = plan.clone()
     def rewrite(source):
         candidate = source.initial_schedule
-        candidate.scenario.config['past_until_s'] = 1.
+        candidate.snapshot.config['past_until_s'] = 1.
         candidate.diagnostics['session_windows'] = {'status':'REFINED'}
         return check_schedule(candidate)
     engine.plan = rewrite
     response = planner.schedule(intent, raise_on_error=False)
     assert not response.ok and 'SCHEDULER_CONTEXT_CHANGED' in response.error
     plan = plan.clone()
-    plan.scenario.config['locked_actions'] = [plan.actions[0].to_dict()]
+    plan.snapshot.config['locked_actions'] = [plan.actions[0].to_dict()]
     def strip_locks(source, feedback):
-        source.scenario.config.pop('locked_actions')
+        source.snapshot.config.pop('locked_actions')
         return check_schedule(source)
     engine.repair = strip_locks
     response = planner.repair(plan, raise_on_error=False)
     assert not response.ok and 'SCHEDULER_PROTECTED_CHANGED' in response.error
     def tamper(source, feedback):
-        source.scenario.config['locked_actions'][0]['start_s'] += 1.
+        source.snapshot.config['locked_actions'][0]['start_s'] += 1.
         source.checked_hash = schedule_hash(source)
         return source
     engine.repair = tamper
@@ -150,10 +150,10 @@ def test_changed_input_cannot_be_certified_by_an_external_class():
 def test_public_structural_check_works_without_installed_twin():
     planner, intent, _, engine = context()
     engine.spec.capabilities['physical_checks'] = False
-    intent.scenario.profile.twin = ''
+    intent.snapshot.profile.twin = ''
     from tests.planner.runtime.test_external_twin_check import schedule
     plan = schedule()
-    plan.scenario = intent.scenario.clone()
+    plan.snapshot = intent.snapshot.clone()
     engine.check = lambda source, **options: check_schedule(source, dynamics=False)
     checked = planner.check(plan)
     assert checked.status == 'FEASIBLE'

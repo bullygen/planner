@@ -14,7 +14,7 @@ from planner.presets.antenna import build_antenna_input
 
 def change(project, value):
     model = world_input(project, 'spacecraft')
-    model.scenario.config['science']['bands']['GP3']['bandwidth_hz'] = value
+    model.snapshot.config['science']['bands']['GP3']['bandwidth_hz'] = value
 
 
 def score(result):
@@ -28,16 +28,16 @@ def make_variant(ephemeris_path=None, eop_path=None, *, seed=None, scan_count=No
     project = load_world_project(__file__)
     if type(gap_s) is not int or gap_s < 0 or (station_count is not None and
             (type(station_count) is not int or station_count < 1)):
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Задайте целый неотрицательный промежуток и положительное число станций", field='gap_s, station_count', scenario='S01')
+        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Задайте целый неотрицательный промежуток и положительное число станций", field='gap_s, station_count', example='S01')
     intent = world_input(project, 'spacecraft')
-    scene = intent.scenario
+    scene = intent.snapshot
     config = scene.config
     delay = config['science']['delay_model']
     if seed is not None:
         intent.seed = scene.seed = seed
     if ephemeris_path is not None:
         if file_refs is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите пути или ссылки на таблицы', field='file_refs', scenario='S01')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите пути или ссылки на таблицы', field='file_refs', example='S01')
         if eop_path is None:
             import ariadna_data
             eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
@@ -85,14 +85,14 @@ def make_variant(ephemeris_path=None, eop_path=None, *, seed=None, scan_count=No
 def select_stations(intent, count):
     """Добавить видимые станции из геодезического каталога на интервале текущей программы."""
     from planner.presets.geodesy import STATIONS
-    scene = intent.scenario
+    scene = intent.snapshot
     config = scene.config
     stations = config['stations']
     source = config['sources'][0]
     step = scene.time_quantum_s
     exposure = next(g.duration_s for g in intent.goals.get_items() if g.kind == 'science_scan')
     delay = config['science']['delay_model']
-    network = build_antenna_input(scan_count=1).scenario.config['stations']
+    network = build_antenna_input(scan_count=1).snapshot.config['stations']
     for template, (sid, xyz, velocity, axis, epoch, mount) in zip(network, STATIONS, strict=True):
         if len(stations) >= count:
             break
@@ -112,7 +112,7 @@ def select_stations(intent, count):
 
 def make_world(intent):
     """Связать приёмники на спутнике и станциях с общей программой сканов."""
-    config = intent.scenario.config
+    config = intent.snapshot.config
     world = World("space-ground-array", title="Интерферометр космос–Земля", model=intent)
     telescope = world.spacecraft(title="Орбитальный телескоп")
     carriers = {"spacecraft": telescope}
@@ -135,7 +135,7 @@ def make_world(intent):
 def search_bandwidth(planner, intent):
     """L1 варьирует обрабатываемую полосу GP3 при фиксированных источнике и скорости записи."""
     search = intent.clone()
-    search.scenario.config["objectives"] = [
+    search.snapshot.config["objectives"] = [
         {"name": "image_error", "source": "science", "metric": "image_nrmse", "direction": "min", "unit": "1"}
     ]
     return planner.optimize(search, variables=[{"name": "correlator_bandwidth", "kind": "config",

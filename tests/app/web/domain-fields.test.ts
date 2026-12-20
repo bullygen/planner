@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inputContract as fields, moduleContract, formInput } from '../../../src/app/web/src/forms/input-contracts.ts';
+import { inputContract as fields, formInput, canReadItem, parseFieldJson } from '../../../src/app/web/src/forms/input-contracts.ts';
 
 test('shared field helpers preserve declared defaults, roles and unknown values', () => {
   assert.deepEqual(fields.initial({ type: 'array', minItems: 2, items: [{ type: 'number' }, { const: 'm' }], additionalItems: false }), [null, 'm']);
@@ -9,11 +9,15 @@ test('shared field helpers preserve declared defaults, roles and unknown values'
   assert.deepEqual(fields.choices(root, rule), [{ value: 'a', label: 'A, a' }]);
   assert.deepEqual(root.data.components[1].roles, ['target']);
   assert.throws(() => fields.replace(root, ['__proto__', 'x'], 1));
+  assert.equal(canReadItem(['/items/a~1b~0c'],'a/b~c'),true);
+  assert.equal(canReadItem(['/items/a'],'a/b'),false);
+  assert.equal(canReadItem(['/items/a/data'],'a'),false);
 });
 
 test('JSON import into a selected InputForm retains its server-side validation contract', () => {
   const original = { type: 'DataProduct', name: 'user', provenance: { source: 'explicit-input' } };
-  const result = formInput(original, 'input:experiment_system');
+  assert.throws(()=>parseFieldJson('{'),{name:'SyntaxError',message:/^\[2078\]/});
+  const result = formInput(parseFieldJson(JSON.stringify(original)), 'input:experiment_system');
   assert.deepEqual(result.provenance, { source: 'explicit-input', input_form: 'experiment_system' });
   assert.deepEqual(original.provenance, { source: 'explicit-input' });
   assert.deepEqual(formInput(original, 'type:DataProduct'), original);
@@ -42,33 +46,6 @@ test('condition choices track additions and removals in both observations and tr
   assert.deepEqual(options(), []);
   data.observations.push({id: 'new'});
   assert.deepEqual(options(), ['new']);
-});
-
-test('module choices use declared scenario support and preserve independent physical inputs', () => {
-  const root = {type: 'ExperimentIntent', name: 'own', scenario: {
-    scenario: 'ground', profile: {scheduler: 'old', twin: 'antenna', observation: 'obs', science: 'science'},
-    config: {physical: {measured: 42}},
-  }};
-  const original = structuredClone(root);
-  const catalogue = { input_forms: {}, system_inputs: {}, engines: [
-    { kind: 'scheduler', plugin_id: 'allowed', scenarios: ['ground'] },
-    { kind: 'scheduler', plugin_id: 'foreign-domain', scenarios: ['space'] },
-    { kind: 'training', plugin_id: 'external-ppo', scenarios: ['ground'] },
-  ] };
-  assert.deepEqual(moduleContract.choices(root, catalogue, 'scheduler').map(item => item.plugin_id), ['allowed']);
-  const updated = moduleContract.select(root, catalogue, 'scheduler', 'allowed');
-  assert.deepEqual(updated.scenario.config.physical, { measured: 42 });
-  assert.equal(updated.scenario.profile.scheduler, 'allowed');
-  assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', ''));
-  assert.throws(() => moduleContract.select(root, catalogue, 'scheduler', 'foreign-domain'));
-  assert.deepEqual(moduleContract.choices({ type: 'ScienceEvaluation' }, catalogue, 'scheduler'), []);
-  const training = moduleContract.select(root, catalogue, 'training', 'external-ppo');
-  assert.equal(training.scenario.config.training_module, 'external-ppo');
-  assert.deepEqual(training.scenario.profile, original.scenario.profile);
-  assert.equal(moduleContract.select(training, catalogue, 'training', '').scenario.config.training_module, undefined);
-  const off = moduleContract.select(root, catalogue, 'observation', '');
-  assert.deepEqual(off.scenario.profile, {...original.scenario.profile, observation: '', science: ''});
-  assert.deepEqual(root, original);
 });
 
 test('saved references offer only the requested object type and installed engine role', () => {

@@ -9,7 +9,7 @@ from tests.fixtures.saved_evaluations import antenna_evaluation as fixture
 
 
 class Scheduler:
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'scheduler', 'gds')
@@ -18,7 +18,7 @@ class Scheduler:
         from planner.plugins.scheduler.optimization.statistics import count_gds
         count_gds(transition_provider_calls=5)
         plan = fixture().schedule
-        plan.scenario = intent.scenario.clone()
+        plan.snapshot = intent.snapshot.clone()
         plan.checked_hash = schedule_hash(plan)
         return plan
 
@@ -32,7 +32,7 @@ class Scheduler:
 
 
 class Twin:
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
 
     def __init__(self, failures=0):
         self.spec = engine_spec(type(self), 'twin', 'antenna')
@@ -47,14 +47,14 @@ class Twin:
 
 
 class Observation:
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'observation', 'eop')
 
     @measured_engine_method('l4_synthetic_runs')
     def generate(self, execution, seed=42):
-        return SyntheticDataset(name='data-fixture', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='data-fixture', snapshot=execution.schedule.snapshot.clone(),
                                 schedule_hash=schedule_hash(execution.schedule))
 
     def exposure_actions(self, schedule):
@@ -62,7 +62,7 @@ class Observation:
 
 
 class Science:
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'science', 'fisher')
@@ -80,7 +80,7 @@ def registry(*, failures=0):
 
 def setup(*, directory=None, failures=0):
     evaluation = fixture()
-    intent = ExperimentIntent(name='intent', scenario=evaluation.schedule.scenario.clone(),
+    intent = ExperimentIntent(name='intent', snapshot=evaluation.schedule.snapshot.clone(),
                               goals=evaluation.schedule.goals.clone(), seed=123)
     project = MissionProject(name='measured'); project.add_item(intent)
     planner = MissionPlanner(project, registry=registry(failures=failures), run_directory=directory)

@@ -1,4 +1,4 @@
-import {readableName, shownJson, technicalField} from '../presentation.ts';
+import {diagnosticText,readableName, shownJson, technicalField} from '../presentation.ts';
 import { Component, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import Form, {getDefaultRegistry} from '@rjsf/core';
@@ -17,7 +17,7 @@ import {MethodRows} from './blocks/method-rows.tsx';
 import {rowsOf} from './blocks/methods.ts';
 
 // A precompiled validator is valid only for the complete schema it was built from.
-export function canonical(value: unknown): string {
+function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
     .map(([key, item]) => JSON.stringify(key) + ':' + canonical(item)).join(',') + '}';
@@ -51,8 +51,9 @@ function OptionalDataControlsTemplate({id, onAddClick, onRemoveClick}: OptionalD
   </button>;
 }
 
-function EnumWidget({ id, value, required, disabled, readonly, onChange, schema }: WidgetProps) {
-  const values = schema.enum ?? (schema.type === 'boolean' ? [true, false] : []);
+function EnumWidget({ id, value, required, disabled, readonly, onChange, schema }:
+  Pick<WidgetProps,'value'|'onChange'|'schema'> & {id?:string; required?:boolean; disabled?:boolean; readonly?:boolean}) {
+  const values = schema.enum ?? [true, false];
   const encoded = value === undefined ? '' : JSON.stringify(value);
   return <select id={id} value={encoded} required={required} disabled={disabled || readonly} onChange={event => onChange(event.target.value ? JSON.parse(event.target.value) : undefined)}>
     <option value="">Не задано</option>
@@ -62,47 +63,40 @@ function EnumWidget({ id, value, required, disabled, readonly, onChange, schema 
 }
 
 function JsonField({ name, schema, formData, disabled, readonly, onChange, fieldPathId }: FieldProps) {
-  const [text, setText] = useState(JSON.stringify(formData, null, 2) ?? '');
-  const [error, setError] = useState('');
-  useEffect(() => { setText(JSON.stringify(formData, null, 2) ?? ''); }, [formData]);
-  if (formData && typeof formData === 'object' && shownJson(formData) !== JSON.stringify(formData, null, 2)) {
-    return <FieldValue field={readableName(schema.title ?? name, 'Параметры модели')} value={formData} disabled={disabled || readonly}
-      onChange={next => onChange(next, fieldPathId.path)} />;
-  }
-  return <div><label htmlFor={fieldPathId.$id}>{name} (JSON)</label><textarea id={fieldPathId.$id} value={text} rows={2} disabled={disabled || readonly} onChange={event => {
-    setText(event.target.value);
-    try { onChange(event.target.value.trim() ? JSON.parse(event.target.value) : undefined, fieldPathId.path); setError(''); }
-    catch { setError('Незавершённый JSON; последнее корректное значение сохранено.'); }
-  }} />{error && <small role="alert">{error}</small>}</div>;
+  return <JsonProperty id={fieldPathId.$id} title={readableName(schema.title ?? name, 'Параметры модели')}
+    value={formData} disabled={!!(disabled || readonly)} onChange={next => onChange(next, fieldPathId.path)} />;
 }
 
 class FormBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <p role="alert">Форма недоступна для этой схемы. Черновик сохранён; используйте JSON.</p> : this.props.children; }
+  render() { return this.state.failed ? <p role="alert">{diagnosticText('2151_UI_SCHEMA_FORM_UNAVAILABLE: Форма недоступна для этой схемы. Черновик сохранён; используйте JSON.')}</p> : this.props.children; }
 }
 
-function JsonProperty({ value, disabled, onChange }: {
-  value: unknown; disabled: boolean; onChange: (value: unknown) => void;
+function JsonProperty({ id, title, value, disabled, onChange }: {
+  id?: string; title: string; value: unknown; disabled: boolean; onChange: (value: unknown) => void;
 }) {
   const stored = JSON.stringify(value, null, 2) ?? '';
   const [draft, setDraft] = useState(stored);
-  useEffect(() => setDraft(stored), [stored]);
+  const [error, setError] = useState('');
+  useEffect(() => { setDraft(stored); setError(''); }, [stored]);
   if (value && typeof value === 'object' && shownJson(value) !== stored) {
-    return <FieldValue field="Параметры модели" value={value} disabled={disabled} onChange={onChange} />;
+    return <FieldValue field={title} value={value} disabled={disabled} onChange={onChange} />;
   }
-  return <textarea disabled={disabled} value={draft} rows={3} onChange={event => {
-    const field = event.currentTarget;
-    setDraft(field.value);
-    try {
-      const next = field.value.trim() ? JSON.parse(field.value) : undefined;
-      field.setCustomValidity('');
-      onChange(next);
-    } catch {
-      field.setCustomValidity('Завершите JSON этого поля.');
-      field.reportValidity();
-    }
-  }} />;
+  return <>{id && <label htmlFor={id}>{title} (JSON)</label>}
+    <textarea id={id} disabled={disabled} value={draft} rows={id ? 2 : 3} onChange={event => {
+      const field = event.currentTarget;
+      setDraft(field.value);
+      let next;
+      try { next = field.value.trim() ? JSON.parse(field.value) : undefined; }
+      catch {
+        const message = diagnosticText('2077_UI_JSON_DRAFT_INVALID: Незавершённый JSON; последнее корректное значение сохранено.');
+        field.setCustomValidity(message); setError(message); return;
+      }
+      field.setCustomValidity(''); setError(''); onChange(next);
+    }}/>
+    {error && <small role="alert">{error}</small>}
+  </>;
 }
 
 /** Trusted provider schemas can arrive after the browser bundle was installed. */
@@ -133,13 +127,9 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
       </div>;
       const type=Array.isArray(field.type)?field.type.find(t=>t!=='null'):field.type;
       const hint=field.default===undefined?undefined:'По умолчанию '+String(field.default);
-      const choices = field.enum ?? (field.type === 'boolean' ? [true, false] : undefined);
       let control;
-      if (choices) {
-        control = <select disabled={locked} required={required} value={value === undefined ? '' : JSON.stringify(value)}
-          onChange={e => change(key, e.target.value ? JSON.parse(e.target.value) : undefined)}>
-          <option value="">Не задано</option>{choices.map(option =>
-            <option key={JSON.stringify(option)} value={JSON.stringify(option)}>{field['x-enum-labels']?.[String(option)]??(option===true?'Да':option===false?'Нет':String(option))}</option>)}</select>;
+      if (field.enum || type === 'boolean') {
+        control = <EnumWidget schema={field} disabled={locked} required={required} value={value} onChange={next=>change(key,next)}/>;
       } else if (type === 'number' || type === 'integer') {
         control = <input type="number" disabled={locked} required={required} value={typeof value === 'number' ? value : ''}
           placeholder={hint} min={field.minimum} max={field.maximum} step={field.multipleOf ?? (type === 'integer' ? 1 : 'any')}
@@ -148,7 +138,7 @@ function ProviderFields({ descriptor, data, disabled, onChange, onSubmit, submit
         control = <input disabled={locked} required={required} value={typeof value === 'string' ? value : ''}
           placeholder={hint} minLength={field.minLength} maxLength={field.maxLength} onChange={e => change(key, e.target.value)} />;
       } else {
-        control = <JsonProperty disabled={locked} value={value} onChange={next => change(key, next)} />;
+        control = <JsonProperty title={label} disabled={locked} value={value} onChange={next => change(key, next)} />;
       }
       return <label key={key} data-module-parameter={key}>{label}
         {control}{field.description && <small>{field.description}</small>}</label>;
@@ -188,12 +178,12 @@ export default function ContractForm({ id, descriptor, data, disabled, onChange,
   }, [id]);
   const matches = prepared && canonical(prepared.schema) === canonical(descriptor.schema);
   const validator = useMemo(() => matches ? createPrecompiledValidator(prepared.functions, prepared.schema) : null, [prepared, matches]);
-  if (descriptor.unsupported_assertions?.length) return <p role="status">Схема использует неподдерживаемые редактором условия: {descriptor.unsupported_assertions.join(', ')}. Используйте JSON и серверную проверку.</p>;
+  if (descriptor.unsupported_assertions?.length) return <p role="status">{diagnosticText('2152_UI_SCHEMA_UNSUPPORTED: Схема использует неподдерживаемые редактором условия:')} {descriptor.unsupported_assertions.join(', ')}. Используйте JSON и серверную проверку.</p>;
   if (!Object.hasOwn(compiled, id) && descriptor.schema.type === 'object' && descriptor.schema.properties) {
-    if (id==='type:ExperimentIntent' && data.scenario) return <section className="contract-form">
+    if (id==='type:ExperimentIntent' && data.snapshot) return <section className="contract-form">
       <ExperimentFields {...{data,disabled,onChange}}/>
       {context && <ModulePanel {...{data,disabled,onChange,context}} idPrefix={idPrefix??id}/>}
-      {context && ['spacecraft','svlbi'].includes((data.scenario as any)?.scenario) && <PassportFields {...{context,data,disabled,onChange}}/>}
+      {context && ['spacecraft','svlbi'].includes((data.snapshot as any)?.domain) && <PassportFields {...{context,data,disabled,onChange}}/>}
       <FieldValue field="Все поля физического входа" value={data} disabled={disabled}
         readOnlyFields={readOnlyFields} onChange={onChange}/>
       {onSubmit && <button type="button" disabled={disabled} onClick={()=>onSubmit(data)}>{submitLabel ?? 'Сохранить конфигурацию'}</button>}

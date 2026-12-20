@@ -25,8 +25,8 @@ def test_fixed_body_can_miss_a_contact_if_the_transmitter_cannot_turn_in_time(ho
                     duration_s=1.,resources=['radio'],parameters={'ground_links':[link]})
     rows = [{'time_s':float(t),'quat_w':1.,'quat_x':0.,'quat_y':0.,'quat_z':0.,
              **{'coord_'+axis:value/1000 for axis,value in zip('xyz',position)}} for t in range(last_sample+1)]
-    scenario = SimpleNamespace(epoch_utc=epoch, horizon_s=horizon)
-    errors = tracker_trace(SimpleNamespace(actions=[action],scenario=scenario),rows,(0.,0.,0.))
+    snapshot = SimpleNamespace(epoch_utc=epoch, horizon_s=horizon)
+    errors = tracker_trace(SimpleNamespace(actions=[action],snapshot=snapshot),rows,(0.,0.,0.))
     expected = [('0737_MOUNT_BEAM_MISSED', [float(t), float(t)]) for t in range(2, last_sample+1)]
     if last_sample < horizon:
         assert errors[-1].severity == 'unknown'
@@ -45,7 +45,7 @@ def test_beam_edge_includes_orientation_uncertainty_and_requires_drive(monkeypat
     link = dict(channel_id='a', station_id='station', station_ecef_m=[6378137.,0.,0.], mount=mount)
     action = Action(name='send', goal_id='send', target_id='station', kind='downlink_a', start_s=0.,
                     duration_s=1., resources=['radio'], parameters={'ground_links':[link]})
-    plan = SimpleNamespace(actions=[action], scenario=SimpleNamespace(horizon_s=1., epoch_utc='2014-08-23T08:29:43Z'))
+    plan = SimpleNamespace(actions=[action], snapshot=SimpleNamespace(horizon_s=1., epoch_utc='2014-08-23T08:29:43Z'))
     rows = [dict(time_s=t, quat_w=1., quat_x=0., quat_y=0., quat_z=0., coord_x=1., coord_y=0., coord_z=0.) for t in (0.,1.)]
     view = dict(direction_mount=[1.,0.,0.], mount_solutions_deg=[(0.,0.)])
     monkeypatch.setattr(transmitter_axes, 'virk_geometry_batch', lambda *args: [view,view])

@@ -109,12 +109,12 @@ def compile_system_program(planner, product):
                 'Настройки общего поиска предназначены нескольким моделям; для одной задайте параметры её планировщика во входе')
         if system.get('objectives'):
             from planner.domain.mission.objectives import objective_units
-            program.scenario.config['objectives'] = deepcopy(system['objectives'])
-            objective_units(program.scenario)
+            program.snapshot.config['objectives'] = deepcopy(system['objectives'])
+            objective_units(program.snapshot)
         if 'seed' in system:
-            program.seed = program.scenario.seed = system['seed']
+            program.seed = program.snapshot.seed = system['seed']
     if workflow is not None:
-        validate_workflow(planner, workflow, scenario=program.scenario)
+        validate_workflow(planner, workflow, snapshot=program.snapshot)
     return program
 
 
@@ -136,9 +136,9 @@ def prepare_model_program(planner, binding_hash, bound, input_ref, system):
     intent = _coverage(result, system)
     if intent.initial_schedule is not None or intent.blocks:
         raise PlannerError('SYSTEM_PROGRAM_INVALID', 'Новая программа требует собственной проверки расписания')
-    if isinstance(source, ExperimentIntent) and intent.scenario.to_dict() != source.scenario.to_dict():
+    if isinstance(source, ExperimentIntent) and intent.snapshot.to_dict() != source.snapshot.to_dict():
         raise PlannerError('SYSTEM_PROGRAM_PHYSICS_CHANGED', 'Подготовка программы не должна менять физические входы или профиль')
-    if (datetime.fromisoformat(intent.scenario.epoch_utc), intent.scenario.horizon_s) != (
+    if (datetime.fromisoformat(intent.snapshot.epoch_utc), intent.snapshot.horizon_s) != (
             datetime.fromisoformat(system['epoch_utc']), system['horizon_s']):
         raise PlannerError('SYSTEM_PROGRAM_CLOCK_MISMATCH', 'Программа должна использовать общую эпоху и горизонт')
     stamp = {'system_name': bound['system_name'], 'system_hash': bound['system_hash'],
@@ -163,11 +163,11 @@ def prepare_model_program(planner, binding_hash, bound, input_ref, system):
     stamp['goal_identities'] = goal_identities(intent.goals)
     # Object keys can be sorted when a prepared program is saved. The list preserves its declaration.
     stamp['goal_declaration_order'] = list(stamp['goal_identities'])
-    stamp['constraint_identities'] = constraint_identities(intent.scenario)
+    stamp['constraint_identities'] = constraint_identities(intent.snapshot)
     intent.provenance['system_program'] = deepcopy(stamp)
     intent.provenance.pop('system_generated_goals', None)
     intent.provenance.pop('system_generated_constraints', None)
     if intent.provenance.get('input_form') == source.provenance.get('input_form'):
         intent.provenance.pop('input_form', None)
-    intent.scenario.provenance['system_program'] = deepcopy(stamp)
+    intent.snapshot.provenance['system_program'] = deepcopy(stamp)
     return intent

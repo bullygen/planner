@@ -16,9 +16,9 @@ def configure_delivery_routes(intent, routes, *, readout_policy=None):
     if readout_policy not in (None, "proportional"):
         raise PlannerError("STORAGE_READOUT_POLICY_INVALID", "Поддержано явное proportional")
     result = intent.clone()
-    storage = result.scenario.config["resources"]["storage"]
+    storage = result.snapshot.config["resources"]["storage"]
     storage["delivery_clock"] = {"model": ROUTED_CLOCK, "routes": deepcopy(routes)}
     if readout_policy is not None:
         storage["readout_policy"] = readout_policy
-    delivery_clock(result.scenario)
+    delivery_clock(result.snapshot)
     return result

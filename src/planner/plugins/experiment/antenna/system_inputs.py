@@ -12,7 +12,7 @@ def describe_antenna_input(intent):
     входов без system_instruments сохранена объединённая роль станции.
     Описатель не подтверждает параметры приводов или научную пригодность входа.
     """
-    scene = intent.scenario
+    scene = intent.snapshot
     from planner.plugins.experiment.antenna.system_transfers import receiver_configuration
     from planner.plugins.twin.antenna.tracking.state_conditions import antenna_state_sources
     objects = []

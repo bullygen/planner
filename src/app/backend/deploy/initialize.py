@@ -1,6 +1,5 @@
 """Initialize metadata from operator-selected, installed OCI manifests inside the control image."""
 
-import argparse
 from contextlib import closing
 import hashlib
 import json
@@ -11,6 +10,7 @@ import tempfile
 
 from sqlalchemy import select
 
+from aps_app.adapters.cli import CommandParser
 from aps_app.adapters.auth.auth import AuthStore
 from aps_app.projects.catalogue.manifest import validate_environment
 from aps_app.projects.catalogue.store import EnvironmentStore
@@ -24,7 +24,7 @@ from planner.storage.local_project_store import ProjectStore, safe_path
 def import_models(data, source):
     selected = [relative for relative in ("soap/Files", "ariadna") if (source / relative).is_dir()]
     if not selected:
-        raise ValueError("В model_inputs нужны soap/Files или ariadna")
+        raise PlannerError("MODEL_TABLE_MISSING", "В model_inputs нужны soap/Files или ariadna")
     store = ProjectStore(data)
     project = "model-inputs"
     root = store.project_path(project)
@@ -35,7 +35,7 @@ def import_models(data, source):
         for relative in selected:
             for path in sorted((source / relative).iterdir()):
                 if path.is_symlink() or not path.is_file():
-                    raise ValueError("В каталоге таблиц нужен обычный файл: " + path.name)
+                    raise PlannerError("MODEL_TABLE_INVALID", "В каталоге таблиц нужен обычный файл: " + path.name)
                 target = safe_path(root, f"models/{relative}/{path.name}")
                 if target.exists():
                     if path.samefile(target):
@@ -45,7 +45,7 @@ def import_models(data, source):
                             hashlib.file_digest(incoming, "sha256").digest()
                             != hashlib.file_digest(existing, "sha256").digest()
                         ):
-                            raise ValueError("В хранилище уже другая версия таблицы: " + path.name)
+                            raise PlannerError("MODEL_TABLE_CONFLICT", "В хранилище уже другая версия таблицы: " + path.name)
                 else:
                     staged = Path(temporary) / str(len(additions))
                     shutil.copyfile(path, staged)
@@ -107,7 +107,7 @@ def initialize(data, manifest, identifier, pool, capacity, password_file, *, pre
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CommandParser(description=__doc__)
     parser.add_argument("--data-root", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--environment-id", required=True)

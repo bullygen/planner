@@ -23,10 +23,10 @@ from tests.planner.runtime.test_science_degradation import LaboratoryFaults
 def craft():
     intent = demo_intent(exposure_s=2., scan_count=1)
     goal = intent.goals.get_items()[0]
-    plan = check_schedule(ScheduleCandidate(name='parameter-contract', scenario=intent.scenario,
+    plan = check_schedule(ScheduleCandidate(name='parameter-contract', snapshot=intent.snapshot,
         goals=intent.goals, actions=[Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id,
             kind=goal.kind, resources=goal.resources, parameters=goal.parameters, start_s=2., duration_s=2.)]))
-    body = plan.scenario.config['soap_payload']['spacecraft']
+    body = plan.snapshot.config['soap_payload']['spacecraft']
     fault = {'type': KIND, 'parameters': [
         {'path': ['soap_payload', 'spacecraft', 'mass'], 'mean': (body['mass']+5.)*1000., 'unit': 'g'},
         {'path': ['soap_payload', 'spacecraft', 'inertia_tensor', 0], 'mean': body['inertia_tensor'][0]+1., 'unit': 'kg m2'}],
@@ -39,7 +39,7 @@ def craft():
 
 def test_physical_covariance_units_and_nominal_scope_are_preserved():
     plan, registry, config = craft(); original = deepcopy(config)
-    base, plans = prepare_sampling(config, plan.scenario, registry, schedule=plan)
+    base, plans = prepare_sampling(config, plan.snapshot, registry, schedule=plan)
     assert base == ([], None, []) and not plans[0]['conditional']
     parameters, covariance, transforms = plans[1]['prepared']
     np.testing.assert_allclose(covariance, [[1., 2.], [2., 4.]])
@@ -61,7 +61,7 @@ def test_samples_reach_real_soap_json_boundary_and_are_not_repeated_or_clipped()
     registry.engines[('twin', 'soap')] = SoapTwin(simulator=InputBoundary())
     result = assess_ensemble(plan, registry, config)
     assert len(payloads) == 4
-    body = before['scenario']['config']['soap_payload']['spacecraft']
+    body = before['snapshot']['config']['soap_payload']['spacecraft']
     assert all(p['spacecraft'] == body for p in payloads[:2])
     for payload, row in zip(payloads[2:], result['samples'][2:], strict=True):
         values = [c['value'] for c in row['changes']]
@@ -84,8 +84,8 @@ def test_bad_covariance_is_rejected_before_native(change, code):
     plan, registry, config = craft()
     config['fault_strata'][1]['failures'][0].update(change)
     with pytest.raises(PlannerError, match=code):
-        validate_assessment(plan.scenario, registry, {'configuration': config})
-    assert registry.resolve('twin', plan.scenario)._simulator is None
+        validate_assessment(plan.snapshot, registry, {'configuration': config})
+    assert registry.resolve('twin', plan.snapshot)._simulator is None
 
 
 @pytest.mark.parametrize('path,unit,code', [
@@ -100,7 +100,7 @@ def test_nonphysical_or_unconfirmed_input_is_rejected_before_f1(path, unit, code
     del config['samples_per_stratum']
     with pytest.raises(PlannerError, match=code):
         assess_fidelity(plan, registry, config, {'stages': [{'tier': 'F2', 'samples_per_stratum': 1}]})
-    assert registry.resolve('twin', plan.scenario)._simulator is None
+    assert registry.resolve('twin', plan.snapshot)._simulator is None
 
 
 def test_distribution_cannot_be_silently_applied_as_mean_or_rewrite_past():
@@ -111,11 +111,11 @@ def test_distribution_cannot_be_silently_applied_as_mean_or_rewrite_past():
     assert plan.to_dict() == before
     config['fault_strata'][1]['failures'] *= 2
     with pytest.raises(PlannerError, match='SOAP_PARAMETER_FAULT_INVALID'):
-        prepare_sampling(config, plan.scenario, registry)
+        prepare_sampling(config, plan.snapshot, registry)
     config['fault_strata'][1]['failures'] = failures[:1]
-    plan.scenario.config['past_until_s'] = 1.
+    plan.snapshot.config['past_until_s'] = 1.
     with pytest.raises(PlannerError, match='SOAP_PARAMETER_FAULT_INVALID'):
-        prepare_sampling(config, plan.scenario, registry)
+        prepare_sampling(config, plan.snapshot, registry)
 
 
 def conditional_laboratory():
@@ -123,17 +123,17 @@ def conditional_laboratory():
 
     class ConditionalModel(LaboratoryFaults):
         @staticmethod
-        def validate_named_failures(scenario, registry, configuration, **options):
+        def validate_named_failures(snapshot, registry, configuration, **options):
             for stratum in configuration['fault_strata']:
                 if any(fault['type'] != 'lab_distribution' for fault in stratum.get('failures', [])):
                     raise PlannerError('LAB_FAULT_INVALID', 'Неизвестная модель')
 
         @staticmethod
-        def sampling_override(scenario, stratum):
+        def sampling_override(snapshot, stratum):
             event = stratum['failures'][0]
             return {'distribution': {key: event[key] for key in ('parameters', 'parameter_covariance')}, 'failures': []}
 
-    twin = registry.resolve('twin', plan.scenario)
+    twin = registry.resolve('twin', plan.snapshot)
     twin.failure_model = lambda: ConditionalModel
     twin.configuration_unit = lambda path, scene: 's' if path == ['offset_s'] else None
     config = {'seed': 53, 'samples_per_stratum': 2, 'cvar_alpha': .75,
@@ -151,7 +151,7 @@ def test_unknown_instrument_replaces_complete_distribution_and_preserves_paired_
     assert result['science_loss.delay.mean'] == pytest.approx(875.)
     assert result['science_loss.delay.cvar'] == pytest.approx(2000.)
     assert [r['changes'][0]['value'] for r in result['samples']] == [.5, .5, 2., 2.]
-    twin = registry.resolve('twin', plan.scenario)
+    twin = registry.resolve('twin', plan.snapshot)
     assert len(twin.calls) == 8  # Каждому варианту парный исходный план.
     larger = assess_ensemble(plan, registry, config | {'samples_per_stratum': 3}, _sample_cache=cache)
     assert larger['new_runs'] == 2 and len(twin.calls) == 12
@@ -200,15 +200,15 @@ def test_failed_conditional_draw_keeps_weight_and_is_not_resampled():
     assert result['success_probability'] == .75
     assert result['science_degradation']['delay']['unavailable_probability_mass'] == .25
     assert result['science_loss.delay.mean'] is None
-    assert len(registry.resolve('twin', plan.scenario).calls) == 8
+    assert len(registry.resolve('twin', plan.snapshot).calls) == 8
 
 
 @pytest.mark.parametrize('override', [{}, {'distribution': {}, 'failures': []},
     {'distribution': {'parameters': [], 'parameter_covariance': []}, 'failures': []}])
 def test_invalid_sampling_hook_fails_before_any_twin_call(override):
     plan, registry, config = conditional_laboratory()
-    model = registry.resolve('twin', plan.scenario).failure_model()
+    model = registry.resolve('twin', plan.snapshot).failure_model()
     model.sampling_override = staticmethod(lambda scene, stratum: override)
     with pytest.raises(PlannerError, match='FAULT_MODEL_CONTRACT_INVALID'):
         assess_ensemble(plan, registry, config)
-    assert registry.resolve('twin', plan.scenario).calls == []
+    assert registry.resolve('twin', plan.snapshot).calls == []

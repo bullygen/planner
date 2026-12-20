@@ -30,7 +30,7 @@ class CalibrationSourceSelector:
             minimum_flux_jy=minimum_flux_jy, minimum_compactness=minimum_compactness,
             max_fractional_variability=max_fractional_variability, max_measurement_age_days=max_measurement_age_days)
         target = unit_direction(*source_coordinates(science_source))
-        epoch = calibration_time(epoch_utc)
+        epoch = utc_time(epoch_utc)
         candidates, rejected = [], []
         for source in catalogue:
             if source.get("enabled", True) is not True:
@@ -97,11 +97,6 @@ transition_probe(source) должен вернуть success, duration_s и cert
         return {"selected": ranked[0] if ranked else None, "candidates": ranked, "rejected": result["rejected"]}
 
 
-def calibration_time(value):
-    """UTC из каталога; разности Time учитывают SI-секунды, включая leap seconds."""
-    return utc_time(value)
-
-
 QUALITY_QUANTITIES = ("flux_jy", "compact_fraction", "fractional_variability")
 
 
@@ -128,12 +123,12 @@ def _checked_evidence(measurement):
         for entry in entries.values():
             if not isinstance(entry["evidence_ref"], str) or not entry["evidence_ref"].strip():
                 raise ValueError("evidence_ref")
-            dates.append(calibration_time(entry["epoch_utc"]))
+            dates.append(utc_time(entry["epoch_utc"]))
             support = entry.get("support_epochs_utc", [])
             if not isinstance(support, list):
                 raise ValueError("support epochs")
             for instant in support:
-                dates.append(calibration_time(instant))
+                dates.append(utc_time(instant))
         return entries, dates
     except (KeyError, TypeError, ValueError) as error:
         raise PlannerError("CALIBRATION_EVIDENCE_INVALID", "Нужны даты UTC и источники всех характеристик калибратора") from error
@@ -223,35 +218,35 @@ def require_catalogue(value):
     return require_table(value, CALIBRATION, "sources", validate=_calibration_valid)
 
 
-def saved_catalogue(scenario, section):
+def saved_catalogue(snapshot, section):
     """Read the recorded catalogue and check any measured frequencies against the receiver."""
-    catalogue = require_catalogue(scenario.config.get(section, {}).get("catalogue"))
-    validate_catalogue_frequencies(catalogue, scenario.config.get('receiver_bands'))
+    catalogue = require_catalogue(snapshot.config.get(section, {}).get("catalogue"))
+    validate_catalogue_frequencies(catalogue, snapshot.config.get('receiver_bands'))
     return catalogue
 
 
-def calibration_sources(scenario):
+def calibration_sources(snapshot):
     """Канонические координаты калибраторов без изменения физического snapshot."""
-    return saved_catalogue(scenario, "calibration").data["sources"] if scenario.scenario == "spacecraft" and scenario.config.get("calibration") else []
+    return saved_catalogue(snapshot, "calibration").data["sources"] if snapshot.domain == "spacecraft" and snapshot.config.get("calibration") else []
 
 
-def svlbi_sources(scenario):
-    """Общие для L2/L4 координаты; физический snapshot сценария не изменяется."""
-    sources = {s["source_id"]: s for s in scenario.config["sources"]}
+def svlbi_sources(snapshot):
+    """Общие для L2/L4 координаты; физический snapshot модели не изменяется."""
+    sources = {s["source_id"]: s for s in snapshot.config["sources"]}
     calibrators = None
-    if scenario.scenario == "svlbi" and scenario.config.get("svlbi_calibration"):
-        calibrators = saved_catalogue(scenario, "svlbi_calibration").data["sources"]
+    if snapshot.domain == "svlbi" and snapshot.config.get("svlbi_calibration"):
+        calibrators = saved_catalogue(snapshot, "svlbi_calibration").data["sources"]
         for source in calibrators:
             previous = sources.get(source["source_id"])
             if previous and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
-                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом сценария")
+                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом модели")
             sources[source["source_id"]] = source
     return sources, calibrators
 
 
-def resolved_sources(scenario):
+def resolved_sources(snapshot):
     """Return all sources by ID for an interferometry observation."""
-    return svlbi_sources(scenario)[0]
+    return svlbi_sources(snapshot)[0]
 
 
 def validate_catalogue_frequencies(catalogue, receiver_bands):

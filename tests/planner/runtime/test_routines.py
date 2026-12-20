@@ -24,22 +24,22 @@ def test_schema_standard_keywords_and_no_external_references():
         validate_parameters(nested, {"duration_s": .5})
 
 
-@pytest.mark.parametrize("scenario", ["antennaarray", "spacecraft", "svlbi"])
-def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(scenario):
-    intent, definition, engines = fixture(scenario)
+@pytest.mark.parametrize("snapshot", ["antennaarray", "spacecraft", "svlbi"])
+def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(snapshot):
+    intent, definition, engines = fixture(snapshot)
     from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
 
     original = intent.to_dict()
     with patch.object(InstrumentAdapter, "validate", wraps=InstrumentAdapter.validate) as validate:
         result = instantiate(intent, definition, engines)
-    assert validate.call_count == (0 if scenario == "antennaarray" else 1)
+    assert validate.call_count == (0 if snapshot == "antennaarray" else 1)
     assert intent.to_dict() == original
     goal = result.goals.get("created")
     assert goal.duration_s == 2. and goal.provenance["routine"]["definition_hash"]
-    assert result.scenario.name != intent.scenario.name
+    assert result.snapshot.name != intent.snapshot.name
     validate_routine_bindings(result)
     validate_routine_bindings(ExperimentIntent.from_dict(result.to_dict()))
-    if scenario != "antennaarray":
+    if snapshot != "antennaarray":
         assert goal.parameters["soap"] == {"kind": "stop"}
         assert goal.parameters["produces_observations"] is False
 
@@ -47,9 +47,9 @@ def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(scenario):
 @pytest.mark.parametrize("field,value,code", [
     ("nominal_duration_model", "invented", "1085_ROUTINE_MODEL_UNSUPPORTED"),
     ("compiler_id", "import.any.module", "1077_ROUTINE_COMPILER_UNAVAILABLE"),
-    ("scenarios", ["spacecraft"], "1091_ROUTINE_SCENARIO_MISMATCH"),
+    ("domains", ["spacecraft"], "2212_ROUTINE_DOMAIN_MISMATCH"),
     ("science_hook", "image", "1070_ROUTINE_ADAPTER_MISMATCH")])
-def test_unknown_models_and_scenario_mismatch_are_rejected(field, value, code):
+def test_unknown_models_and_snapshot_mismatch_are_rejected(field, value, code):
     intent, definition, engines = fixture()
     setattr(definition, field, value)
     with pytest.raises(PlannerError, match=code):
@@ -80,12 +80,12 @@ def test_preconditions_guard_actual_start_and_duration_in_common_checker():
     intent = conditioned_intent()
     goal = intent.goals.get("created")
     assert routine_allowed(goal, 8.) and not routine_allowed(goal, 9.)
-    plan = ScheduleCandidate(name="plan", scenario=intent.scenario.clone(), goals=intent.goals.clone(),
+    plan = ScheduleCandidate(name="plan", snapshot=intent.snapshot.clone(), goals=intent.goals.clone(),
         actions=[Action(name="created", goal_id="created", kind=goal.kind, target_id=goal.target_id,
                         start_s=9., duration_s=1., resources=goal.resources, parameters=goal.parameters)])
     checked = check_schedule(plan)
     assert "1087_ROUTINE_PRECONDITION" in {v.code for v in checked.violations}
-    intent.scenario.config["routine_definitions"]["routine"]["version"] = "changed"
+    intent.snapshot.config["routine_definitions"]["routine"]["version"] = "changed"
     with pytest.raises(PlannerError, match="ROUTINE_RECOMPILE_REQUIRED"):
         validate_routine_bindings(intent)
 
@@ -115,7 +115,7 @@ def test_duration_guard_does_not_mutate_cached_physical_answer():
     from planner.plugins.scheduler.constraints.routine_callbacks import duration_guard
     intent = conditioned_intent()
     answer = gds.DurationResult(); answer.status = gds.DurationStatus.FEASIBLE; answer.seconds = 2.
-    guarded = duration_guard(lambda request: answer, intent.goals.get_items(), intent.scenario)
+    guarded = duration_guard(lambda request: answer, intent.goals.get_items(), intent.snapshot)
     request = gds.DurationRequest(); request.after = 0; request.start_seconds = 9.
     assert guarded(request).status == gds.DurationStatus.INFEASIBLE
     assert answer.status == gds.DurationStatus.FEASIBLE
@@ -131,20 +131,20 @@ def routine_block():
     from planner.domain.plans import freeze_selection
     from planner.plugins.scheduler.checker import check_schedule
     intent = conditioned_intent()
-    intent.scenario.horizon_s = 20.
-    unused = deepcopy(intent.scenario.config["routine_definitions"]["routine"])
+    intent.snapshot.horizon_s = 20.
+    unused = deepcopy(intent.snapshot.config["routine_definitions"]["routine"])
     unused["name"] = "unused"
-    intent.scenario.config["routine_definitions"]["unused"] = unused
+    intent.snapshot.config["routine_definitions"]["unused"] = unused
     goal = intent.goals.get("created")
-    source = check_schedule(ScheduleCandidate(name="source", scenario=intent.scenario, goals=intent.goals,
+    source = check_schedule(ScheduleCandidate(name="source", snapshot=intent.snapshot, goals=intent.goals,
         actions=[Action(name="activity", goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
             start_s=0., duration_s=2., resources=goal.resources, parameters=goal.parameters)]))
     assert source.status == "FEASIBLE", source.violations
-    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.scenario)])
+    contract = BlockContract(name="contract", validated_config_hashes=[configuration_hash(source.snapshot)])
     block = freeze_selection(source, ["activity"], name="block", contract=contract)
-    scenario = source.scenario.clone()
-    scenario.config.pop("routine_definitions")
-    destination = ScheduleCandidate(name="destination", scenario=scenario, goals=Goals(name="empty"))
+    snapshot = source.snapshot.clone()
+    snapshot.config.pop("routine_definitions")
+    destination = ScheduleCandidate(name="destination", snapshot=snapshot, goals=Goals(name="empty"))
     return source, block, destination
 
 
@@ -157,7 +157,7 @@ def test_block_carries_only_used_definitions_through_roundtrip_and_move():
     block = PlanNode.from_dict(block.to_dict())
     placed = insert_block(target, block, 4., {}, name="placed")
     assert set(block.routine_definitions) == {"routine"}
-    assert set(placed.scenario.config["routine_definitions"]) == {"routine"}
+    assert set(placed.snapshot.config["routine_definitions"]) == {"routine"}
     assert placed.status == "DRAFT" and placed.checked_hash is None
     checked = check_schedule(placed)
     assert checked.status == "FEASIBLE", checked.violations
@@ -187,8 +187,8 @@ def test_block_conflict_never_overwrites_destination_definition():
     from copy import deepcopy
     from planner.domain.plans import insert_block
     _, block, target = routine_block()
-    target.scenario.config["routine_definitions"] = deepcopy(block.routine_definitions)
-    target.scenario.config["routine_definitions"]["routine"]["version"] = "another"
+    target.snapshot.config["routine_definitions"] = deepcopy(block.routine_definitions)
+    target.snapshot.config["routine_definitions"]["routine"]["version"] = "another"
     before = target.to_dict()
     with pytest.raises(PlannerError, match="ROUTINE_VERSION_CONFLICT"):
         insert_block(target, block, 4., {}, name="bad")
@@ -238,14 +238,14 @@ def test_explicit_goal_mapping_preserves_routine_contract(tamper):
 
 def test_bound_preconditions_and_execution_context_cannot_be_replaced():
     intent = conditioned_intent()
-    intent.scenario.profile.outer = "another-search"
-    intent.scenario.profile.scheduler = "another-scheduler"
+    intent.snapshot.profile.outer = "another-search"
+    intent.snapshot.profile.scheduler = "another-scheduler"
     validate_routine_bindings(intent)
     changed = intent.clone()
     changed.goals.get("created").parameters["routine_preconditions"] = []
     with pytest.raises(PlannerError, match="ROUTINE_RECOMPILE_REQUIRED"):
         validate_routine_bindings(changed)
-    intent.scenario.profile.twin = "another-twin"
+    intent.snapshot.profile.twin = "another-twin"
     with pytest.raises(PlannerError, match="ROUTINE_RECOMPILE_REQUIRED"):
         validate_routine_bindings(intent)
 
@@ -271,7 +271,7 @@ def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
     from planner.plugins.scheduler.checker import check_schedule
 
     class FixtureScheduler:
-        SCENARIOS = ("spacecraft",)
+        DOMAINS = ("spacecraft",)
         def __init__(self):
             self.spec = engine_spec(type(self), "scheduler", "fixture")
         def check(self, plan, *, twin, revalidate_block_configuration=False):
@@ -283,11 +283,11 @@ def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
             action = Action(name="created", goal_id=goal.name, target_id=goal.target_id,
                 kind=goal.kind, start_s=0., duration_s=goal.duration_s, resources=goal.resources,
                 parameters=goal.parameters)
-            return check_schedule(ScheduleCandidate(name="fixture-plan", scenario=intent.scenario.clone(),
+            return check_schedule(ScheduleCandidate(name="fixture-plan", snapshot=intent.snapshot.clone(),
                 goals=intent.goals.clone(), actions=[action]))
 
     class FixtureTwin:
-        SCENARIOS = ("spacecraft",)
+        DOMAINS = ("spacecraft",)
         def __init__(self):
             self.spec = engine_spec(type(self), "twin", "soap")
         def simulate_nominal(self, plan, seed):
@@ -298,7 +298,7 @@ def test_created_science_procedure_uses_same_msb_l2_l3_l4_pipeline():
 
     project = MissionProject(name="pipeline")
     intent, definition, _ = fixture("spacecraft")
-    intent.scenario.profile.scheduler = "fixture"
+    intent.snapshot.profile.scheduler = "fixture"
     definition.kind = "point"; definition.science_hook = "single_dish"
     project.add_item(intent); project.add_item(definition)
     planner = MissionPlanner(project)

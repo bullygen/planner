@@ -20,15 +20,15 @@ test('a copied operation keeps its own data source, deep-copies settings and fol
   pipeline.steps[id].attributes!.options.seed=25;
   assert.deepEqual(graph,before);
   assert.throws(()=>duplicateBlock(graph,bindings,'input'),/IDE/);
-  assert.throws(()=>duplicateBlock(graph,bindings,'missing'));
+  assert.throws(()=>duplicateBlock(graph,bindings,'missing'), /\[\d{4}\] Выберите операцию на схеме/);
 });
 
-test('legacy steps resolve their implicit input before being duplicated or disconnected',()=>{
-  const legacy={...newPipeline('old'),steps:{first:{operation:'inspect'},second:{operation:'inspect',after:['first']}}};
-  const copy=duplicateBlock(legacy,{sensor:'source'},'first');
+test('MSB steps resolve their implicit input before being duplicated or disconnected',()=>{
+  const chain={...newPipeline('chain'),steps:{first:{operation:'inspect'},second:{operation:'inspect',after:['first']}}};
+  const copy=duplicateBlock(chain,{sensor:'source'},'first');
   assert.equal(copy.pipeline.steps[copy.id].obj,'@sensor');
   assert.deepEqual(copy.pipeline.steps[copy.id].after,['second']);
-  assert.equal(disconnectBlock(legacy,{},'data:first:second').steps.second.obj,null);
+  assert.equal(disconnectBlock(chain,{},'data:first:second').steps.second.obj,null);
 });
 
 test('disconnecting data on either board preserves Python order, parameters and unrelated inputs',()=>{

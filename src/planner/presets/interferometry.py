@@ -17,13 +17,13 @@ def interferometer_session(*, seed, scan_count, scan_duration_s, service_s, cali
     from planner.physics.astrometry.geometry import earth_matrix
 
     base = build_spacecraft_input(seed=seed, exposure_s=scan_duration_s, scan_count=1)
-    scenario = base.scenario
+    snapshot = base.snapshot
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 
-    scenario.scenario, scenario.name = ("svlbi", "svlbi-demo")
-    scenario.goal_reference_fields = goal_reference_fields("svlbi")
-    scenario.profile = EngineProfile(name="svlbi", twin="soap")
-    source = scenario.config["sources"][0]
+    snapshot.domain, snapshot.name = ("svlbi", "svlbi-demo")
+    snapshot.goal_reference_fields = goal_reference_fields("svlbi")
+    snapshot.profile = EngineProfile(name="svlbi", twin="soap")
+    source = snapshot.config["sources"][0]
     source["source_id"] = "synthetic-image-source"
     calibrator = deepcopy(source)
     calibrator["source_id"] = "synthetic-calibrator"
@@ -32,7 +32,7 @@ def interferometer_session(*, seed, scan_count, scan_duration_s, service_s, cali
     else:
         calibrator["ra_rad"] = (source["ra_rad"] + math.radians(calibrator_offset_deg)) % (2 * math.pi)
         calibrator["provenance"]["ra_offset_deg"] = calibrator_offset_deg
-    scenario.config["sources"].append(calibrator)
+    snapshot.config["sources"].append(calibrator)
     parameters = deepcopy(base.goals.get_items()[0].parameters)
     parameters["recording_streams"] = [
         {
@@ -62,17 +62,17 @@ def interferometer_session(*, seed, scan_count, scan_duration_s, service_s, cali
         calibration_parameters=calibration,
         service_parameters={"additional_power_w": 20.0},
     )
-    scenario.horizon_s = horizon
-    scenario.config["soap_payload"]["simulation"]["interval"] = horizon
-    scenario.config["constraints"] = constraints
-    scenario.config["resources"] = resource_inputs(horizon)
-    scenario.config["geometry_step_s"] = 5.0
-    direction = earth_matrix(scenario.epoch_utc, 0.0, 0.0, 0.0, 0.0) @ apparent_direction(
-        source["ra_rad"], source["dec_rad"], scenario.epoch_utc, 0.0, 0.0
+    snapshot.horizon_s = horizon
+    snapshot.config["soap_payload"]["simulation"]["interval"] = horizon
+    snapshot.config["constraints"] = constraints
+    snapshot.config["resources"] = resource_inputs(horizon)
+    snapshot.config["geometry_step_s"] = 5.0
+    direction = earth_matrix(snapshot.epoch_utc, 0.0, 0.0, 0.0, 0.0) @ apparent_direction(
+        source["ra_rad"], source["dec_rad"], snapshot.epoch_utc, 0.0, 0.0
     )
     lon, lat = (math.atan2(direction[1], direction[0]), math.asin(direction[2]))
-    scenario.config["array_id"] = "synthetic-three-stations"
-    scenario.config["stations"] = [
+    snapshot.config["array_id"] = "synthetic-three-stations"
+    snapshot.config["stations"] = [
         {
             "station_id": f"synthetic-{i}",
             "ecef_m": erfa.gd2gc(1, lon + dl, lat + dp, 100.0).tolist(),
@@ -85,6 +85,6 @@ def interferometer_session(*, seed, scan_count, scan_duration_s, service_s, cali
         }
         for i, (dl, dp) in enumerate(((-0.2, -0.1), (0.1, 0.1), (0.2, -0.1)))
     ]
-    scenario.config.pop("science", None)
-    scenario.config["planning_metrics"] = {"action_kinds": ["science_scan"]}
-    return ExperimentIntent(name="svlbi-demo", scenario=scenario, goals=goals, seed=seed)
+    snapshot.config.pop("science", None)
+    snapshot.config["planning_metrics"] = {"action_kinds": ["science_scan"]}
+    return ExperimentIntent(name="svlbi-demo", snapshot=snapshot, goals=goals, seed=seed)

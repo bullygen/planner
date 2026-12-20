@@ -7,11 +7,13 @@ import math
 import gds
 import pytest
 
-from planner.domain import Action, ObservationGoal
+from planner.domain import Action, DynamicConstraintFeedback, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
+from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
+from tests.planner.spacecraft.test_spacecraft_scheduler import ReplayFixture, intent
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.scoring.contract import validate
 from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
-from planner.plugins.scheduler.spacecraft.scoring.metrics import momentum_growth
+from planner.plugins.outer.spacecraft.spacecraft_metrics import wheel_statistics
 from planner.plugins.scheduler.spacecraft.scoring.preferences import SpacecraftPreferenceProvider
 from tests.planner.fixtures.network import problem
 
@@ -47,8 +49,8 @@ def fixture():
                   parameters={'generated_transition': True, 'transition_to': 'b', 'soap': {'kind': 'slew'}})
     downlinks = [Action(name=f'link-{i}', goal_id=f'link-{i}', kind=f'downlink_{i}', target_id='fixture', start_s=1., duration_s=10., resources=['bus']) for i in (1,2)]
     hold = Action(name='hold', goal_id='hold', kind='idle', target_id='fixture', start_s=4., duration_s=6., resources=['spacecraft'], parameters={'generated_idle_hold': True})
-    scene = NS(scenario='spacecraft', config=config, horizon_s=12.)
-    execution = NS(success=True, schedule=NS(scenario=scene, actions=[*actions,slew,*downlinks,hold]),
+    scene = NS(domain='spacecraft', config=config, horizon_s=12.)
+    execution = NS(success=True, schedule=NS(snapshot=scene, actions=[*actions,slew,*downlinks,hold]),
         metrics={'total_slew_time_s': 2., 'dump_count': 0, 'minimum_battery_reserve_margin_ah': 7., 'minimum_memory_free_bytes': 100.},
         metric_units={'total_slew_time_s': 's', 'dump_count': '1', 'minimum_battery_reserve_margin_ah': 'A h', 'minimum_memory_free_bytes': 'byte'})
     return goals, execution, validate(scene, goals)
@@ -91,12 +93,14 @@ def test_resource_metric_unit_conversion_is_explicit():
 def wheel_execution():
     config={'wheel_momentum_limits_nms':[20.,20.], 'soap_payload':{'simulation':{'output_step':1.},
         'control_systems':{'reaction_wheels':{'parameters':[{'inertia':[1.,1.,1.], 'initial_speed':[-2.,0.]}]}}}}
-    return NS(schedule=NS(scenario=NS(config=config,horizon_s=3.)), telemetry_units={'rw_1':'N m s','rw_2':'N m s'},
+    return NS(schedule=NS(snapshot=NS(config=config,horizon_s=3.)), telemetry_units={'rw_1':'N m s','rw_2':'N m s'},
         telemetry=[{'table':'telemetry','time_s':t,'rw_1':h1,'rw_2':h2} for t,h1,h2 in [(0,-2,0),(1,-5,1),(2,1,1),(3,4,2)]])
 
 
 def test_momentum_growth_is_positive_variation_of_modulus_not_net_change():
-    assert momentum_growth(wheel_execution())==8.  # Первый маховик 3+0+3, второй 1+0+1.
+    maxima, growth = wheel_statistics(wheel_execution())
+    assert maxima == [5., 2.]
+    assert growth == 8.  # Первый маховик 3+0+3, второй 1+0+1.
 
 
 @pytest.mark.parametrize('damage', ['gap','missing','unordered','short','nan'])
@@ -108,9 +112,9 @@ def test_incomplete_momentum_trace_never_becomes_zero_growth(damage):
     if damage=='short': value.telemetry.pop()
     if damage=='nan':
         value.telemetry[1]['rw_1']=math.nan
-        with pytest.raises(PlannerError,match='METRIC_VALUE_INVALID'): momentum_growth(value)
+        with pytest.raises(PlannerError,match='METRIC_VALUE_INVALID'): wheel_statistics(value)
         return
-    assert momentum_growth(value) is None
+    assert wheel_statistics(value) == (None, None)
 
 
 @pytest.mark.parametrize('change', [
@@ -122,7 +126,7 @@ def test_incomplete_momentum_trace_never_becomes_zero_growth(damage):
 ])
 def test_policy_errors_precede_any_native_or_physical_call(change):
     raw=configuration(); change(raw)
-    with pytest.raises(PlannerError): validate(NS(scenario='spacecraft',config={'scheduling_preferences':raw}),[goal()])
+    with pytest.raises(PlannerError): validate(NS(domain='spacecraft',config={'scheduling_preferences':raw}),[goal()])
 
 
 class CallbackFixture:
@@ -130,7 +134,7 @@ class CallbackFixture:
     def __init__(self, count=1):
         self.goals=[NS(duration_s=1.,resources=['spacecraft'],parameters={'soap':{'kind':'none'}}) for _ in range(count)]
         self.origin_s=0.;self.forecast_end_s=2.;self.parallel=False
-        self.scenario=NS(config={})
+        self.snapshot=NS(config={})
         self.preference_policy={**configuration(), 'rules':[{'metric':'total_slew_time_s','weight':2.,'scale':1.,'unit':'s','direction':'minimize'}]}
         self.calls=[]
     def replay(self,records,horizon,context):
@@ -185,7 +189,7 @@ def test_complete_plan_missing_selected_physics_metric_is_rejected():
 
 def test_locked_sessions_only_in_the_immutable_past_do_not_require_future_slack():
     callbacks=CallbackFixture();callbacks.origin_s=1.
-    callbacks.scenario.config={'locked_actions':[{'goal_id':'past','start_s':0.}]}
+    callbacks.snapshot.config={'locked_actions':[{'goal_id':'past','start_s':0.}]}
     callbacks.preference_policy['rules']=[{'metric':'minimum_locked_slack_s','unit':'s',
                                          'weight':1.,'scale':1.,'direction':'maximize'}]
     assert SpacecraftPreferenceProvider(callbacks,quantum_s=1.).cost({'metrics':{'minimum_locked_slack_s':None}},complete=True)==0.
@@ -200,29 +204,26 @@ def test_native_provider_can_evaluate_conditionals_without_recursion_and_accept_
     assert callbacks.calls and result.search_statistics['network_weight_updates']>=2
 
 
+class LiteralMetrics(ReplayFixture):
+    """Use the scan start as a known test cost, without a physical slew model."""
+
+    def simulate_nominal(self, schedule, seed):
+        result = super().simulate_nominal(schedule, seed)
+        result.metrics = {'total_slew_time_s': sum(a.start_s for a in schedule.actions if a.parameters.get('produces_observations'))}
+        result.metric_units = {'total_slew_time_s': 's'}
+        return result
+
+
 def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
-    """Весь публичный plan/repair на одном действии с буквальной подстановкой L3."""
-    from planner.domain import Goals, ScheduleCandidate, TimeWindow, DynamicConstraintFeedback
-    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from tests.planner.spacecraft.test_spacecraft_scheduler import intent
-    from tests.planner.spacecraft.test_spacecraft_scheduler import ReplayFixture
-    class LiteralMetrics(ReplayFixture):
-        def simulate_nominal(self, schedule, seed):
-            result=super().simulate_nominal(schedule,seed)
-            # Искусственная стоимость start_s служит известным oracle теста.
-            # Это не оценка времени реального перенаведения или ресурса аппарата.
-            result.metrics={'total_slew_time_s':sum(a.start_s for a in schedule.actions if a.parameters.get('produces_observations'))}
-            result.metric_units={'total_slew_time_s':'s'}
-            return result
-    source=intent(); source.scenario.horizon_s=2.
-    source.scenario.config['scheduling_preferences']=configuration()
-    source.scenario.config['scheduling_preferences']['rules'][0]['weight']=2.
+    source=intent(); source.snapshot.horizon_s=2.
+    source.snapshot.config['scheduling_preferences']=configuration()
+    source.snapshot.config['scheduling_preferences']['rules'][0]['weight']=2.
     chosen=source.goals.get_items()[0].clone()
     chosen.duration_s=1.;chosen.windows=[TimeWindow(name='two-slots',start_s=0.,end_s=2.)]
     chosen.parameters['target_quaternion_wxyz']=[1.,0.,0.,0.]
     source.goals=Goals(name='one');source.goals.add(chosen)
-    source.initial_schedule=ScheduleCandidate(name='initial',scenario=source.scenario.clone(),goals=source.goals.clone(),actions=[action(chosen,1.)])
-    oracle=LiteralMetrics(); scheduler=GdsScheduler(spacecraft_twin=oracle)
+    source.initial_schedule=ScheduleCandidate(name='initial',snapshot=source.snapshot.clone(),goals=source.goals.clone(),actions=[action(chosen,1.)])
+    oracle=LiteralMetrics(); scheduler=GdsScheduler(twin=oracle)
     result=scheduler.plan(source)
     assert result.status=='FEASIBLE'
     assert next(a for a in result.actions if a.goal_id==chosen.name).start_s==0.
@@ -233,40 +234,30 @@ def test_gds_scheduler_connects_physical_preferences_and_seeds_existing_plan():
     assert repaired.status=='FEASIBLE' and repaired.diagnostics['gds_counters']['network_weight_provider_calls']>0
 
 
-def test_gui_help_exposes_policy_fields_with_scenario_and_level():
+def test_gui_help_exposes_policy_fields_with_snapshot_and_level():
     from planner.domain.data.configuration_help import configuration_help
     # Глава описывает также наблюдения, приборы и L4; проверяем именно поля политики L2.
     rows=[r for r in configuration_help()['entries'] if r['path'][:2]==['config','scheduling_preferences']]
     assert all(r['guide']=='L2_scheduler/spacecraft/observations.md' for r in rows)
-    assert rows and all(r['scenarios']==['spacecraft','svlbi'] and r['layer']=='L2' for r in rows)
+    assert rows and all(r['domains']==['spacecraft','svlbi'] and r['layer']=='L2' for r in rows)
     assert {'rules','max_evaluations','cache_entries','class_targets','programs','mode_paths'} <= {
         r['path'][-1] for r in rows if len(r['path'])==3}
 
 
 def test_window_repair_physically_replays_preserved_future_in_full_forecast():
-    from planner.domain import ScheduleCandidate, TimeWindow, DynamicConstraintFeedback
-    from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
-    from tests.planner.spacecraft.test_spacecraft_scheduler import intent
-    from tests.planner.spacecraft.test_spacecraft_scheduler import ReplayFixture
-    class LiteralMetrics(ReplayFixture):
-        def simulate_nominal(self,schedule,seed):
-            result=super().simulate_nominal(schedule,seed)
-            result.metrics={'total_slew_time_s':sum(a.start_s for a in schedule.actions if a.parameters.get('produces_observations'))}
-            result.metric_units={'total_slew_time_s':'s'}
-            return result
-    source=intent();source.scenario.horizon_s=4.
-    source.scenario.config['scheduling_preferences']=configuration()
-    source.scenario.config['scheduling_preferences']['rules'][0]['weight']=2.
+    source=intent();source.snapshot.horizon_s=4.
+    source.snapshot.config['scheduling_preferences']=configuration()
+    source.snapshot.config['scheduling_preferences']['rules'][0]['weight']=2.
     first,second=source.goals.get_items()
     for g in (first,second):
         g.duration_s=1.;g.parameters['target_quaternion_wxyz']=[1.,0.,0.,0.]
     first.windows=[TimeWindow(name='first',start_s=0.,end_s=2.)]
     second.windows=[TimeWindow(name='second',start_s=3.,end_s=4.)]
     future=action(second,3.);future.locked=True
-    plan=ScheduleCandidate(name='before',scenario=source.scenario,goals=source.goals,
+    plan=ScheduleCandidate(name='before',snapshot=source.snapshot,goals=source.goals,
                            actions=[action(first,1.),future])
     oracle=LiteralMetrics()
-    result=GdsScheduler(spacecraft_twin=oracle).repair(plan,DynamicConstraintFeedback(name='none'),
+    result=GdsScheduler(twin=oracle).repair(plan,DynamicConstraintFeedback(name='none'),
         window_s=[0.,2.],goal_ids=[first.name])
     assert result.status=='FEASIBLE',result.to_dict()
     assert next(a for a in result.actions if a.goal_id==first.name).start_s==0.
@@ -274,4 +265,4 @@ def test_window_repair_physically_replays_preserved_future_in_full_forecast():
     report=result.diagnostics['network_preferences']
     assert report['forecast_end_s']==4. and report['preserved_future_actions']==1
     assert report['final_conditional_metrics']['metrics']['total_slew_time_s']==3.
-    assert any(s.scenario.horizon_s==4. and {a.goal_id for a in s.actions}>={first.name,second.name} for s in oracle.calls)
+    assert any(s.snapshot.horizon_s==4. and {a.goal_id for a in s.actions}>={first.name,second.name} for s in oracle.calls)

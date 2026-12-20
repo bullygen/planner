@@ -24,8 +24,8 @@ def placed_action(goal, start_s, *, duration_s=None, name=None, block_id=None):
 def schedule_hash(schedule: ScheduleCandidate) -> str:
     """Содержание без статуса проверки: контекст, цели и фактические действия."""
     from planner.domain.content import content_identity
-    scenario = content_identity(schedule.scenario.to_dict())
-    return digest({"scenario": scenario, "goals": schedule.goals.to_dict(),
+    snapshot = content_identity(schedule.snapshot.to_dict())
+    return digest({"snapshot": snapshot, "goals": schedule.goals.to_dict(),
                    "actions": [a.to_dict() for a in schedule.actions],
                    "blocks": [b.to_dict() for b in schedule.blocks]})
 
@@ -44,15 +44,15 @@ def require_checked(schedule: ScheduleCandidate):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Расписание нужно повторно проверить на ограничения")
     from planner.domain.preferences import soft_preferences
     goals = schedule.goals.get_all().values()
-    if (soft_preferences(schedule.scenario, goals, schedule.blocks)
+    if (soft_preferences(schedule.snapshot, goals, schedule.blocks)
             and schedule.diagnostics.get('soft_constraints', {}).get('schema_version') != 'soft-preferences-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Для soft constraints отсутствует отчёт текущего контракта; повторите проверку")
     from planner.domain.formula_constraints import snapshot_formulas, block_formulas
-    if ((snapshot_formulas(schedule.scenario, goals) or block_formulas(schedule.scenario, schedule.blocks))
+    if ((snapshot_formulas(schedule.snapshot, goals) or block_formulas(schedule.snapshot, schedule.blocks))
             and schedule.diagnostics.get('formula_constraints', {}).get('schema_version') != 'hard-formulas-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Обязательные формулы нужно проверить по текущему контракту")
     from planner.domain.precedence import snapshot_precedences, block_precedences
-    if ((snapshot_precedences(schedule.scenario, goals) or block_precedences(schedule.scenario, schedule.blocks))
+    if ((snapshot_precedences(schedule.snapshot, goals) or block_precedences(schedule.snapshot, schedule.blocks))
             and schedule.diagnostics.get('precedence_constraints', {}).get('schema_version') != 'hard-precedence-1.0'):
         raise PlannerError("PLAN_RECHECK_REQUIRED", "Предшествование нужно проверить по текущему контракту SI-секунд")
 
@@ -63,7 +63,7 @@ def schedule_approximation(schedule):
     Отдельные снимки полей не создают alias между деревьями MSB. Доступ
     к вынесенной state_trace не требуется: GDS читает только actions.
     """
-    return ScheduleCandidate(name=schedule.name, scenario=schedule.scenario.clone(),
+    return ScheduleCandidate(name=schedule.name, snapshot=schedule.snapshot.clone(),
         goals=schedule.goals.clone(), actions=[a.clone() for a in schedule.actions],
         blocks=[p.clone() for p in schedule.blocks],
         provenance={key: deepcopy(schedule.provenance[key]) for key in
@@ -72,9 +72,9 @@ def schedule_approximation(schedule):
 
 def intent_from_schedule(schedule, *, name, seed=None):
     """Подготовить независимую задачу L1 из плана, сохранив его goals/blocks/locks."""
-    return ExperimentIntent(name=name, scenario=schedule.scenario.clone(), goals=schedule.goals.clone(),
+    return ExperimentIntent(name=name, snapshot=schedule.snapshot.clone(), goals=schedule.goals.clone(),
         blocks=[p.clone() for p in schedule.blocks], initial_schedule=schedule_approximation(schedule),
-        decisions=deepcopy(schedule.repaired_decisions), seed=schedule.scenario.seed if seed is None else seed,
+        decisions=deepcopy(schedule.repaired_decisions), seed=schedule.snapshot.seed if seed is None else seed,
         provenance={'parent_schedule': schedule.name, 'purpose': 'optimization_input',
                     **{key: deepcopy(schedule.provenance[key]) for key in
                        ('system_generated_goals', 'system_generated_constraints') if key in schedule.provenance}})
@@ -131,7 +131,7 @@ def repeat_constraints(rules, source, target, predicates):
 
 
 def protected_actions(schedule):
-    config = schedule.scenario.config
+    config = schedule.snapshot.config
     fixed = config.get('locked_actions', [])
     locked = {row.get('name') for row in fixed}
     goals = {row.get('goal_id') for row in fixed}
@@ -141,9 +141,9 @@ def protected_actions(schedule):
 
 def available_goals(schedule):
     """Offer unplaced goals and ordinary scientific scans that can be repeated independently."""
-    if 'system_program' in schedule.scenario.provenance or 'system_program' in schedule.provenance:
+    if 'system_program' in schedule.snapshot.provenance or 'system_program' in schedule.provenance:
         return {}
-    config = schedule.scenario.config
+    config = schedule.snapshot.config
     occupied = {a.goal_id for a in schedule.actions}
     protected = {key for block in schedule.blocks for key in block.goal_map.values()}
     protected.update(row.get('goal_id') for row in config.get('locked_actions', []))
@@ -172,10 +172,10 @@ def calendar_block(plan, name, blocks):
             raise PlannerError('BLOCK_TYPE', 'Проверьте состав сохранённого блока') from error
     if not isinstance(node, PlanNode) or node.name != name:
         raise PlannerError('BLOCK_NOT_FOUND', 'Выберите сохранённый блок этой редакции проекта')
-    if 'system_program' in plan.scenario.provenance or 'system_program' in plan.provenance:
+    if 'system_program' in plan.snapshot.provenance or 'system_program' in plan.provenance:
         raise PlannerError('CALENDAR_PROGRAM_REQUIRED', 'В программу можно добавить только заявку')
     duration, actions = _validated_node(node)
-    scene = plan.scenario
+    scene = plan.snapshot
     quantum = scene.time_quantum_s
     past = scene.config.get('past_until_s', 0.)
     if any(abs(a.start_s/quantum - round(a.start_s/quantum)) > 1e-6 for a in actions):
@@ -231,7 +231,7 @@ def _apply_changes(schedule, changes, *, name, blocks):
     """Apply checked edits to one copy. Keep the resolved templates for the preview."""
     edited = schedule.clone()
     by_id = {action.name: action for action in edited.actions}
-    past = schedule.scenario.config.get("past_until_s", 0.0)
+    past = schedule.snapshot.config.get("past_until_s", 0.0)
     locked = protected_actions(schedule)
     available = None
     placements = []
@@ -259,8 +259,8 @@ def _apply_changes(schedule, changes, *, name, blocks):
                 source = goal.name
                 goal = goal.clone()
                 goal.name = key
-                goal.parameters = rebind_goal_parameters(goal.parameters, {source:key}, edited.scenario)
-                repeat_constraints(edited.scenario.config.get('constraints', []), source, key,
+                goal.parameters = rebind_goal_parameters(goal.parameters, {source:key}, edited.snapshot)
+                repeat_constraints(edited.snapshot.config.get('constraints', []), source, key,
                                    goal.parameters.get('predicates', {}))
                 edited.goals.add(goal)
             else:
@@ -297,7 +297,7 @@ def _apply_changes(schedule, changes, *, name, blocks):
         if states and len(changes) != 1:
             raise PlannerError('BLOCK_STATE_UNAVAILABLE', 'После других правок повторите проверку состояния')
         start = patch['start_s']
-        step = edited.scenario.time_quantum_s
+        step = edited.snapshot.time_quantum_s
         if abs(start/step - round(start/step)) > 1e-6:
             raise PlannerError('TIME_GRID', 'Начало блока не совпадает с сеткой расписания')
         if not any(lo <= start and start+slot['duration_s'] <= hi+1e-8 for lo, hi in slot['windows']):
@@ -326,7 +326,7 @@ def freeze_selection(schedule: ScheduleCandidate, action_ids: list[str], *, name
     goals = Goals(name="block-goals")
     for action in actions:
         goals.add(schedule.goals.get(action.goal_id).clone())
-    definitions = routine_definitions_for(goals.get_items(), schedule.scenario.config.get("routine_definitions", {}))
+    definitions = routine_definitions_for(goals.get_items(), schedule.snapshot.config.get("routine_definitions", {}))
     node = PlanNode(name=name, level="block", mode="FROZEN", actions=actions, goals=goals,
                     routine_definitions=definitions, contract=contract.clone())
     node.provenance = {"parent_schedule": schedule.name, "checked_hash": schedule.checked_hash,
@@ -349,11 +349,11 @@ def insert_block(schedule: ScheduleCandidate, block: PlanNode, start_s: float, s
 
 
 def _place_block(result, block, start_s, state, placement_id, *, recheck, goal_mapping=None, lock_all=False):
-    duration, source_actions = _validated_placement(block, start_s, state, result.scenario, recheck=recheck)
+    duration, source_actions = _validated_placement(block, start_s, state, result.snapshot, recheck=recheck)
     definitions = block_routine_definitions(block)
     if definitions:
-        result.scenario.config = {**result.scenario.config, "routine_definitions": merge_routine_definitions(
-            result.scenario.config.get("routine_definitions", {}), definitions)}
+        result.snapshot.config = {**result.snapshot.config, "routine_definitions": merge_routine_definitions(
+            result.snapshot.config.get("routine_definitions", {}), definitions)}
     if any(p.name == placement_id for p in result.blocks):
         raise PlannerError("BLOCK_DUPLICATE", "Такой ID размещения уже существует")
     existing = {a.name for a in result.actions}
@@ -396,7 +396,7 @@ def _place_block(result, block, start_s, state, placement_id, *, recheck, goal_m
                                pre_state=deepcopy(state))
     for action in source_actions:
         source_goal = source_goals.get(action.goal_id)
-        action.set(_placed_fields(action, placement, result.scenario, lock_all or action.name in protected))
+        action.set(_placed_fields(action, placement, result.snapshot, lock_all or action.name in protected))
         if action.goal_id in new_goals:
             window = TimeWindow(name="block-window", start_s=start_s, end_s=start_s + duration)
             if source_goal is None:
@@ -406,7 +406,7 @@ def _place_block(result, block, start_s, state, placement_id, *, recheck, goal_m
             else:
                 goal = source_goal.clone()
                 goal.set({"name": action.goal_id, "windows": [window],
-                          "parameters": rebind_goal_parameters(goal.parameters, mapping, result.scenario)})
+                          "parameters": rebind_goal_parameters(goal.parameters, mapping, result.snapshot)})
             result.goals.add(goal)
     result.actions = [*result.actions, *source_actions]
     result.blocks = [*result.blocks, placement]
@@ -415,8 +415,8 @@ def _place_block(result, block, start_s, state, placement_id, *, recheck, goal_m
 
 def _lock_records(schedule):
     """Полные записи, а не только времена: repair обязан сохранять параметры и IDs."""
-    past = schedule.scenario.config.get("past_until_s", 0)
-    schedule.scenario.config = dict(schedule.scenario.config, locked_actions=[a.to_dict() for a in schedule.actions
+    past = schedule.snapshot.config.get("past_until_s", 0)
+    schedule.snapshot.config = dict(schedule.snapshot.config, locked_actions=[a.to_dict() for a in schedule.actions
                                                                            if a.locked or a.start_s < past])
 
 
@@ -432,10 +432,10 @@ def move_block(schedule, placement_id, start_s, state, *, name):
         raise PlannerError('BLOCK_CONTENT_CHANGED', 'Некорректный список целей, созданных блоком')
     members = set(placement.action_map.values())
     moving = [a for a in result.actions if a.name in members]
-    past = result.scenario.config.get("past_until_s", 0)
+    past = result.snapshot.config.get("past_until_s", 0)
     if any(a.start_s < past for a in moving):
         raise PlannerError("LOCKED_PLAN", "Начавшийся блок переносить нельзя")
-    _, sources = _validated_placement(placement.node, start_s, state, result.scenario, recheck=placement.node.contract is None)
+    _, sources = _validated_placement(placement.node, start_s, state, result.snapshot, recheck=placement.node.contract is None)
     shift = start_s - placement.start_s
     protected = protected_action_paths(placement.node)
     offsets = {placement.action_map[a.name]: a.start_s for a in sources if a.name in protected}
@@ -459,11 +459,11 @@ def advance_horizon(schedule, past_until_s, *, name):
 цепочку от исходного состояния. Native checkpoint здесь не предполагается.
 """
     require_checked(schedule)
-    old = schedule.scenario.config.get("past_until_s", 0)
-    if not old <= past_until_s <= schedule.scenario.horizon_s:
+    old = schedule.snapshot.config.get("past_until_s", 0)
+    if not old <= past_until_s <= schedule.snapshot.horizon_s:
         raise PlannerError("ROLLING_HORIZON", "Отсечка должна двигаться вперёд внутри горизонта")
     result = schedule.clone()
-    result.scenario.config = dict(result.scenario.config, past_until_s=past_until_s)
+    result.snapshot.config = dict(result.snapshot.config, past_until_s=past_until_s)
     for action in result.actions:
         if action.start_s < past_until_s:
             action.locked = True

@@ -4,7 +4,7 @@ export type ContextCatalogue = { types: Record<string, { lineage: string[]; desc
   presentation_schema: Record<string, any>; field_descriptions: Record<string, string> }>;
   operations: Record<string, { level: string | null; contract: Record<string, any> }>;
   engines: { kind: string; plugin_id: string; plugin_version: string; capabilities: Record<string, unknown> }[];
-  field_help: { entries: { owner: string; path: string[]; scenarios: string[]; formats?: string[];
+  field_help: { entries: { owner: string; path: string[]; domains: string[]; formats?: string[];
     layer: string; guide: string; description: string; unit: string | null }[] } };
 export type ObjectRecord = { path: string; name: string; type: string | null; value: Record<string, any>;
   ancestors: { type: string; value: Record<string, any>; relative: string[] }[] };
@@ -60,9 +60,9 @@ export function selectedEngines(objects: ObjectRecord[], catalogue: ContextCatal
       specification: catalogue.engines.find(engine => engine.kind === kind && engine.plugin_id === profile.value[kind]),
       scope: profile.ancestors.some(parent => parent.type === 'PipelineDefinition') ? 'pipeline-metadata' : 'configuration' })));
   for (const item of objects) {
-    // The external L5 public API selects a module from this scenario field,
+    // The external L5 public API selects a module from this snapshot field,
     // optionally overridden by train(..., module=...). These are declared inputs.
-    const module = item.type === 'ScenarioSnapshot' ? item.value.config?.training_module : null;
+    const module = item.type === 'ModelSnapshot' ? item.value.config?.training_module : null;
     if (typeof module === 'string' && module) selected.push({ path: item.path + '/config/training_module', profile: item.name,
       kind: 'training', level: 'L5', id: module, scope: 'configuration',
       specification: catalogue.engines.find(engine => engine.kind === 'training' && engine.plugin_id === module) });
@@ -108,7 +108,7 @@ export function fieldMeaning(record: ObjectRecord, path: string[], catalogue: Co
   const rows = contexts.flatMap(context => catalogue.field_help.entries.filter(row => row.owner === context.type
     && row.path.length === context.relative.length && row.path.every((part, index) => part === '*' || part === context.relative[index])
     && (!row.formats?.length || row.formats.includes(context.value.format_id))
-    && (!row.scenarios.length || row.scenarios.includes(context.value.scenario?.scenario ?? context.value.scenario))));
+    && (!row.domains.length || row.domains.includes(context.value.snapshot?.domain ?? context.value.domain))));
   const description = rows.map(row => row.description).filter((value, index, list) => list.indexOf(value) === index).join(' ')
     || operationDescription || (path.length === 1 && record.type ? catalogue.types[record.type]?.field_descriptions[path[0]] : '') || '';
   return { description, units: [...new Set(rows.map(row => row.unit).filter(Boolean))],

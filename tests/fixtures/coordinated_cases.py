@@ -12,7 +12,7 @@ def coordinated_system(*, shared=True, second_speed=3.0):
     first.name = "network-a"
     second = first.clone()
     second.name = "network-b"
-    for station in second.scenario.config["stations"]:
+    for station in second.snapshot.config["stations"]:
         station["initial_state"]["az_deg"] = -120.0
         station["max_az_speed_deg_s"] = second_speed
     for source in (first, second):
@@ -65,8 +65,8 @@ def coordinated_system(*, shared=True, second_speed=3.0):
     system = compose_experiment(
         "system",
         system_id="coordinated",
-        epoch_utc=first.scenario.epoch_utc,
-        horizon_s=first.scenario.horizon_s,
+        epoch_utc=first.snapshot.epoch_utc,
+        horizon_s=first.snapshot.horizon_s,
         components=components,
         model_bindings=bindings,
         observations=observations,

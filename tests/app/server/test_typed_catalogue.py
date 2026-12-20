@@ -52,6 +52,9 @@ def test_declared_port_compatibility(source, target, expected, field):
     assert result['status'] == expected and result['scientific_validation'] is False
     if field:
         assert field in [item['field'] for item in result['diagnostics']]
+        if expected == 'INCOMPATIBLE':
+            symbol = {'type': 'PORT_TYPE_INCOMPATIBLE', 'format': 'PORT_FORMAT_INCOMPATIBLE'}.get(field, 'PORT_CONVERSION_REQUIRED')
+            assert result['diagnostics'][0]['code'][5:] == symbol
     else:
         assert result['unreported_context'] == ['unit', 'frame', 'time_scale']
 

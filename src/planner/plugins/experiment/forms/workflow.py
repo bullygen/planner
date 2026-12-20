@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from planner.runtime.catalogue.input_forms import InputForm
+from planner.errors import PlannerError
 from planner.domain import EngineProfile, PipelineDefinition
 from planner.plugins.science_channels import validate_channels
 
@@ -14,7 +15,7 @@ def analysis_workflow(name, channels, *, seed=None):
                   'channels':deepcopy(channels)}
     if seed is not None:
         if type(seed) is not int or seed < 0:
-            raise ValueError('seed должен быть неотрицательным целым')
+            raise PlannerError('SCIENCE_SEED_INVALID', 'seed должен быть неотрицательным целым')
         attributes['seed'] = seed
     return PipelineDefinition(name=name, profile=EngineProfile(name='processing', outer='', scheduler=''),
                               fidelity='workflow', repair_limit=0, steps={'analysis':attributes},
@@ -27,7 +28,6 @@ def _validate(entity):
 
 def _validate_context(entity, planner):
     if planner is None:
-        from planner.errors import PlannerError
         raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для выбора модулей нужен проект')
     for channel in entity['steps']['analysis']['channels']:
         for kind in ('observation','science'):

@@ -1,4 +1,4 @@
-"""L3, только сценарий antennaarray: приводы станций и выполнение сетевых scans.
+"""L3, только вариант antennaarray: приводы станций и выполнение сетевых scans.
 
 Не использует SOAP, АКБ КА, бортовые SSD и тепловую модель spacecraft/resources.
 Состояние этого twin — az/el, готовность и суммарный поворот каждой антенны.
@@ -57,14 +57,14 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
 
 Каждое scan проверяется на всём интервале. Отказ не выдаёт успешное измерение;
 станция остаётся в последнем подтверждённом состоянии. Финальный L4 получает
-только выполненные scans, включая явно разрешённый двухстанционный legacy.
+только выполненные сеансы, в том числе разрешённые для пары станций.
 """
-    scenario, config = schedule.scenario, schedule.scenario.config
+    snapshot, config = schedule.snapshot, schedule.snapshot.config
     from planner.plugins.experiment.antenna.instruments import (
         check_instrument_interval,
         instrument_definitions,
     )
-    instruments = instrument_definitions(scenario) if 'system_instruments' in config else None
+    instruments = instrument_definitions(snapshot) if 'system_instruments' in config else None
     trajectories = trajectories or {}
     for source in config["sources"]:
         source_coordinates(source)
@@ -79,7 +79,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
     from planner.physics.astrometry.moving_target import TrajectoryDirection
     directions = {}
     stations = {s["station_id"]: s for s in config["stations"]}
-    checkpoint = execution_checkpoint(scenario)
+    checkpoint = execution_checkpoint(snapshot)
     states = (deepcopy(checkpoint["resume_states"]) if checkpoint else
               {key: initial_drive_state(value) for key, value in stations.items()})
     from planner.physics.antenna.antenna_network import minimum_stations
@@ -91,7 +91,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
             continue  # Служебные бары материализуются из последовательности observations.
         if action.kind == 'science_scan':
             try:
-                check_instrument_interval(scenario, action.parameters, action.resources, action.start_s, action.get_end_s(), definitions=instruments)
+                check_instrument_interval(snapshot, action.parameters, action.resources, action.start_s, action.get_end_s(), definitions=instruments)
             except PlannerError as error:
                 violations.append(Violation(name='instrument-' + action.name, code=error.code,
                     message=error.message, activity_ids=[action.name], time_range=[action.start_s, action.get_end_s()],
@@ -119,9 +119,9 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                                            station_id=key, receiver_beam_margin_deg=margin)
                     pair=(action.target_id,key)
                     if pair not in directions:
-                        directions[pair]=TrajectoryDirection(trajectories[action.target_id],station,scenario.epoch_utc,eop)
+                        directions[pair]=TrajectoryDirection(trajectories[action.target_id],station,snapshot.epoch_utc,eop)
                     options={'direction_at':directions[pair]}
-                movement = (station_transition or transition)(station, state, source, scenario.epoch_utc, state["ready_s"], eop, **options)
+                movement = (station_transition or transition)(station, state, source, snapshot.epoch_utc, state["ready_s"], eop, **options)
                 ready = state["ready_s"] + movement["duration_s"]
                 if ready > action.start_s + DRIVE_TIME_TOLERANCE_S:
                     raise PlannerError("SLEW_TOO_LONG", "Перенаведение не завершается до скана", required_start_s=ready)
@@ -129,12 +129,12 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                     raise PlannerError("STATION_UNAVAILABLE", "Станция недоступна на интервале")
                 if not observing_available(station, action.start_s, action.get_end_s()):
                     raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны на интервале скана")
-                view = visibility(source, station, scenario.epoch_utc, action.start_s, action.get_end_s(), eop,
-                                  step_s=config.get("geometry_step_s", scenario.time_quantum_s), retain_samples=False,**options)
+                view = visibility(source, station, snapshot.epoch_utc, action.start_s, action.get_end_s(), eop,
+                                  step_s=config.get("geometry_step_s", snapshot.time_quantum_s), retain_samples=False,**options)
                 if not view["visible"]:
                     raise PlannerError("VISIBILITY", "Источник ниже допустимого горизонта", margin=view["elevation_margin_deg"])
                 # После наведения tracking сохраняется до конца скана, включая gap.
-                tracked = track_until(station, source, scenario.epoch_utc, ready, action.get_end_s(), eop,
+                tracked = track_until(station, source, snapshot.epoch_utc, ready, action.get_end_s(), eop,
                                       reference_az_deg=movement["az_deg"],**options)
                 axes = {field: tracked[field] for field in AXIS_UNITS}
                 pending[key] = {**axes, "tracking_source_id": action.target_id,
@@ -174,7 +174,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
 class AntennaTwin:
     """Детерминированная кинематическая модель; научный шум генерируется L4."""
 
-    SCENARIOS = ('antennaarray',)
+    DOMAINS = ('antennaarray',)
     IMPLEMENTATION_PACKAGES = ('scipy', 'astropy', 'pyerfa')
     IMPLEMENTATION_FILES: ClassVar = {"configuration_units": 'antenna_units.py', "routine_monitor": 'tracking/routines.py',
                             'instruments': '../../experiment/antenna/instruments.py', 'recorder':'station_recording.py',
@@ -191,11 +191,11 @@ class AntennaTwin:
                             "named_failures": 'antenna_failures.py', "execution_metrics": '../../outer/antenna/minimum_slew.py'}
 
     def failure_model(self):
-        """Сценарные воздействия L3/L4 не определяются общим Monte Carlo циклом."""
+        """Воздействия на L3/L4 задаёт модель прибора."""
         from planner.plugins.twin.antenna import antenna_failures
         return antenna_failures
 
-    def configuration_unit(self, path, scenario):
+    def configuration_unit(self, path, snapshot):
         """Единицы входа объявляет механическая модель, независимо от настроек ансамбля."""
         from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.twin.antenna.antenna_units import CONFIGURATION_UNITS
@@ -203,7 +203,7 @@ class AntennaTwin:
 
     def exposure_actions(self, schedule):
         """Интервалы наблюдений для надёжности L3 без расчёта научных данных."""
-        return [a.name for a in [*completed_history_actions(schedule.scenario), *schedule.actions]
+        return [a.name for a in [*completed_history_actions(schedule.snapshot), *schedule.actions]
                 if a.kind == 'science_scan']
 
     def __init__(self):
@@ -224,15 +224,13 @@ class AntennaTwin:
         result.trajectories={name:input_trajectory(value) for name,value in inputs.items()}
         return result
 
-    def station_transition(self, station, state, source, epoch_utc, start_s, eop, **options):
-        """Integrate the selected station's drive to acquisition and settling."""
-        return transition(station, state, source, epoch_utc, start_s, eop, **options)
+    station_transition = staticmethod(transition)
 
     def drive_trace(self, schedule, *, condition_assessment=None):
         """Execute this instance's drive model for the supplied station programme."""
         return antenna_trace(schedule, trajectories=self.trajectories, condition_assessment=condition_assessment,
                              station_transition=self.station_transition,
-                             sample_axis_rates=schedule.scenario.config.get('sample_axis_rates',False))
+                             sample_axis_rates=schedule.snapshot.config.get('sample_axis_rates',False))
 
     @measured_engine_method('l3_simulator_calls')
     def simulate_nominal(self, schedule, seed=42):
@@ -243,15 +241,15 @@ class AntennaTwin:
         if schedule.blocks:
             from planner.domain.hierarchy import block_trace_violations
             from planner.physics.telemetry.telemetry_samples import antenna_state_samples
-            errors.extend(block_trace_violations(schedule, antenna_state_samples(schedule.scenario, trace)))
+            errors.extend(block_trace_violations(schedule, antenna_state_samples(schedule.snapshot, trace)))
             rejected = {action for error in errors for action in error.activity_ids}
             executed = [a for a in executed if a.name not in rejected]
-        checkpoint = execution_checkpoint(schedule.scenario)
+        checkpoint = execution_checkpoint(schedule.snapshot)
         if checkpoint:
-            executed = [*completed_history_actions(schedule.scenario), *executed]
+            executed = [*completed_history_actions(schedule.snapshot), *executed]
             trace = [*deepcopy(checkpoint["history"]["telemetry"]), *trace]
         from planner.plugins.twin.antenna.station_recording import record
-        receipts, failures = record(schedule.scenario, executed)
+        receipts, failures = record(schedule.snapshot, executed)
         if failures:
             errors.extend(failures)
             affected = {a for v in failures for a in v.activity_ids}

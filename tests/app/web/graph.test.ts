@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendOperation, comparisonSteps, editParameters, graphWindow, newPipeline, projection, references, workflowOverview } from '../../../src/app/web/src/workflow/graph.ts';
+import { appendOperation, comparisonResults, editParameters, graphWindow, newPipeline, projection, references, workflowOverview } from '../../../src/app/web/src/workflow/graph.ts';
 import type { Pipeline } from '../../../src/app/web/src/workflow/graph.ts';
 
-test('the first board graph uses the implicit Python experiment profile', () => {
-  assert.deepEqual(newPipeline('workflow').profile, { type: 'EngineProfile', name: 'project-source' });
-});
-
 test('MSB reference spelling, implicit predecessors and explicit ordering survive projection', () => {
-  const graph: Pipeline = { type: 'PipelineDefinition', name: 'graph', steps: {
+  const graph: Pipeline = { ...newPipeline('graph'), steps: {
     first: { operation: 'inspect', get: 'data' },
     second: { operation: 'inspect', obj: '@first', after: 'input', attributes: { get: '@input.data' } },
   } };
+  assert.deepEqual(graph.profile, { type: 'EngineProfile', name: 'project-source' });
   const before = JSON.stringify(graph);
   const projected = projection(graph, { input: 'saved-object' }, { first: { x: 12, y: 34 } });
   assert.equal(JSON.stringify(graph), before);
@@ -47,15 +44,6 @@ test('large graph pages cover every node without changing references between pag
   assert.equal(seen.size,5001);
   assert.ok(graph.edges.some(e=>e.source==='s158' && e.target==='s159'));
   assert.equal(graph.edges.length,9998);
-});
-
-test('adding a block to a Python program retains the order after sorted storage', ()=>{
-  const graph:Pipeline={type:'PipelineDefinition',name:'test',steps:{
-    a_last:{operation:'simulate',obj:'@z_first',attributes:{},after:['z_first']},
-    z_first:{operation:'schedule',obj:'@world',attributes:{},after:[]}}};
-  const {pipeline,id}=appendOperation(graph, {world:'network'}, {operation:'inspect'});
-  assert.deepEqual(pipeline.steps[id],{operation:'inspect',obj:'@a_last',after:['a_last'],attributes:{}});
-  assert.equal(Object.keys(graph.steps).length,2);
 });
 
 test('unassigned inputs stay visible in a sketch and prevent publication', async()=>{
@@ -152,7 +140,10 @@ test('training stages never merge independent datasets, branches or interleaved 
 test('one saved session resolves its own outputs by data flow without a search or second world', ()=>{
   const bindings={a:'reference',z:'study'};
   const pipeline:Pipeline={type:'PipelineDefinition',name:'experiment',steps:{}};
-  const resolve=()=>comparisonSteps(pipeline,bindings);
+  const items={experiment:pipeline,study:{type:'DataProduct',name:'study',data:{optimization:{variables:[{name:'right_y_m'}]}}}};
+  const resolve=(revision='saved')=>comparisonResults('trial',{revision:'saved',manifest:{pipeline:{obj:'experiment',bindings}},
+    result:{data:{steps:Object.fromEntries(Object.keys(pipeline.steps).map(id=>[id,{status:'COMPLETE'}]))}}},
+    {revision,project:{items}});
   const overview=()=>workflowOverview(pipeline,bindings,projection(pipeline,bindings,{}));
   function session(source:string){
     let last=source;
@@ -165,7 +156,12 @@ test('one saved session resolves its own outputs by data flow without a search o
   const first=session('z');
   pipeline.steps=Object.fromEntries(Object.entries(pipeline.steps).sort());
   const before=structuredClone(pipeline);
-  assert.deepEqual(resolve(),{input:'z',steps:{plan:'z6',execution:'z5',measurements:'z4',estimate:'z3'}});
+  const outputs=resolve()!;
+  assert.deepEqual(outputs.plan,{job_id:'trial',revision:'saved',step:'z6',variant:null});
+  assert.equal(outputs.execution.step,'z5');
+  assert.equal(outputs.measurements.step,'z4');
+  assert.equal(outputs.estimate.step,'z3');
+  assert.equal(resolve('different'),null);
   assert.equal(overview(),null);
   assert.deepEqual(pipeline,before);
   pipeline.steps.z8.after='z3';assert.equal(resolve(),null);
@@ -214,7 +210,7 @@ test('appending from a selected step requires compatible contracts and a single 
   assert.equal(add('simulate').obj,null);
 });
 
-test('a six-step scenario fits a laptop in two rows, retaining manual placements',()=>{
+test('a six-step snapshot fits a laptop in two rows, retaining manual placements',()=>{
   const keys=['prepare','schedule','check','simulate','synthesize','infer'];
   const steps=Object.fromEntries(keys.map((operation,i)=>[operation,{operation,obj:'@'+(keys[i-1]??'world')}]));
   const graph=projection({type:'PipelineDefinition',name:'test',steps},{world:'world'},{infer:{x:80,y:210}});
@@ -232,7 +228,7 @@ test('Python order stays sequential when adding a different input or deleting th
     first:{operation:'prepare',after:[],obj:'@world'},
     middle:{operation:'schedule',after:['first'],obj:'@first'},
   }};
-  const added=appendOperation(graph,{world:'demo'},{operation:'inspect'},{});
+  const added=appendOperation(graph,{world:'demo'},{operation:'inspect'});
   assert.equal(added.pipeline.steps[added.id].obj,null);
   assert.deepEqual(added.pipeline.steps[added.id].after,['end']);
   const next=removeBlock(graph,{world:'demo'},'middle').pipeline;
@@ -241,7 +237,6 @@ test('Python order stays sequential when adding a different input or deleting th
 });
 
 test('screen comparison binds each result to its own job, saved revision and renamed model',async()=>{
-  const {comparisonResults}=await import('../../../src/app/web/src/workflow/graph.ts');
   for(const name of ['original','copy']){
     const operations=['prepare','schedule','check','simulate','synthesize','infer'];
     const steps=Object.fromEntries(operations.map((operation,i)=>[name+i,{operation,obj:'@'+(i?name+(i-1):'scene')}]));

@@ -19,8 +19,8 @@ def test_invalid_context_fails_before_any_twin_call(fields):
             return SimpleNamespace(**({'initial_state': [0.0], 'resource_name': 'device',
                                        'install': lambda *args, **kwargs: None} | fields))
     plan, twin = schedule(), ContractTwin()
-    intent = ExperimentIntent(name='context-check', scenario=plan.scenario, goals=plan.goals)
-    solver = GdsScheduler(twin=twin, dynamics_adapter=Adapter(), scenarios=('external-device',))
+    intent = ExperimentIntent(name='context-check', snapshot=plan.snapshot, goals=plan.goals)
+    solver = GdsScheduler(twin=twin, dynamics_adapter=Adapter(), domains=('external-device',))
     with pytest.raises(PlannerError, match='DYNAMICS_ADAPTER_INVALID'):
         solver.compile(intent)
     assert twin.calls == []
@@ -28,8 +28,8 @@ def test_invalid_context_fails_before_any_twin_call(fields):
 
 def test_unknown_domain_has_no_implicit_spacecraft_physics():
     plan, twin = schedule(), ContractTwin()
-    intent = ExperimentIntent(name='unknown-physics', scenario=plan.scenario, goals=plan.goals)
-    solver = GdsScheduler(twin=twin, scenarios=('external-device',))
+    intent = ExperimentIntent(name='unknown-physics', snapshot=plan.snapshot, goals=plan.goals)
+    solver = GdsScheduler(twin=twin, domains=('external-device',))
     with pytest.raises(PlannerError, match='DYNAMICS_ADAPTER_REQUIRED'):
         solver.compile(intent)
     assert twin.calls == []

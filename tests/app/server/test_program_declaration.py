@@ -67,26 +67,26 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
     from pathlib import Path
     from aps_app.projects.code.physical_sources import board_program
     from aps_app.projects.code.project_manifest import declared_paths
-    from aps_app.projects.inputs.scenarios import SCENARIOS
+    from aps_app.projects.inputs.examples import EXAMPLES
     from planner.domain import MissionProject
 
     root = Path(__file__).resolve().parents[3]
-    for scenario, (_, filename) in SCENARIOS.items():
+    for example, (_, filename) in EXAMPLES.items():
         folder = (root / 'tutorials/scenarios' / filename).parent
         description = declaration((folder / 'main.py').read_text())[3]
         source = parse(description, {name:(folder/name).read_text() for name in declared_paths(description)})
-        with gzip.open(root / 'tests/app/fixtures/benchmarks' / (scenario + '.json.gz')) as stream:
+        with gzip.open(root / 'tests/app/fixtures/benchmarks' / (example + '.json.gz')) as stream:
             snapshot = json.load(stream)['project']
         with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
             rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
-        assert validations.call_count == 1, scenario
-        assert max(map(len, rendered.text.splitlines())) <= 120, scenario
-        if scenario in ('S04', 'S05', 'S09'):
+        assert validations.call_count == 1, example
+        assert max(map(len, rendered.text.splitlines())) <= 120, example
+        if example in ('S04', 'S05', 'S09'):
             code = rendered.files['world.py']
             assert "spacecraft='body'" in code and "roles=['carrier', 'receiver']" in code
-        assert parse(rendered.manifest, rendered.files).entity == source.entity, scenario
+        assert parse(rendered.manifest, rendered.files).entity == source.entity, example
         # The generated files must also run as ordinary Python in a copied directory.
-        directory = tmp_path / scenario
+        directory = tmp_path / example
         directory.mkdir()
         for name, content in rendered.files.items():
             (directory / name).write_text(content)
@@ -101,12 +101,12 @@ def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
         from unittest.mock import MagicMock
         planner = MagicMock()
         outputs = module['run_experiment'](planner, reopened)
-        assert isinstance(outputs, tuple) and outputs[:2] == (planner.check.return_value, planner.simulate.return_value), scenario
-        if scenario != 'S05':
+        assert isinstance(outputs, tuple) and outputs[:2] == (planner.check.return_value, planner.simulate.return_value), example
+        if example != 'S05':
             assert outputs[3] is planner.infer.return_value
         assert isinstance(reopened, MissionProject)
         for name in source.bindings.values():
-            assert reopened.get_item(name).to_dict() == snapshot['items'][name], (scenario, name)
+            assert reopened.get_item(name).to_dict() == snapshot['items'][name], (example, name)
 
 
 def test_python_project_uses_its_own_declaration_without_json():
@@ -161,7 +161,7 @@ def test_unmarked_python_calls_are_the_board_and_the_executable_program():
 
 def test_exported_program_runs_with_the_users_local_science_files(tmp_path, monkeypatch):
     from runpy import run_path
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
     from aps_app.projects.code.physical_sources import board_program
     from pathlib import Path
     from planner.domain.jobs import artifact_references
@@ -274,7 +274,7 @@ def test_experiment_return_is_part_of_the_board():
     from aps_app.projects.code.embedded import read_manifest
     from aps_app.projects.code.project_source import patch_parsed
     from aps_app.projects.code.physical_sources import board_program
-    from aps_app.projects.inputs.scenarios import load
+    from aps_app.projects.inputs.examples import load
 
     folder = Path('tutorials/scenarios/S02')
     files = {path: (folder / path).read_text() for path in ('main.py', 'world.py')}

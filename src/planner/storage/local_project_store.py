@@ -216,7 +216,7 @@ class ProjectStore:
         root = self.project_path(project_id)
         path = safe_path(root, "project.json")
         if not path.is_file():
-            raise FileNotFoundError("Проект не найден")
+            raise FileNotFoundError(str(PlannerError('PROJECT_NOT_FOUND', 'Проект не найден')))
         prototype = MissionProject(name=project_id)
         return Manipulator(base_classes=[MissionProject]).load(prototype, path=str(path))
 

@@ -44,7 +44,7 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
             raise PlannerError('SUNSHADE_RESULTS_MISMATCH', 'План, исполнение, измерения и оценка должны относиться к одному опыту')
         if commands(twin['executed_actions']) != commands(checked['actions']):
             raise PlannerError('EXAMPLE_EXECUTION_FAILED', 'SOAP не подтвердил все команды плана')
-        section = checked['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
+        section = checked['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][1]
         peak = 'maximum_wheel_momentum_fraction'
         if twin['metric_units'].get(peak) != '1' or twin['metrics'].get(peak) is None:
             raise PlannerError('SUNSHADE_LOAD_MISSING', 'Нет безразмерной оценки нагрузки маховиков')
@@ -75,7 +75,7 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
         return result
 
     if (not plan['actions'] or commands(plan['actions']) != commands(reference_plan['actions'])
-            or any(plan['scenario'][key] != reference_plan['scenario'][key] for key in ('epoch_utc', 'horizon_s'))):
+            or any(plan['snapshot'][key] != reference_plan['snapshot'][key] for key in ('epoch_utc', 'horizon_s'))):
         raise PlannerError('SUNSHADE_COMMANDS_MISMATCH', 'Для сравнения нужны одинаковые команды и интервалы')
     load = 'Пиковая доля кинетического момента маховиков'
     trial = screen(plan, execution, measurements, estimate)
@@ -89,7 +89,7 @@ def compare(plan, execution, measurements, estimate, reference_plan, reference_e
                              'Проверьте соглашения SOAP. Тепловой режим и взаимозатенение неизвестны.',
     }
     if search is not None:
-        binding = plan['scenario']['provenance']['system_program']['binding_hash']
+        binding = plan['snapshot']['provenance']['system_program']['binding_hash']
         if (search['provenance']['system_design']['binding_hash'] != binding
                 or search['results']['objective_units'].get('wheel_peak') != '1'):
             raise PlannerError('SUNSHADE_SEARCH_MISMATCH', 'Нужен поиск L1 для рабочего мира по доле кинетического момента')
@@ -111,7 +111,7 @@ def optical_controls(calculate):
     results={}
     for case, coefficient in [('absorber',1.),('mirror',2.),('symmetric_pair',0.),('back_face',0.)]:
         project = configure_screen(create_project(calculate), compact=True)
-        payload = world_input(project, component='spacecraft').scenario.config['soap_payload']
+        payload = world_input(project, component='spacecraft').snapshot.config['soap_payload']
         instant=Time(payload['simulation']['start_time'])
         body=payload['spacecraft']
         earth=get_body_barycentric('earth',instant,ephemeris='builtin')
@@ -137,7 +137,7 @@ def optical_controls(calculate):
             row=next(row for row in twin.telemetry if 'torque_x' in row)
             native=np.array([row['torque_'+axis] for axis in 'xyz'])
             endpoint=next(row for row in reversed(twin.telemetry) if row.get('table')=='ephemeris')
-            if endpoint['time_s']!=twin.schedule.scenario.horizon_s or any(
+            if endpoint['time_s']!=twin.schedule.snapshot.horizon_s or any(
                     twin.telemetry_units.get('vel_'+axis)!='km/s' for axis in 'xyz'):
                 raise PlannerError("SUNSHADE_TELEMETRY_INVALID", "Нужна конечная скорость в km/s на конце контрольного интервала")
             # В этом контроле установлена одна пирамида одинаковых роторов. SOAP

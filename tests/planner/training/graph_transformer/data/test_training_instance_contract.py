@@ -56,7 +56,7 @@ def test_complete_input_preserves_unknown_physics_and_does_not_mutate_template(p
     assert record['environment']['frame'] == 'fixture-frame'
     assert record['locked_plan_prefix'] is None
     assert record['constraints'] == [] and record['objectives'] == {}
-    assert set(record['domain_versions']) == {'scenario_schema', 'graph_schema', 'constraint_model', 'resource_model'}
+    assert set(record['domain_versions']) == {'model_schema', 'graph_schema', 'constraint_model', 'resource_model'}
     assert all(record['model_bindings'][key]['selection'] == 'configured' for key in ('constraint_model', 'resource_model'))
     assert 'soap' not in str(record['model_bindings']).lower()
     record['initial_state']['temperature_k'] = -999.
@@ -99,14 +99,14 @@ def test_required_instance_fields_cannot_disappear(laboratory_record, field):
         validate_instance(record)
 
 
-@pytest.mark.parametrize('change', ['state', 'resources', 'seed', 'scenario', 'goal_order', 'goal_set', 'model_kind', 'model_id',
+@pytest.mark.parametrize('change', ['state', 'resources', 'seed', 'snapshot', 'goal_order', 'goal_set', 'model_kind', 'model_id',
                                   'model_version', 'adapter_version', 'twin_disagreement', 'nonfinite'])
 def test_source_views_graph_and_versions_cannot_disagree(laboratory_record, change):
     value = deepcopy(laboratory_record)
     if change == 'state': value['initial_state']['temperature_k'] += 1
     elif change == 'resources': value['resources']['capacity']['samples'] += 1
     elif change == 'seed': value['seed'] += 1
-    elif change == 'scenario': value['scenario_type'] = 'another'
+    elif change == 'snapshot': value['domain_type'] = 'another'
     elif change == 'goal_order': value['goals'].reverse()
     elif change == 'goal_set': value['graph']['goal_ids'][0] = 'missing'
     elif change == 'model_kind': value['model_bindings']['constraint_model']['engine']['kind'] = 'twin'
@@ -150,15 +150,15 @@ def test_antenna_input_does_not_require_spacecraft_resources(planner, monkeypatc
     assert record['initial_state'] == config['antenna_execution']
 
 
-@pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(planner, monkeypatch, scenario):
+@pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
+def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(planner, monkeypatch, snapshot):
     monkeypatch.setattr(SpacecraftTrainingDomain, 'build_graph', FixtureTrainingDomain.build_graph)
     config = {'soap_payload': {'spacecraft': {'state_vector': [1., 2., 3., 4., 5., 6.], 'quaternion': [1., 0., 0., 0.],
                                             'angular_velocity': [.1, .2, .3]},
                  'control_systems': {'reaction_wheels': {'parameters': [{'initial_speed': [1., 2., 3., 4.]}]}}},
               'resources': {'battery': {'initial_charge_ah': 17.}, 'storage': {'initial_used_bytes': [1., 2.]},
                             'thermal': None, 'initial_propellant_kg': 19., 'cryocooler_available': False}}
-    _, record = make_input(planner, scenario, config)
+    _, record = make_input(planner, snapshot, config)
     assert record['initial_state']['spacecraft'] == config['soap_payload']['spacecraft']
     assert record['initial_state']['reaction_wheels']['0']['initial_speed'] == [1., 2., 3., 4.]
     assert record['initial_state']['battery'] == {'initial_charge_ah': 17.}
@@ -211,9 +211,9 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
             return result
 
     intent, _ = make_input(planner, adapter=CompleteActionDomain())
-    intent.scenario.time_quantum_s = .25
-    intent.scenario.config['environment_series'] = [{'time_s': 0., 'value': .5}, {'time_s': 3., 'value': .75}]
-    intent.scenario.config['objectives'] = [{'name': 'quality', 'source': 'science', 'metric': 'quality', 'unit': '1', 'direction': 'max'}]
+    intent.snapshot.time_quantum_s = .25
+    intent.snapshot.config['environment_series'] = [{'time_s': 0., 'value': .5}, {'time_s': 3., 'value': .75}]
+    intent.snapshot.config['objectives'] = [{'name': 'quality', 'source': 'science', 'metric': 'quality', 'unit': '1', 'direction': 'max'}]
     intent.decisions = {'preferred_starts_s': {'z': .25}}
     for goal, duration in zip(intent.goals.get_items(), (1.25, .5)):
         goal.duration_s = duration
@@ -227,8 +227,8 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
     assert restored.to_dict() == intent.to_dict()
     assert record['initial_state'] == {'temperature_k': 12.}
     assert record['resources'] == {'capacity': {'samples': 3}}
-    assert record['environment']['configuration']['environment_series'] == intent.scenario.config['environment_series']
-    assert record['objectives']['quality'] == intent.scenario.config['objectives'][0]
+    assert record['environment']['configuration']['environment_series'] == intent.snapshot.config['environment_series']
+    assert record['objectives']['quality'] == intent.snapshot.config['objectives'][0]
     calls = []
     class FixedOutput:
         def encode(self, graph):
@@ -275,11 +275,10 @@ def test_duplicate_or_missing_training_provider_is_explicit():
         training_domain('laboratory', plugins=())
 
 
-def test_generator_uses_explicit_prototype_without_example_factory(planner, monkeypatch):
+def test_generator_preserves_the_supplied_prototype(planner, monkeypatch):
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
     intent, _ = make_input(planner)
     original = intent.to_dict()
-    monkeypatch.setattr(planner.registry, 'make_example', lambda *a, **k: pytest.fail('No hidden input factory'))
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': '1'})
     output = dataset.generate_instances(planner, {'max_instances': 1, 'families': [{'family_id': 'family', 'split': 'train',
         'instances': 1, 'seed': 11, 'intent': intent.to_dict()}]})
@@ -288,7 +287,7 @@ def test_generator_uses_explicit_prototype_without_example_factory(planner, monk
     assert intent.to_dict() == original
     assert output.provenance['requested_size'] == {'instance_count': 1, 'family_counts': {'family': 1}, 'split_counts': {'train': 1}}
     assert output.provenance['instance_count'] == 1
-    assert record['scenario_type'] == 'laboratory' and record['goals'][0]['name'] == 'z'
+    assert record['domain_type'] == 'laboratory' and record['goals'][0]['name'] == 'z'
 
 
 def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(planner, monkeypatch):
@@ -296,7 +295,7 @@ def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(plann
 
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
     intent, _ = make_input(planner)
-    intent.scenario.config['fixture_parameter'] = 0.
+    intent.snapshot.config['fixture_parameter'] = 0.
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': 'fixed-version'})
     config = {'max_instances': 2, 'families': [{'family_id': 'fixture-family', 'split': 'train',
         'instances': 2, 'seed': 11, 'intent': intent.to_dict(),

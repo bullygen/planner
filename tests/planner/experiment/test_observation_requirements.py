@@ -26,7 +26,7 @@ def test_observation_weights_and_partial_policy_reach_all_native_goals_without_m
     assert goal.priority == 3.
     assert {key: goal.parameters[key] for key in requested} == requested
     if factory is spacecraft_pair_system:
-        for native, mapping in model_programs(program.scenario).values():
+        for native, mapping in model_programs(program.snapshot).values():
             goal = native.goals.get(mapping['common-exposure'][0])
             assert {key: goal.parameters[key] for key in requested} == requested
             validate_program_origin(native)
@@ -101,7 +101,7 @@ def test_compiled_requirement_changes_accounting_of_an_explicit_partial_executio
     goal = program.goals.get('common-exposure')
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                     start_s=3., duration_s=2., resources=goal.resources, parameters=deepcopy(goal.parameters))
-    schedule = ScheduleCandidate(name='requested', scenario=program.scenario, goals=program.goals, actions=[action])
+    schedule = ScheduleCandidate(name='requested', snapshot=program.snapshot, goals=program.goals, actions=[action])
     executed = action.clone()
     executed.duration_s = 1.
     twin = TwinRunResult(name='synthetic-partial', schedule=schedule, success=False,

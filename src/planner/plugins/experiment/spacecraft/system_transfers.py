@@ -15,7 +15,7 @@ from planner.physics.spacecraft.orientation import validate_virk_configuration
 
 def transmitter_definitions(intent):
     """Проверить два физических канала, их мощности, крепления и маршруты чтения SSD."""
-    values = intent.scenario.config.get("system_transmitters", {})
+    values = intent.snapshot.config.get("system_transmitters", {})
     if not isinstance(values, dict):
         raise PlannerError("SYSTEM_TRANSMITTER_INVALID", "Нужен словарь бортовых передатчиков")
     channels = set()
@@ -53,7 +53,7 @@ def transmitter_definitions(intent):
                     "SYSTEM_TRANSMITTER_INVALID", "Нужны конечные скорость и мощность", field=key
                 )
         route = item["group_fractions"]
-        count = len(intent.scenario.config["resources"]["storage"]["capacity_bytes"])
+        count = len(intent.snapshot.config["resources"]["storage"]["capacity_bytes"])
         if (
             not isinstance(route, list)
             or len(route) != count
@@ -99,7 +99,7 @@ def attach_downlink_transmitter(
         "mount": deepcopy(mount),
         "capacity_source": capacity_source,
     }
-    result.scenario.config["system_transmitters"] = values
+    result.snapshot.config["system_transmitters"] = values
     transmitter_definitions(result)
     return result
 

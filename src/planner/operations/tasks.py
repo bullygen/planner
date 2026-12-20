@@ -1,10 +1,11 @@
 """Одна MSB операция для композиции установленных шагов любого эксперимента."""
 
 from planner.operations.workflow import PlannerOperation
+from planner.ports.tasks import task_handler
 
 
 class RunTask(PlannerOperation):
-    """Новые приборы добавляют реализацию ScenarioTask, а не операции ядра."""
+    """Новые приборы добавляют реализацию ProjectTask, а не операции ядра."""
 
     OPERATION = 'run_task'
 
@@ -13,5 +14,5 @@ class RunTask(PlannerOperation):
         task = self.planner.registry.task(attributes['task'])(self.planner)
         # The MSB interceptor has checked the input type and format against this task.
         handler = next(method for base in type(obj).__mro__
-                       if callable(method := getattr(task, 'run_' + base.__name__.lower(), None)))
+                       if callable(method := task_handler(task, base)))
         return handler(obj, {key: value for key, value in attributes.items() if key != 'task'})

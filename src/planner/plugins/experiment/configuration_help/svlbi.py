@@ -5,10 +5,10 @@ from planner.domain.data.documentation import section
 
 def entries():
     """Метаданные из plugins.science.svlbi, с отдельными единицами от ПВЗ."""
-    science = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L4", guide="L4_science/spacecraft/interferometry.md")
-    ground = dict(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L2/L4", guide="L2_scheduler/antenna/interferometer.md")
+    science = dict(owner='ModelSnapshot', domains=("svlbi",), layer="L4", guide="L4_science/spacecraft/interferometry.md")
+    ground = dict(owner='ModelSnapshot', domains=("svlbi",), layer="L2/L4", guide="L2_scheduler/antenna/interferometer.md")
     return [
-        *section(owner="ScenarioSnapshot", scenarios=("svlbi",), layer="L1/L3", guide="physics/instrumentation/receivers.md", prefix="config.receiver_modes.*", fields={
+        *section(owner='ModelSnapshot', domains=("svlbi",), layer="L1/L3", guide="physics/instrumentation/receivers.md", prefix="config.receiver_modes.*", fields={
             "label": ("Понятное пользователю название физического режима приёмников.", None),
             "bands": ("Непустой список объявленных receiver_bands. Научные параметры выбранных диапазонов задаются отдельно в science.bands.", None),
             "recording_streams": ("Явные цифровые потоки с band, sample_rate_hz, bits_per_sample, streams, representation и group_fractions по SSD. Разводка должна соответствовать resources.storage.mapping.", None),
@@ -26,7 +26,7 @@ def entries():
             "ecef_m": ("Три декартовы координаты ITRS в метрах; [0,0,0] является недопустимым заполнителем.", "m"),
             "bands": ("Явные совместимые диапазоны станции. Наличие SEFD вне этого списка не разрешает участие в полосе.", None),
             "sefd_jy": ("Положительный конечный SEFD для каждого объявленного диапазона станции. Для отдельного L4 uv_geometry не обязателен; если задан, проверяется. Физические SNR-контракты L2 по-прежнему требуют чувствительности.", "Jy"),
-            "availability": ("Положительные полуоткрытые окна [начало, конец) от эпохи сценария в SI-секундах. Пустой список запрещает наблюдения; весь скан и его калибровка должны помещаться в объединение окон.", "s"),
+            "availability": ("Положительные полуоткрытые окна [начало, конец) от эпохи варианта в SI-секундах. Пустой список запрещает наблюдения; весь скан и его калибровка должны помещаться в объединение окон.", "s"),
             "unavailable": ("Дополнительные интервалы запрета внутри availability; пересечение со сканом исключает его на этой станции.", "s"),
             "observation_unavailable": ("Интервалы отсутствия наблюдений, не отказ привода. Проверяются вместе с availability.", "s"),
             "available": ("Boolean общей доступности станции; false исключает её наблюдения.", None),
@@ -60,7 +60,7 @@ def entries():
             'max_pixels': ('Положительный целый предел произведения размеров сетки. Проверяется до выделения массивов beam.', None),
         }),
         *section(**science, prefix="config.science.sky_model", fields={
-            "source_id": ("ID научного источника в каталоге сценария.", None),
+            "source_id": ("ID научного источника в каталоге варианта.", None),
             "image_jy_per_pixel": ("Двумерное неотрицательное изображение; число в каждой ячейке — интегральный поток одного пикселя в Jy, сумма даёт поток всего изображения. Это не поверхностная яркость Jy/sr.", "Jy"),
             "pixel_direction_cosine": ("Шаг сетки направляющих косинусов l,m относительно фазового центра.", "1"),
             "max_dense_pixels": ("Максимальное число пикселей для плотного оператора изображения.", "пиксели"),

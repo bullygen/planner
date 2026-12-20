@@ -4,12 +4,12 @@ L2 назначает время действий по целям. Для эвр
 
 ## Вход функции
 
-Создайте `Module(name, 'L2', solve, scenarios)` из `planner.integration`. В `scenarios` перечислите поддерживаемые области. Вызов `module.use(intent, **options)` задаёт `intent.scenario.profile.scheduler` и проверяет настройки по схеме `parameters`. Передайте результат в `planner.schedule(intent)`.
+Создайте `Module(name, 'L2', solve, domains)` из `planner.integration`. В `domains` перечислите поддерживаемые области. Вызов `module.use(intent, **options)` задаёт `intent.snapshot.profile.scheduler` и проверяет настройки по схеме `parameters`. Передайте результат в `planner.schedule(intent)`.
 
 | Объект | Обязательные поля | Дополнительные поля |
 | --- | --- | --- |
-| `ExperimentIntent` | `name`, снимок `scenario`, коллекция `goals` | Решения L1 в `decisions`, `seed`, исходный план `initial_schedule`, размещённые блоки `blocks` |
-| `ScenarioSnapshot` | `name`, область `scenario`, эпоха `epoch_utc`, горизонт `horizon_s`, шаг `time_quantum_s`, профиль движков `profile` | `time_scale` равна UTC. В `config` укажите каталог, параметры моделей, ограничения и ресурсы опыта. Систему координат укажите в `frame` |
+| `ExperimentIntent` | `name`, снимок `snapshot`, коллекция `goals` | Решения L1 в `decisions`, `seed`, исходный план `initial_schedule`, размещённые блоки `blocks` |
+| `ModelSnapshot` | `name`, область `snapshot`, эпоха `epoch_utc`, горизонт `horizon_s`, шаг `time_quantum_s`, профиль движков `profile` | `time_scale` равна UTC. В `config` укажите каталог, параметры моделей, ограничения и ресурсы опыта. Систему координат укажите в `frame` |
 | `ObservationGoal` | `name`, источник `target_id`, вид `kind`, минимальная длительность `duration_s` | Окна `windows`, ресурсы `resources`, параметры команды `parameters`, неотрицательный `priority` (обычно 1), `optional` (обычно `False`) |
 | `TimeWindow` | `name`, `start_s`, `end_s` | Пустой список окон допускает весь горизонт |
 | `Action` | Уникальное `name`, имя цели `goal_id`, `kind`, `target_id`, `start_s`, `duration_s` | Перенесите `resources` и `parameters` из цели. Сохраните закрепление `locked` и принадлежность блоку `block_id` |
@@ -18,7 +18,7 @@ L2 назначает время действий по целям. Для эвр
 
 | Поле или метод `context` | Что получает или делает алгоритм |
 | --- | --- |
-| `source`, `scenario` | Вход и его снимок. Сохраняйте исходные цели, параметры, ограничения, блоки и эпоху |
+| `source`, `snapshot` | Вход и его снимок. Сохраняйте исходные цели, параметры, ограничения, блоки и эпоху |
 | `parameters`, `seed` | Настройки из `config['module_parameters'][name]` с умолчаниями схемы и начальное значение генератора |
 | `operation` | `plan` для планирования, `repair` для ремонта. При ремонте `intent.initial_schedule` содержит исходное расписание |
 | `fixed_actions` | Копии записей `config['locked_actions']` и действий начального плана с `locked=True` или началом раньше `config['past_until_s']`. Сохраните все их поля |
@@ -52,7 +52,7 @@ from planner.integration import Module, notebook_plugins
 from planner.presets.antenna import build_antenna_input
 
 def solve(intent, context):
-    scene = intent.scenario
+    scene = intent.snapshot
     step = scene.time_quantum_s
     past = scene.config.get('past_until_s', 0.)
     booked = {a.goal_id: a for a in context.fixed_actions}
@@ -93,7 +93,7 @@ for goal in intent.goals.get_items():
     goal.windows = [TimeWindow(name='session', start_s=30., end_s=80.)]
 intent.goals.get('scan-1').priority = 2.
 intent.goals.get('scan-2').optional = True
-for station in intent.scenario.config['stations']:
+for station in intent.snapshot.config['stations']:
     station['settle_s'] = 0.
 
 with MissionPlanner(MissionProject(name='session'), plugins=notebook_plugins(module)) as planner:
@@ -110,7 +110,7 @@ with MissionPlanner(MissionProject(name='session'), plugins=notebook_plugins(mod
 
 ## Интерфейс класса
 
-Реализуйте [SchedulerEngine](../../../src/planner/ports/engines.py). В `spec` задайте `EngineSpec` с `kind='scheduler'`, именем, уникальным `plugin_id`, версией `plugin_version`, идентификатором реализации `implementation_digest` и списком `scenarios`. Для класса из файла используйте `engine_spec` из `planner.runtime.registry`. В `capabilities` перечислите возможности. Зависимости класса задайте в `IMPLEMENTATION_PACKAGES`, функции — в `Module(packages=...)`.
+Реализуйте [SchedulerEngine](../../../src/planner/ports/engines.py). В `spec` задайте `EngineSpec` с `kind='scheduler'`, именем, уникальным `plugin_id`, версией `plugin_version`, идентификатором реализации `implementation_digest` и списком `domains`. Для класса из файла используйте `engine_spec` из `planner.runtime.registry`. В `capabilities` перечислите возможности. Зависимости класса задайте в `IMPLEMENTATION_PACKAGES`, функции — в `Module(packages=...)`.
 
 | Метод | Контракт |
 | --- | --- |
@@ -133,7 +133,7 @@ from planner.plugins.builtin import application_plugin as builtin
 from scipy_scheduler_example import ScipySlotScheduler, example_intent
 
 intent = example_intent()
-factory = EngineFactory('scheduler', intent.scenario.profile.scheduler,
+factory = EngineFactory('scheduler', intent.snapshot.profile.scheduler,
                         lambda context: ScipySlotScheduler(context=context))
 extension = ApplicationPlugin(name='slots', engine_factories=(factory,))
 with MissionPlanner(MissionProject(name='study'), plugins=(builtin(), extension)) as planner:
@@ -230,11 +230,11 @@ adapter = GdsOracleAdapter(mechanism_oracle, max_evaluations=30)
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
 GdsScheduler(dynamics_adapter=adapter,
-             scenarios=('example-mujoco-mechanism',),
+             domains=('example-mujoco-mechanism',),
              plugin_id='example-mujoco-gds')
 ```
 
-Имя L3 берётся из `scenario.profile.twin`. Сервер и блокнот используют одну связь.
+Имя L3 берётся из `snapshot.profile.twin`. Сервер и блокнот используют одну связь.
 
 ## Отдельный устанавливаемый пакет
 
@@ -339,7 +339,7 @@ assert attempt.violations[0].code == '1799_ASSIGNMENT_INFEASIBLE'
 
 ## Очередь и диагностика ошибок
 
-[`aps_app.jobs.scenario_runner.run`](../../../src/app/backend/jobs/scenario_runner.py) принимает подготовленный вход и операцию или схему вычислений. Подпись `example-scipy-assignment` не выбирает код. По умолчанию выполняется `evaluate`. Установите расширение и SciPy в среде worker. Он загрузит модуль через `planner.plugins`. Сравните с Python имена целей, начала, длительности, стоимость и уровень проверки.
+Установите расширение и SciPy в среде расчёта. Выберите планировщик в параметрах модели и запустите проект. Сравните с Python имена целей, начала, длительности, стоимость и уровень проверки.
 
 | Код | Что проверять |
 | --- | --- |

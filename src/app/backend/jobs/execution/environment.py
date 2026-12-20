@@ -20,7 +20,7 @@ def application_dependencies():
             return {'aps-app': None}
         project = tomllib.loads(manifest.read_text())['project']
         if project['name'] != 'aps-app':
-            raise RuntimeError('Unexpected application packaging manifest')
+            raise RuntimeError('0382_ENVIRONMENT_MANIFEST_INVALID: Unexpected application packaging manifest')
         initial = project['dependencies']
     return requirement_versions(map(Requirement, initial))
 
@@ -35,6 +35,5 @@ def executor_manifest():
                                     for path in sorted(PACKAGE_ROOT.rglob('*.py'))})}
 
 
-def environment_digest(versions, executor=None):
-    """Legacy envelopes pin only the old unified package; never rewrite their identity."""
-    return digest(versions if executor is None else {'planner': versions, 'executor': executor})
+def environment_digest(versions, executor):
+    return digest({'planner': versions, 'executor': executor})

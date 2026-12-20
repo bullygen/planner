@@ -6,10 +6,10 @@ from planner.runtime.engines.implementation import content_hash
 
 def evaluation_inputs(intent):
     """ARIADNA input contents invalidate L1 cache; scheduling-only needs no files."""
-    profile = intent.scenario.profile
+    profile = intent.snapshot.profile
     if not (profile.observation or profile.science):
         return {}
-    settings = intent.scenario.config.get('science', {}).get('delay_model')
+    settings = intent.snapshot.config.get('science', {}).get('delay_model')
     if not isinstance(settings, dict) or settings.get('engine') != 'ariadna':
         return {}
     from planner.plugins.science.astrometry.ariadna import file_identity

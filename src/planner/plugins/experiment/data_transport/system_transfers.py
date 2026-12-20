@@ -137,7 +137,7 @@ def run_transfers(programs, projected, links, simulate, *, keep):
             failures[name] = local.violations
             continue
         preliminary = simulate(local, seed=programs[name][0].seed, keep=False)
-        step = local.scenario.config["soap_payload"]["simulation"]["output_step"]
+        step = local.snapshot.config["soap_payload"]["simulation"]["output_step"]
         errors = preliminary.feedback.violations
         codes = {v.code for v in errors}
         if preliminary.success:

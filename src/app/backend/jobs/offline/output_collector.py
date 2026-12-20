@@ -67,7 +67,7 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
     expected.update({key: request.get('provenance', {}).get(key) for key in ('environment', 'experiment_revision')})
     if (source.name != job['project_id'] or manifest.name != job['id'] or manifest.state != 'COMPLETE'
             or manifest.project_fingerprint != request['project_fingerprint']
-            or manifest.scenario_hash != digest(job_subject(initial, request['object_name']).to_dict())
+            or manifest.snapshot_hash != digest(job_subject(initial, request['object_name']).to_dict())
             or manifest.pipeline != {'operation': request['operation'], 'obj': request['object_name'], **request['attributes']}
             or any(manifest.provenance.get(key) != value for key, value in expected.items())
             or environment_digest(manifest.versions, manifest.provenance.get('executor')) != request['engine_digest']):

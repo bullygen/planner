@@ -22,15 +22,15 @@ from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
 
-def packet_configuration(scenario):
-    config = scenario.config.get('science', {}).get('delivery')
+def packet_configuration(snapshot):
+    config = snapshot.config.get('science', {}).get('delivery')
     if (not isinstance(config, dict) or set(config) != {'asset_id', 'receiver_id', 'streams', 'generation_timestamp', 'product_granularity'}
             or any(not isinstance(config.get(key), str) or not config[key].strip() for key in ('asset_id', 'receiver_id'))
             or config['generation_timestamp'] != 'acquisition_end' or config['product_granularity'] != 'action_band'
             or not isinstance(config['streams'], list) or not config['streams']):
         raise PlannerError('DELIVERY_PROFILE_INVALID', 'Нужны asset/receiver, streams, acquisition_end и action_band granularity')
     validate_delivery_data({'schema_version': 'delivery-observations-1.0', 'receiver_id': config['receiver_id'],
-        'start_s': 0., 'end_s': scenario.horizon_s, 'streams': config['streams'], 'products': [],
+        'start_s': 0., 'end_s': snapshot.horizon_s, 'streams': config['streams'], 'products': [],
         'units': {'time': 's', 'volume': 'byte'}, 'receipt_history_complete': False}, [])
     return config
 
@@ -53,7 +53,7 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
     @measured_engine_method('l4_synthetic_runs')
     def generate(self, execution, seed=42):
         from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-        scene = execution.schedule.scenario
+        scene = execution.schedule.snapshot
         config = packet_configuration(scene)
         exposure = super().generate(execution, seed=seed)
         actions = {action.name: action for action in execution.executed_actions}

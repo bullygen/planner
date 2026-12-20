@@ -1,7 +1,7 @@
 """Write the input data for the receiver modes. Then start the search.
 
 python tutorials/workflows/07_svlbi_receiver_modes.py --output data/scenarios/svlbi/receiver-modes
-mission-planner scenario svlbi --intent data/scenarios/svlbi/receiver-modes/intent.json --operation optimize --attributes data/scenarios/svlbi/receiver-modes/search.json
+
 
 Use SOAP with SoapAdapter for the search. The science model is off.
 Use these values only for this API example. The receiver configuration is not approved.
@@ -60,8 +60,8 @@ def inputs():
                 "purpose": "receiver-mode API example",
             },
         }
-    source.scenario.config["receiver_modes"] = modes
-    for station in source.scenario.config["stations"]:
+    source.snapshot.config["receiver_modes"] = modes
+    for station in source.snapshot.config["stations"]:
         station["bands"] = ["GP3", "GP4"]
         station["sefd_jy"]["GP4"] = 2500.0
     anchor = next((g.name for g in source.goals.get_items() if g.kind == "science_scan"))

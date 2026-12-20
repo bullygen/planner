@@ -6,7 +6,7 @@ from planner.ports.schema import packaged_validator, validate_record
 
 
 def validator(kind):
-    return packaged_validator(__package__, kind)
+    return packaged_validator('planner.ports', kind)
 
 
 def validate_message(value, kind):

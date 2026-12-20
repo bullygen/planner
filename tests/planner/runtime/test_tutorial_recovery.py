@@ -86,11 +86,10 @@ def standalone_project(tmp_path, monkeypatch):
     project = root / 'tutorials/scenarios/S08'
     project.mkdir(parents=True)
     (project / 'main.py').write_text("def run_experiment(planner, project): pass")
-    for name in ('world.py', 'reference_world.py', 'variants.py'):
+    for name in ('world.py', 'variants.py'):
         (project / name).write_text('pass')
     monkeypatch.setattr(runner, 'ROOT', root)
     row = lesson('tutorials/scenarios/S08/main.py')
-    row['project_files'] = {p.name: runner.checksum(p) for p in project.iterdir()}
     (tmp_path / 'plan.json').write_text(json.dumps({'python': sys.executable, 'tutorials': [row]}))
     return project, row
 
@@ -118,8 +117,8 @@ def test_project_runs_outside_checkout_without_the_analysis_script(tmp_path, mon
     assert not runner.success(tmp_path, 0, row)
 
 
-@pytest.mark.parametrize('modified', ['world.py', 'reference_world.py', 'variants.py', 'added.py', 'added.json'])
-def test_report_rejects_stale_scenario_files(tmp_path, monkeypatch, standalone_project, modified):
+@pytest.mark.parametrize('modified', ['world.py', 'main.py', 'variants.py', 'added.py', 'added.json'])
+def test_report_rejects_stale_snapshot_files(tmp_path, monkeypatch, standalone_project, modified):
     project, row = standalone_project
     (tmp_path / 'result-000.json').write_text(json.dumps(dict(row, exit_code=0)))
     (project / modified).write_text('{}\n')

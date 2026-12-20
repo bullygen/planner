@@ -21,12 +21,12 @@ def example(kind):
         from scipy_spectrum_example import example_intent
         intent = example_intent(science=True)
         if kind == 'invalid':
-            intent.scenario.config['external_spectrum']['bandwidth_hz'] = -1
+            intent.snapshot.config['external_spectrum']['bandwidth_hz'] = -1
         return intent
     from scipy_scheduler_example import example_intent
     intent = example_intent()
     if kind == 'gds':
-        intent.scenario.profile.scheduler = 'gds'
+        intent.snapshot.profile.scheduler = 'gds'
     return intent
 
 
@@ -67,7 +67,7 @@ with api_session(args.fixture,'--resume') as (url,s):
         budget={'cpu_count':1,'cpu_time_s':42,'rss_bytes':536870912,'wall_time_s':48}
         job=s.post(branch+'/jobs',json={'revision':rev,'operation':'evaluate','object_name':intent.name,
                  'attributes':{'compute_budget':budget}},headers={'Idempotency-Key':'calendar-change-'+args.kind}).raise_for_status().json()
-        dump(receipt,{'project':baseline['project'],'branch':baseline['branch'],'revision':rev,'job_id':job['job_id'],'profile':intent.scenario.profile.to_dict()})
+        dump(receipt,{'project':baseline['project'],'branch':baseline['branch'],'revision':rev,'job_id':job['job_id'],'profile':intent.snapshot.profile.to_dict()})
     elif args.phase=='catalogue':
         from planner.storage.local_project_store import ProjectStore
         store=ProjectStore(args.fixture/'data')

@@ -31,7 +31,7 @@ def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
     from planner.plugins.training.graph_transformer.data.instance_contract import adapter_metadata, physical_identity
     if type(seed) is not int or type(restart) is not int or restart < 0 or type(physical_checks) is not bool:
         raise PlannerError('TEACHER_CONFIG_INVALID', 'Нужны целые seed/restart и явный boolean physical_checks')
-    adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
+    adapter = training_domain(intent.snapshot.domain, plugins=planner.registry.application_plugins())
     candidate = intent.clone()
     candidate.seed = seed
     prepared = adapter.teacher(planner, candidate, restart=restart, physical_checks=physical_checks)
@@ -44,8 +44,8 @@ def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
         raise PlannerError('TEACHER_CONTRACT_INVALID', 'Учитель нарушает seed, физический вход или область проверки')
     spec = getattr(prepared.engine, 'spec', None)
     if (not isinstance(spec, EngineSpec) or spec.kind != 'scheduler' or spec.contract_version != '1.0'
-            or intent.scenario.scenario not in spec.scenarios):
-        raise PlannerError('TEACHER_CONTRACT_INVALID', 'Учитель не поддерживает scheduler/scenario контракт')
+            or intent.snapshot.domain not in spec.domains):
+        raise PlannerError('TEACHER_CONTRACT_INVALID', 'Учитель не поддерживает scheduler/snapshot контракт')
     metadata = {'generator_id': prepared.generator_id, 'engine': spec.to_dict(), 'parameters': prepared.parameters,
                 'label_scope': prepared.label_scope, 'seed': seed, 'restart': restart,
                 'adapter': adapter_metadata(adapter),
@@ -60,16 +60,16 @@ def prepare_teacher(planner, intent, *, seed, restart=0, physical_checks=False):
 
 def run_teacher(prepared):
     """Вызвать подготовленный solver и проверить тип/прибор до записи результата."""
-    scenario = prepared.intent.scenario.scenario
+    snapshot = prepared.intent.snapshot.domain
     result = prepared.engine.plan(prepared.intent)
-    if not isinstance(result, ScheduleCandidate) or result.scenario.scenario != scenario:
+    if not isinstance(result, ScheduleCandidate) or result.snapshot.domain != snapshot:
         raise PlannerError('TEACHER_CONTRACT_INVALID', 'Учитель должен вернуть ScheduleCandidate того же прибора')
     return result
 
 
-def perturbation_generator(planner, scenario):
+def perturbation_generator(planner, snapshot):
     """Не называть результат неизвестного solver возмущением GDS."""
-    adapter = training_domain(scenario.scenario, plugins=planner.registry.application_plugins())
+    adapter = training_domain(snapshot.domain, plugins=planner.registry.application_plugins())
     value = adapter.perturbation_generator_id
     if value not in GENERATORS:
         raise PlannerError('TEACHER_CONTRACT_INVALID', 'Неизвестный класс источника локального возмущения')

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from planner.domain import ScenarioGeneratorConfig
+from planner.domain import GenerationConfig
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.data.generation import generation_size
 
@@ -39,11 +39,10 @@ def test_noninteger_or_negative_counts_are_rejected_before_generator(input_facto
     if field == 'max_instances': config[field] = value
     else: config['families'][-1][field] = value  # Даже ошибка последнего family проверяется до первого.
     def forbidden(*args, **kwargs): pytest.fail('Generation and artifact publication must not start')
-    monkeypatch.setattr(planner.registry, 'make_example', forbidden)
     monkeypatch.setattr(dataset, 'software_manifest', forbidden)
     monkeypatch.setattr(dataset, 'publish_records', forbidden)
     before = planner.project.to_dict()
-    response = planner.generate_training_instances(ScenarioGeneratorConfig(name='invalid', config={'generation': config}),
+    response = planner.generate_training_instances(GenerationConfig(name='invalid', config={'generation': config}),
                                                    raise_on_error=False)
     code = '1532_TRAINING_GENERATOR_INVALID' if field == 'seed' else '1517_TRAINING_BUDGET'
     assert not response['status'] and code in response['error']

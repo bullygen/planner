@@ -12,21 +12,20 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
-from planner.runtime.extensions import ExampleTemplate
 from planner.domain import (
     DynamicConstraintFeedback,
     EngineProfile,
     ExperimentIntent,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     Violation,
 )
 from planner.errors import PlannerError
 from planner.integration import GdsOracleAdapter, Module, plugin
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 
-SCENARIO = 'example-mujoco-mechanism'
+MODEL = 'example-mujoco-mechanism'
 
 
 def _finite(value, name, *, positive=False):
@@ -40,7 +39,7 @@ def simulate(schedule, context):
     scope = 'planning_prefix' if context.operation == 'forecast' else 'execution'
     seed = context.seed
     import mujoco
-    parameters = schedule.scenario.config['mechanism']
+    parameters = schedule.snapshot.config['mechanism']
     values = {key: _finite(parameters[key], key, positive=True) for key in
               ('length_m', 'mass_kg', 'inertia_com_kg_m2', 'gravity_m_s2', 'step_s',
                'max_abs_angle_rad', 'max_abs_velocity_rad_s')}
@@ -50,10 +49,10 @@ def simulate(schedule, context):
     if damping < 0:
         raise PlannerError('MECHANISM_INPUT_INVALID', 'Демпфирование не может быть отрицательным')
     step = values['step_s']
-    steps = round(schedule.scenario.horizon_s / step)
+    steps = round(schedule.snapshot.horizon_s / step)
     budget = parameters['max_steps']
     if (type(budget) is not int or not 1 <= budget <= 100000 or steps > budget or steps < 1
-            or abs(steps * step - schedule.scenario.horizon_s) > 1e-9):
+            or abs(steps * step - schedule.snapshot.horizon_s) > 1e-9):
         raise PlannerError('MECHANISM_STEP_BUDGET', 'Горизонт должен лежать на сетке и в бюджете интегрирования')
     commands = []
     for action in schedule.actions:
@@ -125,7 +124,7 @@ def simulate(schedule, context):
                        'Пределы проверяются на шагах интегратора; непрерывная оценка между ними не заявляется'])
 
 
-mujoco_module = Module('example-mujoco', 'L3', simulate, (SCENARIO,),
+mujoco_module = Module('example-mujoco', 'L3', simulate, (MODEL,),
     forecast=True, packages=('mujoco-core', 'asc-mission-planner'))
 MujocoTwin = mujoco_module.engine
 
@@ -145,7 +144,7 @@ MechanismPlanningAdapter = partial(GdsOracleAdapter, mechanism_oracle,
 
 def example_intent(*, seed=42):
     """Два импульса момента для учебного тела; единицы SI, никаких научных данных."""
-    scene = ScenarioSnapshot(name='mechanism', scenario=SCENARIO,
+    scene = ModelSnapshot(name='mechanism', domain=MODEL,
         epoch_utc='2026-01-01T00:00:00Z', horizon_s=1.0, time_quantum_s=0.05, seed=seed,
         profile=EngineProfile(name='mujoco', scheduler='example-mujoco-gds'),
         config={'mechanism': {'length_m': 1.0, 'mass_kg': 1.0, 'inertia_com_kg_m2': 0.001,
@@ -161,7 +160,7 @@ def example_intent(*, seed=42):
         goals.add(ObservationGoal(name=f'pulse-{index}', target_id='hinge', kind='apply_torque',
             duration_s=0.2,
             resources=['drive'], parameters={'torque_nm': torque}))
-    intent = ExperimentIntent(name='mujoco-example', scenario=scene, goals=goals, seed=seed,
+    intent = ExperimentIntent(name='mujoco-example', snapshot=scene, goals=goals, seed=seed,
         provenance={'synthetic_hardware': True, 'purpose': 'external simulator API example'})
     mujoco_module.use(intent)
     return intent
@@ -170,10 +169,7 @@ def example_intent(*, seed=42):
 
 application_plugin = plugin(mujoco_module, name='example-mujoco-mechanism',
     factories=(partial(GdsScheduler, dynamics_adapter=MechanismPlanningAdapter(),
-        scenarios=(SCENARIO,), plugin_id='example-mujoco-gds'),),
-    scenario_labels={SCENARIO: 'Механизм с одним шарниром'},
-    examples={SCENARIO: ExampleTemplate(title='Два импульса момента в MuJoCo', factory=example_intent,
-        instruction='Учебный механизм; физика во внешнем MuJoCo, наука выключена.')})
+        domains=(MODEL,), plugin_id='example-mujoco-gds'),))
 
 
 def run_example():

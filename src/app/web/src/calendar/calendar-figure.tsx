@@ -15,7 +15,7 @@ import {ChartPicker, LanePicker, cleanField, plotSource, baselinePanel, rulePane
 import BaselineInspector from './calendar-baselines.tsx';
 import {SolverInspector} from './calendar-solver.tsx';
 import { plotEngine } from './plot-engine.ts';
-import { readableName } from '../presentation.ts';
+import { diagnosticText, readableName } from '../presentation.ts';
 
 export type Interval = {start_s:number; duration_s:number};
 export type {PickedActivity};
@@ -456,7 +456,7 @@ async function loadChannels(url:string,field:Field,start:number,end:number,scope
     const page=await request<SeriesPage>(url+'&'+params);
     series.groups.push(...page.groups);series.axis??=page.axis;series.partial||=page.partial;
     if(page.next_offset==null)return series;
-    if(page.next_offset<=offset)throw new Error('Не удалось дочитать каналы выбранной величины.');
+    if(page.next_offset<=offset)throw new Error(diagnosticText('2156_UI_SERIES_PAGE_STALLED: Не удалось дочитать каналы выбранной величины.'));
     offset=page.next_offset;
   }
 }

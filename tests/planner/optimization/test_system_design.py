@@ -64,7 +64,7 @@ def test_illegal_combination_is_rejected_without_fabricated_metrics(tmp_path):
 def test_declaration_and_evaluation_criteria_cannot_be_changed_by_l1(tmp_path):
     _, _, _, search = evaluator(tmp_path)
     changed = search.intent.clone()
-    changed.scenario.config["objectives"][0]["direction"] = "min"
+    changed.snapshot.config["objectives"][0]["direction"] = "min"
     with pytest.raises(PlannerError, match="SYSTEM_DESIGN_CHANGED"):
         search(changed)
 
@@ -97,9 +97,9 @@ def test_native_limits_still_reject_a_composition_that_is_structurally_valid(tmp
 
 def test_selected_station_subset_is_used_by_the_native_program(tmp_path):
     planner, source, system = observing_system()
-    extra = deepcopy(source.scenario.config["stations"][0])
+    extra = deepcopy(source.snapshot.config["stations"][0])
     extra["station_id"] = "fourth"
-    source.scenario.config["stations"].append(extra)
+    source.snapshot.config["stations"].append(extra)
     system.data["components"].append(
         {"id": "fourth", "title": "Fourth", "kind": "antenna", "roles": ["carrier", "instrument"]}
     )
@@ -152,9 +152,9 @@ def test_simulator_failure_propagates_and_is_not_saved_as_an_infeasible_candidat
 @pytest.mark.parametrize(
     "path",
     [
-        ["scenario", "config", "objectives", 0, "weight"],
-        ["scenario", "config", "module_parameters", "gds", "iterations"],
-        ["scenario", "seed"],
+        ["snapshot", "config", "objectives", 0, "weight"],
+        ["snapshot", "config", "module_parameters", "gds", "iterations"],
+        ["snapshot", "seed"],
     ],
 )
 def test_criteria_solver_and_random_seed_are_not_physical_parameters(path):
@@ -176,21 +176,21 @@ def test_criteria_solver_and_random_seed_are_not_physical_parameters(path):
 def test_numeric_parameters_of_the_selected_external_simulator_are_supported():
     _, source, system = observing_system()
     snapshot = source.to_dict()
-    twin = snapshot["scenario"]["profile"]["twin"]
-    snapshot["scenario"]["config"]["module_parameters"] = {twin: {"gain": 2.0}}
+    twin = snapshot["snapshot"]["profile"]["twin"]
+    snapshot["snapshot"]["config"]["module_parameters"] = {twin: {"gain": 2.0}}
     raw = [
         {
             "name": "gain",
             "bounds": [1.0, 3.0],
             "targets": [
-                {"input_ref": source.name, "path": ["scenario", "config", "module_parameters", twin, "gain"]}
+                {"input_ref": source.name, "path": ["snapshot", "config", "module_parameters", twin, "gain"]}
             ],
         }
     ]
     specs = normalize_variables(system.data, {source.name: snapshot}, raw)
     _, inputs, _ = variant_definition(system.data, {source.name: snapshot}, specs, {"gain": 3.0})
-    assert inputs[source.name]["scenario"]["config"]["module_parameters"][twin]["gain"] == 3.0
-    assert snapshot["scenario"]["config"]["module_parameters"][twin]["gain"] == 2.0
+    assert inputs[source.name]["snapshot"]["config"]["module_parameters"][twin]["gain"] == 3.0
+    assert snapshot["snapshot"]["config"]["module_parameters"][twin]["gain"] == 2.0
 
 
 def test_participant_mask_changes_only_selected_observations():
@@ -252,8 +252,8 @@ def test_external_functional_l1_preserves_two_identical_but_distinct_model_input
     from planner.integration import Module, notebook_plugins
 
     original, system = coordinated_system()
-    original.project.get_item("network-b").scenario.config = deepcopy(
-        original.project.get_item("network-a").scenario.config
+    original.project.get_item("network-b").snapshot.config = deepcopy(
+        original.project.get_item("network-a").snapshot.config
     )
     outer = Module("choose-bound", "L1", choose_lower_bound, ("system-design",))
     planner = MissionPlanner(original.project, plugins=notebook_plugins(outer), run_directory=tmp_path)
@@ -306,7 +306,7 @@ def test_candidate_dependent_external_manifest_is_not_confused_with_changed_orig
     revision = {"file": "stable"}
 
     def inputs(intent):
-        return {**revision, "settle": intent.scenario.config["stations"][0]["settle_s"]}
+        return {**revision, "settle": intent.snapshot.config["stations"][0]["settle_s"]}
 
     plugins = (
         *original.registry.application_plugins(),
@@ -317,7 +317,7 @@ def test_candidate_dependent_external_manifest_is_not_confused_with_changed_orig
         "name": "settle",
         "bounds": [2.0, 3.0],
         "step": 0.5,
-        "targets": [{"input_ref": source.name, "path": ["scenario", "config", "stations", 0, "settle_s"]}],
+        "targets": [{"input_ref": source.name, "path": ["snapshot", "config", "stations", 0, "settle_s"]}],
     }
     result = planner.run_task(
         system,
@@ -336,7 +336,7 @@ def test_candidate_dependent_external_manifest_is_not_confused_with_changed_orig
 @pytest.mark.parametrize("criterion", ["system_design", "../criterion"])
 def test_extrema_result_is_selected_by_explicit_criterion(tmp_path, criterion):
     planner, source, system = observing_system()
-    source.scenario.config["objectives"][0]["name"] = criterion
+    source.snapshot.config["objectives"][0]["name"] = criterion
     planner.run_directory = tmp_path
     result = planner.run_task(
         system,

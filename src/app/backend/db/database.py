@@ -41,12 +41,11 @@ class Database:
         """Use one metadata backend without converting a legacy credential source."""
         base = Path(data_root)
         root = base / 'system'
-        legacy = root / 'jobs.sqlite'
         local = base / 'aps.sqlite'
-        if legacy.exists() and local.exists() and not (url or os.environ.get('APS_DATABASE_URL')):
-            raise PlannerError('DATABASE_PATH_INVALID', 'Найдены две базы APS. Укажите нужную через APS_DATABASE_URL.')
         selected = url or os.environ.get('APS_DATABASE_URL')
-        parsed = make_url(selected) if selected else URL.create('sqlite', database=str((legacy if legacy.exists() else local).absolute()))
+        if not selected and (root / 'jobs.sqlite').exists():
+            raise PlannerError('DATABASE_PATH_INVALID', 'Укажите рабочую базу APS через APS_DATABASE_URL.')
+        parsed = make_url(selected) if selected else URL.create('sqlite', database=str(local.absolute()))
         if parsed.get_backend_name() == 'sqlite':
             if not parsed.database or parsed.database == ':memory:' or parsed.database.startswith('file:') or 'uri' in parsed.query:
                 raise PlannerError('DATABASE_PATH_INVALID', 'Для службы нужна обычная локальная SQLite база в файле')

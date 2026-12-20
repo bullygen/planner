@@ -40,11 +40,11 @@ from tests.planner.training.graph_transformer.environment.test_training_teacher_
 def ready_evaluation(input_factory, monkeypatch, request):
     planner, make = input_factory
     intent, _ = make()
-    intent.scenario.profile.observation, intent.scenario.profile.science = 'fixture-observation', 'fixture-science'
+    intent.snapshot.profile.observation, intent.snapshot.profile.science = 'fixture-observation', 'fixture-science'
     options = getattr(request, 'param', {})
     for key, value in options.get('profile', {}).items():
-        setattr(intent.scenario.profile, key, value)
-    intent.scenario.config.update(options.get('config', {}))
+        setattr(intent.snapshot.profile, key, value)
+    intent.snapshot.config.update(options.get('config', {}))
     record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
     data = NS(planner=planner, calls=[], creations=[], success=True, fail=None, cancel=False, version='first',
               engine_versions={kind: '1.0' for kind in ('twin', 'observation', 'science')},
@@ -65,8 +65,8 @@ def ready_evaluation(input_factory, monkeypatch, request):
         def provenance_inputs(self):
             return {'asset': data.engine_inputs['twin']}
 
-        def scenario_provenance_inputs(self, scenario):
-            return {'input': data.context_inputs['twin'], 'scenario': scenario.scenario}
+        def model_inputs(self, snapshot):
+            return {'input': data.context_inputs['twin'], 'domain': snapshot.domain}
 
         def simulate_nominal(self, schedule, seed):
             data.calls.append(('twin', seed))
@@ -90,8 +90,8 @@ def ready_evaluation(input_factory, monkeypatch, request):
         def provenance_inputs(self):
             return {'asset': data.engine_inputs['observation']}
 
-        def scenario_provenance_inputs(self, scenario):
-            return {'input': data.context_inputs['observation'], 'scenario': scenario.scenario}
+        def model_inputs(self, snapshot):
+            return {'input': data.context_inputs['observation'], 'domain': snapshot.domain}
 
         def generate(self, execution, seed):
             assert execution.telemetry[-1]['temperature_k'] == 13.
@@ -101,7 +101,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
             if data.change_during == 'observation': data.engine_inputs['observation'] = 'changed'
             if data.fail == 'observation': raise ValueError('fixture L4 error')
             data.cancel = data.fail == 'cancel'
-            return SyntheticDataset(name='measurements', scenario=execution.schedule.scenario.clone(),
+            return SyntheticDataset(name='measurements', snapshot=execution.schedule.snapshot.clone(),
                 schedule_hash=schedule_hash(execution.schedule), records=[{'count': len(execution.executed_actions)}])
 
     class ReadyScience:
@@ -112,8 +112,8 @@ def ready_evaluation(input_factory, monkeypatch, request):
         def provenance_inputs(self):
             return {'asset': data.engine_inputs['science']}
 
-        def scenario_provenance_inputs(self, scenario):
-            return {'input': data.context_inputs['science'], 'scenario': scenario.scenario}
+        def model_inputs(self, snapshot):
+            return {'input': data.context_inputs['science'], 'domain': snapshot.domain}
 
         def infer(self, dataset):
             data.calls.append(('science',))
@@ -274,6 +274,9 @@ def test_model_error_keeps_truthful_labels_and_available_l3(ready_evaluation, fa
     for row in rows(data, result):
         label = read_json(data.planner, row['evaluation_ref'])
         assert label['status'] == 'evaluation_error' and label['science'] is None and label['objectives'] is None
+        assert label['error'][:4].isdigit() and label['error'][4] == '_'
+        if failure != 'twin_type':
+            assert 'fixture' in label['error'] and not label['error'].startswith('0000')
         assert label['simulation_success'] is (True if failure in ('observation', 'science') else None)
         assert bool(row['execution_ref']) is (failure in ('observation', 'science'))
         engines = label['provenance']['runtime_engines']
@@ -333,7 +336,7 @@ def test_spacecraft_preflight_is_owned_by_adapter_and_cached_without_running_nat
         return SimulationResult(ok=valid, status=SimulationStatus.SUCCESS if valid else SimulationStatus.INPUT_INVALID, run_id='literal-validation')
     callback = lambda: False
     twin = NS(adapter=SoapAdapter(NS(validate=validate)), cancelled=callback)
-    intent = NS(scenario=NS(config={'soap_payload': {'fixture': 1}}))
+    intent = NS(snapshot=NS(config={'soap_payload': {'fixture': 1}}))
     for _ in range(2):
         label = {'provenance': {'runtime_engines': {'twin': {'passport': {'fixture_version': 1}}}}, 'full_native_calls': 0}
         if valid:
@@ -407,7 +410,7 @@ def test_rollout_passport_keeps_actual_hashes_and_called_engines(ready_evaluatio
             assert record['passport']['spec']['plugin_id'] == 'fixture-' + kind
             assert record['passport']['spec']['plugin_version'] == '1.0'
             assert record['passport']['inputs'] == {'asset': 'first'}
-            assert record['passport']['scenario_inputs'] == {'input': 'first', 'scenario': 'laboratory'}
+            assert record['passport']['model_inputs'] == {'input': 'first', 'domain': 'laboratory'}
 
 
 @pytest.mark.parametrize('kind', ['twin', 'observation', 'science'])
@@ -456,7 +459,7 @@ def test_soap_preflight_cache_distinguishes_twin_passports():
         calls.append(1)
         return SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal-validation')
     twin = NS(adapter=SoapAdapter(NS(validate=validate)))
-    intent = NS(scenario=NS(config={'soap_payload': {'fixture': 1}}))
+    intent = NS(snapshot=NS(config={'soap_payload': {'fixture': 1}}))
     for version in (1, 1, 2):
         label = {'provenance': {'runtime_engines': {'twin': {'passport': {'version': version}}}}}
         adapter.prepare_rollout(None, twin, intent, validations, label)

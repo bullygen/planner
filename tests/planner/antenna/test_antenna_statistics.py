@@ -61,7 +61,7 @@ def test_model_scope_preserved_in_small_generator_gls_recovery_and_failed_infere
     goal = intent.goals.get_items()[0]
     action = Action(name='scan', goal_id=goal.name, target_id=goal.target_id, kind='science_scan',
                     resources=goal.resources, start_s=60., duration_s=25.)
-    plan = ScheduleCandidate(name='fixture', scenario=intent.scenario, goals=intent.goals, actions=[action])
+    plan = ScheduleCandidate(name='fixture', snapshot=intent.snapshot, goals=intent.goals, actions=[action])
     # Вход успешного L3 задан тестом; движение/планирование здесь не запускаются.
     execution = SimpleNamespace(name='fixture', schedule=plan, executed_actions=[action], telemetry=[])
     data = EopObservationEngine().generate(execution, seed=53)
@@ -77,7 +77,7 @@ def test_model_scope_preserved_in_small_generator_gls_recovery_and_failed_infere
     science.provenance['model_scope']['not_modeled_yet'].clear()
     assert scope['not_modeled_yet']
     singular = data.clone()
-    singular.scenario.config['science'].pop('prior_covariance_scaled')
+    singular.snapshot.config['science'].pop('prior_covariance_scaled')
     unidentifiable = FisherScienceEngine().infer(singular)
     assert not unidentifiable.metrics['identifiable']
     assert unidentifiable.provenance['model_scope'] == scope

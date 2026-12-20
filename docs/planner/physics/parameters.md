@@ -293,7 +293,7 @@ print([(row['parameter_id'], row['value_status']) for row in report['rows'][:3]]
 ## Привязка к задаче космического аппарата
 
 Общие числовые записи применимы к разным приборам. Функции
-`capture_existing_registry(scenario, configuration_id=...)` и
+`capture_existing_registry(snapshot, configuration_id=...)` и
 `attach_passport(intent, product)` имеют более узкое назначение: связать
 паспорт с предусмотренными полями сценариев аппарата и КРСДБ.
 

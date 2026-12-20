@@ -17,7 +17,7 @@ def test_network_study(study, tmp_path):
     requested = [dict(settle_s=t) for t in (0.5, 2)] + [dict(settle_s=2, sefd_jy=2000)]
     trial = build(**requested[0])
     assert [g.target_id for g in trial.goals.get_items()] == ['A', 'B']
-    assert [c['expression']['goal_ids'] for c in trial.scenario.config['constraints']] == [['scan-0'], ['scan-1']]
+    assert [c['expression']['goal_ids'] for c in trial.snapshot.config['constraints']] == [['scan-0'], ['scan-1']]
     result = study['run'](tmp_path, requested)
     first, second, noisy = result['trials']
     assert len(first['measurements']) == 6 and first['scans'] == second['scans']
@@ -57,7 +57,7 @@ def test_fixed_boundary(study, tmp_path):
         assert recalculated.schedule.actions[0].start_s == first.start_s + 5.
         assert recalculated.twin.executed_actions[0].start_s == first.start_s + 5.
         assert planner.measurements.latest['intent_ref'] == draft.name
-        assert planner.measurements.latest['random_seed'] == draft.scenario.seed
+        assert planner.measurements.latest['random_seed'] == draft.snapshot.seed
         rejected = planner.evaluate(draft, repair_limit=1, raise_on_error=False)
         assert 'REPAIR_LIMIT_INVALID' in str(rejected.error)
 
@@ -70,7 +70,7 @@ def test_resume_and_search(study, tmp_path, monkeypatch):
 
     def track(self, intent, evaluator):
         def compute(candidate):
-            calls.append(candidate.scenario.config['stations'][0]['settle_s'])
+            calls.append(candidate.snapshot.config['stations'][0]['settle_s'])
             return evaluator(candidate)
         return original(self, intent, compute)
 

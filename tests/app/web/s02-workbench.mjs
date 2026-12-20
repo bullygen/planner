@@ -1,7 +1,7 @@
 import {checkBoards} from './s02-boards.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { registerAccount } from './snapshot-account.mjs';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import { readJson } from './browser-read.mjs';
 
@@ -29,14 +29,9 @@ try {
   if(previous){
     await page.locator('[data-project-id="'+project.project_id+'"]').getByRole('button',{name:'Открыть проект',exact:true}).click();
   }else{
-    await expect(page.getByRole('heading', { name: 'Вход в APS' })).toBeVisible();
-    await button('Создать аккаунт').click();
-    await page.getByLabel('Имя пользователя').fill('scenario-e2e-' + randomBytes(6).toString('hex'));
-    await page.getByLabel('Пароль', { exact: true }).fill(randomBytes(24).toString('hex'));
-    await button('Зарегистрироваться').click();
-    await expect(page.getByRole('heading', { name: 'Проекты APS' })).toBeVisible();
+    await registerAccount(page);
 
-    await button('Загрузить готовый сценарий').click();
+    await button('Открыть учебный пример').click();
     const created = page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/api/v1/projects'));
     await page.getByRole('button',{name:/^S02\./}).click();
     project=await (await created).json();

@@ -66,8 +66,8 @@ def dump_and_stabilize(*, name, window=None, dump_duration_s, stabilization_dura
 
 def propulsion_sequence_violations(schedule, *, allow_pending=False):
     """Проверить пару и запрет науки; terminal prefix может закончиться самой разгрузкой."""
-    if schedule.scenario.config.get('dump_stabilization_failures'):
-        compile_events(schedule.scenario, schedule.scenario.config['dump_stabilization_failures'],
+    if schedule.snapshot.config.get('dump_stabilization_failures'):
+        compile_events(schedule.snapshot, schedule.snapshot.config['dump_stabilization_failures'],
                        schedule=schedule, prefix=allow_pending, history=True)
     actions = propulsion_actions(schedule)
     by_goal = {a.goal_id: a for a in actions}
@@ -98,13 +98,13 @@ def propulsion_sequence_violations(schedule, *, allow_pending=False):
             fail("0343_DUMP_POLICY_INVALID", "Укажите политику стабилизации и способ измерения Δv", action)
         if action.kind == "momentum_dump":
             residual = p.get("max_residual_wheel_momentum_nms")
-            count = schedule.scenario.config.get("soap_payload", {}).get("control_systems", {}).get("reaction_wheels", {}).get("count")
+            count = schedule.snapshot.config.get("soap_payload", {}).get("control_systems", {}).get("reaction_wheels", {}).get("count")
             if (not isinstance(residual, list) or len(residual) != count or
                     any(not finite_number(x) or x <= 0 for x in residual)):
                 fail("0346_DUMP_RESIDUAL_INVALID", "Нужен положительный предел остаточного момента каждого маховика", action)
             link = p.get("stabilization_goal_id")
             following = by_goal.get(link) if isinstance(link, str) else None
-            if following is None and allow_pending and math.isclose(schedule.scenario.horizon_s, action.get_end_s(), abs_tol=1e-8, rel_tol=0):
+            if following is None and allow_pending and math.isclose(schedule.snapshot.horizon_s, action.get_end_s(), abs_tol=1e-8, rel_tol=0):
                 if isinstance(link, str) and link and p.get("soap") == {"kind": "dump"}:
                     continue
             if (following is None or following.kind != "stabilize_after_dump" or

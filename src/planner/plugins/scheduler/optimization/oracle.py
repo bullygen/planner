@@ -53,8 +53,8 @@ class ProbeContext:
             owner.budget_exhausted = True
             raise PlannerError('ORACLE_BUDGET_EXHAUSTED', 'Исчерпан бюджет физических проб')
         supplied = trial.clone()
-        if supplied.scenario.scenario not in owner.twin.spec.scenarios:
-            raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Типовая программа не поддерживается выбранным L3')
+        if supplied.snapshot.domain not in owner.twin.spec.domains:
+            raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Типовая программа не поддерживается выбранным L3')
         if forecast:
             function = getattr(owner.twin, 'forecast_prefix', None)
             if not callable(function) or owner.twin.spec.capabilities.get('planning_prefix') is False:
@@ -66,7 +66,7 @@ class ProbeContext:
             function = owner.twin.simulate_nominal
         identity = schedule_hash(supplied)
         owner.counters['native_prefix_evaluations'] += 1
-        result = function(supplied, seed=supplied.scenario.seed)
+        result = function(supplied, seed=supplied.snapshot.seed)
         checked_twin_result(result, supplied, expected_hash=identity)
         self.receipts[id(result)] = {'identity': identity, 'success': result.success,
             'codes': tuple(violation.code for violation in result.feedback.violations)}
@@ -98,20 +98,20 @@ class GdsOracleAdapter:
         return {'bridge': _function_identity(self.bridge), 'max_evaluations': self.max_evaluations,
                 'resource_name': self.resource_name, 'budget_path': list(self.budget_path)}
 
-    def prepare(self, scenario, goals, **context):
-        return _ReplayContext(self, scenario, goals, **context)
+    def prepare(self, snapshot, goals, **context):
+        return _ReplayContext(self, snapshot, goals, **context)
 
 
 class _ReplayContext:
     initial_state = (0.0,)
 
-    def __init__(self, adapter, scenario, goals, *, twin, origin_s, planning_quantum_s,
+    def __init__(self, adapter, snapshot, goals, *, twin, origin_s, planning_quantum_s,
                  prefix, forecast_end_s, constraint_goals):
-        self.adapter, self.scenario, self.goals, self.twin = adapter, scenario, goals, twin
+        self.adapter, self.snapshot, self.goals, self.twin = adapter, snapshot, goals, twin
         self.origin_s, self.forecast_end_s = origin_s, forecast_end_s
         self.max_evaluations, self.resource_name = adapter.max_evaluations, adapter.resource_name
         if adapter.budget_path:
-            value = scenario.config
+            value = snapshot.config
             try:
                 for key in adapter.budget_path:
                     value = value[key]
@@ -134,7 +134,7 @@ class _ReplayContext:
         self.identity = self._identity()
 
     def _identity(self):
-        return digest({'scenario': self.scenario.to_dict(), 'goals': [goal.to_dict() for goal in self.goals],
+        return digest({'snapshot': self.snapshot.to_dict(), 'goals': [goal.to_dict() for goal in self.goals],
             'prefix': [action.to_dict() for action in self.base_actions], 'twin': self.twin.spec.to_dict(),
             'adapter': self.adapter.provenance_inputs()})
 
@@ -161,12 +161,12 @@ class _ReplayContext:
         return [1., float(self.state_keys[key])]
 
     def _sample(self, actions, extra_goals, end):
-        scene = self.scenario.clone()
+        scene = self.snapshot.clone()
         all_actions = [*self.base_actions, *actions]
         scene.horizon_s = max(end, scene.time_quantum_s, *(action.get_end_s() for action in all_actions))
-        if scene.horizon_s > self.scenario.horizon_s + 1e-8:
+        if scene.horizon_s > self.snapshot.horizon_s + 1e-8:
             raise PlannerError('ORACLE_HORIZON_INVALID', 'Проба вышла за исходный горизонт')
-        return ScheduleCandidate(name='oracle-trial', scenario=scene,
+        return ScheduleCandidate(name='oracle-trial', snapshot=scene,
             goals=Goals(name='oracle-goals', items={name: goal.clone() for name, goal in {**self.base_goals, **extra_goals}.items()}),
             actions=[action.clone() for action in all_actions])
 

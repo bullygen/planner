@@ -10,7 +10,7 @@ import pytest
 
 from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
-from planner.domain import DataProduct, EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+from planner.domain import DataProduct, EngineProfile, ExperimentIntent, Goals, MissionProject, ModelSnapshot
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import unit_direction
 from planner.plugins.science.spacecraft.catalogue_inputs import goals_from_catalogue
@@ -72,8 +72,8 @@ def test_data_schema_edit_does_not_bypass_catalogue_consumer_checks():
 def test_generation_and_export_use_existing_msb_run_task_only():
     plugin = ApplicationPlugin(name='catalogue-only', tasks=(GenerateScienceCatalogue, ExportScienceCatalogue))
     project = MissionProject(name='catalogue')
-    scene = ScenarioSnapshot(name='input', scenario='spacecraft', horizon_s=7200., time_quantum_s=60., epoch_utc='2026-01-01T00:00:00Z',profile=EngineProfile(name='unused'))
-    intent = ExperimentIntent(name='input', scenario=scene, goals=Goals(name='goals'), seed=7)
+    scene = ModelSnapshot(name='input', domain='spacecraft', horizon_s=7200., time_quantum_s=60., epoch_utc='2026-01-01T00:00:00Z',profile=EngineProfile(name='unused'))
+    intent = ExperimentIntent(name='input', snapshot=scene, goals=Goals(name='goals'), seed=7)
     project.add_item(intent)
     planner = MissionPlanner(project, plugins=(plugin,))
     product = planner.run_task(intent, task='generate_science_catalogue', count=20)

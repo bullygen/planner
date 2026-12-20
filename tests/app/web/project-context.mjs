@@ -1,21 +1,15 @@
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { startServer } from './browser-server.mjs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 
 const [python, destination] = process.argv.slice(2);
 const output = path.resolve(destination); await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let log = '', browser, report;
-child.stdout.on('data', data => { log += data; }); child.stderr.on('data', data => { log += data; });
+const fixtureServer = startServer(python, output);
+let browser, report;
 const errors = [];
 try {
-  let url;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (child.exitCode !== null) throw new Error(log);
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url; if ((await fetch(url + '/health')).ok) break; } catch { /* startup */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage(); page.setDefaultTimeout(8000);
@@ -60,12 +54,15 @@ try {
     await expect(page.getByTestId('object-inspector').locator('[data-path="scheduler"] pre')).toHaveText('gds');
     await page.screenshot({ path: path.join(output, 'engines-fields.png'), fullPage: true });
     const before = revision;
-    await configure({ type: 'DataProduct', name: 'new_signal', format_id: 'context-input', data: { value: 9 } });
+    await configure({ type: 'DataProduct', name: 'new_signal', format_id: 'context-input', data: { value: 9, label: '<img src=x>' } });
     await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toHaveAttribute('data-revision',revision);
     if (revision === before) throw new Error('Revision did not change');
     await page.getByRole('button', { name: /^new_signal/ }).click();
     await page.getByTestId('object-inspector').locator('[data-path="data"] > div > details > summary').click();
     await expect(page.getByTestId('object-inspector').locator('[data-path="data/value"] pre')).toHaveText('9');
+    const label = page.getByTestId('object-inspector').locator('[data-path="data/label"]');
+    await expect(label.locator('pre')).toContainText('<img src=x>');
+    await expect(label.locator('img')).toHaveCount(0);
     if (errors.length) throw new Error(errors.join('\n'));
     await page.screenshot({ path: path.join(output, 'live-object.png'), fullPage: true });
     report = { status: 'PASS', project_id: project, revision, declared_levels: ['L1', 'L2', 'L3', 'L4', 'L5'],
@@ -78,9 +75,6 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 7000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy(); await writeFile(path.join(output, 'server.log'), log);
+  await fixtureServer.stop();
 }
 await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));

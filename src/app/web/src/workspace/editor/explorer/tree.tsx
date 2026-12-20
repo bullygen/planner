@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import {Check, ChevronDown, ChevronRight, Copy, Download, Ellipsis, FilePlus2,
   Folder, FolderOpen, ListCollapse, Pencil, Trash2, X} from '../icons.ts';
-import {inputFilename} from '../../../presentation.ts';
+import {diagnosticText,inputFilename} from '../../../presentation.ts';
 import {FileIcon, Tool} from '../actions.tsx';
 import {copyName, filename, parent, pathError, rows, type Entry} from './tree.ts';
 import './tree.css';
@@ -97,7 +97,7 @@ export default function Tree({upload,download,paths,path,dirty,open,change,disab
       write(undefined);
       if(op!=='delete') requestAnimationFrame(()=>focus(name));
     }catch(reason){
-      warn(reason instanceof Error?reason.message:'Изменение не сохранено.');
+      warn(reason instanceof Error?reason.message:diagnosticText('1987_UI_FILE_SAVE_FAILED: Изменение не сохранено.'));
     }finally{wait(false);}
   }
   function show(entry?:Entry,x?:number,y?:number){

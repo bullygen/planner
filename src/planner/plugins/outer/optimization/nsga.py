@@ -1,8 +1,8 @@
 """L1 на pymoo: NSGA-II/III, extrema и воспроизводимый JSON checkpoint.
 
-Сценарии: antennaarray, spacecraft, svlbi. Общий внешний поиск работает с
+Варианты: antennaarray, spacecraft, svlbi. Общий внешний поиск работает с
 заявленными objective metrics; собственной модели антенн, АКБ или изображения
-здесь нет. Физику выбирают L2–L4 через EngineProfile конкретного сценария.
+здесь нет. Физику выбирают L2–L4 через EngineProfile конкретного варианта.
 
 Checkpoint хранит фактически оценённые поколения ask/tell. Восстановление
 воспроизводит только дешёвые генетические шаги; L2–L4 берутся из content cache.
@@ -50,8 +50,8 @@ def set_start_preference(intent, goal_id, value):
     """Apply one declared L1 timing preference, preserving the original world constraints."""
     intent.goals.get(goal_id)
     intent.decisions.setdefault('preferred_starts_s', {})[goal_id] = value
-    config = intent.scenario.config
-    step = intent.scenario.time_quantum_s
+    config = intent.snapshot.config
+    step = intent.snapshot.time_quantum_s
     scale = max(step, float(config.get('suitability_time_scale_s', step)))
     rules = config.setdefault('constraints', [])
     variable = {'kind': 'preferred_start', 'goal_id': goal_id}
@@ -91,7 +91,10 @@ class DecisionCodec:
                        or any(getattr(handler, method, None) is not None and not callable(getattr(handler, method))
                               for method in ('finalize', 'activity')) for name, handler in self.handlers.items())):
             raise PlannerError('DECISION_INVALID', 'Обработчики требуют собственные имена и методы apply/repaired')
-        for handler in self.handlers.values():
+        unique = {id(value): value for value in self.handlers.values()}.values()
+        self.finalizers = [handler.finalize for handler in sorted(unique, key=lambda h: getattr(h, 'finalize_priority', 0))
+                           if getattr(handler, 'finalize', None) is not None]
+        for handler in unique:
             if hasattr(handler, 'validate'):
                 handler.validate(intent, self.variables)
         self.lower = np.array([v["bounds"][0] for v in variables], dtype=float)
@@ -108,7 +111,6 @@ class DecisionCodec:
             raise PlannerError('DECISION_INVALID', 'Нужен конечный вектор размерности списка variables')
         from planner.domain.plans import clone_search_intent
         result = clone_search_intent(self.intent)
-        result.name = f"intent-{digest(np.asarray(vector).tolist())[:16]}"
         for index, (value, spec) in enumerate(zip(vector, self.variables, strict=True)):
             value = float(value)
             if spec.get("type", "float") == "int":
@@ -117,15 +119,15 @@ class DecisionCodec:
             if kind == "block_start":
                 from planner.domain.block_decisions import quantized_start
                 result.decisions.setdefault('block_starts_s', {})[spec['placement_id']] = quantized_start(
-                    value, self.block_domains[index], result.scenario.time_quantum_s)
+                    value, self.block_domains[index], result.snapshot.time_quantum_s)
             elif kind == "preferred_start":
                 set_start_preference(result, spec['goal_id'], value)
             elif kind == "duration":
                 result.goals.get(spec["goal_id"]).duration_s = value
             elif kind == "config":
-                assign_path(result.scenario.config, spec["path"], value)
+                assign_path(result.snapshot.config, spec["path"], value)
             elif kind == "decision":
-                # Сценарий L2 интерпретирует значение, например индекс ранней
+                # Вариант L2 интерпретирует значение, например индекс ранней
                 # разгрузки. Общий codec не содержит модели маховиков.
                 assign_path(result.decisions, spec["path"], value)
             elif kind in self.handlers:
@@ -133,11 +135,8 @@ class DecisionCodec:
             else:
                 raise PlannerError("DECISION_INVALID", "Неподдерживаемый тип decision")
         # Coupled structural changes run once after ordinary value assignments.
-        for handler in sorted({id(value): value for value in self.handlers.values()}.values(),
-                              key=lambda item: getattr(item, 'finalize_priority', 0)):
-            finalize = getattr(handler, 'finalize', None)
-            if finalize is not None:
-                finalize(result, self.variables)
+        for finalize in self.finalizers:
+            finalize(result, self.variables)
         activity = []
         for index, spec in enumerate(self.variables):
             describe = getattr(self.handlers.get(spec['kind']), 'activity', None)
@@ -243,7 +242,7 @@ def history_front(history, *, initial=()):
 class OuterOptimizer:
     """Многоцелевой поиск имеет только независимые физические/science objectives."""
 
-    SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi', 'system-design')
+    DOMAINS = ('antennaarray', 'spacecraft', 'svlbi', 'system-design')
     IMPLEMENTATION_FILES = {'goal_parameters': 'goal_parameters.py', 'decision_handlers': '../__init__.py',
                             'block_decisions': '../../../domain/block_decisions.py',
                             'block_moves': '../../../domain/plans/__init__.py', 'hierarchy': '../../../domain/hierarchy.py',
@@ -280,14 +279,14 @@ class OuterOptimizer:
         population в исходном порядке; следующие ask используют обычный размер.
         Оценённые поколения и их настоящие objectives остаются в archive/cache.
         """
-        units = objective_units(intent.scenario)
+        units = objective_units(intent.snapshot)
         validate_budgets(generations, population)
         if (type(offspring_multiplier) is not int or not 1 <= offspring_multiplier <= 32
                 or (offspring_multiplier != 1 and candidate_selector is None)):
             raise PlannerError("OPTIMIZER_CONFIG", "Расширенный offspring pool требует явного candidate selector")
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
-        all_specs = intent.scenario.config.get("objectives", [])
+        all_specs = intent.snapshot.config.get("objectives", [])
         if mode == "extrema":
             return {s["name"]: self.optimize(intent, variables, evaluator, directory / ('objective-' + digest(s['name'])[:20]),
                                              generations=generations, population=population, mode="single",
@@ -299,7 +298,7 @@ class OuterOptimizer:
         if mode not in ("pareto", "single"):
             raise PlannerError("OPTIMIZER_CONFIG", "Используйте pareto, extrema или метод sensitivity")
         specs = [s for s in all_specs if objective_names is None or s["name"] in objective_names]
-        if not specs or any(s["direction"] not in ("min", "max") for s in specs):
+        if not specs:
             raise PlannerError("OBJECTIVE_INVALID", "Нужны имена метрик и направления min/max")
         codec = DecisionCodec(intent, variables, handlers=self.decision_handlers)
         inputs = getattr(evaluator, 'evaluation_inputs', self.input_provider)(intent)
@@ -403,7 +402,7 @@ class OuterOptimizer:
                 progress({"generation": len(history), "budget": generations, "evaluations": len(references)})
         candidates = []
         for key in sorted(references):
-            evaluation = cache.read(key, intent.scenario)
+            evaluation = cache.read(key, intent.snapshot)
             if evaluation.feasible:
                 candidates.append({"cache_key": key, "objectives": evaluation.objectives,
                                    "objective_units": evaluation.objective_units, "schedule": evaluation.schedule.name})
@@ -420,7 +419,7 @@ class OuterOptimizer:
 
     def sensitivity(self, intent, configurations, evaluator, directory, *, control=None, progress=None):
         """Оценить явные наборы параметров и OLS с intercept; не объявлять корреляцию причинностью."""
-        units = objective_units(intent.scenario)
+        units = objective_units(intent.snapshot)
         cache = EvaluationCache(Path(directory) / "evaluations", versions=self.version_provider(),
                                 input_provider=self.input_provider)
         records = []
@@ -429,8 +428,8 @@ class OuterOptimizer:
                 control()
             variant = intent.clone()
             for change in configuration["changes"]:
-                assign_path(variant.scenario.config, change["path"], change["value"])
-            if variant.scenario.config.get("objectives", []) != intent.scenario.config.get("objectives", []):
+                assign_path(variant.snapshot.config, change["path"], change["value"])
+            if variant.snapshot.config.get("objectives", []) != intent.snapshot.config.get("objectives", []):
                 raise PlannerError("OBJECTIVE_INVALID", "Сравниваемые конфигурации должны сохранять определения целей")
             evaluation, key = cache.evaluate(variant, evaluator)
             records.append({"parameters": configuration["regressors"], "feasible": evaluation.feasible,

@@ -39,7 +39,7 @@ def make_project():
     model = sample.get_item('spacecraft-demo').clone()
     world = sample.get_item('radiometer-world').clone()
     title, sefd = receiver_setup()
-    config = model.scenario.config
+    config = model.snapshot.config
     config['system_instruments']['radiometer']['title'] = title
     rows = config['science']['radiometer']['parameter_registry']['parameters']
     next(row for row in rows if row['parameter_id']=='sefd')['value'] = sefd

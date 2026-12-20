@@ -1,35 +1,14 @@
 """Структурные Python-интерфейсы движков; inputs/outputs — сущности MSB."""
 
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
 from planner.domain import (
     DynamicConstraintFeedback,
     EngineSpec,
     ExperimentIntent,
-    PlanEvaluation,
     ScheduleCandidate,
     TwinRunResult,
 )
-
-
-class OuterEngine(Protocol):
-    """Внешний L1 с объявленными режимами и собственными JSON-параметрами.
-
-    spec.capabilities['optimizer_modes'] сопоставляет режим со схемой его
-    параметров. Общая операция передаёт только запрошенные параметры;
-    evaluator возвращает настоящую оценку выбранной цепочки L2–L4.
-    """
-
-    spec: EngineSpec
-
-    def optimize(self, intent: ExperimentIntent, variables: list[dict],
-                 evaluator: Callable[[ExperimentIntent], PlanEvaluation], directory: Path,
-                 *, mode: str = 'pareto', control=None, progress=None,
-                 **parameters: Any) -> dict:
-        """Вернуть фронт, число оценок и единицы по общему контракту результата."""
-        ...
 
 
 class SchedulerEngine(Protocol):

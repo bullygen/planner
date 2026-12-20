@@ -2,7 +2,7 @@
 
 import pytest
 
-from planner.domain import Action, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import Action, EngineProfile, Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.scheduler.actions import sequence
 from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
@@ -17,9 +17,9 @@ def schedule(rows):
         goals.add(goal)
         actions.append(Action(name=name, goal_id=name, kind=kind, target_id='source', start_s=start,
                               duration_s=duration, resources=['instrument'], parameters=parameters))
-    scene = ScenarioSnapshot(name='conditions', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='conditions', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=1000., time_quantum_s=.1, profile=EngineProfile(name='user-inputs'), sandbox=True)
-    return ScheduleCandidate(name='user-schedule', scenario=scene, goals=goals, actions=actions)
+    return ScheduleCandidate(name='user-schedule', snapshot=scene, goals=goals, actions=actions)
 
 
 def test_two_unequal_scans_need_no_implicit_service_or_calibration():

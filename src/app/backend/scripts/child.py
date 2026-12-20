@@ -22,11 +22,11 @@ def main():
             from aps_app.scripts.sandbox import confine
             confine(args.context, value, args.sandbox_parent, args.disk_bytes)
         except Exception as error:
-            print(f'Не удалось изолировать программу: {error}', file=sys.stderr)
+            print(f'1179_SCRIPT_ISOLATION_REQUIRED: Не удалось изолировать программу: {error}', file=sys.stderr)
             raise SystemExit(126) from error
     import planner
     if Path(planner.__file__).resolve() != Path(metadata.distribution('asc-mission-planner').locate_file('planner/__init__.py')).resolve():
-        raise RuntimeError('RunScript requires an installed planner distribution')
+        raise RuntimeError('1174_SCRIPT_ENVIRONMENT_INVALID: RunScript requires an installed planner distribution')
     from planner.ports.runtime_budget import install_budget
     from planner.runtime.compute_budget import RuntimeBudget
     install_budget(RuntimeBudget(Path(value['run_directory']), value['compute_budget']))

@@ -22,7 +22,7 @@ from planner.presets.antenna import build_antenna_input
 
 def optimize(intent, context):
     """Выбрать лучший вариант через реальный scipy.optimize.differential_evolution."""
-    specs = intent.scenario.config.get('objectives', [])
+    specs = intent.snapshot.config.get('objectives', [])
     if context.inputs['mode'] != 'pareto' or len(specs) != 1:
         raise PlannerError('OPTIMIZER_OBJECTIVE_UNSUPPORTED', 'Этот адаптер требует один критерий и mode=pareto')
     variables = context.inputs['variables']
@@ -77,7 +77,7 @@ def example_intent():
     """Один антенный скан, явный критерий размещённой экспозиции и диапазон 20..25 s."""
     intent = build_antenna_input(scan_count=1)
     optimizer_module.use(intent)
-    intent.scenario.config['objectives'] = [
+    intent.snapshot.config['objectives'] = [
         {'name': 'exposure', 'source': 'planning', 'metric': 'scheduled_time_s',
          'direction': 'max', 'unit': 's'}]
     variables = [{'kind': 'duration', 'goal_id': intent.goals.get_items()[0].name,

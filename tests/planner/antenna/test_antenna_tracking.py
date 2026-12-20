@@ -9,6 +9,7 @@ from planner.errors import PlannerError
 from planner.physics.antenna import antenna
 from planner.physics.antenna.antenna_motion import axis_motion
 from planner.physics.antenna.antenna_motion import axis_motion_at_duration
+from tests.fixtures.antenna import Providers
 
 
 def station(name='A'):
@@ -50,7 +51,7 @@ def test_acquisition_converges_from_both_sides_for_rotating_earth_source():
     """Регрессия цикла около допуска: реальная ERFA-геометрия, не заглушка движения."""
     from tests.fixtures.antenna import demo_intent
     from planner.physics.antenna.antenna_motion import AxisMotion
-    scene = demo_intent(scan_count=1).scenario
+    scene = demo_intent(scan_count=1).snapshot
     dish = scene.config['stations'][0]
     dish['initial_state']['az_deg'] = -120.
     dish['max_az_speed_deg_s'] = 3.
@@ -155,9 +156,6 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     from planner.domain import ObservationGoal
     from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
     from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
-    class Providers:
-        def set_duration_provider(self, callback, *args): self.operation = callback
-        def set_transition_provider(self, callback, *args): self.transition = callback
     monkeypatch.setattr(antenna, 'az_el', lambda *args: (1., 1.))
     dish = station()
     dish['observation_unavailable'] = [[0., 10.]]
@@ -166,10 +164,10 @@ def test_outage_is_half_open_and_does_not_disable_motion(monkeypatch):
     assert antenna.observing_available(dish, 10., 11.)
     sources = {'fixed': {'source_id': 'fixed', 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.}}
     config = {'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}}
-    scenario = SimpleNamespace(config=config, time_quantum_s=1., epoch_utc='unused')
+    snapshot = SimpleNamespace(config=config, time_quantum_s=1., epoch_utc='unused')
     goal = ObservationGoal(name='scan', kind='science_scan', duration_s=1., target_id='fixed', resources=['A'])
     problem = Providers()
-    install_callbacks(problem, scenario, [goal], sources, [dish])
+    install_callbacks(problem, snapshot, [goal], sources, [dish])
     state = scheduler_state_vector([dish], sources)
     movement = problem.transition(SimpleNamespace(after=0, state=state, start_seconds=0.))
     assert movement.status == gds.DurationStatus.FEASIBLE
@@ -195,14 +193,14 @@ def test_l3_observation_outage_blocks_scan_only(monkeypatch, owner):
     record['observation_unavailable'] = [[0., 10.]]
     config = {'stations': stations, 'sources': sources, 'minimum_stations_per_science_scan': 3,
               'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}}
-    scenario = SimpleNamespace(config=config, epoch_utc='unused', time_quantum_s=1.)
+    snapshot = SimpleNamespace(config=config, epoch_utc='unused', time_quantum_s=1.)
     action = Action(name='scan', goal_id='scan', kind='science_scan', target_id='fixed',
                     resources=['A', 'B', 'C'], start_s=10., duration_s=1.)
     before = deepcopy(config)
-    errors, trace, states, executed = antenna_trace(SimpleNamespace(scenario=scenario, actions=[action]))
+    errors, trace, states, executed = antenna_trace(SimpleNamespace(snapshot=snapshot, actions=[action]))
     assert not errors and len(executed) == 1 and config == before
     assert all(state['az_velocity_deg_s'] == pytest.approx(.01) for state in states.values())
     assert all(state['tracking_source_id'] == 'fixed' for state in states.values())
     action.start_s = 9.
-    errors, _, _, executed = antenna_trace(SimpleNamespace(scenario=scenario, actions=[action]))
+    errors, _, _, executed = antenna_trace(SimpleNamespace(snapshot=snapshot, actions=[action]))
     assert errors and not executed

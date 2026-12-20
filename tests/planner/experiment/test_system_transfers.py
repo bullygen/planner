@@ -20,40 +20,38 @@ from planner.plugins.experiment.design.programs import (
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
 
 
-def example():
-    from planner.presets.tracking import make_experiment
-    return make_experiment()
+from tests.fixtures.observing_system import delivery_network
 
 
 def test_station_routes_select_explicit_logical_receiver_of_each_transfer():
     path = Path(__file__).resolve().parents[3] / 'tutorials/workflows/09_multistation_delivery.py'
     planner, system = run_path(str(path))['make_experiment']()
     program = compile_system_program(planner, bind_system(planner, system))
-    links = transfer_program(program.scenario)
+    links = transfer_program(program.snapshot)
     assert {row['station_id'] for row in links.values()} == {'ground-a', 'ground-b'}
     assert {row['delivery_receiver_id'] for row in links.values()} == {'science-center'}
     assert len({row['sender'] for row in links.values()}) == 1
-    del planner.project.get_item('transmitting-spacecraft').scenario.config['resources']['storage']['delivery_clock']['routes']['ground-b']
+    del planner.project.get_item('transmitting-spacecraft').snapshot.config['resources']['storage']['delivery_clock']['routes']['ground-b']
     with pytest.raises(PlannerError, match='SYSTEM_DELIVERY_ROUTE_MISSING'):
         compile_system_program(planner, bind_system(planner, system))
 
 
 def test_common_resources_allow_simultaneous_recording_and_transmission_but_share_ground_drive():
-    planner, system = example()
+    planner, system = delivery_network()
     before = {item.name: deepcopy(item.to_dict()) for item in planner.project.get_items()}
     program = compile_system_program(planner, bind_system(planner, system))
     goals = {goal.name: goal for goal in program.goals.get_items()}
     assert set(goals["record-signal"].resources).isdisjoint(goals["deliver-recording"].resources)
     assert set(goals["ground-scan"].resources) & set(goals["deliver-recording"].resources) == {"ground-a"}
     assert {item.name: item.to_dict() for item in planner.project.get_items()} == before
-    local_programs = model_programs(program.scenario)
+    local_programs = model_programs(program.snapshot)
     assert local_programs["transmitting-spacecraft"][0].goals.get("deliver-recording").kind == "downlink_a"
     assert local_programs["ground-network"][0].goals.get("deliver-recording").kind == "receive"
     for start in (3.0, 4.0):
         common = goals["deliver-recording"]
         plan = ScheduleCandidate(
             name="common",
-            scenario=program.scenario,
+            snapshot=program.snapshot,
             goals=program.goals,
             actions=[
                 Action(
@@ -75,19 +73,19 @@ def test_common_resources_allow_simultaneous_recording_and_transmission_but_shar
 
 @pytest.mark.parametrize("replacement", [None, {}, {"bad": {}}])
 def test_removing_or_changing_link_does_not_bypass_frozen_program(replacement):
-    planner, system = example()
+    planner, system = delivery_network()
     program = compile_system_program(planner, bind_system(planner, system))
     if replacement is None:
-        del program.scenario.config["system_transfers"]
-        del program.scenario.config["system_transfers_hash"]
+        del program.snapshot.config["system_transfers"]
+        del program.snapshot.config["system_transfers_hash"]
     else:
-        program.scenario.config["system_transfers"] = replacement
+        program.snapshot.config["system_transfers"] = replacement
     with pytest.raises(PlannerError, match="SYSTEM_TRANSFERS_CHANGED"):
-        transfer_program(program.scenario)
+        transfer_program(program.snapshot)
 
 
 def test_observation_and_transfer_cannot_have_the_same_identity():
-    _, system = example()
+    _, system = delivery_network()
     system.data["transfers"][0]["id"] = system.data["observations"][0]["id"]
     with pytest.raises(PlannerError, match="EXPERIMENT_SYSTEM_INVALID"):
         system_product("conflicting", system.data)
@@ -95,31 +93,31 @@ def test_observation_and_transfer_cannot_have_the_same_identity():
 
 @pytest.mark.parametrize("field", ["duration_s", "receiver"])
 def test_missing_contact_duration_or_receiver_is_explicitly_rejected(field):
-    planner, system = example()
+    planner, system = delivery_network()
     if field == "duration_s":
         del system.data["transfers"][0]["duration_s"]
     else:
-        del planner.project.get_item("ground-network").scenario.config["stations"][0]["receiver"]
+        del planner.project.get_item("ground-network").snapshot.config["stations"][0]["receiver"]
     with pytest.raises(PlannerError, match="SYSTEM_TRANSFER_UNSUPPORTED|SYSTEM_BINDINGS_INCOMPLETE"):
         compile_system_program(planner, bind_system(planner, system))
 
 
 def test_hidden_line_input_is_not_silently_ignored():
-    planner, system = example()
+    planner, system = delivery_network()
     system.data["connections"][0]["input_ref"] = "unimplemented-link-physics"
     with pytest.raises(PlannerError, match="SYSTEM_LINK_INPUT_UNSUPPORTED"):
         compile_system_program(planner, bind_system(planner, system))
 
 
 def test_link_cannot_combine_two_different_earth_rotations():
-    planner, system = example()
-    planner.project.get_item("ground-network").scenario.config["eop"]["dut1_s"] += 0.1
+    planner, system = delivery_network()
+    planner.project.get_item("ground-network").snapshot.config["eop"]["dut1_s"] += 0.1
     with pytest.raises(PlannerError, match="SYSTEM_EARTH_ORIENTATION_MISMATCH"):
         compile_system_program(planner, bind_system(planner, system))
 
 
 def test_declared_radio_mount_must_match_model_geometry():
-    planner, system = example()
+    planner, system = delivery_network()
     mount = next(item for item in system.data["mounts"] if item["instrument_id"] == "radio")
     mount["position_m"] = [1.0, 0.0, 0.0]
     with pytest.raises(PlannerError, match="SYSTEM_TRANSMITTER_MOUNT_MISMATCH"):
@@ -179,7 +177,7 @@ def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
     with MissionPlanner(project) as planner:
         world = project.get_item('two-spacecraft')
         program = planner.prepare(world)
-        models = model_programs(program.scenario)
+        models = model_programs(program.snapshot)
         checked = planner.schedule(program)
         execution = planner.simulate(checked)
         assert execution.success
@@ -197,10 +195,10 @@ def test_shared_plan_projects_each_spacecraft_slew_onto_its_own_body():
 
 
 def test_contact_requires_both_beams_before_crediting_bytes():
-    planner, world = example()
+    planner, world = delivery_network()
     with planner:
-        ground = planner.project.get_item('ground-network').scenario.config['stations'][0]['receiver']
-        mount = planner.project.get_item('transmitting-spacecraft').scenario.config['system_transmitters']['radio']['mount']
+        ground = planner.project.get_item('ground-network').snapshot.config['stations'][0]['receiver']
+        mount = planner.project.get_item('transmitting-spacecraft').snapshot.config['system_transmitters']['radio']['mount']
         ground.update(beam_deg=1., pointing_error_deg=.5, pointing_source='synthetic boundary')
         original = planner.schedule(planner.prepare(world))
         assert original.status == 'FEASIBLE'
@@ -210,8 +208,8 @@ def test_contact_requires_both_beams_before_crediting_bytes():
         def no_credit(code, severity):
             program = compile_system_program(planner, bind_system(planner, world))
             trial = original.clone()
-            trial.scenario, trial.goals = program.scenario, program.goals
-            failed = planner.registry.resolve('twin', trial.scenario).recheck_full_plan(trial)
+            trial.snapshot, trial.goals = program.snapshot, program.goals
+            failed = planner.registry.resolve('twin', trial.snapshot).recheck_full_plan(trial)
             assert not failed.success
             assert any(v.code == code and v.severity == severity for v in failed.feedback.violations)
             report = failed.final_state['transfers']['deliver-recording']
@@ -236,11 +234,11 @@ def test_contact_requires_both_beams_before_crediting_bytes():
         no_credit('0742_MOUNT_DYNAMICS_UNKNOWN', 'unknown')
 
         mount['axis_drive'] = drive
-        storage = planner.project.get_item('transmitting-spacecraft').scenario.config['resources']['storage']
+        storage = planner.project.get_item('transmitting-spacecraft').snapshot.config['resources']['storage']
         storage['capacity_bytes'][0] = 499.
         program = compile_system_program(planner, bind_system(planner, world))
         trial = original.clone()
-        trial.scenario, trial.goals = program.scenario, program.goals
-        failed = planner.registry.resolve('twin', trial.scenario).recheck_full_plan(trial)
+        trial.snapshot, trial.goals = program.snapshot, program.goals
+        failed = planner.registry.resolve('twin', trial.snapshot).recheck_full_plan(trial)
         assert not failed.success and any(v.code == '1332_STORAGE_OVERFLOW' for v in failed.feedback.violations)
         assert failed.final_state['transfers']['deliver-recording']['status'] != 'DELIVERED'

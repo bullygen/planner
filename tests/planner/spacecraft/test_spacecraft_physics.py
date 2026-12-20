@@ -18,12 +18,12 @@ from tests.fixtures.spacecraft import demo_intent
 def test_failed_downlink_does_not_free_storage_and_initial_critical_persists():
     """Отказ связи сохраняет bytes; последующий заряд не стирает начальный отказ."""
     source = demo_intent(exposure_s=3, scan_count=1)
-    config = source.scenario.config["resources"]
+    config = source.snapshot.config["resources"]
     config["storage"]["initial_used_bytes"] = [1000.] * 7
     config["battery"]["initial_charge_ah"] = 5.
     action = Action(name="downlink", goal_id="downlink", kind="downlink", target_id="station", start_s=0., duration_s=3.,
                     parameters={"group_fractions": [1., 0., 0., 0., 0., 0., 0.], "channel_rates_bps": [8000.], "data_mode": "independent"})
-    plan = ScheduleCandidate(name="resource-only", scenario=source.scenario, goals=source.goals, actions=[action])
+    plan = ScheduleCandidate(name="resource-only", snapshot=source.snapshot, goals=source.goals, actions=[action])
     errors, _, successful = spacecraft_resource_trace(plan)
     _, _, failed = spacecraft_resource_trace(plan, failed_downlinks={"downlink"})
     assert successful["storage_used_bytes"][0] == 0
@@ -56,7 +56,7 @@ def test_single_dish_uses_only_executed_actions_and_never_invents_snr():
     goal = source.goals.get_items()[0]
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                     start_s=goal.windows[0].start_s, duration_s=goal.duration_s, parameters=goal.parameters)
-    schedule = ScheduleCandidate(name="partial", scenario=source.scenario, goals=source.goals, actions=[action])
+    schedule = ScheduleCandidate(name="partial", snapshot=source.snapshot, goals=source.goals, actions=[action])
     twin = TwinRunResult(name="partial", schedule=schedule, success=False, executed_actions=[action],
                          feedback=DynamicConstraintFeedback(name="feedback"))
     data = SingleDishObservationEngine().generate(twin)
@@ -83,7 +83,7 @@ def test_native_rollback_with_repeated_timestamps_rejects_probe_without_crashing
     goal = source.goals.get_items()[0]
     action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                     start_s=2., duration_s=3., resources=goal.resources, parameters=goal.parameters)
-    plan = check_schedule(ScheduleCandidate(name="probe", scenario=source.scenario, goals=source.goals, actions=[action]))
+    plan = check_schedule(ScheduleCandidate(name="probe", snapshot=source.snapshot, goals=source.goals, actions=[action]))
     result = SoapTwin(simulator=FailedProbe()).simulate_nominal(plan)
     assert not result.success and not result.executed_actions
     assert "1225_SOAP_OUTPUT_INVALID" in {v.code for v in result.feedback.violations}

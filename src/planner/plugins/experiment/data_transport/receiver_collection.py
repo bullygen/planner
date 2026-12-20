@@ -7,9 +7,7 @@ Streams are separate by default. Equivalence is explicit and source-referenced.
 import json
 from copy import deepcopy
 from datetime import datetime
-from typing import ClassVar
-
-from planner.domain import EngineProfile, ScenarioSnapshot, SyntheticDataset
+from planner.domain import EngineProfile, ModelSnapshot, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.experiment.asset_studies import RESULT, read_asset_result, read_study
@@ -20,7 +18,7 @@ from planner.plugins.science.data_transport.delivery_metrics import (
 from planner.plugins.science_channels import read_channel_result
 from planner.ports.operation import object_schema
 from planner.ports.runtime_budget import memory_budget_bytes
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest
 
 
@@ -54,14 +52,14 @@ function is also usable for explicit imported evidence, never by summing traffic
         context, incoming = read_delivery_dataset(dataset)
         if context['receiver_id'] != receiver_id:
             raise PlannerError('RECEIVER_MISMATCH', 'Нельзя смешивать данные разных получателей', source_id=source_id)
-        actual_clock = (datetime.fromisoformat(dataset.scenario.epoch_utc), dataset.scenario.horizon_s,
+        actual_clock = (datetime.fromisoformat(dataset.snapshot.epoch_utc), dataset.snapshot.horizon_s,
                         context['start_s'], context['end_s'])
         if clock is not None and actual_clock != clock:
             raise PlannerError('RECEIVER_CLOCK_MISMATCH', 'Нужны одна эпоха, горизонт и окно анализа')
         clock = actual_clock
         if first_scene is None:
-            first_scene = dataset.scenario
-        quantum = dataset.scenario.time_quantum_s if quantum is None else min(quantum, dataset.scenario.time_quantum_s)
+            first_scene = dataset.snapshot
+        quantum = dataset.snapshot.time_quantum_s if quantum is None else min(quantum, dataset.snapshot.time_quantum_s)
         local_streams = {row['stream_id'] for row in context['streams']}
         mapping = ({name: json.dumps([source_id, name], ensure_ascii=False, separators=(',', ':')) for name in local_streams}
                    if stream_mapping is None else stream_mapping.get(source_id))
@@ -116,7 +114,7 @@ function is also usable for explicit imported evidence, never by summing traffic
         'products': [products[key] for key in sorted(products)]}
     receipts.sort(key=lambda row: (row['received_at_s'], row['product_id'], row['source_ref'], str(row['usable'])))
     source_kind = next(iter(kinds)) if len(kinds) == 1 else 'synthetic' if 'synthetic' in kinds else 'user_assumption'
-    scene = ScenarioSnapshot(name='receiver-analysis', scenario='data_delivery', epoch_utc=clock[0].isoformat(),
+    scene = ModelSnapshot(name='receiver-analysis', domain='data_delivery', epoch_utc=clock[0].isoformat(),
         horizon_s=first_scene.horizon_s, time_quantum_s=quantum,
         profile=EngineProfile(name='receiver-analysis', scheduler='', outer='', twin='', observation='', science='data_freshness'),
         sandbox=True, config={'receiver_id': receiver_id, 'world_ref': world_ref})
@@ -129,73 +127,69 @@ function is also usable for explicit imported evidence, never by summing traffic
     return dataset
 
 
-class CollectReceiverData(ScenarioTask):
-    """Общий каталог получателя из сохранённых L4 каналов одного исследования."""
-
-    TASK = 'collect_receiver_data'
-    PARAMETERS_SCHEMA = object_schema({'receiver_id': {'type': 'string'},
+@project_task('collect_receiver_data', ('dataproduct',), (SyntheticDataset,),
+    parameters_schema=object_schema({'receiver_id': {'type': 'string'},
         'sources': {'type': 'object', 'minProperties': 1}, 'stream_mapping': {'type': ['object', 'null']},
         'equivalence_source_ref': {'type': ['string', 'null']}}, required=('receiver_id', 'sources'),
-        error_code='0979_RECEIVER_SELECTION_INVALID')
-    RESULT_TYPES = (SyntheticDataset,)
-    INPUT_FORMATS: ClassVar = {'dataproduct': (RESULT,)}
+        error_code='0979_RECEIVER_SELECTION_INVALID'),
+    input_formats={'dataproduct': (RESULT,)})
+def CollectReceiverData(task, obj, attributes):
+    """Общий каталог получателя из сохранённых L4 каналов одного исследования."""
+    report = read_asset_result(task.planner.materialize(obj))
+    study_product = task.planner.materialize(task.planner.project.get_item(report['study_name']))
+    read_study(study_product)
+    if study_product.provenance['study_hash'] != report['study_hash']:
+        raise PlannerError('RECEIVER_SOURCE_CHANGED', 'Результат относится к другому определению исследования')
+    assets = {row['asset_id']: row for row in report['assets']}
+    selected = attributes['sources']
+    if set(selected) - set(assets):
+        raise PlannerError('RECEIVER_SELECTION_INVALID', 'Выбран объект вне сохранённого исследования')
+    check = task.planner.engine_context.check
 
-    def run_dataproduct(self, obj, attributes):
-        report = read_asset_result(self.planner.materialize(obj))
-        study_product = self.planner.materialize(self.planner.project.get_item(report['study_name']))
-        read_study(study_product)
-        if study_product.provenance['study_hash'] != report['study_hash']:
-            raise PlannerError('RECEIVER_SOURCE_CHANGED', 'Результат относится к другому определению исследования')
-        assets = {row['asset_id']: row for row in report['assets']}
-        selected = attributes['sources']
-        if set(selected) - set(assets):
-            raise PlannerError('RECEIVER_SELECTION_INVALID', 'Выбран объект вне сохранённого исследования')
-        check = self.planner.engine_context.check
-
-        def sources():
-            for asset_id in sorted(selected):
-                check()
-                choice, asset = selected[asset_id], assets[asset_id]
-                if isinstance(choice, str):
-                    choice = {'channel_id': choice}
-                if (not isinstance(choice, dict) or not {'channel_id'} <= set(choice)
-                        or set(choice) - {'channel_id', 'analysis_name'}
-                        or any(not isinstance(value, str) or not value.strip() for value in choice.values())):
-                    raise PlannerError('RECEIVER_SELECTION_INVALID', 'Укажите channel_id и необязательный analysis_name')
-                analysis_name = choice.get('analysis_name', asset.get('analysis_result_name'))
-                if not analysis_name or not asset['execution_name']:
-                    raise PlannerError('RECEIVER_INPUT_UNAVAILABLE', 'Нет сохранённых исполнения и научных каналов объекта')
-                analysis = read_channel_result(self.planner.materialize(self.planner.project.get_item(analysis_name)))
-                execution = self.planner.materialize(self.planner.project.get_item(asset['execution_name']))
-                context = execution.schedule.provenance.get('asset_study_context', {})
-                if (context.get('study_hash') != report['study_hash'] or context.get('asset_id') != asset_id
-                        or analysis['source_execution_name'] != execution.name or analysis['source_execution_hash'] != execution.fingerprint()
-                        or analysis['source_schedule_hash'] != asset['schedule_hash'] or schedule_hash(execution.schedule) != asset['schedule_hash']):
-                    raise PlannerError('RECEIVER_WORLD_MISMATCH', 'Нельзя объединять альтернативные исполнения или другой объект')
-                matches = [row for row in analysis['channels'] if row['channel_id'] == choice['channel_id']]
-                if len(matches) != 1:
-                    raise PlannerError('RECEIVER_INPUT_UNAVAILABLE', 'Выбранный канал отсутствует')
-                stored = self.planner.project.get_item(matches[0]['dataset_name'])
-                if stored.fingerprint() != matches[0]['dataset_hash']:
-                    raise PlannerError('RECEIVER_SOURCE_CHANGED', 'Сохранённый dataset изменился')
-                dataset = self.planner.materialize(stored)
-                if dataset.schedule_hash != asset['schedule_hash']:
-                    raise PlannerError('RECEIVER_WORLD_MISMATCH', 'Dataset относится к другому расписанию')
-                yield asset_id, dataset
-        world = 'asset-study-result:' + obj.name + ':' + digest(report)
-        result = combine_deliveries(sources(), receiver_id=attributes['receiver_id'], world_ref=world,
-            stream_mapping=attributes.get('stream_mapping'), equivalence_source_ref=attributes.get('equivalence_source_ref'), control_check=check)
-        omitted = sorted(set(assets) - set(selected))
-        if omitted:
-            result.arrays['receipt_history_complete'] = False
-            result.provenance['data_hash'] = digest({'context': result.arrays, 'receipts': result.records})
-        result.name = 'receiver-collection'
-        result.provenance['receiver_collection'] = {'study_name': report['study_name'], 'study_hash': report['study_hash'],
-            'study_result_name': obj.name, 'study_result_hash': digest(report), 'source_study_status': report['status'],
-            'selected_asset_ids': sorted(selected), 'omitted_asset_ids': omitted,
-            'scope': 'selected verified delivery channels of one study execution; no dynamics promotion or new transfers'}
-        check()
-        return self.keep(result)
+    def sources():
+        for asset_id in sorted(selected):
+            check()
+            choice, asset = selected[asset_id], assets[asset_id]
+            if isinstance(choice, str):
+                choice = {'channel_id': choice}
+            if (not isinstance(choice, dict) or not {'channel_id'} <= set(choice)
+                    or set(choice) - {'channel_id', 'analysis_name'}
+                    or any(not isinstance(value, str) or not value.strip() for value in choice.values())):
+                raise PlannerError('RECEIVER_SELECTION_INVALID', 'Укажите channel_id и необязательный analysis_name')
+            analysis_name = choice.get('analysis_name', asset.get('analysis_result_name'))
+            if not analysis_name or not asset['execution_name']:
+                raise PlannerError('RECEIVER_INPUT_UNAVAILABLE', 'Нет сохранённых исполнения и научных каналов объекта')
+            analysis = read_channel_result(task.planner.materialize(task.planner.project.get_item(analysis_name)))
+            execution = task.planner.materialize(task.planner.project.get_item(asset['execution_name']))
+            context = execution.schedule.provenance.get('asset_study_context', {})
+            if (context.get('study_hash') != report['study_hash'] or context.get('asset_id') != asset_id
+                    or analysis['source_execution_name'] != execution.name or analysis['source_execution_hash'] != execution.fingerprint()
+                    or analysis['source_schedule_hash'] != asset['schedule_hash'] or schedule_hash(execution.schedule) != asset['schedule_hash']):
+                raise PlannerError('RECEIVER_WORLD_MISMATCH', 'Нельзя объединять альтернативные исполнения или другой объект')
+            matches = [row for row in analysis['channels'] if row['channel_id'] == choice['channel_id']]
+            if len(matches) != 1:
+                raise PlannerError('RECEIVER_INPUT_UNAVAILABLE', 'Выбранный канал отсутствует')
+            stored = task.planner.project.get_item(matches[0]['dataset_name'])
+            if stored.fingerprint() != matches[0]['dataset_hash']:
+                raise PlannerError('RECEIVER_SOURCE_CHANGED', 'Сохранённый dataset изменился')
+            dataset = task.planner.materialize(stored)
+            if dataset.schedule_hash != asset['schedule_hash']:
+                raise PlannerError('RECEIVER_WORLD_MISMATCH', 'Dataset относится к другому расписанию')
+            yield asset_id, dataset
+    world = 'asset-study-result:' + obj.name + ':' + digest(report)
+    result = combine_deliveries(sources(), receiver_id=attributes['receiver_id'], world_ref=world,
+        stream_mapping=attributes.get('stream_mapping'), equivalence_source_ref=attributes.get('equivalence_source_ref'), control_check=check)
+    omitted = sorted(set(assets) - set(selected))
+    if omitted:
+        result.arrays['receipt_history_complete'] = False
+        result.provenance['data_hash'] = digest({'context': result.arrays, 'receipts': result.records})
+    result.name = 'receiver-collection'
+    result.provenance['receiver_collection'] = {'study_name': report['study_name'], 'study_hash': report['study_hash'],
+        'study_result_name': obj.name, 'study_result_hash': digest(report), 'source_study_status': report['status'],
+        'selected_asset_ids': sorted(selected), 'omitted_asset_ids': omitted,
+        'scope': 'selected verified delivery channels of one study execution; no dynamics promotion or new transfers'}
+    check()
+    return task.keep(result)
 
 
 TASKS = (CollectReceiverData,)

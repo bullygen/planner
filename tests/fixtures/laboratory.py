@@ -4,13 +4,13 @@ from typing import ClassVar
 
 from planner.domain import DataProduct
 from planner.domain.plans import schedule_hash
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from planner.runtime.extensions import ApplicationPlugin
 from planner.runtime.registry import engine_spec
 
 
 class LaboratoryTwin:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'twin', 'laboratory')
@@ -21,7 +21,7 @@ class LaboratoryTwin:
 
 
 class LaboratoryScheduler:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'scheduler', 'laboratory')
@@ -45,7 +45,7 @@ def register(registry, **context):
     registry.register(LaboratoryScheduler())
 
 
-class ReadSensor(ScenarioTask):
+class ReadSensor(ProjectTask):
     TASK = 'read_sensor_fixture'
     RESULT_TYPES = (DataProduct,)
     RESULT_FORMATS = ('laboratory-readings-1.0',)
@@ -65,7 +65,7 @@ class ReadSensor(ScenarioTask):
 PLUGIN = ApplicationPlugin(name='laboratory-fixture', register_engines=register, tasks=(ReadSensor,))
 
 
-class LabCopy(ScenarioTask):
+class LabCopy(ProjectTask):
     TASK = 'laboratory_copy'
     RESULT_TYPES = (DataProduct,)
 

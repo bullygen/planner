@@ -13,9 +13,9 @@ from tests.fixtures.antenna import demo_intent
 
 def program():
     intent = demo_intent(scan_count=3)
-    intent.scenario.config["max_gds_grid_cells"] = 30
-    intent.scenario.profile.scheduler = "antenna_windows"
-    intent.scenario.config["antenna_windows"] = {"window_duration_s": 120.}
+    intent.snapshot.config["max_gds_grid_cells"] = 30
+    intent.snapshot.profile.scheduler = "antenna_windows"
+    intent.snapshot.config["antenna_windows"] = {"window_duration_s": 120.}
     return intent
 
 
@@ -34,8 +34,8 @@ def test_automatic_windows_have_small_matrices_and_unchanged_epoch(monkeypatch):
     plan = AntennaWindowScheduler().plan(intent)
     require_checked(plan)
     assert len(models) == 1
-    assert plan.scenario.epoch_utc == intent.scenario.epoch_utc
-    assert plan.scenario.horizon_s == 420. and len(plan.actions) == 3
+    assert plan.snapshot.epoch_utc == intent.snapshot.epoch_utc
+    assert plan.snapshot.horizon_s == 420. and len(plan.actions) == 3
     assert plan.diagnostics["antenna_windows"]["status"] == "REFINED"
     assert plan.diagnostics["antenna_windows"]["max_gds_grid_cells"] == 24
     assert [h["assigned_goal_ids"] for h in plan.diagnostics["antenna_windows"]["history"]] == [["scan-0"], ["scan-1"], ["scan-2"], []]
@@ -44,14 +44,14 @@ def test_automatic_windows_have_small_matrices_and_unchanged_epoch(monkeypatch):
 
 def test_public_resume_preserves_last_confirmed_prefix_on_future_outage(monkeypatch):
     intent = program()
-    intent.scenario.config["stations"][0]["unavailable"] = [[240., 420.]]
+    intent.snapshot.config["stations"][0]["unavailable"] = [[240., 420.]]
     planner = MissionPlanner(MissionProject(name="windows-test"))
-    selected = planner.registry.resolve('twin', intent.scenario)
+    selected = planner.registry.resolve('twin', intent.snapshot)
     simulate = selected.simulate_nominal
     horizons = []
 
     def replay(plan, seed):
-        horizons.append(plan.scenario.horizon_s)
+        horizons.append(plan.snapshot.horizon_s)
         return simulate(plan, seed)
 
     monkeypatch.setattr(selected, 'simulate_nominal', replay)
@@ -81,7 +81,7 @@ def test_ambiguous_assignment_requires_temporal_decision_and_budget_is_prealloca
     assert allocation.assignments["antenna-0000"] == ["scan-0"]
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
         allocate_antenna(intent, window_duration_s=5., max_windows=2)
-    intent.scenario.config["max_gds_grid_cells"] = 20
+    intent.snapshot.config["max_gds_grid_cells"] = 20
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
         allocate_antenna(intent, windows=allocation.windows)
 
@@ -103,8 +103,8 @@ def test_new_catalogue_needs_no_allocation_hints():
     for goal in intent.goals.get_items():
         goal.windows = []
     intent.decisions = {}
-    intent.scenario.config["max_gds_grid_cells"] = 1000
+    intent.snapshot.config["max_gds_grid_cells"] = 1000
     allocation = allocate_antenna(intent)
     window, = allocation.windows
-    assert (window['start_s'], window['end_s']) == (0., intent.scenario.horizon_s)
+    assert (window['start_s'], window['end_s']) == (0., intent.snapshot.horizon_s)
     assert set(window['goal_ids']) == {goal.name for goal in intent.goals.get_items()}

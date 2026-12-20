@@ -19,7 +19,7 @@ from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEng
 
 def test_known_solar_count_does_not_hide_an_unknown_detector_in_comparison():
     plan = solar_plan()
-    plan.scenario.config['science']['solar']['context']['response']['status'] = 'unknown'
+    plan.snapshot.config['science']['solar']['context']['response']['status'] = 'unknown'
     result = SolarEventScienceEngine().infer(generate(plan))
     assert result.metrics['known_detections'] == 0 and result.inference['status'] == 'UNKNOWN'
     check = science_check(result, 'synthetic-solar-result')
@@ -40,7 +40,7 @@ def test_known_solar_count_does_not_hide_an_unknown_detector_in_comparison():
 
 def test_other_receiver_history_remains_unknown_with_finite_known_only_volume():
     plan = packet_plan()
-    plan.scenario.config['science']['delivery']['receiver_id'] = 'another-receiver'
+    plan.snapshot.config['science']['delivery']['receiver_id'] = 'another-receiver'
     _, result = infer(plan)
     assert result.metrics['known_usable_delivered_bytes'] == 0.
     assert science_check(result, 'synthetic-receiver')['status'] == 'UNKNOWN'
@@ -65,7 +65,7 @@ def test_existing_rank_and_proxy_contracts_still_apply():
 def test_existing_eop_objective_policy_can_reject_an_otherwise_identifiable_result():
     result = ScienceEvaluation(name='rank-known', fidelity='synthetic_geometric_vlbi',
         metrics={'identifiable': True}, provenance={'eop_information_status': 'not_reached'})
-    scenario = SimpleNamespace(config={'objectives': [{'source': 'science', 'metric': 'time_to_eop_information_threshold_s'}]})
-    status = FisherScienceEngine().evaluation_status(scenario, result)
+    snapshot = SimpleNamespace(config={'objectives': [{'source': 'science', 'metric': 'time_to_eop_information_threshold_s'}]})
+    status = FisherScienceEngine().evaluation_status(snapshot, result)
     check = science_check(result, 'saved-eop-result', evaluation_status=status)
     assert check['status'] == 'UNKNOWN' and check['reason'] == '0390_EOP_INFORMATION_THRESHOLD_NOT_REACHED'

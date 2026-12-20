@@ -30,10 +30,10 @@ def main():
         project = store.create("baseline", title="Migration baseline")
         source = project.to_dict()
         planner = MissionPlanner(project, plugins=(), journal_path=directory / "journal.json")
-        scene = domain.ScenarioSnapshot(name="declared-input", scenario="laboratory", frame="ICRF",
+        scene = domain.ModelSnapshot(name="declared-input", snapshot="laboratory", frame="ICRF",
             epoch_utc="2026-11-18T00:00:00Z", horizon_s=60., time_quantum_s=1.,
             profile=domain.EngineProfile(name="no-numerical-provider"))
-        planner.snapshot(project, scenario=scene.to_dict())
+        planner.configure(project, entity=scene.to_dict())
         store.save(project.name, project)
         reference = store.put_artifact(project.name, b"time_s,flux_jy\n0,1.2\n1,1.3\n",
                                        role="measurements", media_type="text/csv")

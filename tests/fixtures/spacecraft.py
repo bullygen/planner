@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot, TimeWindow
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ModelSnapshot, TimeWindow
 from planner.errors import PlannerError
 from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
 from tests.fixtures.power_inputs import reference_solar_array
@@ -18,7 +18,7 @@ def demo_resources(horizon_s):
                     "bus_voltage_v": 28., "charge_efficiency": .95, "discharge_efficiency": .95},
         "storage": {"capacity_bytes": [52.8e12] * 7, "initial_used_bytes": [0.] * 7,
                     "mapping": {"GP2": [0], "GP3": [1, 2], "GP4": [3, 4], "GP5": [5, 6]},
-                    "mapping_status": "unconfirmed_scenario_input", "capacity_unit": "decimal_TB"},
+                    "mapping_status": "unconfirmed_model_input", "capacity_unit": "decimal_TB"},
         "formatter": {"idle_power_w": 40., "component_unit_power_w": {"SSD": 11., "FPGA": 80., "ADC": 5., "processor_power": 40.},
                       "component_counts_by_mode": {}},
         # Панели следят за Солнцем без затенения; КПД доставки 1 — учебный вход.
@@ -45,7 +45,7 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
     from astropy.coordinates import get_body_barycentric
     from scipy.optimize import minimize
 
-    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.domain import EngineProfile, ExperimentIntent, ModelSnapshot
     from planner.physics.astrometry.geometry import times
     from planner.physics.spacecraft.orientation import attitude_for_target
     from planner.physics.spacecraft.orientation import normalized
@@ -96,7 +96,7 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
               "objectives": [{"name": "scheduled_time", "source": "planning", "metric": "scheduled_time_s", "direction": "max", "unit": "s"},
                              {"name": "battery_margin", "source": "telemetry", "metric": "battery_reserve_margin_ah",
                               "reduction": "min", "direction": "max", "unit": "Ah"}]}
-    scenario = ScenarioSnapshot(frame="ICRF", goal_reference_fields=goal_reference_fields("spacecraft"), name="spacecraft-demo", scenario="spacecraft", epoch_utc=epoch, horizon_s=horizon,
+    snapshot = ModelSnapshot(frame="ICRF", goal_reference_fields=goal_reference_fields("spacecraft"), name="spacecraft-demo", domain="spacecraft", epoch_utc=epoch, horizon_s=horizon,
                                 time_quantum_s=1., seed=seed, config=config, sandbox=True,
                                 profile=EngineProfile(name="spacecraft", twin="soap"))
     goals = Goals(name="spacecraft-demo-goals")
@@ -108,7 +108,7 @@ generate_catalogue создаёт 1000 целей миссии; этот fixture
                                               "pointing_tolerance_rad": 1e-4, "produces_observations": True,
                                               "scientific_value": 1., "urgency": 0.,
                                               "partial_science_allowed": False}))
-    return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
+    return ExperimentIntent(name="spacecraft-demo", snapshot=snapshot, goals=goals, seed=seed)
 
 
 def link_geometry(action='send-a', index=0, **changes):
@@ -120,11 +120,11 @@ def link_geometry(action='send-a', index=0, **changes):
 
 
 def observation_intent(count=1):
-    scene = ScenarioSnapshot(name='tiny', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='tiny', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=10., time_quantum_s=1., profile=EngineProfile(name='unused'),
         config={'sources':[{'source_id':'source','frame':'ICRF','ra_rad':1.,'dec_rad':.2}]})
     goals = Goals(name='goals')
     for index in range(count):
         goals.add(ObservationGoal(name=f'g{index}', kind='point', target_id='source', duration_s=2., resources=['instrument'],
             windows=[TimeWindow(name='window',start_s=0.,end_s=10.)], parameters={'scientific_value':3.,'urgency':.2}))
-    return ExperimentIntent(name='intent',scenario=scene,goals=goals)
+    return ExperimentIntent(name='intent',snapshot=scene,goals=goals)

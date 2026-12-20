@@ -7,9 +7,9 @@ from tests.fixtures.interferometry import demo_intent
 
 
 def scientific_execution(station_count=1, scan_count=1):
-    ground = scientific_intent().scenario
+    ground = scientific_intent().snapshot
     intent = demo_intent(scan_count=scan_count)
-    scene, config = intent.scenario, intent.scenario.config
+    scene, config = intent.snapshot, intent.snapshot.config
     scene.epoch_utc = ground.epoch_utc
     scene.horizon_s += 40.
     scene.profile.observation, scene.profile.science = 'visibility', 'image'
@@ -32,7 +32,7 @@ def scientific_execution(station_count=1, scan_count=1):
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=g.windows[0].start_s, duration_s=g.duration_s,
                       resources=g.resources, parameters=g.parameters) for g in intent.goals.get_items()]
-    schedule = ScheduleCandidate(name='explicit-space-fixture', scenario=scene, goals=intent.goals, actions=actions)
+    schedule = ScheduleCandidate(name='explicit-space-fixture', snapshot=scene, goals=intent.goals, actions=actions)
     rows = [{'table': 'ephemeris', 'time_s': float(t), 'coord_x': 100000. + t * .1,
              'coord_y': 200000., 'coord_z': 50000., 'vel_x': .1, 'vel_y': 0., 'vel_z': 0.}
             for t in range(int(scene.horizon_s) + 1)]
@@ -66,12 +66,12 @@ def sequence_plan(count=3):
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
         start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources, parameters=g.parameters)
         for g in intent.goals.get_items()]
-    return check_schedule(ScheduleCandidate(name="sequence", scenario=intent.scenario, goals=intent.goals, actions=actions))
+    return check_schedule(ScheduleCandidate(name="sequence", snapshot=intent.snapshot, goals=intent.goals, actions=actions))
 
 
 def execution(schedule):
-    scientific = 'delay_model' in schedule.scenario.config.get('science', {})
-    grid = range(int(schedule.scenario.horizon_s) + 1) if scientific else (0., schedule.scenario.horizon_s)
+    scientific = 'delay_model' in schedule.snapshot.config.get('science', {})
+    grid = range(int(schedule.snapshot.horizon_s) + 1) if scientific else (0., schedule.snapshot.horizon_s)
     rows = [{"table": "ephemeris", "time_s": t, "coord_x": 100000. + t * .1, "coord_y": 200000., "coord_z": 50000.,
              "vel_x": .1, "vel_y": 0., "vel_z": 0.} for t in grid]
     return TwinRunResult(name="fixture", schedule=schedule, success=True, executed_actions=schedule.actions,
@@ -81,7 +81,7 @@ def execution(schedule):
 
 def geometry_execution():
     schedule = scientific_plan(3)
-    config = schedule.scenario.config
+    config = schedule.snapshot.config
     source = config['science']['sky_model']['source_id']
     config['science'] = {'delay_model': deepcopy(config['science']['delay_model']), 'bands': {'GP3': {'frequency_hz': 100e9}}, 'geometry': {
         'source_id': source, 'sample_interval_s': 5., 'max_samples': 18,
@@ -89,8 +89,8 @@ def geometry_execution():
         'beam_grid': {'shape': [3, 3], 'pixel_direction_cosine': 1e-8, 'max_pixels': 9}}}
     for station in config['stations']:
         station.pop('sefd_jy')
-    schedule.scenario.profile.observation = 'uv_geometry'
-    schedule.scenario.profile.science = 'uv_beam'
+    schedule.snapshot.profile.observation = 'uv_geometry'
+    schedule.snapshot.profile.science = 'uv_beam'
     result = execution(schedule)
     result.executed_actions = [a.clone() for a in schedule.actions]
     return result

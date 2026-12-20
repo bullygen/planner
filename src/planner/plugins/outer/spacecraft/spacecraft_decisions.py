@@ -60,12 +60,12 @@ class SpacecraftRoll:
 
     def apply(self, intent, spec, value):
         """Новое наведение/scan; каталог калибровок сохраняет исходный контракт."""
-        if intent.scenario.scenario not in {'spacecraft', 'svlbi'} or spec.get('type', 'float') != 'float':
+        if intent.snapshot.domain not in {'spacecraft', 'svlbi'} or spec.get('type', 'float') != 'float':
             raise PlannerError('DECISION_INVALID', 'Roll требует spacecraft/SVLBI и type=float')
         if not finite_number(value):
             raise PlannerError('DECISION_INVALID', 'Roll должен быть конечным углом в радианах')
         selected = selected_goals(intent, spec)
-        config = intent.scenario.config
+        config = intent.snapshot.config
         affected = set(selected)
         affected.update(g.parameters['calibrates_goal_id'] for g in selected.values() if g.kind == 'calibration')
         protected = {a['goal_id'] for a in config.get('locked_actions', [])}
@@ -90,11 +90,11 @@ class SpacecraftRoll:
                 from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options
                 science = intent.goals.get(goal.parameters['calibrates_goal_id'])
                 science.parameters['calibration_roll_offset_rad'] = value
-                options, _ = calibration_options(intent.scenario, science)
+                options, _ = calibration_options(intent.snapshot, science)
             else:
                 from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options
                 goal.parameters['roll_offset_rad'] = value
-                options, _ = calibration_options(intent.scenario, intent.goals, goal)
+                options, _ = calibration_options(intent.snapshot, intent.goals, goal)
             option = next((o for o in options if o['goal'].target_id == goal.target_id), None)
             if option is None:
                 raise PlannerError('DECISION_INVALID', 'Исходный калибратор не соответствует действующему контракту')

@@ -11,8 +11,8 @@
 ## Выбор режима и последовательность расчёта
 
 У сценария `antennaarray` должны быть выбраны
-`scenario.profile.observation = 'eop'` и
-`scenario.profile.science = 'fisher'`. В `scenario.config['science']`
+`snapshot.profile.observation = 'eop'` и
+`snapshot.profile.science = 'fisher'`. В `snapshot.config['science']`
 задают `delay_model` с `engine='ariadna'`, шумы, масштабы параметров и
 истинные смещения для синтетического опыта. Обычный пример планирования
 антенной сети не включает этот научный режим автоматически.
@@ -167,7 +167,7 @@ t_i=t_{\mathrm{start}}+\frac{T_{\mathrm{scan}}}{2},\qquad
  \tau_{ab}=\tau_b-\tau_a.
 $$
 
-Здесь `t_i` — секунды от `scenario.epoch_utc`. Полином ARIADNA берётся внутри
+Здесь `t_i` — секунды от `snapshot.epoch_utc`. Полином ARIADNA берётся внутри
 его области определения. Генератор не интегрирует отдельные отсчёты задержки
 по всей экспозиции и не уменьшает `delay_sigma_ps` автоматически при увеличении
 длительности скана. Это входная ошибка **одного измерения**, в пикосекундах.
@@ -175,7 +175,7 @@ $$
 
 ### Параметры обратной задачи
 
-Порядок станций определяется списком `scenario.config['stations']`.
+Порядок станций определяется списком `snapshot.config['stations']`.
 Первая станция служит опорой для неизвестных смещения и дрейфа часов.
 Для N станций число компонентов равно
 
@@ -402,7 +402,7 @@ data = planner.synthesize(execution, seed=42)
 with_prior = FisherScienceEngine().infer(data)
 
 without_prior_data = deepcopy(data)
-without_prior_data.scenario.config['science'].pop('prior_covariance_scaled')
+without_prior_data.snapshot.config['science'].pop('prior_covariance_scaled')
 without_prior = FisherScienceEngine().infer(without_prior_data)
 assert with_prior.metrics['posterior_identifiable']
 assert not without_prior.metrics['posterior_identifiable']

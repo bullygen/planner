@@ -15,8 +15,8 @@ def session_hierarchy(schedule, windows):
     """Зафиксировать фактические действия: сеанс, окно, действие и его физическая подготовка."""
     require_checked(schedule)
     root = PlanNode(name="windowed-plan", level="session", mode="FROZEN", goals=schedule.goals.clone(),
-        contract=BlockContract(name="session-contract", duration={"nominal": schedule.scenario.horizon_s},
-            validated_config_hashes=[configuration_hash(schedule.scenario)]))
+        contract=BlockContract(name="session-contract", duration={"nominal": schedule.snapshot.horizon_s},
+            validated_config_hashes=[configuration_hash(schedule.snapshot)]))
     captured = set()
     for window in windows:
         actions = [a for a in schedule.actions if window["start_s"] <= a.start_s < a.get_end_s() <= window["end_s"]]
@@ -49,19 +49,16 @@ def session_hierarchy(schedule, windows):
 class WindowScheduler:
     """Одни временные окна для всех доменов GDS; L3 выбирает профиль пользователя."""
 
-    SCENARIOS = GdsScheduler.SCENARIOS
+    DOMAINS = GdsScheduler.DOMAINS
     PLUGIN_ID = "windowed_gds"
+    hierarchical_session = True
     derived_goals = staticmethod(GdsScheduler.derived_goals)
 
-    def __init__(self, spacecraft_twin=None):
-        self.local = GdsScheduler(spacecraft_twin=spacecraft_twin)
+    def __init__(self, twin=None):
+        self.local = GdsScheduler(twin=twin)
         self.spec = engine_spec(type(self), "scheduler", self.PLUGIN_ID, repair=True,
             local_window=True, local_quantum=True, block_configuration_revalidation=True,
-            physical_checks=True, external_durations=True, hierarchical_session=True, global_repair=False)
-
-    @property
-    def twin(self):
-        return self.local.spacecraft_twin
+            physical_checks=True, external_durations=True, hierarchical_session=self.hierarchical_session, global_repair=False)
 
     def with_twin(self, twin):
         """Окна и полный физический пересчёт используют выбранный L3."""
@@ -77,7 +74,7 @@ class WindowScheduler:
 
     def plan(self, intent):
         """Выполнить все окна. Ни один успешный короткий prefix не завершает сеанс."""
-        allocation = allocate_windows(intent, intent.scenario.config.get("session_windows"))
+        allocation = allocate_windows(intent, intent.snapshot.config.get("session_windows"))
         result, status = self._refine_windows(intent, allocation, 'session_windows',
             'full-prefix-replay; original epoch and initial state')
         if status == "REFINED" and result.actions:
@@ -88,15 +85,15 @@ class WindowScheduler:
         from planner.plugins.twin import checking_twin
         # Only the bound scheduler knows the validated windows, including automatic antenna windows.
         self.planning_windows = allocation.windows
-        selected = self.local.twin_for(intent.scenario)
+        selected = self.local.twin
         progress = None
-        with checking_twin(intent.scenario, selected) as twin:
+        with checking_twin(intent.snapshot, selected) as twin:
             local = self.local if twin is selected else self.local.with_twin(twin)
             while progress is None or progress.status == "PARTIAL":
                 progress = refine_next_window(allocation, local, twin, progress=progress)
         result = progress.schedule if progress.status == "REFINED" else progress.last_attempt
         result.diagnostics[field] = {"status": progress.status, "history": progress.history,
-            "full_horizon_s": intent.scenario.horizon_s, "validated_until_s": progress.provenance["validated_until_s"],
+            "full_horizon_s": intent.snapshot.horizon_s, "validated_until_s": progress.provenance["validated_until_s"],
             "allocation_hash": allocation.summary["allocation_hash"],
             "max_gds_grid_cells": max(h["gds_grid_cells"] for h in progress.history),
             "state_mode": state_mode}
@@ -108,6 +105,6 @@ class WindowScheduler:
             raise PlannerError("REPAIR_WINDOW_REQUIRED", "Выберите окно и действия для локального исправления")
         result = self.local.repair(schedule, feedback, window_s=window_s, goal_ids=goal_ids,
             revalidate_block_configuration=revalidate_block_configuration, quantum_s=quantum_s)
-        if result.status == "FEASIBLE" and result.actions:
-            result.diagnostics["session_hierarchy"] = session_hierarchy(result, result.scenario.config["session_windows"]).to_dict()
+        if self.hierarchical_session and result.status == "FEASIBLE" and result.actions:
+            result.diagnostics["session_hierarchy"] = session_hierarchy(result, result.snapshot.config["session_windows"]).to_dict()
         return result

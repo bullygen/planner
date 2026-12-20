@@ -68,7 +68,7 @@ def test_block_contract_requires_local_configuration_and_actual_entry_state():
     from planner.domain.plans import freeze_selection
 
     original = check_schedule(plan(intent(), [0.]))
-    contract = BlockContract(name='limits', validated_config_hashes=[configuration_hash(original.scenario)],
+    contract = BlockContract(name='limits', validated_config_hashes=[configuration_hash(original.snapshot)],
         pre_state_envelope={'level':[1.,2.]}, start_windows=[TimeWindow(name='entry',start_s=3.,end_s=6.)])
     node = freeze_selection(original, ['scan-0'], name='frozen', contract=contract)
     blocks = {node.name:node}
@@ -93,7 +93,7 @@ def test_block_contract_requires_local_configuration_and_actual_entry_state():
         else:
             with pytest.raises(PlannerError):
                 candidate(original, source={}, name='copy', changes=[change], blocks=blocks)
-    original.scenario.config['minimum_stations_per_science_scan'] = 1
+    original.snapshot.config['minimum_stations_per_science_scan'] = 1
     assert not available()
 
 
@@ -124,7 +124,7 @@ def test_preview_binds_rules_once_per_plan_and_checks_each_start():
     from planner.domain import formula_constraints as hard, preferences as soft
 
     value = intent(2)
-    value.scenario.config['constraints'] = [
+    value.snapshot.config['constraints'] = [
         rule(goal_ids=['scan-0'], source='1 / (1 + abs(start - 3))'),
         dict(name='limit', kind='hard', expression=dict(kind='formula', goal_ids=['scan-1'], source='start >= 5'))]
     original = plan(value, [3., 7.])
@@ -145,7 +145,7 @@ def test_preview_binds_rules_once_per_plan_and_checks_each_start():
 
 def test_add_missing_goal_keeps_its_physics_and_detects_conflicts_before_repair():
     value = intent(2)
-    value.scenario.config['constraints'] = [rule(goal_ids=['scan-1'], source='1 / (1 + abs(start - 4))')]
+    value.snapshot.config['constraints'] = [rule(goal_ids=['scan-1'], source='1 / (1 + abs(start - 4))')]
     original = check_schedule(plan(value, [0.]))
     before = original.to_dict()
     goal = original.goals.get('scan-1')
@@ -180,7 +180,7 @@ def test_repeat_observation_preserves_constraints_and_repairs_only_the_new_scan(
     first = task.goals.get('scan-0')
     first.priority = 7.
     first.windows[0].end_s = 160.
-    task.scenario.config['constraints'] = [
+    task.snapshot.config['constraints'] = [
         rule(goal_ids=[first.name], source='1 / (1 + abs(abs(start - 90) - 30))'),
         dict(name='limit', kind='hard', expression=dict(kind='formula', goal_ids=[first.name], source='start <= 125')),
         dict(name='order', kind='hard', expression=dict(kind='precedence', before=first.name, after='scan-1', min_gap_s=5.))]
@@ -193,7 +193,7 @@ def test_repeat_observation_preserves_constraints_and_repairs_only_the_new_scan(
         change = dict(action_id='repeat', insert={'goal_id':first.name}, patch={'start_s':start})
         draft = planner.edit(original, changes=[change])
         assert draft.actions[-1].goal_id == 'repeat' and draft.goals.get('repeat').priority == 7.
-        preferred, limit, order, repeated = draft.scenario.config['constraints']
+        preferred, limit, order, repeated = draft.snapshot.config['constraints']
         assert preferred['expression']['goal_ids'] == limit['expression']['goal_ids'] == [first.name, 'repeat']
         assert repeated['expression'] == order['expression'] | {'before':'repeat'}
         failed = planner.evaluate(draft)
@@ -226,7 +226,7 @@ def test_reserved_or_unsupported_templates_are_not_offered_or_accepted():
         if 'kind' in fields:
             target.goals.get('scan-0').kind = fields['kind']
         if fields.get('kind') == 'science_scan':
-            target.scenario.config['constraints'] = [rule('opaque', goal_ids=['scan-0'])]
+            target.snapshot.config['constraints'] = [rule('opaque', goal_ids=['scan-0'])]
         assert authoring.schedule_slots(target) == []
         with pytest.raises(PlannerError):
             edit_schedule(target, [change], name='bad')
@@ -234,7 +234,7 @@ def test_reserved_or_unsupported_templates_are_not_offered_or_accepted():
                 dict(change, insert={'goal_id':'scan-0','target_id':'fake'})]:
         with pytest.raises(PlannerError):
             edit_schedule(original, [bad], name='bad')
-    original.scenario.config['locked_actions'] = [{'name': original.actions[0].name}]
+    original.snapshot.config['locked_actions'] = [{'name': original.actions[0].name}]
     assert authoring.schedule_slots(original) == []
     with pytest.raises(PlannerError):
         edit_schedule(original, [change], name='protected')

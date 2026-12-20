@@ -60,7 +60,7 @@ def test_shared_observation_only_sends_the_condition_to_its_state_owner():
     component = value["observations"][0]["instrument_ids"][0]
     value["state_conditions"] = [condition(component, ["joint-first"])]
     intent = compile_system_program(planner, bind_system(planner, system_product("joint-state", value)))
-    programs = model_programs(intent.scenario)
+    programs = model_programs(intent.snapshot)
     for name, (native, _) in programs.items():
         rules = native.goals.get("joint-first").parameters.get("routine_preconditions", [])
         assert bool(rules) is (name == "network-a")
@@ -92,7 +92,7 @@ def test_false_entry_or_true_abort_uses_real_model_feedback_and_excludes_later_e
     )
     candidate = ScheduleCandidate(
         name="trial",
-        scenario=intent.scenario,
+        snapshot=intent.snapshot,
         goals=intent.goals,
         actions=[action.clone() for action in baseline.schedule.actions],
     )
@@ -123,7 +123,7 @@ def test_invalid_binding_is_rejected_before_models_run(damage):
     elif damage == "scope":
         value["observations"][0]["instrument_ids"].remove("antenna-0")
     else:
-        planner.registry.resolve("twin", physical.scenario).spec.capabilities["routine_conditions"] = False
+        planner.registry.resolve("twin", physical.snapshot).spec.capabilities["routine_conditions"] = False
     value["state_conditions"] = [spec]
     with pytest.raises(PlannerError):
         compile_system_program(planner, bind_system(planner, system_product("invalid-state", value)))
@@ -181,7 +181,7 @@ def external_twin(schedule, context):
         event = context.condition_event(
             result,
             lambda action, rule, entry: condition_samples(
-                action, rule, entry, read_state=reader, quantum=schedule.scenario.time_quantum_s
+                action, rule, entry, read_state=reader, quantum=schedule.snapshot.time_quantum_s
             ),
         )
         assert event is None
@@ -215,8 +215,8 @@ def test_functional_external_l3_declares_the_same_state_contract_without_a_new_o
         "external-state-model", "L3", external_twin, ("antennaarray",), condition_sources=("antenna_station",)
     )
     scheduler = Module("external-state-scheduler", "L2", external_scheduler, ("antennaarray",))
-    physical.scenario.profile.twin = module.name
-    physical.scenario.profile.scheduler = scheduler.name
+    physical.snapshot.profile.twin = module.name
+    physical.snapshot.profile.scheduler = scheduler.name
     planner = MissionPlanner(original.project, plugins=notebook_plugins(module, scheduler))
     value = deepcopy(system.data)
     value["state_conditions"] = [condition("antenna-0", ["common-first"])]
@@ -236,12 +236,12 @@ def test_s02_source_uses_current_coordinates_and_native_orientation_margin():
     from planner.client.project_inputs import create_project
     project = create_project(program['run_experiment'])
     model = project.get_item('spacecraft-demo')
-    fields = spacecraft_state_sources(model.scenario)['soap_ephemeris']['fields']
+    fields = spacecraft_state_sources(model.snapshot)['soap_ephemeris']['fields']
     for body in ('earth', 'sun', 'moon'):
         assert fields[f'anti_{body}_margin_deg']['unit'] == 'deg'
         assert 'запас' in fields[f'anti_{body}_margin_deg']['title'].lower()
     original = model.goals.get('point-0').parameters['target_quaternion_wxyz']
-    model.scenario.config['sources'][0]['ra_rad'] += 0.02
+    model.snapshot.config['sources'][0]['ra_rad'] += 0.02
     world = project.get_item('radiometer-world')
     on = [r for r in world.data['observations'] if r['target_id'] == 'synthetic-point']
     ids = [r['id'] for r in on]

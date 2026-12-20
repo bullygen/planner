@@ -26,7 +26,7 @@ def setup(function=read_input, enabled=True):
     planner.project.add_item(value)
     plan = check_schedule(
         ScheduleCandidate(
-            name="checked", scenario=intent.scenario, goals=intent.goals, actions=[action(intent, 60.0)]
+            name="checked", snapshot=intent.snapshot, goals=intent.goals, actions=[action(intent, 60.0)]
         ),
         dynamics=False,
     )
@@ -80,7 +80,7 @@ def test_check_pins_additional_inputs_and_simulate_reuses_them():
 
 def test_check_validates_the_scheduler_bound_to_the_actual_inputs(monkeypatch):
     planner, plan = setup()
-    scheduler = planner.registry.resolve('scheduler', plan.scenario)
+    scheduler = planner.registry.resolve('scheduler', plan.snapshot)
     bind = type(scheduler).with_twin
 
     def broken_binding(self, twin):

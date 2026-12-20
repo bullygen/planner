@@ -22,7 +22,7 @@ from tests.fixtures.svlbi_cases import sequence_plan as plan
 @pytest.mark.parametrize('failed_flag', [False, True])
 def test_public_simulate_retains_actual_native_inputs_outputs_and_l3_state(tmp_path, failed_flag):
     candidate = plan(1)
-    assert candidate.status == 'FEASIBLE' and candidate.scenario.horizon_s == 16.
+    assert candidate.status == 'FEASIBLE' and candidate.snapshot.horizon_s == 16.
     original = deepcopy(candidate.to_dict())
     root = tmp_path/'soap'; root.mkdir()
     lifecycle = FakeLifecycle(root)
@@ -56,7 +56,7 @@ with Path(outputs['output_info_path']).open('a') as report:
     assert result.success is not failed_flag
     assert len(result.executed_actions) == (0 if failed_flag else 2)
     final = result.final_state
-    body = candidate.scenario.config['soap_payload']['spacecraft']
+    body = candidate.snapshot.config['soap_payload']['spacecraft']
     assert final['position_km'] == body['state_vector'][:3]
     assert final['velocity_km_s'] == body['state_vector'][3:]
     assert final['quaternion_wxyz'] == body['quaternion']
@@ -67,7 +67,7 @@ with Path(outputs['output_info_path']).open('a') as report:
     assert len(result.feedback.resource_profiles) > 0
     native_rows = [r for r in result.telemetry if r.get('table') == 'telemetry']
     assert len(native_rows) == 17
-    assert all(r['wheel_1_margin_nms'] == candidate.scenario.config['wheel_momentum_limits_nms'][0] for r in native_rows)
+    assert all(r['wheel_1_margin_nms'] == candidate.snapshot.config['wheel_momentum_limits_nms'][0] for r in native_rows)
     errors = [r['pointing_error_rad'] for r in result.telemetry if 'pointing_error_rad' in r]
     assert errors and max(errors) == pytest.approx(0., abs=1e-12)
     assert result.telemetry_units['rw_1'] == 'N m s'
@@ -76,7 +76,7 @@ with Path(outputs['output_info_path']).open('a') as report:
     native = result.provenance['soap_result']
     assert native['release'] == 'v-test' and native['commit'] == 'a'*40
     assert result.provenance['position_series']['provider'] == 'SOAP v-test'
-    assert result.provenance['position_series']['epoch_utc'] == candidate.scenario.epoch_utc
+    assert result.provenance['position_series']['epoch_utc'] == candidate.snapshot.epoch_utc
     assert native['ok'] is not failed_flag
     assert result.provenance['seed'] == 71
     artifacts = native.native_artifacts

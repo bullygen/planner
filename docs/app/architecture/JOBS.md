@@ -6,7 +6,7 @@ Coordinator передаёт `offline-process` закреплённый JobEnvel
 aps --data-root build/aps worker --executor offline-process --once
 ```
 
-Используйте этот локальный режим для доверенного кода. За запуск отвечают JobManager, QueueStore и ProcessMonitor. Для изоляции недоверенного Python нужен контейнерный launcher. По умолчанию работает `connected` worker.
+Используйте этот локальный режим для доверенного кода. За запуск отвечают JobManager, SQLQueueStore и ProcessMonitor. Для изоляции недоверенного Python нужен контейнерный launcher. По умолчанию работает `connected` worker.
 
 После подтверждённой остановки потерянного исполнителя очередь сохраняет запрошенную отмену как `CANCELLED`. Если неизвестен исход внешнего действия, сохраняется `UNKNOWN_EXTERNAL_OUTCOME`. Решение и освобождение ресурсов записываются одной транзакцией. При уже опубликованном `RunManifest` новый coordinator подтверждает результат по файлам и объектам проекта.
 

@@ -9,11 +9,11 @@ from aps_app.db.schema import job_envelopes
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job
 from planner.domain import DataProduct, JobEnvelope
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from planner.storage.local_project_store import ProjectStore, atomic_json
 
 
-class CopyValue(ScenarioTask):
+class CopyValue(ProjectTask):
     TASK = 'copy_value'
     RESULT_TYPES = (DataProduct,)
     calls = 0
@@ -103,13 +103,16 @@ def test_revision_job_denies_dynamically_nested_external_operation(context):
     assert not (store.project_path(project.name) / 'runs' / job['id'] / 'external-effect.json').exists()
 
 
-@pytest.mark.parametrize('target', ['request', 'snapshot', 'artifact', 'missing', 'invalid_json'])
+@pytest.mark.parametrize('target', ['request', 'snapshot', 'artifact', 'missing', 'invalid_json', 'identity'])
 def test_worker_rejects_modified_inputs_before_provider_call(context, target):
     store, project, jobs, reference = context
     job, directory = submit(context)
     if target == 'request':
         value = json.loads((directory / 'request.json').read_text())
         atomic_json(directory / 'request.json', value | {'owner': 'someone-else'})
+    elif target == 'identity':
+        with jobs.queue.database.transaction(write=True) as db:
+            db.execute(job_envelopes.delete().where(job_envelopes.c.job_id == job['id']))
     elif target == 'snapshot':
         atomic_json(directory / 'input-project.json', {'replacement': True})
     elif target == 'artifact':
@@ -125,20 +128,6 @@ def test_worker_rejects_modified_inputs_before_provider_call(context, target):
     assert any(code in failed['error'] for code in
                ('0542_JOB_INPUT_CHANGED', '0085_ARTIFACT_CORRUPTED', '0543_JOB_INPUT_MISSING', '0536_JOB_ENVELOPE_INVALID'))
     assert CopyValue.calls == 0 and not (directory / 'journal.json').exists()
-
-
-def test_legacy_request_and_database_still_execute(context):
-    store, _, jobs, _ = context
-    job, directory = submit(context)
-    request = jobs.read_request(job)
-    old_keys = ('operation', 'object_name', 'attributes', 'owner', 'execution_kind',
-                'execution_requirements', 'operation_contract', 'project_fingerprint')
-    atomic_json(directory / 'request.json', {key: request[key] for key in old_keys})
-    with jobs.queue.database.transaction(write=True) as db:
-        db.execute(job_envelopes.delete().where(job_envelopes.c.job_id == job['id']))
-    claim = jobs.claim(job_id=job['id'])
-    execute_job(store.root, job['id'], claim['token'])
-    assert jobs.get(job['id'])['status'] == 'COMPLETE' and CopyValue.calls == 1
 
 
 def test_crash_after_atomic_project_commit_recovers_without_running_provider_again(context, monkeypatch):

@@ -1,10 +1,8 @@
 (async () => {
-const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/forms/input-model.js');
-const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/forms/module-model.js');
-const context={InputFormEditor,ModuleSelector};
+const {inputModel:editor}=await import('../../../src/app/web/src/forms/input-model.js');
 'use strict';
 const fs=require('fs'),assert=require('assert');
-const schema=JSON.parse(fs.readFileSync(process.argv[2],'utf8')), editor=context.InputFormEditor;
+const schema=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const clean=value=>JSON.parse(JSON.stringify(value));
 const initial={name:'condition',kind:'hard',expression:{kind:'formula',source:'start >= 120',goal_ids:['common-first']}};
 let soft=editor.switchVariant(schema,initial,'kind','soft');

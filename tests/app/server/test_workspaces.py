@@ -107,11 +107,7 @@ def test_unsafe_paths_are_durable_rejections(workspace, path):
     assert service.read(project, 'owner', ws['id'])['version'] == 1
 
 
-def test_legacy_workspace_bindings_survive_new_revision_and_respect_input_acl(workspace):
-    import json
-    from aps_app.db.schema import revisions
-    from sqlalchemy import update
-
+def test_workspace_bindings_survive_new_revision_and_respect_input_acl(workspace):
     service, project, ws = workspace
     _, version = edit(service, project, ws)
     saved = service.apply(project, 'owner', ws['id'], version=version, base_revision=ws['base_revision'],
@@ -121,20 +117,13 @@ def test_legacy_workspace_bindings_survive_new_revision_and_respect_input_acl(wo
     rev = saved['revision']
     bindings = {'input':'input'}
     assert projects.read_bindings(project,'work','owner',object_name='graph')['bindings'] == bindings
-    with projects.database.transaction(write=True) as conn:
-        row = projects._revision(conn, project, rev)
-        refs = json.loads(row['source_refs'])
-        doc = json.loads(projects.store.read_artifact(project,ArtifactRef.from_dict(refs['graph'])))
-        assert doc.pop('bindings') == bindings
-        refs['graph'] = projects.store.put_artifact(project,json.dumps(doc).encode(),role='workflow-source').to_dict()
-        conn.execute(update(revisions).where(revisions.c.project_id==project,revisions.c.id==rev).values(source_refs=json.dumps(refs)))
-    assert projects.read_bindings(project,'work','owner',object_name='graph')['bindings'] == bindings
     projects.set_member(project,'owner','reader',role='reader',read_paths=['/items/graph'],write_paths=[])
     assert projects.read_bindings(project,'work','reader',object_name='graph')['bindings'] == {}
     src = projects.read_source(project,'work','owner',object_name='graph')
     child = projects.configure(project,'work','owner',base_revision=rev,source_origin='graph',
                                entity=src['entity'],request_key='revise-graph')
-    assert child['status'] == 'accepted'
+    assert child['status'] == 'accepted' and child['revision'] != rev
+    assert projects.read_bindings(project,'work','reader',object_name='graph')['bindings'] == {}
     assert projects.read_source(project,'work','owner',object_name='graph')['bindings'] == bindings
 
 

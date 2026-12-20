@@ -34,7 +34,6 @@ def wire(value):
 class Workspaces(SourceMerges, PreparedInputs):
     def __init__(self, projects):
         self.projects, self.database = projects, projects.database
-        self.root = projects.store.root / 'services' / 'workspaces'
 
 
     def _access(self, connection, project, actor, workspace=None, *, capability='read', lock=False):
@@ -52,9 +51,8 @@ class Workspaces(SourceMerges, PreparedInputs):
     def repository(self, project, identifier):
         if not re.fullmatch('[a-f0-9]{32}', identifier):
             raise PlannerError('WORKSPACE_NOT_FOUND', 'Рабочая область не найдена')
-        from aps_app.projects.git_storage import git_path
-        return CodeRepository(git_path(self.projects.store, project, 'workspaces/' + identifier + '.git',
-                                       self.root / (identifier + '.git')))
+        from planner.storage.local_project_store import safe_path
+        return CodeRepository(safe_path(self.projects.store.project_path(project), '.aps/git/workspaces/' + identifier + '.git'))
 
     @staticmethod
     def version(row, expected):
@@ -469,7 +467,7 @@ class Workspaces(SourceMerges, PreparedInputs):
     @staticmethod
     def _physical_updates(parsed, snapshot, description):
         if description.get('physical_worlds') and all(item.name == 'metadata' for item in snapshot.get_items()):
-            from aps_app.projects.inputs.scenarios import installed_files
+            from aps_app.projects.inputs.examples import installed_files
             objects, choices = physical_sources.source_inputs(parsed)
             return parsed, objects, installed_files(choices)
         parsed, changes = physical_sources.updates(parsed, snapshot)

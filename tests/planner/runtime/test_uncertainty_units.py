@@ -21,8 +21,8 @@ from tests.planner.runtime.test_metric_units import objects
 def parameter_fixture():
     """Два связанных непрерывных входа пользовательского установленного plugin."""
     plan, science, twin = objects()
-    plan.scenario.scenario = 'laboratory'
-    plan.scenario.config["instrument"] = {"duration": 120., "angle": math.pi}
+    plan.snapshot.domain = 'laboratory'
+    plan.snapshot.config["instrument"] = {"duration": 120., "angle": math.pi}
     plugin = NS(configuration_unit=lambda path, scene:
                 matched_unit(path, {"instrument.duration": "s", "instrument.angle": "rad"}))
     registry = NS(resolve=lambda kind, scene: plugin if kind == "twin" else NS(), application_plugins=lambda: ())
@@ -36,7 +36,7 @@ def parameter_fixture():
 def test_full_covariance_and_mean_are_converted_without_mutating_configuration():
     plan, registry, config = parameter_fixture()
     original = deepcopy(config)
-    parameters, covariance, transformations = prepare_parameters(config, plan.scenario, registry)
+    parameters, covariance, transformations = prepare_parameters(config, plan.snapshot, registry)
     assert [p["unit"] for p in parameters] == ["s", "rad"]
     np.testing.assert_allclose([p["mean"] for p in parameters], [120., math.pi])
     np.testing.assert_allclose(covariance, [[900., math.pi / 6], [math.pi / 6, 4 * (math.pi / 180)**2]])
@@ -45,7 +45,7 @@ def test_full_covariance_and_mean_are_converted_without_mutating_configuration()
     assert config == original
     # Смена представления того же распределения сохраняет пары случайных чисел.
     canonical = config | {"parameters": parameters, "parameter_covariance": covariance.tolist()}
-    _, second, _ = prepare_parameters(canonical, plan.scenario, registry)
+    _, second, _ = prepare_parameters(canonical, plan.snapshot, registry)
     np.testing.assert_allclose(gaussian_sample(covariance, np.random.default_rng(7), 3),
                                gaussian_sample(second, np.random.default_rng(7), 3), rtol=1e-14, atol=1e-14)
 
@@ -88,23 +88,23 @@ def test_wrong_parameter_units_and_paths_are_configuration_errors(change, code):
     plan, registry, config = parameter_fixture()
     config["parameters"][0].update(change)
     with pytest.raises(PlannerError, match=code):
-        prepare_parameters(config, plan.scenario, registry)
+        prepare_parameters(config, plan.snapshot, registry)
 
 
 def test_duplicate_paths_and_undeclared_or_disagreeing_plugins_are_rejected():
     plan, registry, config = parameter_fixture()
     config["parameters"][1] = deepcopy(config["parameters"][0])
     with pytest.raises(PlannerError, match="PARAMETER_PATH_INVALID"):
-        prepare_parameters(config, plan.scenario, registry)
-    plan.scenario.config["instrument"]["unknown_s"] = 1.
+        prepare_parameters(config, plan.snapshot, registry)
+    plan.snapshot.config["instrument"]["unknown_s"] = 1.
     with pytest.raises(PlannerError, match="PARAMETER_UNIT_UNDECLARED"):
-        configuration_unit(plan.scenario, registry, ["instrument", "unknown_s"])
+        configuration_unit(plan.snapshot, registry, ["instrument", "unknown_s"])
     registry = NS(resolve=lambda kind, scene: NS(configuration_unit=lambda path, scene: "ms" if kind == "twin" else "s"))
     with pytest.raises(PlannerError, match="PARAMETER_UNIT_CONFLICT"):
-        configuration_unit(plan.scenario, registry, ["instrument", "duration"])
+        configuration_unit(plan.snapshot, registry, ["instrument", "duration"])
 
 
-def test_builtin_units_keep_scenarios_separate_and_cover_hardware_and_science():
+def test_builtin_units_keep_domains_separate_and_cover_hardware_and_science():
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from planner.plugins.science.astrometry.antennaarray import EopObservationEngine
@@ -135,23 +135,23 @@ def test_formatter_parameter_targets_the_actual_power_model():
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
     plan, _, _ = objects()
-    plan.scenario.config["resources"] = {"formatter": {"authoritative_mode_power_w": {"GP2": 600.}}}
+    plan.snapshot.config["resources"] = {"formatter": {"authoritative_mode_power_w": {"GP2": 600.}}}
     twin = object.__new__(SoapTwin)
     registry = NS(resolve=lambda kind, scene: twin if kind == "twin" else NS())
     config = {"parameters": [{"path": ["resources", "formatter", "authoritative_mode_power_w", "GP2"],
                               "mean": .6, "unit": "kW"}], "parameter_covariance": [[.0001]]}
-    parameters, covariance, _ = prepare_parameters(config, plan.scenario, registry)
+    parameters, covariance, _ = prepare_parameters(config, plan.snapshot, registry)
     assert parameters[0]["mean"] == 600. and covariance[0, 0] == 100.
-    assert FormatterComponentPowerModel(plan.scenario.config["resources"]["formatter"]).power(["GP2"])["power_w"] == parameters[0]["mean"]
+    assert FormatterComponentPowerModel(plan.snapshot.config["resources"]["formatter"]).power(["GP2"])["power_w"] == parameters[0]["mean"]
 
 
 def ensemble_fixture(monkeypatch):
     """Полный статистический цикл с двумя заменителями физических моделей."""
     import planner.plugins.twin.uncertainty as module
     plan, science, twin = objects()
-    plan.scenario.scenario = 'laboratory'
+    plan.snapshot.domain = 'laboratory'
     plan.status = "FEASIBLE"
-    plan.scenario.config["instrument"] = {"duration": 120., "angle": math.pi}
+    plan.snapshot.config["instrument"] = {"duration": 120., "angle": math.pi}
     science.metrics["duration"] = .002
     spec = NS(to_dict=lambda: {"fixture": True})
     executed, variants = [], []
@@ -167,7 +167,7 @@ def ensemble_fixture(monkeypatch):
             configuration_unit=lambda path, scene: matched_unit(path, {"instrument.duration": "s", "instrument.angle": "rad"})),
         "observation": NS(spec=EngineSpec(name='units', kind='observation', plugin_id='eop',
             plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
-            generate=lambda execution, seed: SyntheticDataset(name='units', scenario=execution.schedule.scenario.clone(),
+            generate=lambda execution, seed: SyntheticDataset(name='units', snapshot=execution.schedule.snapshot.clone(),
                 schedule_hash=schedule_hash(execution.schedule))),
         "science": NS(spec=EngineSpec(name='units', kind='science', plugin_id='fisher',
             plugin_version='1', implementation_digest='test'), infer=lambda _: science.clone()),
@@ -230,7 +230,7 @@ def test_adaptive_parameter_rejection_precedes_nominal_f1(monkeypatch):
     config["parameters"][0]["unit"] = "kg"
     monkeypatch.setattr(module, "require_checked", lambda _: None)
     resolve = registry.resolve
-    monkeypatch.setattr(registry, "resolve", lambda kind, scenario: pytest.fail("No structural execution") if kind == "scheduler" else resolve(kind, scenario))
+    monkeypatch.setattr(registry, "resolve", lambda kind, snapshot: pytest.fail("No structural execution") if kind == "scheduler" else resolve(kind, snapshot))
     with pytest.raises(PlannerError, match="UNIT_INCOMPATIBLE"):
         module.assess_fidelity(plan, registry, config, {"stages": [{"tier": "F2", "samples_per_stratum": 1}]})
 
@@ -242,7 +242,7 @@ def test_workflow_rejects_bad_assessment_before_scheduling(monkeypatch):
     from tests.fixtures.antenna import demo_intent
 
     intent = demo_intent(scan_count=2)
-    intent.scenario.config["robustness"] = {"configuration": {
+    intent.snapshot.config["robustness"] = {"configuration": {
         "seed": 42, "samples_per_stratum": 2, "parameter_covariance": [[0.25]],
         "parameters": [{"path": ["stations", 0, "settle_s"], "mean": 2., "unit": "kg"}],
     }}

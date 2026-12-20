@@ -1,3 +1,5 @@
+"""Одиночный космический телескоп"""
+
 from planner import experiment
 
 

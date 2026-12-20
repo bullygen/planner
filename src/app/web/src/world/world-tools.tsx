@@ -10,7 +10,7 @@ import { compatibleTargets, connectionSources, modelFormFor } from './world-comp
 import type { Component, World, WorldSelection } from './world.ts';
 import { instrumentBinding, receiverMode, soapSurfaces, worldScienceProfile } from './world.ts';
 import { inputContract } from '../forms/input-contracts.ts';
-import { readableName } from '../presentation.ts';
+import { diagnosticText, readableName } from '../presentation.ts';
 import { twinConnection } from './twin-connection.ts';
 import TwinConnectionHelp from './twin-connection-view.tsx';
 import PreparedOrigin from '../forms/prepared-origin.tsx';
@@ -44,7 +44,7 @@ function ConnectedModels({actions}:{actions:WorldActions}){
       {bindings.filter(row=>row.component_id===carrier.id).length===0 && <p>Модель не подключена.</p>}
       {bindings.map((row,i)=>{
         if(row.component_id!==carrier.id) return null;
-        const input=context.project.items?.[row.input_ref], scene=input?.scenario as Record<string,any>|undefined;
+        const input=context.project.items?.[row.input_ref], scene=input?.snapshot as Record<string,any>|undefined;
         const link=twinConnection(scene,context.catalogue,row.object_id);
         return <div key={i}><p>Вход, {actions.labelFor(row.input_ref,'Не выбран')}, {readableName(row.object_id,'Объект не выбран')}</p>
           <p>Исполнение L3. {link.model}</p><p>{link.oracle}</p>
@@ -192,7 +192,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
     </section>;
   }
   if (selection.section === 'ground_drive') {
-    const input=context.project.items?.[selection.id], scene=input?.scenario as Record<string,any>|undefined;
+    const input=context.project.items?.[selection.id], scene=input?.snapshot as Record<string,any>|undefined;
     const stations=scene?.config?.ground_drive?.engine==='antenna' ? scene.config.stations ?? [] : [];
     return <section className="panel-content"><h2>Привод наземных антенн</h2>
       {stations.map((station:Record<string,any>)=><section key={station.station_id}><h3>{station.name ?? station.station_id}</h3>
@@ -206,9 +206,9 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   }
   if (selection.section === 'model') {
     const model = context.project.items?.[selection.id];
-    const description = (model?.scenario as Record<string,any> | undefined)?.config?.description;
+    const description = (model?.snapshot as Record<string,any> | undefined)?.config?.description;
     return <section className="panel-content"><h2>{actions.labelFor(selection.id,'Модель')}</h2><p>{actions.privatePreview?'Параметры из открытого файла IDE.':'Параметры модели из проекта.'}</p>
-      <TwinConnectionHelp scene={model?.scenario as Record<string, any> | undefined} catalogue={context.catalogue} />
+      <TwinConnectionHelp scene={model?.snapshot as Record<string, any> | undefined} catalogue={context.catalogue} />
       {typeof description==='string' && <p>{description==='SOAP integration sandbox; не flight acceptance и не годовая программа'
         ? 'Учебный пример SOAP. Результаты не подтверждают готовность к полёту и не заменяют годовую программу наблюдений.'
         : description}</p>}
@@ -231,7 +231,7 @@ export function WorldInspector({ actions }: { actions: WorldActions }) {
   const rows = section ? world.data[section] ?? [] : [];
   const index = ['component', 'connection'].includes(selection.section) ? rows.findIndex((item: any) => item.id === selection.id) : Number(selection.id);
   const value = rows[index];
-  if (!section || !value) return <section className="panel-content"><p>Выбранный элемент изменился. Выберите его на доске снова.</p></section>;
+  if (!section || !value) return <section className="panel-content"><p>{diagnosticText('2196_UI_WORLD_SELECTION_STALE: Выбранный элемент изменился. Выберите его на доске снова.')}</p></section>;
   const descriptor = context.forms['part:experiment_system:' + section];
   const update = (next: Record<string, unknown>) => { const changed = structuredClone(world); changed.data[section][index] = next; actions.update(changed); };
   const bindingIndex = selection.section === 'component' ? (world.data.model_bindings ?? []).findIndex(item => item.component_id === value.id) : -1;

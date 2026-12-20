@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../ide_extension/presentation.cjs';
 import {useRef,useState,type PointerEvent} from 'react';
 import {curveLimit,curveSource,readCurve,saveCurve,type Point} from './curve.ts';
 import {removeSourceRule} from '../goals.ts';
@@ -30,7 +31,7 @@ function Curve({actions,id,saved}:{actions:WorldActions;id:string;saved:ReturnTy
   let error='';
   try{
     curveSource(points);
-    if(points[last][0]>horizon)error='Время начала выходит за пределы опыта.';
+    if(points[last][0]>horizon)error=diagnosticText('1968_UI_CURVE_OUTSIDE_HORIZON: Время начала выходит за пределы опыта.');
   }catch(reason){error=(reason as Error).message;}
   const line=error?'':[[0,points[0][1]],...points,[horizon,points[last][1]]].map(([t,v])=>x(t)+','+y(v)).join(' ');
   function change(index:number,point:Point){

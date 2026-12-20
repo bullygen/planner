@@ -30,7 +30,7 @@ def test_rejected_visibility_pages_keep_scan_and_receipts_on_the_selected_baseli
             'receipts':{'a':{'status':'DELIVERED','received_at_s':9},'b':{'status':'LATE','received_at_s':11}}}
     global_loss = {'observation':'first','reason':'missing_executed_exposure'}
     other = {'observation':'second','baseline':['a','c'],'reason':'incompatible_channels'}
-    dataset = SimpleNamespace(name='visibilities', scenario=SimpleNamespace(config={'science':science}),
+    dataset = SimpleNamespace(name='visibilities', snapshot=SimpleNamespace(config={'science':science}),
         provenance={'format_id':ARRAY_VISIBILITY_FORMAT,'model_results':{key:{'name':key} for key in science['participants']},
                     'rejected':[global_loss,other,late]})
     monkeypatch.setattr(baselines,'saved_rows',lambda *args:[])
@@ -107,7 +107,7 @@ def test_schedule_overview_covers_the_last_action_and_half_open_boundaries():
                                kind='scan', target_id='source', block_id=None, locked=False) for i in range(20_000)]
     scene = SimpleNamespace(horizon_s=20_000., time_quantum_s=0.5, config={}, epoch_utc='2020-01-01T00:00:00Z',time_scale='UTC',
                             profile=SimpleNamespace(scheduler='gds'),provenance={})
-    plan = SimpleNamespace(actions=actions,goals=SimpleNamespace(items={}),scenario=scene, state_trace=[],
+    plan = SimpleNamespace(actions=actions,goals=SimpleNamespace(items={}),snapshot=scene, state_trace=[],
                            diagnostics={},status='DRAFT',checked_hash=None,violations=[],provenance={})
     page = window(plan,{})
     assert page['matched'] == 20_000 and len(page['actions']) == 100 and len(page['density']) == 96
@@ -189,7 +189,7 @@ def test_constraint_scope_keeps_other_scans_in_solver_assignments():
     view={'schema':'gds-search-view-1','goals':[{'goal':k,'values':[],'selected':-1} for k in goals]}
     trace={'series':[{'source':'placement_callback','constraint':'availability','goal':k,'points':[]} for k in goals]}
     plan=SimpleNamespace(diagnostics={'gds_search_view':view,'gds_suitability':trace},
-                         goals=SimpleNamespace(items=goals),scenario=SimpleNamespace(config={}),provenance={},violations=[])
+                         goals=SimpleNamespace(items=goals),snapshot=SimpleNamespace(config={}),provenance={},violations=[])
     plan.actions = Counted(SimpleNamespace(name='a'+k, goal_id=k) for k in goals)
     plan.diagnostics['soft_constraints'] = {'rules': [
         {'constraint_name': k, 'samples': [{'action_id': 'a'+k, 'time_s': float(k), 'value': .8}]} for k in goals]}

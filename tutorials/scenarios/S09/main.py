@@ -1,3 +1,5 @@
+"""РСДБ космос–космос"""
+
 from planner import experiment
 
 

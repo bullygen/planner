@@ -11,11 +11,13 @@ from urllib.parse import urlsplit
 
 import msb_arch
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from msb_arch import ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
 
 from aps_app.adapters.web.hosts import AllowedHostMiddleware, server_hosts
 from aps_app.adapters.auth import monitor
@@ -145,6 +147,23 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.symbol, 400)
         return JSONResponse(error.to_dict(), status_code=status)
 
+    @app.exception_handler(RequestValidationError)
+    @app.exception_handler(HTTPException)
+    @app.exception_handler(Exception)
+    async def transport_error(_request, error):
+        # Keep the HTTP status and protocol headers. Framework details can echo secrets.
+        status = error.status_code if isinstance(error, HTTPException) else 422 if isinstance(error, RequestValidationError) else 500
+        if status == 404:
+            reason = PlannerError('HTTP_ROUTE_NOT_FOUND', 'Адрес или файл не найден')
+        elif status == 405:
+            reason = PlannerError('HTTP_METHOD_NOT_ALLOWED', 'Метод запроса не поддерживается по этому адресу')
+        elif status < 500:
+            reason = PlannerError('HTTP_REQUEST_INVALID', 'Проверьте параметры и формат запроса')
+        else:
+            reason = PlannerError('HTTP_SERVER_FAILURE', 'Ошибка обработки запроса. Проверьте журнал сервера')
+        headers = error.headers if isinstance(error, HTTPException) else None
+        return JSONResponse(reason.to_dict(), status_code=status, headers={**(headers or {}), 'Cache-Control': 'no-store'})
+
     @app.exception_handler(KeyError)
     @app.exception_handler(ValueError)
     async def invalid_input(_request, _error):
@@ -205,19 +224,19 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         user = auth.authenticate(request.cookies.get(session_cookie), minimum_role=role,
                                  csrf_token=request.headers.get("x-csrf-token"), mutation=mutation)
         if not request.url.path.startswith('/api/v1/'):
-            # Legacy file projects/jobs share one store without per-account ACLs.
+            # File projects and jobs share one store without per-account ACLs.
             if user['role'] == 'member' and request.url.path.split('/')[1:3] in (['api', 'projects'], ['api', 'jobs']):
                 raise PlannerError('ROLE_FORBIDDEN', 'Используйте личные проекты Workbench')
             project_id = request.path_params.get('project_id', '')
             job_id = request.path_params.get('job_id')
             if job_id:
                 project_id = jobs.get(job_id)['project_id']
-            legacy_project(project_id)
+            require_file_project(project_id)
         return user
 
-    def legacy_project(project_id):
+    def require_file_project(project_id):
         # A durable ACL reservation precedes files, including a failed creation.
-        # Existing legacy project IDs remain readable, irrespective of prefix.
+        # Project access depends on its reservation, independently of the ID prefix.
         if project_id and project_service.is_managed(project_id):
             raise PlannerError('PROJECT_FORBIDDEN', 'Для управляемого проекта нужен API ревизий')
 
@@ -341,7 +360,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def create_project(request: Request):
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
-        legacy_project(body['id'])
+        require_file_project(body['id'])
         try:
             project = store.create(body["id"], body.get("title", "Научный эксперимент"))
         except FileExistsError as error:
@@ -418,7 +437,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     async def clone_project(project_id: str, request: Request):
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
-        legacy_project(body['new_id'])
+        require_file_project(body['new_id'])
         project = await run_in_threadpool(store.clone, project_id, body["new_id"])
         auth.audit(user["username"], "clone", project_id + "/" + project.name)
         return {"id": project.name, "fingerprint": project.fingerprint()}
@@ -474,20 +493,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             return {"id": project.name, "fingerprint": project.fingerprint()}
         finally:
             path.unlink(missing_ok=True)
-
-    @app.post("/api/projects/{project_id}/demo")
-    async def create_demo(project_id: str, request: Request):
-        """Учебные fixtures явно маркированы, не заменяют отсутствующие flight inputs."""
-        user = authorize(request, "planner", mutation=True)
-        body = await json_body(request)
-        with planner_factory(MissionProject(name="examples")) as planner:
-            intent = planner.registry.make_example(body.get("scenario"), seed=body.get("seed", 42), options=body.get("options", {}))
-        def insert(project):
-            project.add_item(intent)
-            return intent.to_dict()
-        result = store.mutate(project_id, insert, body["fingerprint"])
-        auth.audit(user["username"], "create_demo", project_id)
-        return {"result": result, "fingerprint": store.open(project_id).fingerprint()}
 
     @app.post("/api/projects/{project_id}/operations/{operation}")
     async def operation(project_id: str, operation: str, request: Request):

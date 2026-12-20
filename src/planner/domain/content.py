@@ -66,7 +66,7 @@ def schema_fields(value):
 
 
 def content_fields(value):
-    """Локальные имена полей; декларация — данные, а не Python путь или сценарий."""
+    """Локальные имена полей; декларация — данные, а не Python путь или программа."""
     fields = value.get("content_fields", [])
     if (not isinstance(fields, list) or any(not isinstance(key, str) or not key
             or key in {"content_fields", "payload_refs"} for key in fields)

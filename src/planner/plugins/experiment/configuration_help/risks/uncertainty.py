@@ -1,6 +1,6 @@
 """Общий L3/L4 ансамбль и L1 метрики устойчивости; станции — только antennaarray.
 
-Один контракт assess используется в операции, конфигурации сценария и записи
+Один контракт assess используется в операции, конфигурации варианта и записи
 результата. Описания следуют plugins/uncertainty.py и app/fidelity.py; физические
 распределения и вероятности задаёт пользователь, metadata их не подбирает.
 """
@@ -24,22 +24,22 @@ def entries():
         "fault_strata": ("Непересекающиеся исчерпывающие состояния отказов. Их вероятности задаются моделью; частота отказов не выводится из числа запусков.", None),
         "fault_strata.*.name": ("Уникальное имя страты отказов; порядок страт вместе с seed определяет потоки случайных выборок.", None),
         "fault_strata.*.probability": ("Неотрицательная вероятность данного состояния аппаратуры; сумма вероятностей всех страт должна быть 1.", "1"),
-        "fault_strata.*.changes": ("Изменения существующих входов scenario.config для данной страты; применяются до случайных параметров.", None),
-        "fault_strata.*.changes.*.path": ("Список ключей и индексов существующего поля scenario.config, без префикса config. Если случайный параметр имеет тот же путь, его выборка заменяет это значение.", None),
+        "fault_strata.*.changes": ("Изменения существующих входов config модели для данной страты; применяются до случайных параметров.", None),
+        "fault_strata.*.changes.*.path": ("Список ключей и индексов существующего поля config модели, без префикса config. Если случайный параметр имеет тот же путь, его выборка заменяет это значение.", None),
         "fault_strata.*.changes.*.value": ("Значение отказавшего или изменённого входа в единицах и формате его физического контракта.", None),
         "parameters": ("Параметры совместного гауссовского распределения в порядке строк/столбцов parameter_covariance. Недопустимые реализации не обрезаются и не заменяются повторными выборками.", None),
-        "parameters.*.path": ("Уникальный путь из ключей/индексов к существующему числовому скаляру scenario.config. Единицу входа должен объявить выбранный L3/L4 plugin через configuration_unit.", None),
+        "parameters.*.path": ("Уникальный путь из ключей/индексов к существующему числовому скаляру config модели. Единицу входа должен объявить выбранный L3/L4 plugin через configuration_unit.", None),
         "parameters.*.mean": ("Конечное математическое ожидание физического параметра в явно указанной unit.", None),
         "parameters.*.unit": ("Обязательная единица mean и соответствующей компоненты covariance. Mean и вся covariance переводятся в объявленные единицы входа модели до выборки; несовместимая или неизвестная единица отклоняется.", None),
         "parameter_covariance": ("Совместная PSD covariance в порядке parameters; элемент i,j имеет единицы unit_i × unit_j. При смене единиц C_ij умножается на оба масштаба a_i a_j. Проверка PSD выполняется в корреляционной форме; без parameters матрица запрещена.", "unit_i × unit_j"),
         "science_requirements": ("Дополнительные условия научного успеха L4. В Monte Carlo отсутствующая обязательная метрика означает неуспех; в режиме antenna_recovery неизвестное качество учитывается отдельной вероятностной массой.", None),
-        "science_requirements.*.metric": ("Имя реально вычисляемого показателя L4 данного сценария; не заменяется универсальным баллом.", None),
+        "science_requirements.*.metric": ("Имя реально вычисляемого показателя L4 данного варианта; не заменяется универсальным баллом.", None),
         "science_requirements.*.relation": ("min требует значение не меньше threshold; max — не больше threshold.", None),
         "science_requirements.*.threshold": ("Конечный порог научного успеха в явно указанной unit; значение L4 переводится в неё до сравнения.", None),
         "science_requirements.*.unit": ("Обязательная единица threshold, совместимая с metric_units результата L4. Для числа наблюдений и безразмерных долей задайте 1.", None),
         "margins": ("Отдельные инженерные запасы до заданных границ по фактической телеметрии; отсутствующие или нечисловые данные не подменяются нулём.", None),
         "margins.*.name": ("Уникальное имя запаса в этом assessment и его отчёте.", None),
-        "margins.*.field": ("Имя числового сигнала телеметрии L3; набор сигналов зависит от сценария и цифрового двойника.", None),
+        "margins.*.field": ("Имя числового сигнала телеметрии L3; набор сигналов зависит от варианта и цифрового двойника.", None),
         "margins.*.unit": ("Единица обеих границ и полученного запаса. Телеметрия преобразуется из объявленных twin единиц; неизвестная/несовместимая единица отклоняется. Запасы разных величин не складываются.", None),
         "margins.*.lower": ("Конечная нижняя допустимая граница в единицах сигнала. Нужна lower и/или upper; при обеих lower должна быть меньше upper.", None),
         "margins.*.upper": ("Конечная верхняя допустимая граница в единицах сигнала. Запас вычисляется относительно заданных границ по телеметрии.", None),
@@ -56,7 +56,7 @@ def entries():
     rows = []
     for owner, config_prefix, policy_prefix in (
             ("operation:assess", "configuration", "fidelity_policy"),
-            ("ScenarioSnapshot", "config.robustness.configuration", "config.robustness.fidelity_policy"),
+            ('ModelSnapshot', "config.robustness.configuration", "config.robustness.fidelity_policy"),
             ("EnsembleResult", "configuration", "configuration.fidelity_policy")):
         context = dict(owner=owner, layer="результаты L3/L4 для L1", guide="physics/statistics/estimation.md")
         rows += section(**context, prefix="", fields={
@@ -65,13 +65,13 @@ def entries():
         })
         rows += section(**context, prefix=config_prefix, fields=configuration)
         rows += section(**context, prefix=policy_prefix, fields=policy)
-        rows += section(**context, prefix=config_prefix, scenarios=("antennaarray",), fields={
+        rows += section(**context, prefix=config_prefix, domains=("antennaarray",), fields={
             "remove_failed_stations": ("Явно исключать недоступные станции из состава scans/goals: available=false или недоступность на интервале конкретного скана, включая observation_unavailable. По умолчанию false. Минимум станций и locks проверяются заново; привод не ремонтируется.", None),
         })
     rows += section(owner='task:failure_comparison', prefix='', layer='L3/L4',
                     guide='experiment/RESULTS.md', fields={
         'ensemble_name': ('Имя сохранённого ансамбля для выбранного плана. Если поле пустое, оценка плана использует встроенную проверку устойчивости. При создании ансамбля оставьте поле пустым.', None),
-        'offset': ('Число пропускаемых строк сценариев, целое неотрицательное. Просмотр не запускает расчёт и не загружает samples.', '1'),
+        'offset': ('Число пропускаемых строк вариантов, целое неотрицательное. Просмотр не запускает расчёт и не загружает samples.', '1'),
         'limit': ('Число строк страницы от 1 до 100; по умолчанию 20.', '1'),
         'metric': ('Имя элемента science_degradation, сохранённого при оценке. Показывается одна метрика с её единицей; без выбора — первая. Разные научные величины не суммируются.', None),
     })

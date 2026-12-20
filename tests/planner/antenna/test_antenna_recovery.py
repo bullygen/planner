@@ -27,14 +27,14 @@ from tests.fixtures.antenna import checked_plan, outage
 class LinearObservation:
     """Три независимых уравнения y=I θ+noise с заданной covariance 1 или 4."""
     spec = EngineSpec(name='linear-fixture', kind='observation', plugin_id='linear-fixture',
-                      plugin_version='1', implementation_digest='test', scenarios=['antennaarray'])
+                      plugin_version='1', implementation_digest='test', domains=['antennaarray'])
 
     def generate(self, execution, seed):
         import numpy as np
         scans = [a for a in execution.executed_actions if a.kind == 'science_scan']
         assert len(scans) == 1
-        variance = 4. if 'antenna_execution' in execution.schedule.scenario.config else 1.
-        return SyntheticDataset(name='linear-data', scenario=execution.schedule.scenario,
+        variance = 4. if 'antenna_execution' in execution.schedule.snapshot.config else 1.
+        return SyntheticDataset(name='linear-data', snapshot=execution.schedule.snapshot,
             schedule_hash=schedule_hash(execution.schedule), fidelity='analytic-test-fixture',
             records=[{'scan_id': scans[0].name, 'scan_end_s': scans[0].get_end_s()} for _ in range(3)],
             arrays={'design': np.eye(3).tolist(), 'covariance': (variance*np.eye(3)).tolist(),
@@ -47,7 +47,7 @@ class Registry:
         self.engines = {'scheduler': GdsScheduler(), 'twin': AntennaTwin(),
                         'observation': LinearObservation(), 'science': FisherScienceEngine()}
 
-    def resolve(self, kind, scenario):
+    def resolve(self, kind, snapshot):
         return self.engines[kind]
 
     def application_plugins(self):
@@ -59,9 +59,9 @@ def fixture(monkeypatch):
     import planner.plugins.scheduler.antenna.tracking.callbacks as callbacks
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     plan = checked_plan(monkeypatch)
-    plan.scenario.config.update(science={}, gds={'iterations': 30, 'restarts': 1, 'repair_steps': 20})
-    plan.scenario.profile.observation = 'linear-fixture'
-    plan.scenario.profile.science = 'fisher'
+    plan.snapshot.config.update(science={}, gds={'iterations': 30, 'restarts': 1, 'repair_steps': 20})
+    plan.snapshot.profile.observation = 'linear-fixture'
+    plan.snapshot.profile.science = 'fisher'
     return check_schedule(plan, dynamics=True), Registry()
 
 
@@ -129,20 +129,20 @@ def test_configuration_rejected_before_nominal(monkeypatch, field, value):
 def test_invalid_case_is_not_silently_reweighted_or_ignored(monkeypatch, field, value):
     plan, registry = fixture(monkeypatch)
     config = configuration(); config['cases'][0][field] = value
-    with pytest.raises(PlannerError): validate_configuration(plan.scenario, registry, config)
+    with pytest.raises(PlannerError): validate_configuration(plan.snapshot, registry, config)
 
 
 def test_actual_engine_requirements_and_adaptive_mode_are_explicit(monkeypatch):
     from planner.runtime.fidelity import validate_assessment
     plan, registry = fixture(monkeypatch)
     config = configuration()
-    validate_assessment(plan.scenario, registry, {'configuration': config})
+    validate_assessment(plan.snapshot, registry, {'configuration': config})
     with pytest.raises(PlannerError, match='FIDELITY_POLICY_INVALID'):
-        validate_assessment(plan.scenario, registry, {'configuration': config, 'fidelity_policy': {}})
+        validate_assessment(plan.snapshot, registry, {'configuration': config, 'fidelity_policy': {}})
     registry.engines['scheduler'] = GdsScheduler(physical_checks=False)
-    with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_MISSING'): validate_configuration(plan.scenario, registry, config)
-    plan.scenario.scenario = 'spacecraft'
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'): validate_configuration(plan.scenario, registry, config)
+    with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_MISSING'): validate_configuration(plan.snapshot, registry, config)
+    plan.snapshot.domain = 'spacecraft'
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'): validate_configuration(plan.snapshot, registry, config)
 
 
 def test_msb_assess_and_l1_objective_share_real_summary_and_units(monkeypatch, tmp_path):
@@ -156,7 +156,7 @@ def test_msb_assess_and_l1_objective_share_real_summary_and_units(monkeypatch, t
     from planner.domain import EnsembleResult
     assert isinstance(report, EnsembleResult)
     assert report.summary['confirmed_repair_probability'] == 1.
-    plan.scenario.config['objectives'] = [{'name': 'recovery', 'source': 'robustness', 'metric': 'confirmed_repair_probability', 'direction': 'max', 'unit': '%'}]
+    plan.snapshot.config['objectives'] = [{'name': 'recovery', 'source': 'robustness', 'metric': 'confirmed_repair_probability', 'direction': 'max', 'unit': '%'}]
     assert objective_values(plan, None, None, report.summary) == {'recovery': 100.}
 
 
@@ -211,9 +211,9 @@ def test_exhausted_budget_after_repair_is_not_a_physical_outcome(monkeypatch, tm
 
 def test_multiple_science_limits_convert_from_single_canonical_metric(monkeypatch):
     plan, registry = fixture(monkeypatch)
-    execution = registry.resolve('twin', plan.scenario).simulate_nominal(plan)
-    data = registry.resolve('observation', plan.scenario).generate(execution, seed=3)
-    science = registry.resolve('science', plan.scenario).infer(data)
+    execution = registry.resolve('twin', plan.snapshot).simulate_nominal(plan)
+    data = registry.resolve('observation', plan.snapshot).generate(execution, seed=3)
+    science = registry.resolve('science', plan.snapshot).infer(data)
     requirements = [{'metric':'sigma_ut1_s','relation':'min','threshold':.09,'unit':'ms'},
                     {'metric':'sigma_ut1_s','relation':'max','threshold':.00011,'unit':'s'}]
     summary = science_summary(execution, data, science, requirements)

@@ -15,10 +15,10 @@ def execution():
     rows = [dict(action_id=action.name, station_id=station, slew_duration_s=duration, slew_path_deg=path)
             for action, times, paths in zip(actions, [(10., 20., 30.), (40., 10., 5.)], [(1., 2., 3.), (4., 5., 6.)])
             for station, duration, path in zip(action.resources, times, paths)]
-    scenario = NS(scenario='antennaarray', config={'objectives': [
+    snapshot = NS(domain='antennaarray', config={'objectives': [
         dict(name='time', source='execution', metric='total_network_slew_time_s', direction='min', unit='min'),
         dict(name='path', source='execution', metric='total_slew_path_deg', direction='min', unit='deg')]})
-    return NS(schedule=NS(scenario=scenario), executed_actions=actions, success=True, telemetry=rows,
+    return NS(schedule=NS(snapshot=snapshot), executed_actions=actions, success=True, telemetry=rows,
               telemetry_units={'slew_duration_s': 's', 'slew_path_deg': 'deg'})
 
 
@@ -58,14 +58,14 @@ def test_unit_absence_or_energy_alias_is_not_angular_path():
         MinimumSlew().summarize(twin)
 
 
-def test_other_scenario_or_failed_plan_cannot_use_antenna_objective():
+def test_other_snapshot_or_failed_plan_cannot_use_antenna_objective():
     twin = execution()
     twin.success = False
     with pytest.raises(PlannerError, match='MINIMUM_SLEW_UNCONFIRMED'):
         MinimumSlew().summarize(twin)
     twin.success = True
-    twin.schedule.scenario.scenario = 'spacecraft'
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+    twin.schedule.snapshot.domain = 'spacecraft'
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
         MinimumSlew().summarize(twin)
 
 
@@ -82,6 +82,6 @@ def test_antenna_twin_exports_metrics_from_short_analytic_motion(monkeypatch):
     assert twin.success
     assert twin.metrics == MinimumSlew().summarize(twin)['metrics']
     assert twin.metric_units == MinimumSlew.METRIC_UNITS
-    twin.schedule.scenario.config['objectives'] = [dict(name='slew', source='execution',
+    twin.schedule.snapshot.config['objectives'] = [dict(name='slew', source='execution',
         metric='total_network_slew_time_s', direction='min', unit='s')]
     assert objective_values(twin.schedule, NS(), twin) == {'slew': twin.metrics['total_network_slew_time_s']}

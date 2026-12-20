@@ -79,15 +79,15 @@ def coordinate_contacts(study, intents, schedules, bookings, booking_sources, *,
         goal = intent.goals.get(key[1])
         actual = next(action for action in plan.actions if action.name == booking_sources[booking.name]['action_id'])
         blocked = {name for block in plan.blocks for name in block.goal_map.values()}
-        past = intent.scenario.config.get('past_until_s', 0.)
-        locked = {row['name'] for row in intent.scenario.config.get('locked_actions', [])}
+        past = intent.snapshot.config.get('past_until_s', 0.)
+        locked = {row['name'] for row in intent.snapshot.config.get('locked_actions', [])}
         if (actual.locked or actual.name in locked or actual.start_s < past or goal.name in blocked
                 or actual.duration_s != goal.duration_s):
             raise PlannerError('SHARED_CONTACT_UNSUPPORTED', 'Нужен самостоятельный будущий незакреплённый контакт фиксированной длительности', **item)
-        quantum, duration = intent.scenario.time_quantum_s, goal.duration_s
-        windows = [(max(window.start_s, past), min(window.end_s, intent.scenario.horizon_s)) for window in goal.windows]
+        quantum, duration = intent.snapshot.time_quantum_s, goal.duration_s
+        windows = [(max(window.start_s, past), min(window.end_s, intent.snapshot.horizon_s)) for window in goal.windows]
         if not windows:
-            windows = [(past, intent.scenario.horizon_s)]
+            windows = [(past, intent.snapshot.horizon_s)]
         anchors = {row.get_end_s() for row in reserved}
         for resource in booking.resources:
             anchors.update(start for start, _ in capacity.windows.get(resource, []))

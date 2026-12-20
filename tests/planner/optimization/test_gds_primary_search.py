@@ -1,4 +1,6 @@
 """The primary search receives a compiled physical problem without an APS placement."""
+from types import SimpleNamespace
+
 import gds
 import pytest
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
@@ -26,15 +28,14 @@ def test_first_search_lets_gds_choose_placement(monkeypatch, domain):
                 goal.windows = []
             GdsScheduler().plan(intent)
         else:
-            from planner.presets.tracking import make_experiment
-            planner, world = make_experiment()
+            from tests.fixtures.observing_system import delivery_network
+            planner, world = delivery_network()
             with planner:
                 planner.schedule(planner.prepare(world))
     assert calls == [()]
 
 
 def test_integer_gaps_are_native_constraints_without_a_python_lookup_for_each_pair():
-    from types import SimpleNamespace
     from planner.plugins.scheduler.constraints.formulas import install_precedence
 
     received = []
@@ -69,10 +70,10 @@ def test_solar_exposures_respect_initial_pointing_and_contacts_start_before_dead
         planner.schedule(intent)
     first, second = intent.goals.get_items()[:2]
     assert [min(domains[first.name]), min(domains[second.name])] == [33, 24]
-    transfers = intent.scenario.config['system_transfers']
+    transfers = intent.snapshot.config['system_transfers']
     assert 'send-receiver-scan-1' in transfers
     for name, link in transfers.items():
-        assert max(domains[name]) * intent.scenario.time_quantum_s < link['request']['deadline_s']
+        assert max(domains[name]) * intent.snapshot.time_quantum_s < link['request']['deadline_s']
 
 
 def test_mandatory_chain_prunes_only_starts_incompatible_with_its_duration():
@@ -80,16 +81,15 @@ def test_mandatory_chain_prunes_only_starts_incompatible_with_its_duration():
     proposal = intent(3)
     for goal in proposal.goals.get_items():
         goal.windows = []
-    proposal.scenario.config['constraints'] = [rule('scan-2', 'scan-1', max_gap_s=0.),
+    proposal.snapshot.config['constraints'] = [rule('scan-2', 'scan-1', max_gap_s=0.),
         dict(rule('scan-1', 'scan-0', max_gap_s=0.), name='next')]
     problem = GdsScheduler(physical_checks=False).compile(proposal)[0].compile()
     domains = [list(memoryview(problem.domain_columns(i)['start'])) for i in range(3)]
     assert [min(starts) for starts in domains] == [4,2,0]
-    assert [max(starts) for starts in domains] == [proposal.scenario.horizon_s - gap for gap in (2,4,6)]
+    assert [max(starts) for starts in domains] == [proposal.snapshot.horizon_s - gap for gap in (2,4,6)]
 
 
 def test_pointing_feedback_reuses_only_an_identical_spacecraft_prefix():
-    from types import SimpleNamespace
     from planner.plugins.scheduler.optimization.system_scheduler import PointingFailure
 
     def placed(i,t):
@@ -114,28 +114,31 @@ def test_antenna_domain_excludes_unreachable_initial_axes_without_picking_a_star
     assert all(min(row) > 0 and len(row) > 1 for row in domains)
 
 
-def test_consecutive_receipts_from_same_spacecraft_still_need_station_settling():
-    from types import SimpleNamespace
+def contact_settling(settle_s, request):
     from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
-    receipt = {'target_id':'same','receiver':'network','station_id':'dish','request':{}}
-    scene = {'scenario':'antennaarray','profile':{'twin':'antenna'},'config':{'stations':[{'station_id':'dish','settle_s':.1}]}}
-    system = SimpleNamespace(horizon_s=50.,time_quantum_s=1.,config={'system_programs':{'network':{'intent':{'scenario':scene}}},
+    receipt = {'target_id':'same','receiver':'network','station_id':'dish','request':request}
+    scene = {'domain':'antennaarray','profile':{'twin':'antenna'},'config':{'stations':[{'station_id':'dish','settle_s':settle_s}]}}
+    system = SimpleNamespace(horizon_s=50.,time_quantum_s=1.,config={'system_programs':{'network':{'intent':{'snapshot':scene}}},
         'system_transfers':{'first':receipt,'second':receipt}})
     callbacks = []
     install_contact_settling(SimpleNamespace(add_pair_suitability=lambda *args:callbacks.append(args[-1])),system,{'first':0,'second':1})
+    return callbacks[0]
+
+
+def test_consecutive_receipts_from_same_spacecraft_still_need_station_settling():
+    compatible = contact_settling(.1, {})
     first = SimpleNamespace(start=8,end=10,omitted=False)
     following = SimpleNamespace(start=10,end=12,omitted=False)
-    assert callbacks and callbacks[0](first,following) == 0.
+    assert compatible(first, following) == 0.
     following.start = 11
-    assert callbacks[0](first, following) == 1.
+    assert compatible(first, following) == 1.
 
 
 def test_large_antenna_grid_keeps_full_drive_checks_without_a_quadratic_prefilter():
-    from types import SimpleNamespace
     from planner.plugins.scheduler.antenna.tracking.axis_limits import install_axis_limits
     recorded = []
     intent = demo_intent(scan_count=2)
-    scene = intent.scenario
+    scene = intent.snapshot
     problem = SimpleNamespace(horizon=50000, add_placement_suitability=lambda *args:recorded.append('single'),
         add_pair_suitability=lambda *args:recorded.append('pair'))
     install_axis_limits(problem,intent.goals.get_items(),scene.config['stations'],{},epoch=scene.epoch_utc,
@@ -158,7 +161,7 @@ def test_saved_schedule_does_not_seed_new_observations(monkeypatch, archived_sta
     from tests.planner.optimization.test_hard_precedence import intent, plan
     proposal = intent(2)
     proposal.initial_schedule = (plan(proposal, archived_starts) if archived_starts else
-        ScheduleCandidate(name='history', scenario=proposal.scenario, goals=proposal.goals))
+        ScheduleCandidate(name='history', snapshot=proposal.snapshot, goals=proposal.goals))
     class ReachedSolver(BaseException):
         pass
     calls = []
@@ -200,7 +203,6 @@ def test_survey_restarts_do_not_put_proposed_start_times_in_the_plan(monkeypatch
     (False, [], [{'source':'science','metric':'max_flux_std_jy'}], 'solve_gds'),
 ])
 def test_native_feasibility_method_preserves_variable_scientific_objectives(optional, preferences, objectives, method):
-    from types import SimpleNamespace
     from planner.plugins.scheduler.optimization.system_scheduler import SystemScheduler
     inputs = [SimpleNamespace(optional=optional)]
     assert SystemScheduler.method_for(inputs, preferences, objectives) == method
@@ -212,9 +214,9 @@ def test_space_ground_scan_waits_for_the_ground_station_to_acquire_a_source():
     from planner.physics.antenna.antenna import initial_drive_state, transition
     from planner.physics.astrometry.geometry import eop_values
     proposal = run_path('tutorials/scenarios/S01/variants.py')['make_variant'](file_refs={}).get_item('svlbi-demo')
-    config = proposal.scenario.config
+    config = proposal.snapshot.config
     station = config['stations'][0]
-    required = min(transition(station, initial_drive_state(station), s, proposal.scenario.epoch_utc, 0.,
+    required = min(transition(station, initial_drive_state(station), s, proposal.snapshot.epoch_utc, 0.,
                               eop_values(config))['duration_s'] for s in config['sources'])
     problem, goals = GdsScheduler().compile(proposal)
     compiled = problem.compile()
@@ -258,7 +260,7 @@ def test_space_ground_science_leaves_orbit_samples_for_its_configured_delay_mode
     compiled = problem.compile()
     i = next(i for i, g in enumerate(goals) if g.name == 'svlbi-batch:science-3')
     latest = max(memoryview(compiled.domain_columns(i)['end'])) * problem.slot_seconds
-    assert latest == proposal.scenario.horizon_s - 10.
+    assert latest == proposal.snapshot.horizon_s - 10.
 
 
 def test_predicted_order_with_observation_windows_does_not_send_decoder_times(monkeypatch):
@@ -295,12 +297,12 @@ def test_explicit_l1_preference_on_a_prepared_world_preserves_its_observational_
     validate_program_origin(proposal)
     repeated = DecisionCodec(proposal, [{'kind': 'preferred_start', 'goal_id': 'point-0', 'bounds': [3., 80.]}]).decode([40.])
     validate_program_origin(repeated)
-    assert len(repeated.scenario.config['constraints']) == len(intent.scenario.config['constraints']) + 1
+    assert len(repeated.snapshot.config['constraints']) == len(intent.snapshot.config['constraints']) + 1
     assert proposal.provenance['system_program']['goal_identities'] == intent.provenance['system_program']['goal_identities']
 
 
 def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_budget(monkeypatch):
-    from planner.presets.tracking import make_pair_experiment
+    from tests.fixtures.observing_system import delivery_network
     from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
     from soap_adapter.simulator import SoapSimulator
     from soap_adapter.cache import CachedSoapSimulator
@@ -314,9 +316,9 @@ def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_bud
         return propagate(adapter, *args, **kwargs)
 
     monkeypatch.setattr(SoapAdapter, 'propagate', observe)
-    planner, world = make_pair_experiment(rounds=3)
+    planner, world = delivery_network(pair=True, rounds=3)
     # Three recordings total 1500 bytes. The buffer must be reused after a confirmed contact.
-    storage = planner.project.get_item('transmitting-spacecraft').scenario.config['resources']['storage']
+    storage = planner.project.get_item('transmitting-spacecraft').snapshot.config['resources']['storage']
     storage['capacity_bytes'][0] = 1000.
     with planner:
         intent = planner.prepare(world)
@@ -325,23 +327,16 @@ def test_shared_ground_stations_confirm_three_cycles_with_original_drive_and_bud
     assert len(plan.actions) == 12
     assert any(isinstance(item, CachedSoapSimulator) and item.hits for item in backends)
     assert isinstance(backends[-1], SoapSimulator) and not isinstance(backends[-1], CachedSoapSimulator)
-    assert plan.diagnostics['physical_checks'] <= intent.scenario.config['system_planning']['max_checks'] == 6
+    assert plan.diagnostics['physical_checks'] <= intent.snapshot.config['system_planning']['max_checks'] == 6
 
 
 def test_contacts_on_a_fractional_clock_keep_available_settling_time():
-    from types import SimpleNamespace
-    from planner.plugins.experiment.antenna.system_transfers import install_contact_settling
-    receipt = {'target_id':'same','receiver':'network','station_id':'dish','request':{'duration_s':.8}}
-    scene = {'scenario':'antennaarray','profile':{'twin':'antenna'},'config':{'stations':[{'station_id':'dish','settle_s':.2}]}}
-    system = SimpleNamespace(horizon_s=50.,time_quantum_s=1.,config={'system_programs':{'network':{'intent':{'scenario':scene}}},
-        'system_transfers':{'first':receipt,'second':receipt}})
-    callbacks = []
-    install_contact_settling(SimpleNamespace(add_pair_suitability=lambda *args:callbacks.append(args[-1])),system,{'first':0,'second':1})
+    compatible = contact_settling(.2, {'duration_s': .8})
     left = SimpleNamespace(start=8,end=9,omitted=False)
     right = SimpleNamespace(start=9,end=10,omitted=False)
-    assert callbacks[0](left,right) == callbacks[0](right,left) == 1.
+    assert compatible(left, right) == compatible(right, left) == 1.
     right.start = left.start
-    assert callbacks[0](left,right) == 0.
+    assert compatible(left, right) == 0.
 
 
 def test_ground_station_first_turn_depends_on_possible_predecessors():
@@ -355,7 +350,7 @@ def test_ground_station_first_turn_depends_on_possible_predecessors():
     mapping = {'sky': [first.name], 'contact': [second.name]}
     twin = AntennaTwin()
     mixed = list(station_limits(native, mapping, twin, []))
-    assert len(mixed) == len(native.scenario.config['stations'])
+    assert len(mixed) == len(native.snapshot.config['stations'])
     assert all(ready == settle - DRIVE_TIME_TOLERANCE_S for ready, settle, _ in mixed)
     fixed_first = list(station_limits(native, mapping, twin, [('sky', 'contact')]))
     assert all(ready > settle and set(uses) == {'sky', 'contact'} for ready, settle, uses in fixed_first)

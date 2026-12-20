@@ -1,4 +1,4 @@
-"""Общие ссылки на происхождение результатов job; без зависимости от сценария."""
+"""Общие ссылки на происхождение результатов job."""
 
 def publish_run_evidence(store, project_id, directory, manifest, outputs, *, result=None):
     """Закрепить завершённый MSB journal и идентичности результатов перед commit.

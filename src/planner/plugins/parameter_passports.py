@@ -16,15 +16,15 @@ from planner.plugins.twin.spacecraft.telemetry.passport import (
     configuration_value,
 )
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask, project_task
 
 
 def attach_passport(intent, product):
     """Новая версия intent сохраняет прежние численные поля и ссылку на паспорт."""
     registry = read_registry(product)
-    report = binding_report(intent.scenario, registry)
+    report = binding_report(intent.snapshot, registry)
     result = intent.clone()
-    configuration = result.scenario.config
+    configuration = result.snapshot.config
     configuration["parameter_registry"] = registry.to_dict()
     configuration["parameter_registry_binding"] = {
         "registry_hash": registry.content_hash, "product_name": product.name,
@@ -35,7 +35,7 @@ def attach_passport(intent, product):
     return result
 
 
-def capture_existing_registry(scenario, *, configuration_id):
+def capture_existing_registry(model_state, *, configuration_id):
     """Зафиксировать старые явные настройки как допущения, не выдавая их за flight.
 
     Покрытие ограничено BINDINGS. Остальная конфигурация сохраняется в исходном
@@ -43,18 +43,18 @@ def capture_existing_registry(scenario, *, configuration_id):
     """
     if not isinstance(configuration_id, str) or not configuration_id.strip():
         raise PlannerError("PARAMETER_PROFILE_UNKNOWN", "Задайте идентификатор своей конфигурации")
-    if scenario.scenario not in {"spacecraft", "svlbi"}:
+    if model_state.domain not in {"spacecraft", "svlbi"}:
         raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Этот адаптер импорта относится к КА/КРСДБ")
-    source_hash = scenario.fingerprint()
+    source_hash = model_state.fingerprint()
     records = []
     for identifier, binding in BINDINGS.items():
-        value = configuration_value(scenario.config, binding.path)
+        value = configuration_value(model_state.config, binding.path)
         records.append({"parameter_id": identifier, "label": binding.label,
                         "quantity": binding.quantity, "unit": binding.unit, "value": value,
                         "parameter_bounds": None, "source_kind": "user_assumption" if value is not None else "unknown",
                         "calibration_status": "not_calibrated", "coverage": [configuration_id],
                         "model_assumptions": ["Сохранённый вход модели; инженерное происхождение не установлено"],
-                        "source_url_or_ref": "scenario-sha256:" + source_hash,
+                        "source_url_or_ref": 'snapshot-sha256:' + source_hash,
                         "retrieval_date": datetime.now(UTC).date().isoformat(),
                         "unknown_reason": "В исходной модели поле отсутствует" if value is None else None})
     return ParameterRegistry.from_dict({"schema_version": FORMAT, "registry_id": "snapshot-" + source_hash[:20],
@@ -62,7 +62,7 @@ def capture_existing_registry(scenario, *, configuration_id):
         "validity_scope": "structural", "parameters": records})
 
 
-class ParameterPassport(ScenarioTask):
+class ParameterPassport(ProjectTask):
     """Задать значения, единицы и источники параметров опыта или связать опыт с существующим набором."""
 
     TASK = "parameter_passport"
@@ -93,41 +93,32 @@ class ParameterPassport(ScenarioTask):
         return self.keep(attach_passport(self.planner.materialize(obj), product))
 
 
-class CaptureParameterPassport(ScenarioTask):
+@project_task("capture_parameter_passport", ('experimentintent',), (DataProduct,),
+    parameters_schema=object_schema({'configuration_id': {'type': 'string'}}, required=('configuration_id',),
+        error_code='0863_PARAMETER_REQUEST_INVALID'),
+    result_formats=(FORMAT,))
+def CaptureParameterPassport(context, obj, attributes):
     """Сохранить действующие значения, единицы и источники параметров опыта."""
-
-    TASK = "capture_parameter_passport"
-    PARAMETERS_SCHEMA = object_schema({'configuration_id': {'type': 'string'}}, required=('configuration_id',),
-        error_code='0863_PARAMETER_REQUEST_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = (FORMAT,)
-
-    def run_experimentintent(self, obj, attributes):
-        """configuration_id — явное имя пользовательской конфигурации, не имя миссии."""
-        obj = self.planner.materialize(obj)
-        registry = capture_existing_registry(obj.scenario, **attributes)
-        return self.keep(registry_product(registry, provenance={"source_intent": obj.name,
-            "source_intent_fingerprint": obj.fingerprint(), "binding_scope": list(BINDINGS)}))
+    # configuration_id — явное имя пользовательской конфигурации, не имя миссии.
+    obj = context.planner.materialize(obj)
+    registry = capture_existing_registry(obj.snapshot, **attributes)
+    return context.keep(registry_product(registry, provenance={"source_intent": obj.name,
+        "source_intent_fingerprint": obj.fingerprint(), "binding_scope": list(BINDINGS)}))
 
 
-class ParameterPassportView(ScenarioTask):
+@project_task("parameter_passport_view", ('dataproduct',), (dict,), read_only=True,
+    parameters_schema=object_schema(error_code='0863_PARAMETER_REQUEST_INVALID'),
+    input_formats={"dataproduct": (FORMAT,)})
+def ParameterPassportView(context, obj, attributes):
     """Показать единицы, источники и параметры с неизвестными значениями."""
-
-    TASK = "parameter_passport_view"
-    PARAMETERS_SCHEMA = object_schema(error_code='0863_PARAMETER_REQUEST_INVALID')
-    RESULT_TYPES = (dict,)
-    READ_ONLY = True
-    INPUT_FORMATS: ClassVar = {"dataproduct": (FORMAT,)}
-
-    def run_dataproduct(self, obj, attributes):
-        """Просмотр не обращается к источникам через сеть и не запускает вычисления."""
-        registry = read_registry(self.planner.materialize(obj))
-        return {"configuration_id": registry.configuration_id, "revision": registry.revision,
-                "registry_hash": registry.content_hash, "demonstration": registry.demonstration,
-                "validity_scope": "structural", "rows": [record.to_dict() | {
-                    "value_status": "specified" if record.value is not None else
-                    "range_only" if record.parameter_bounds is not None else "unknown"}
-                    for record in registry.parameters]}
+    # Просмотр не обращается к источникам через сеть и не запускает вычисления.
+    registry = read_registry(context.planner.materialize(obj))
+    return {"configuration_id": registry.configuration_id, "revision": registry.revision,
+            "registry_hash": registry.content_hash, "demonstration": registry.demonstration,
+            "validity_scope": "structural", "rows": [record.to_dict() | {
+                "value_status": "specified" if record.value is not None else
+                "range_only" if record.parameter_bounds is not None else "unknown"}
+                for record in registry.parameters]}
 
 
 TASKS = (ParameterPassport, CaptureParameterPassport, ParameterPassportView)

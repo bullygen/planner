@@ -515,7 +515,7 @@ print('Восстановленная карта, Ян/пиксель:', image.i
 geometry_from_execution = run_path(
     'tutorials/workflows/08_svlbi_geometry.py')['geometry_from_execution']
 geometry_data, beam = geometry_from_execution(planner, execution,
-    geometry=intent.scenario.config['science']['geometry'])
+    geometry=intent.snapshot.config['science']['geometry'])
 assert geometry_data.fidelity == 'geometry_only'
 assert all(row['visibility_real'] is None for row in geometry_data.records)
 assert all(row['sigma_visibility'] is None for row in geometry_data.records)

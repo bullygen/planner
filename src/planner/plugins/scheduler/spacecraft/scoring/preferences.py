@@ -22,7 +22,7 @@ class SpacecraftPreferenceProvider:
         self.policy = callbacks.preference_policy
         self.suffix = tuple(a.clone() for a in window.preserved if a.start_s >= window.end_s) if window else ()
         self.blocks = tuple(b.clone() for b in window.source.blocks) if window else ()
-        self.horizon_s = callbacks.scenario.horizon_s if window else callbacks.forecast_end_s
+        self.horizon_s = callbacks.snapshot.horizon_s if window else callbacks.forecast_end_s
         self.cache = OrderedDict()
         self.evaluations = self.cache_hits = self.updates = self.unknown_rows = self.unavailable_alternatives = 0
 
@@ -68,7 +68,7 @@ class SpacecraftPreferenceProvider:
             value = report['metrics'].get(rule['metric'])
             if value is None:
                 if rule['metric'] == 'minimum_locked_slack_s' and not any(
-                        a['start_s'] >= self.callbacks.origin_s for a in self.callbacks.scenario.config.get('locked_actions', [])):
+                        a['start_s'] >= self.callbacks.origin_s for a in self.callbacks.snapshot.config.get('locked_actions', [])):
                     continue  # Нет locked-сеансов: предпочтение неприменимо.
                 if complete:
                     raise PlannerError('SOFT_METRIC_UNAVAILABLE', 'L3 не предоставил выбранную метрику предпочтения', metric=rule['metric'])

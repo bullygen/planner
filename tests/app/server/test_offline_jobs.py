@@ -352,3 +352,29 @@ def test_replay_previous_offline_layout_from_canonical_inputs(attempt):
 
 if __name__ == '__main__':
     _stop_collector_at_checkpoint(*sys.argv[1:])
+
+
+@pytest.mark.parametrize('failed_stage', ['setup', 'operation', 'extension'])
+def test_failure_reaches_queue_with_the_same_number(attempt, monkeypatch, failed_stage):
+    from aps_app.jobs import offline_executor
+    store, jobs, job, bundle, work, _ = attempt
+
+    def fail(*args, **kwargs):
+        if failed_stage == 'extension':
+            raise PlannerError('VENDOR_PROBE_FAILED', 'Provider error')
+        raise RuntimeError('private-value')
+
+    monkeypatch.setattr(offline_executor, 'job_planner' if failed_stage == 'setup' else 'invoke_request', fail)
+    receipt = execute_bundle(bundle, work)
+    assert receipt['state'] == 'FAILED'
+    message = receipt['error']['message']
+    code = receipt['error']['code']
+    expected = {'setup': 'JOB_PREPARATION_FAILED', 'operation': 'JOB_EXECUTION_FAILED', 'extension': 'EXTERNAL_ERROR'}
+    assert code and code[5:] == expected[failed_stage]
+    assert message.startswith(code + ': ') and 'private-value' not in message
+    if failed_stage == 'extension':
+        assert 'VENDOR_PROBE_FAILED' in message
+    collect(attempt, executor_stopped=True)
+    assert jobs.get(job['id'])['error'] == message
+    evidence = store.project_path(job['project_id']) / 'runs' / job['id'] / 'error.json'
+    assert json.loads(evidence.read_bytes())['code'] == code

@@ -99,7 +99,7 @@ def delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=No
     records = _records(execution, action, band, receiver_id)
     if records is None:
         return None
-    instant = execution.schedule.scenario.horizon_s if as_of_s is None else as_of_s
+    instant = execution.schedule.snapshot.horizon_s if as_of_s is None else as_of_s
     known = [[row for row in rows if _known(row)] for rows in records.values()]
     result = intersect(
         [

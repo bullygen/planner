@@ -20,9 +20,9 @@ from tests.planner.training.graph_transformer.environment.test_training_runtime_
 def outer_fixture(runtime_fixture, monkeypatch, tmp_path):
     """Алгоритм выдаёт буквальную таблицу; evaluator возвращает заданную метрику."""
     data = runtime_fixture
-    data.intent.scenario.config['learned_outer'] = {
+    data.intent.snapshot.config['learned_outer'] = {
         'model_entry': data.entry.name, 'offspring_multiplier': 2, 'exploration_fraction': 0.}
-    data.intent.scenario.horizon_s = 30.
+    data.intent.snapshot.horizon_s = 30.
     data.variables = [{'kind': 'preferred_start', 'goal_id': 'z', 'bounds': [0., 20.]}]
     data.algorithms, data.evaluated = [], []
     data.directory = tmp_path / 'search'
@@ -58,15 +58,15 @@ def outer_fixture(runtime_fixture, monkeypatch, tmp_path):
     def evaluate(candidate):
         start = candidate.decisions['preferred_starts_s']['z']
         data.evaluated.append(start)
-        plan = ScheduleCandidate(name='literal-' + str(start), scenario=candidate.scenario.clone(),
+        plan = ScheduleCandidate(name='literal-' + str(start), snapshot=candidate.snapshot.clone(),
             goals=candidate.goals.clone(), status='FEASIBLE', actions=[
                 Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                        start_s=start if g.name == 'z' else 21., duration_s=g.duration_s)
                 for g in candidate.goals.get_items()])
         plan.checked_hash = schedule_hash(plan)
         return PlanEvaluation(name='literal-evaluation', schedule=plan, feasible=True,
-            objectives={spec['name']: 10. - start for spec in candidate.scenario.config['objectives']},
-            objective_units={spec['name']: '1' for spec in candidate.scenario.config['objectives']})
+            objectives={spec['name']: 10. - start for spec in candidate.snapshot.config['objectives']},
+            objective_units={spec['name']: '1' for spec in candidate.snapshot.config['objectives']})
 
     data.evaluate = evaluate
     data.optimize = lambda **kwargs: learned.LearnedOuterOptimizer(data.planner).optimize(
@@ -164,7 +164,7 @@ def test_l1_predictions_cannot_replace_rejected_physical_evaluations(outer_fixtu
 def test_multiobjective_branches_preserve_fallback_replay(outer_fixture, monkeypatch, n_objectives):
     data = outer_fixture
     names = ['score', *['metric-' + str(i) for i in range(n_objectives - 1)]]
-    data.intent.scenario.config['objectives'] = [
+    data.intent.snapshot.config['objectives'] = [
         {'name': name, 'source': 'science', 'metric': name, 'unit': '1', 'direction': 'min' if i % 2 else 'max'}
         for i, name in enumerate(names)]
     data.bundle.contract['regression_heads'] = ['objective:' + name for name in names]
@@ -255,10 +255,10 @@ def test_generic_selector_cannot_disable_itself_without_reason(outer_fixture, de
 ])
 def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     bundle = object.__new__(inference.ModelBundle)
-    bundle.contract = {'supported_scenarios': ['laboratory'], 'input_schema': 'literal',
-        'domain_versions': {'scenario_schema': 'v1'}, 'type_vocabulary': ['goal'], 'constraint_types': [],
+    bundle.contract = {'supported_domains': ['laboratory'], 'input_schema': 'literal',
+        'domain_versions': {'model_schema': 'v1'}, 'type_vocabulary': ['goal'], 'constraint_types': [],
         'normalization': {kind: {'minimum': [0.], 'maximum': [1.], 'scale': [1.]} for kind in ('node', 'edge')}}
-    graph = {'scenario': 'laboratory', 'schema': 'literal', 'domain_version': 'v1', 'node_types': ['goal'],
+    graph = {'domain': 'laboratory', 'schema': 'literal', 'domain_version': 'v1', 'node_types': ['goal'],
              'constraint_types': [], 'node_features': [[0.]], 'edge_features': [[0.]], 'goal_ids': ['goal']}
     from planner.plugins.training.graph_transformer.inference.graph_size_ood import (
         add_graph,
@@ -277,7 +277,7 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
 
 def test_missing_l1_entry_is_a_public_input_error(outer_fixture):
     data = outer_fixture
-    del data.intent.scenario.config['learned_outer']['model_entry']
+    del data.intent.snapshot.config['learned_outer']['model_entry']
     with pytest.raises(PlannerError, match='MODEL_ENTRY_REQUIRED'):
         data.optimize(generations=1)
     assert not data.evaluated

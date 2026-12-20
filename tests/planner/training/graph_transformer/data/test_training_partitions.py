@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot, TrainingInstances
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ModelSnapshot, TrainingInstances
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import (
     by_role,
@@ -19,9 +19,9 @@ from planner.plugins.training.graph_transformer.data.batches.production import p
 
 
 def input_record(planner, identity, family, split, *, physical='fixture'):
-    scene = ScenarioSnapshot(name=identity, scenario='laboratory', epoch_utc='2026-01-01T00:00:00Z', horizon_s=10.,
+    scene = ModelSnapshot(name=identity, domain='laboratory', epoch_utc='2026-01-01T00:00:00Z', horizon_s=10.,
         time_quantum_s=1., profile=EngineProfile(name='profile'), config={'laboratory_setting': physical})
-    intent = ExperimentIntent(name=identity, scenario=scene, goals=Goals(name='goals'))
+    intent = ExperimentIntent(name=identity, snapshot=scene, goals=Goals(name='goals'))
     item = {'instance_id': identity, 'instance_family_id': family, 'split': split, 'intent': intent.to_dict()}
     ref = publish_json(planner, 'training-instance', item)
     row = {'instance_id': identity, 'family_id': family, 'split': split, 'reference': ref.to_dict()}
@@ -69,13 +69,13 @@ def test_solver_seeds_names_and_decisions_do_not_hide_same_physical_input(manife
     row, item = input_record(planner, 'one', 'family', 'test')
     source = ExperimentIntent.from_dict(item['intent'])
     altered = source.clone()
-    altered.name = altered.scenario.name = altered.goals.name = 'renamed'
-    altered.seed = altered.scenario.seed = 999
-    altered.scenario.profile.name = 'another-profile'
-    altered.scenario.profile.scheduler = 'learned'
-    altered.scenario.profile.outer = 'another-search'
-    altered.scenario.config['gds'] = {'iterations': 1, 'restarts': 9}
-    altered.scenario.config['learned_scheduler'] = {'model_id': 'other'}
+    altered.name = altered.snapshot.name = altered.goals.name = 'renamed'
+    altered.seed = altered.snapshot.seed = 999
+    altered.snapshot.profile.name = 'another-profile'
+    altered.snapshot.profile.scheduler = 'learned'
+    altered.snapshot.profile.outer = 'another-search'
+    altered.snapshot.config['gds'] = {'iterations': 1, 'restarts': 9}
+    altered.snapshot.config['learned_scheduler'] = {'model_id': 'other'}
     altered.decisions = {'preferred_starts_s': {'not-a-real-goal': 1.}}
     assert physical_identity(source) == physical_identity(altered)
     modified = {**item, 'instance_id': 'two', 'instance_family_id': 'renamed-family', 'split': 'train', 'intent': altered.to_dict()}
@@ -85,7 +85,7 @@ def test_solver_seeds_names_and_decisions_do_not_hide_same_physical_input(manife
         index.add(row, item)
         with pytest.raises(PlannerError, match='TRAINING_SPLIT_LEAKAGE'):
             index.add(other, modified)
-    altered.scenario.config['laboratory_setting'] = 'different'
+    altered.snapshot.config['laboratory_setting'] = 'different'
     assert physical_identity(source) != physical_identity(altered)
 
 
@@ -128,13 +128,10 @@ def test_prefixes_and_ranking_inherit_episode_split_and_holdouts_do_not_change_n
                          {'name': 'two', 'goal_id': 'two', 'start_s': .25, 'duration_s': .25}]
         item['metrics']['objective:fixture'] = float(item['episode_id'].endswith('-1'))
         item['objective_definitions'] = {'objective:fixture': {'unit': '1', 'direction': 'max', 'source': 'planning', 'metric': 'fixture'}}
-        item['objective_directions'] = {'objective:fixture': 'max'}
         from planner.plugins.training.graph_transformer.metrics.label_sources import (
             episode_sources,
-            label_groups,
         )
         item['label_sources'] = episode_sources(item)
-        item.update(label_groups(item))
         return item
     monkeypatch.setattr(episodes, 'episode_record', ready_episode)
     original, teachers = make(splits=('train', 'validation', 'test', 'ood_test'), unused=False)

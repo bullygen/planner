@@ -11,9 +11,9 @@ from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.schema import finite_number
 
 
-def validate_ground_array(scenario, *, require_sensitivity=True):
+def validate_ground_array(snapshot, *, require_sensitivity=True):
     """Проверить явный каталог до геометрии и выделения научных массивов."""
-    config = scenario.config
+    config = snapshot.config
     try:
         if not isinstance(config['array_id'], str) or not config['array_id'].strip():
             raise ValueError('array_id')
@@ -54,7 +54,7 @@ def validate_ground_array(scenario, *, require_sensitivity=True):
         raise PlannerError('SVLBI_GROUND_ARRAY_INVALID',
             'Нужны array_id, уникальные станции, ненулевые ECEF в метрах, bands и интервалы availability; '
             'SEFD должен быть положительным, если задан или требуется оценка чувствительности') from error
-    if not scenario.sandbox:
+    if not snapshot.sandbox:
         for station in stations:
             evidence = station.get('provenance', {})
             if (not isinstance(evidence, dict) or evidence.get('synthetic') is not False
@@ -71,7 +71,7 @@ def validate_ground_array(scenario, *, require_sensitivity=True):
 def station_available(station, begin, end):
     """Полный скан лежит в объединении положительных окон и вне запретов.
 
-    Окна полуоткрытые, в SI-секундах от эпохи сценария. Смежные окна
+    Окна полуоткрытые, в SI-секундах от эпохи варианта. Смежные окна
     объединяются, пустой список означает отсутствие времени наблюдений.
     Контракт станции проверяется validate_ground_array перед L2/L4.
     """

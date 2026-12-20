@@ -2,14 +2,14 @@
 
 import ast
 
-SCENARIOS = {f'S{i:02}' for i in range(1, 10)}
+EXAMPLES = {f'S{i:02}' for i in range(1, 10)}
 REQUIRED = {'main.py', 'world.py'}
 
 
 def project_entry(relative):
     """Путь относительно tutorials."""
     parts = relative.parts
-    return len(parts) == 3 and parts[0] == 'scenarios' and parts[1] in SCENARIOS and parts[2] == 'main.py'
+    return len(parts) == 3 and parts[0] == 'scenarios' and parts[1] in EXAMPLES and parts[2] == 'main.py'
 
 
 def entries(root):
@@ -60,9 +60,9 @@ def project_issues(root):
         return []
     actual = {p.name for p in folder.iterdir() if p.name != '__pycache__'}
     errors = []
-    if actual != SCENARIOS:
-        errors.append('В tutorials/scenarios нужны только S01–S09. Проверьте: ' + ', '.join(sorted(actual ^ SCENARIOS)))
-    for code in sorted(SCENARIOS & actual):
+    if actual != EXAMPLES:
+        errors.append('В tutorials/scenarios нужны только S01–S09. Проверьте: ' + ', '.join(sorted(actual ^ EXAMPLES)))
+    for code in sorted(EXAMPLES & actual):
         project = folder / code
         if project.is_symlink() or not project.is_dir():
             errors.append(f'Нужна папка проекта {code}')

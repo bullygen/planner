@@ -8,7 +8,7 @@ MSB проверяет наличие правила в снимке. Для п�
 import json
 
 from planner import MissionPlanner
-from planner.domain import ConstraintSpec, EngineProfile, MissionProject, ScenarioSnapshot
+from planner.domain import ConstraintSpec, EngineProfile, MissionProject, ModelSnapshot
 
 
 def main():
@@ -19,13 +19,14 @@ def main():
         expression={"kind": "formula", "source": "duration > 0"}, units={"duration": "s"},
         owner="Автор постановки", evidence_refs=["contract:positive-action-duration"])
     planner.configure(project, entity=rule.to_dict())
-    scenario = ScenarioSnapshot(frame="ICRF", name="input", scenario="antennaarray",
+    snapshot = ModelSnapshot(frame="ICRF", name="input", domain="antennaarray",
         epoch_utc="2026-10-09T00:00:00Z", horizon_s=10., time_quantum_s=1.,
         profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="classical"), config={})
-    original = planner.snapshot(project, scenario=scenario.to_dict())
+    original = planner.configure(project, entity=snapshot.to_dict())
     before = planner.constraint_coverage(project, object_name=original.name)
-    scenario.config = {"constraints": [rule.to_dict()]}
-    revised = planner.snapshot(project, scenario=scenario.to_dict())
+    snapshot.config = {"constraints": [rule.to_dict()]}
+    snapshot.name = 'revised'
+    revised = planner.configure(project, entity=snapshot.to_dict())
     after = planner.constraint_coverage(project, object_name=revised.name)
     return {"original": before.to_dict(), "revised": after.to_dict()}
 

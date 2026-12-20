@@ -7,6 +7,7 @@ def decision_handlers():
     from planner.plugins.outer.optimization.goal_parameters import GoalParameter
     from planner.plugins.outer.optimization.system_decisions import SystemParameter
     from planner.plugins.outer.spacecraft.spacecraft_decisions import SpacecraftRoll
-    return {'source_choice': AntennaChoice(), 'station_subset_choice': AntennaChoice(), 'roll': SpacecraftRoll(),
-            'goal_parameter': GoalParameter(), 'goal_choice': GoalParameter(),
+    antenna, goal = AntennaChoice(), GoalParameter()
+    return {'source_choice': antenna, 'station_subset_choice': antenna, 'roll': SpacecraftRoll(),
+            'goal_parameter': goal, 'goal_choice': goal,
             'system_parameter': SystemParameter()}

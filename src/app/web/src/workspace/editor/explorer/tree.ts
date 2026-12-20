@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../../ide_extension/presentation.cjs';
 export type Entry = {path:string; name:string; level:number; folder:boolean};
 export const parent = (path:string) => path.slice(0, Math.max(0,path.lastIndexOf('/')));
 export const filename = (path:string) => path.slice(path.lastIndexOf('/') + 1);
@@ -34,10 +35,10 @@ function exists(path:string,paths:string[]){
 export function pathError(path:string, paths:string[]):string{
   if(!path.trim() || path in Object.prototype || /^[-/]|[\\\x00-\x1f\x7f]/.test(path) ||
       path.split('/').some(part=>['','.','..','.git','.aps','.aps-editor'].includes(part.toLowerCase())))
-    return 'Введите относительное имя файла, например расчёты/опыт.py.';
-  if(new TextEncoder().encode(path).length>240) return 'Сократите путь до 240 байт UTF-8.';
-  if(exists(path,paths)) return 'Такое имя уже занято.';
-  if(paths.some(p=>path.startsWith(p+'/'))) return 'В этом пути уже есть файл с именем папки.';
+    return diagnosticText('1656_WORKSPACE_PATH_INVALID: Введите относительное имя файла, например расчёты/опыт.py.');
+  if(new TextEncoder().encode(path).length>240) return diagnosticText('1656_WORKSPACE_PATH_INVALID: Сократите путь до 240 байт UTF-8.');
+  if(exists(path,paths)) return diagnosticText('1985_UI_FILE_NAME_TAKEN: Такое имя уже занято.');
+  if(paths.some(p=>path.startsWith(p+'/'))) return diagnosticText('1656_WORKSPACE_PATH_INVALID: В этом пути уже есть файл с именем папки.');
   return '';
 }
 

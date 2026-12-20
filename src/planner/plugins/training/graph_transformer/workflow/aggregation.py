@@ -86,7 +86,7 @@ def collect_model_plans(planner, instances, entries, configuration):
             from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
             instance = read_json(planner, row['reference'])
             intent = restore_intent(instance)
-            gate.domain(planner, intent.scenario.scenario)
+            gate.domain(planner, intent.snapshot.domain)
             graph = instance["graph"]
             front, history = evidence.instance(intent, row['family_id'])
             ood = [bundle.ood(graph, range_tolerance=config["search"].get("ood_range_tolerance", 0.)) for bundle in bundles]
@@ -105,7 +105,7 @@ def collect_model_plans(planner, instances, entries, configuration):
                 eligible_models.append(model_hash)
                 proposals, _ = decode_proposals(planner, bundle, proposal_intent, graph, config["search"])
                 for proposal in proposals[:config["max_proposals_per_model"]]:
-                    plan = check_plan(planner, ScheduleCandidate(name="on-policy", scenario=proposal_intent.scenario.clone(),
+                    plan = check_plan(planner, ScheduleCandidate(name="on-policy", snapshot=proposal_intent.snapshot.clone(),
                                           blocks=[block.clone() for block in proposal_intent.blocks],
                                           goals=proposal_intent.goals.clone(), actions=proposal["actions"]))
                     key = digest(signature(plan))
@@ -125,7 +125,7 @@ def collect_model_plans(planner, instances, entries, configuration):
                 margins = []
                 for action in plan.actions:
                     goal = plan.goals.get(action.goal_id)
-                    windows = [(window.start_s, window.end_s) for window in goal.windows] or [(0., intent.scenario.horizon_s)]
+                    windows = [(window.start_s, window.end_s) for window in goal.windows] or [(0., intent.snapshot.horizon_s)]
                     margins.append(max(min(action.start_s - lower, upper - action.get_end_s()) for lower, upper in windows))
                 margin = min(margins) if margins else None
                 proposal_models = sorted(proposed_by)
@@ -158,7 +158,7 @@ def collect_model_plans(planner, instances, entries, configuration):
                           'model_disagreement_available': disagreement_available,
                           "window_margin_s": margin, "models": ensemble}
                 model = {'generator_id': generator, 'generator': {'engine_id': generator, 'model_hash': model_hash},
-                         'generator_version': 'sha256:' + model_hash, 'generator_parameters': config} if model_hash else {}
+                         'generator_parameters': config} if model_hash else {}
                 record = save_plan(planner, 'on-policy-plan', row, identifier, plan, graph['goal_ids'], intent.seed,
                                    teacher_metadata, label_scope='structural_only', active_learning=active, **model)
                 priority = sum(int(flags[name]) * 2**(len(priorities)-index-1) for index, name in enumerate(priorities))
@@ -253,7 +253,7 @@ def merge_datasets(planner, base, delta):
                 "provenance": {"base": first["provenance"], "delta": second["provenance"]}}
     for key in ("splits", "sources", "measured_by_split"):
         manifest[key] = dict(Counter(first[key]) + Counter(second[key]))
-    for key in ("supported_scenarios", "type_vocabulary", "constraint_types", "random_seeds"):
+    for key in ('supported_domains', "type_vocabulary", "constraint_types", "random_seeds"):
         manifest[key] = sorted(set(first[key]) | set(second[key]))
     for key in ("expensive_label_count", "expensive_rollout_count", "full_native_calls"):
         manifest[key] = first[key] + second[key]

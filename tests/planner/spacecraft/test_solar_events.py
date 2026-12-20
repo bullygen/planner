@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from planner import MissionPlanner
-from planner.domain import EngineProfile, MissionProject, ScenarioSnapshot
+from planner.domain import EngineProfile, MissionProject, ModelSnapshot
 from planner.errors import PlannerError
 from planner.plugins.parameters import ParameterRegistry
 from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
@@ -157,7 +157,7 @@ def test_matching_memory_guard_precedes_sparse_allocation(monkeypatch):
 
 def test_registered_msb_inference_and_immutable_inputs():
     config, data = context(), observations()
-    scene = ScenarioSnapshot(name='solar', scenario='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
+    scene = ModelSnapshot(name='solar', domain='spacecraft', epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=30., time_quantum_s=1., profile=EngineProfile(name='solar', science='solar_events'), sandbox=True)
     dataset = solar_dataset(scene, context=config, measurements=data, schedule_hash='literal-schedule',
                             source_ref='analytic-fixture', source_kind='synthetic')

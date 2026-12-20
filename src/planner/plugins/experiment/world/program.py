@@ -63,7 +63,7 @@ class MountedReceiver(WorldComponent):
 
     def _configure(self, mode, parameters):
         from planner.domain.simulation.science import validate_measurement_model
-        entry = self.model.scenario.config.get('system_instruments', {}).get(self.native, {})
+        entry = self.model.snapshot.config.get('system_instruments', {}).get(self.native, {})
         model = entry.get('measurement_model')
         if not model:
             raise PlannerError('INSTRUMENT_MODEL_REQUIRED', 'Для прибора не задана модель измерения')
@@ -231,8 +231,8 @@ def edited_models(before, after, get):
 
     for name, model in models.items():
         for key in clock:
-            if model['scenario'].get(key) == old[key]:
-                updated(name)['scenario'][key] = new[key]
+            if model['snapshot'].get(key) == old[key]:
+                updated(name)['snapshot'][key] = new[key]
     for identity, edit in changes.items():
         name = goal_model(previous[identity] or edit, models, by_id=before is None)
         if name is None:

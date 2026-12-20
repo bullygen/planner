@@ -7,7 +7,7 @@ from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.execution.measurements import STAGES
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 
 
 def validate_measurement(measurement, evaluation):
@@ -29,17 +29,13 @@ def validate_measurement(measurement, evaluation):
             raise PlannerError('REPORT_MEASUREMENT_INVALID', 'Нужен поддерживаемый неотрицательный счётчик')
 
 
-class EvaluationMeasurements(ScenarioTask):
+@project_task('evaluation_measurements', ('planevaluation',), (dict,), read_only=True,
+    parameters_schema=object_schema({key: {'type': ['string', 'null'], 'minLength': 1}
+        for key in ('run_name', 'measurement_id')}, error_code='1018_REPORT_ARGUMENT_INVALID'),
+    result_schema=object_schema({'measurement': {'type': ['object', 'null']}, 'source': {'type': 'object'}},
+                                  required=('measurement', 'source')))
+def EvaluationMeasurements(context, obj, attributes):
     """Read computational counters and their origin; no domain-specific report or new run."""
-    TASK = 'evaluation_measurements'
-    READ_ONLY = True
-    PARAMETERS_SCHEMA = object_schema({key: {'type': ['string', 'null'], 'minLength': 1}
-        for key in ('run_name', 'measurement_id')}, error_code='1018_REPORT_ARGUMENT_INVALID')
-    RESULT_TYPES = (dict,)
-    RESULT_SCHEMA = object_schema({'measurement': {'type': ['object', 'null']}, 'source': {'type': 'object'}},
-                                  required=('measurement', 'source'))
-
-    def run_planevaluation(self, obj, attributes):
-        measurement, source = select_measurement(self.planner, obj, **attributes)
-        validate_measurement(measurement, obj)
-        return {'measurement': deepcopy(measurement), 'source': deepcopy(source)}
+    measurement, source = select_measurement(context.planner, obj, **attributes)
+    validate_measurement(measurement, obj)
+    return {'measurement': deepcopy(measurement), 'source': deepcopy(source)}

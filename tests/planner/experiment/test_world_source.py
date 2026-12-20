@@ -51,7 +51,7 @@ def test_calibration_limits_preserve_unfinished_measurements(tmp_path, dish):
     model = dish.get_item('spacecraft-demo').to_dict()
     world = dish.get_item('radiometer-world').to_dict()
     models = {model['name']: model}
-    registry = model['scenario']['config']['science']['radiometer']['parameter_registry']
+    registry = model['snapshot']['config']['science']['radiometer']['parameter_registry']
     sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
     sefd.update(value=None, unknown_reason='Pending', parameter_bounds=[0.1, 0.2])
     for unit in ('unrecognizedunit', 'Jy'):
@@ -177,7 +177,7 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
 
     original = sources()
     initial = shared_telescope(original, worlds)
-    panels = models['trial']['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+    panels = models['trial']['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters']
     panels[1]['normal'] = [-cos(radians(15)), 0., sin(radians(15))]
     edited = sources()
     normal = repr(panels[1]['normal'])
@@ -197,7 +197,7 @@ def test_shared_telescope_keeps_each_world_panel_orientation_and_exposure(tmp_pa
         live = run_path(str(path))['make_world']().project.get_item(name).to_dict()
         parsed = read_world_source(code, scenes[key], {name: models[key]}, templates=changed)
         assert live == parsed['models'].get(name, models[key])
-        assert live['scenario'] == models[key]['scenario']
+        assert live['snapshot'] == models[key]['snapshot']
         assert {goal['duration_s'] for goal in live['goals']['items'].values()} == ({4.5} if key == 'trial' else {4.})
 
     panels[1]['position'][1] = 2.
@@ -221,7 +221,7 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
 
     original = {
         'provenance': {'screen': {'width_m': 1.6, 'height_m': 2.0, 'right_polygon_index': 1}},
-        'scenario': {'config': {'soap_payload': {'geometry': {
+        'snapshot': {'config': {'soap_payload': {'geometry': {
             'polygons': {'parameters': [{'area': 3.2}, {'area': 3.1}, {'area': 6.0}]}
         }}}},
     }
@@ -229,13 +229,13 @@ def test_changed_screen_dimensions_recalculate_only_geometric_areas():
     edited['provenance']['screen']['width_m'] = 1.75
     with patch('planner.plugins.experiment.world.measurements.deepcopy', wraps=deepcopy) as copy:
         result = apply_screen_dimensions(original, edited)
-        assert all(call.args[0] is not original['scenario']['config'] for call in copy.call_args_list)
-    assert original['scenario'] == edited['scenario']
-    geometry = result['scenario']['config']['soap_payload']['geometry']
+        assert all(call.args[0] is not original['snapshot']['config'] for call in copy.call_args_list)
+    assert original['snapshot'] == edited['snapshot']
+    geometry = result['snapshot']['config']['soap_payload']['geometry']
     assert [face['area'] for face in geometry['polygons']['parameters']] == [3.5, 3.1, 6.0]
-    edited['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] = 3.0
+    edited['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] = 3.0
     result = apply_screen_dimensions(original, edited)
-    assert result['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] == 3.0
+    assert result['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['area'] == 3.0
 
 
 def test_multi_spacecraft_bindings_keep_individual_objects_and_order(tmp_path):
@@ -278,7 +278,7 @@ def test_world_files_use_project_names_and_embedded_inputs(tmp_path, dish):
     world = dish.get_item('radiometer-world').to_dict()
     first, second = [artifact_reference(digit * 64, 15, role='project-input', media_type='text/plain').to_dict()
                      for digit in ('a', 'b')]
-    model['scenario']['config']['science']['delay_model'] = {'file_refs': {'eop':first}}
+    model['snapshot']['config']['science']['delay_model'] = {'file_refs': {'eop':first}}
     models = {model['name']: model}
     files = {'morning/C04.cat':first, 'evening/C04.cat':second}
     rendered = render_world(world, models, explicit_models=True, input_files=files)
@@ -291,14 +291,14 @@ def test_world_files_use_project_names_and_embedded_inputs(tmp_path, dish):
     scratch['provenance']['note'] = 'private copy'
     assert sketch.input_file('morning/C04.cat') == first
     actual = read_world_source(edited, world, models)['models'][model['name']]
-    original_science = model['scenario']['config']['science']
-    assert actual['scenario']['config']['science'] == {**original_science, 'delay_model':{'file_refs':{'eop':second}}}
+    original_science = model['snapshot']['config']['science']
+    assert actual['snapshot']['config']['science'] == {**original_science, 'delay_model':{'file_refs':{'eop':second}}}
     with patch.object(World, 'draft', side_effect=AssertionError('Selecting one table must not build a world')):
         selection = select_file(world, models, owner=model['name'], role='eop',
                                 name='evening/C04.cat', registered_files=files)
     assert selection == {'world': world, 'models': {model['name']: actual}}
     assert original_science['delay_model']['file_refs']['eop'] == first
-    assert selection['models'][model['name']]['scenario']['config']['science']['delay_model']['file_refs']['eop'] is not second
+    assert selection['models'][model['name']]['snapshot']['config']['science']['delay_model']['file_refs']['eop'] is not second
     assert execute_world(tmp_path, edited).project.get_item(model['name']).to_dict() == actual
     for name in ('C04.cat', '../C04.cat', str(Path('/tmp')/'C04.cat')):
         bad = code.replace("world.input_file('morning/C04.cat')", f'world.input_file({name!r})')
@@ -312,7 +312,7 @@ def test_catalogue_proof_stays_with_its_measured_direction(dish):
     from planner.world_source import _model_fields
 
     model = dish.get_item('spacecraft-demo').to_dict()
-    config = model['scenario']['config']
+    config = model['snapshot']['config']
     origin = {'source_sha256':'a' * 64, 'source_url':'https://example.org/catalogue.txt', 'line':1}
     first = {**config['sources'][0], 'source_id':'A', 'provenance':origin}
     second = {**first, 'source_id':'B', 'provenance':{**origin,'line':2,'source_sha256':'b'*64}}
@@ -325,7 +325,7 @@ def test_catalogue_proof_stays_with_its_measured_direction(dish):
         chosen['config']['sources'] = sources
         sketch = World.draft(inputs={'model_headers':{model['name']:header}})
         sketch.model(**chosen)
-        return sketch.project.get_item(model['name']).scenario.config['sources']
+        return sketch.project.get_item(model['name']).snapshot.config['sources']
     assert restored(list(reversed(rows))) == [second, first]
     added = {**rows[0], 'source_id':'new'}
     assert restored([added, rows[1]]) == [added, second]
@@ -363,7 +363,7 @@ def test_external_receiver_mode_in_world_source_and_constructor(tmp_path):
     executed = execute_world(tmp_path, code)
     changed = read_world_source(code, world, inputs)['models'][source.name]
     assert changed == executed.project.get_item(source.name).to_dict() == updated["models"][source.name]
-    model = changed['scenario']['config']['system_instruments']['rx_a']['measurement_model']
+    model = changed['snapshot']['config']['system_instruments']['rx_a']['measurement_model']
     assert model['parameters'] == dict(parameters, reference='another')
 
 
@@ -396,7 +396,7 @@ def test_integer_receiver_from_board_runs_with_native_python_numbers(tmp_path, d
 
     model = dish.get_item('spacecraft-demo').to_dict()
     world = dish.get_item('radiometer-world').to_dict()
-    registry = model['scenario']['config']['science']['radiometer']['parameter_registry']
+    registry = model['snapshot']['config']['science']['radiometer']['parameter_registry']
     sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
     sefd['value'] = 1000  # JSON sent by the browser for 1000.0 Jy
     models = {model['name']: model}
@@ -404,7 +404,7 @@ def test_integer_receiver_from_board_runs_with_native_python_numbers(tmp_path, d
     edited = code.replace('1000 * u.Jy', '1.8 * u.kJy')
     for source, expected in ((code, 1000), (edited, 1800)):
         executed = execute_world(tmp_path, source).project.get_item(model['name'])
-        _, actual = configuration(executed.scenario)
+        _, actual = configuration(executed.snapshot)
         assert actual.get('sefd').value == pytest.approx(expected)
         parsed = read_world_source(source, world, models)
         assert parsed['models'].get(model['name'], model) == executed.to_dict()
@@ -437,7 +437,7 @@ def test_installed_module_use_in_world_matches_execution(tmp_path, monkeypatch):
 ''', 1)
     executed = execute_world(tmp_path, code)
     expected = executed.project.get_item('spacecraft-demo').to_dict()
-    assert expected['scenario']['profile']['scheduler'] == 'lab-scheduler'
+    assert expected['snapshot']['profile']['scheduler'] == 'lab-scheduler'
     entity = {'name': 'radiometer-world'}
     parsed = read_world_source(code, entity, {})
     assert parsed['models']['spacecraft-demo'] == expected

@@ -37,15 +37,15 @@ def build_calibration_input(*, seed=42):
     from planner.plugins.science.data_products import calibration_catalogue
 
     intent = build_interferometry_input(seed=seed, scan_count=3)
-    scenario, horizon = (intent.scenario, 180.0)
-    scenario.horizon_s = horizon
-    for station in scenario.config["stations"]:
+    snapshot, horizon = (intent.snapshot, 180.0)
+    snapshot.horizon_s = horizon
+    for station in snapshot.config["stations"]:
         station["availability"] = [[0.0, horizon]]
-    scenario.config["soap_payload"]["simulation"]["interval"] = horizon
-    scenario.config["resources"] = resource_inputs(horizon)
-    scenario.config["orientation"]["reference_axis_body"] = [0.0, 0.0, 1.0]
-    source = scenario.config["sources"][0]
-    scenario.config["sources"] = [source]
+    snapshot.config["soap_payload"]["simulation"]["interval"] = horizon
+    snapshot.config["resources"] = resource_inputs(horizon)
+    snapshot.config["orientation"]["reference_axis_body"] = [0.0, 0.0, 1.0]
+    source = snapshot.config["sources"][0]
+    snapshot.config["sources"] = [source]
     sources, contracts = ([], {})
     for sid, offset, variability in (
         ("synthetic-near", 0.001, 0.01),
@@ -60,7 +60,7 @@ def build_calibration_input(*, seed=42):
             priority=1.0,
             measurements={
                 "GP3": {
-                    "epoch_utc": scenario.epoch_utc,
+                    "epoch_utc": snapshot.epoch_utc,
                     "evidence_ref": "synthetic integration fixture; no measured sky source",
                     "flux_jy": 2.0,
                     "compact_fraction": 0.95,
@@ -79,7 +79,7 @@ def build_calibration_input(*, seed=42):
         "minimum_compactness": 0.8,
         "max_fractional_variability": 0.1,
         "max_measurement_age_days": 30.0,
-        "required_station_ids": [s["station_id"] for s in scenario.config["stations"]],
+        "required_station_ids": [s["station_id"] for s in snapshot.config["stations"]],
     }
     calibration.parameters["calibration_request"] = request
     for candidate in sources:
@@ -92,7 +92,7 @@ def build_calibration_input(*, seed=42):
             "recording_streams": deepcopy(calibration.parameters["recording_streams"]),
             "provenance": {"synthetic": True},
         }
-    scenario.config["svlbi_calibration"] = {
+    snapshot.config["svlbi_calibration"] = {
         "catalogue": calibration_catalogue(name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
         "contracts": contracts,
         "selection_order": ["slew_s"],
@@ -113,7 +113,7 @@ def build_calibration_input(*, seed=42):
         if goal.name != service.name:
             selected_goals.add(goal)
     intent.goals = selected_goals
-    scenario.config["constraints"] = [rule for rule in scenario.config["constraints"]
+    snapshot.config["constraints"] = [rule for rule in snapshot.config["constraints"]
         if service.name not in (rule["expression"]["before"], rule["expression"]["after"])]
     intent.name = "svlbi-catalogue-demo"
     return intent
@@ -144,13 +144,13 @@ def main(output, *, intent=None):
     # время, которое заняли подтверждённые в SOAP манёвры с успокоением.
     search_method = "greedy" if intent is None else "auto"
     intent = build_calibration_input() if intent is None else intent.clone()
-    if not intent.scenario.config.get("svlbi_calibration"):
+    if not intent.snapshot.config.get("svlbi_calibration"):
         raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Пример требует каталог и контракты калибраторов", field='calibrators')
     project = MissionProject(name="svlbi-calibrator-selection")
     project.add_item(intent)
     planner = MissionPlanner(project)
-    observer, _ = configured_science(planner.registry, intent.scenario)
-    if observer is not None and intent.scenario.profile.observation != "visibility":
+    observer, _ = configured_science(planner.registry, intent.snapshot)
+    if observer is not None and intent.snapshot.profile.observation != "visibility":
         raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Научная ветвь примера требует observation=visibility", field='observation')
     schedule = planner.schedule(intent, solver_method=search_method)
     receipt = {

@@ -34,8 +34,8 @@ def metric_sources(value):
 def validate_dataset(dataset, schedule):
     """Генератор не может подменить план или конфигурацию научного прибора."""
     if (not isinstance(dataset, SyntheticDataset) or dataset.schedule_hash != schedule_hash(schedule)
-            or digest(dataset.scenario.to_dict()) != digest(schedule.scenario.to_dict())):
-        raise PlannerError('TRAINING_SCIENCE_INVALID', 'Наблюдения относятся к другому плану или сценарию')
+            or digest(dataset.snapshot.to_dict()) != digest(schedule.snapshot.to_dict())):
+        raise PlannerError('TRAINING_SCIENCE_INVALID', 'Наблюдения относятся к другому плану или варианту')
 
 
 def metadata(science, dataset):

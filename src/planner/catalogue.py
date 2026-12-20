@@ -138,7 +138,7 @@ def catalogue_snapshot(planner):
             'docs_ref': hints.get('docs_ref'), 'tutorial_refs': hints.get('tutorial_refs', []),
             'render_hints': hints.get('render_hints', ['json'])}
     engines = [{key: row[key] for key in ('kind', 'plugin_id', 'plugin_version', 'implementation_digest',
-                                         'contract_version', 'capabilities', 'scenarios')}
+                                         'contract_version', 'capabilities', 'domains')}
                for row in public['engines']]
     # Canonical JSON removes Python tuples without changing the wire contract.
     return json.loads(json_bytes({'operations': operations, 'types': type_rows, 'providers': providers,

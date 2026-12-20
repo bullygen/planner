@@ -19,13 +19,13 @@ from planner.integration import Module, notebook_plugins
 from planner import MissionPlanner
 
 module = Module(name='my_simulator', level='L3', run=calculate,
-                scenarios=('my_instrument',), packages=('my-library',))
+                domains=('my_instrument',), packages=('my-library',))
 module.use(intent)
 project.add_item(intent)
 planner = MissionPlanner(project, plugins=notebook_plugins(module))
 ```
 
-В `scenarios` перечислите типы опыта, в `packages` укажите зависимости. Объявите настройки в JSON Schema `parameters`. Передайте значения при выборе модуля, например `scheduler_module.use(intent, slots_s=[60., 180.], slot_duration_s=60.)`. Метод проверит тип опыта и значения до изменения входа. Настройки остальных модулей сохранятся.
+В `domains` перечислите типы опыта, в `packages` укажите зависимости. Объявите настройки в JSON Schema `parameters`. Передайте значения при выборе модуля, например `scheduler_module.use(intent, slots_s=[60., 180.], slot_duration_s=60.)`. Метод проверит тип опыта и значения до изменения входа. Настройки остальных модулей сохранятся.
 
 | Уровень | Вход функции | Как вернуть ответ | Полный пример |
 | --- | --- | --- | --- |
@@ -122,6 +122,21 @@ my_simulator = "my_simulator:application_plugin"
 пространства имён. Один контракт проверяет Python, CLI, очередь и worker
 до вызова, а после вызова — тип и формат результата.
 
+Если обработчик один, его можно объявить функцией с декоратором
+[`project_task`](../external_modules/MSB.md).
+Класс `ProjectTask` позволяет дополнительно задать требования к запуску,
+проверки допуска и разные обработчики входов. В обоих случаях регистрация,
+права, журнал и повтор используют один `run_task`.
+
+Встроенные глаголы с общим контекстом сгруппированы в классы
+`PlannerOperation`. Словарь `VERBS` сопоставляет имя глагола с описанием.
+Методы `_<глагол>_<тип>` объявлены в исходном коде и доступны для анализа MSB.
+Для каждого глагола планировщик создаёт отдельный экземпляр и связывает его
+с собственным `OperationDescriptor`. Если имя одной операции образует начало
+другой, например `edit` и `edit_block`, разместите их в разных группах,
+чтобы MSB однозначно распознал суффикс типа. Для самостоятельного глагола
+сохраняется объявление через `OPERATION`.
+
 `OperationDescriptor.resource_requirements` задаёт фиксированные требования
 исполнения. Необязательный `requirements_provider(subject, attributes, context)`
 возвращает дополнительные конечные JSON-параметры на основе проверенного входа.
@@ -132,7 +147,7 @@ my_simulator = "my_simulator:application_plugin"
 Операция с `capabilities={'standalone_job': True}` требует отдельного задания
 и отклоняется проверкой вложенной PipelineDefinition.
 
-Для команд прибору и других внешних действий задайте `SIDE_EFFECT_CLASS = 'external'` в `ScenarioTask` или `side_effect_class='external'` в дескрипторе. После прерывания выясните фактический исход. Worker не повторяет такую команду автоматически даже внутри схемы вычислений.
+Для команд прибору и других внешних действий задайте `SIDE_EFFECT_CLASS = 'external'` в `ProjectTask` или `side_effect_class='external'` в дескрипторе. После прерывания выясните фактический исход. Worker не повторяет такую команду автоматически даже внутри схемы вычислений.
 
 ## Проверить свой пакет
 

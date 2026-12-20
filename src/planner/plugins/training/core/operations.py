@@ -4,20 +4,17 @@ from planner.operations.workflow import PlannerOperation
 from planner.plugins.training.core.external import is_external, selected_trainer
 
 
-class Train(PlannerOperation):
-    """Обучить выбранную внешнюю архитектуру; состояние сохраняет её общий context."""
-    OPERATION = 'train'
+class ExternalTraining(PlannerOperation):
+    VERBS = {
+        'train': 'Обучить выбранную внешнюю архитектуру; состояние сохраняет её общий context.',
+        'propose': 'Применить сохранённую внешнюю модель с независимой проверкой выбранными L2/L3.',
+    }
 
     def _train_experimentintent(self, obj, attributes):
         engine = selected_trainer(self.planner, obj, attributes.get('module'))
         inputs = {key:attributes[key] for key in ('training_data','initial_model') if key in attributes}
         return self.keep(engine.train(self.planner, obj, parameters=attributes.get('parameters'),
                                       resume=attributes.get('resume', False), **inputs))
-
-
-class Propose(PlannerOperation):
-    """Применить сохранённую внешнюю модель с независимой проверкой выбранными L2/L3."""
-    OPERATION = 'propose'
 
     def _propose_experimentintent(self, obj, attributes):
         if 'request' in attributes or 'configuration' in attributes:

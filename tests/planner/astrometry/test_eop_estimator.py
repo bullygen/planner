@@ -16,8 +16,8 @@ def confounded_data():
     data.arrays.update(design=design.tolist(), residual=(design @ [1., 2., 3., 4.]).tolist(),
         truth_scaled=[1., 2., 3., 4.], parameter_scales=[1e-9, 2e-9, 1e-4, 1e-9],
         parameter_names=['xp_rad', 'yp_rad', 'ut1_s', 'clock_offset:A'])
-    data.scenario.config['science'].pop('prior_covariance_scaled')
-    data.scenario.config['science']['prior_precision_scaled'] = np.diag([0., 0., 0., 1.]).tolist()
+    data.snapshot.config['science'].pop('prior_covariance_scaled')
+    data.snapshot.config['science']['prior_precision_scaled'] = np.diag([0., 0., 0., 1.]).tolist()
     return data
 
 
@@ -39,12 +39,12 @@ def test_eop_reports_data_rank_prior_information_bias_and_sampling_error_separat
 
 def test_eop_matches_independent_augmented_normal_reference_on_well_conditioned_input():
     data = confounded_data()
-    data.scenario.config['science']['prior_mean_scaled'] = [0., 0., 0., 1.]
+    data.snapshot.config['science']['prior_mean_scaled'] = [0., 0., 0., 1.]
     result = FisherScienceEngine().infer(data)
     design, noise = np.asarray(data.arrays['design']), np.asarray(data.arrays['covariance'])
-    prior = np.asarray(data.scenario.config['science']['prior_precision_scaled'])
+    prior = np.asarray(data.snapshot.config['science']['prior_precision_scaled'])
     covariance = np.linalg.inv(design.T @ np.linalg.solve(noise, design) + prior)
-    mean = np.asarray(data.scenario.config['science']['prior_mean_scaled'])
+    mean = np.asarray(data.snapshot.config['science']['prior_mean_scaled'])
     estimate = covariance @ (design.T @ np.linalg.solve(noise, data.arrays['residual']) + prior @ mean)
     scales = np.asarray(data.arrays['parameter_scales'])
     assert result.inference['estimate'] == pytest.approx(estimate * scales, abs=1e-16)
@@ -53,7 +53,7 @@ def test_eop_matches_independent_augmented_normal_reference_on_well_conditioned_
 
 
 def test_removing_the_prior_retains_unidentifiable_eop_without_pseudoinverse():
-    data = confounded_data(); del data.scenario.config['science']['prior_precision_scaled']
+    data = confounded_data(); del data.snapshot.config['science']['prior_precision_scaled']
     result = FisherScienceEngine().infer(data)
     assert result.metrics['identifiable'] is False
     assert result.metrics['data_rank'] == result.metrics['posterior_rank'] == 3

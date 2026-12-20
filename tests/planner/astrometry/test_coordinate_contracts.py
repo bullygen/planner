@@ -55,22 +55,22 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
     assert 0 <= azimuth < 360 and -90 <= elevation <= 90
 
 
-@pytest.mark.parametrize("scenario_name", ["antennaarray", "spacecraft", "svlbi"])
-def test_gds_rejects_unknown_source_frame_before_allocating_problem(scenario_name, monkeypatch):
+@pytest.mark.parametrize("snapshot_name", ["antennaarray", "spacecraft", "svlbi"])
+def test_gds_rejects_unknown_source_frame_before_allocating_problem(snapshot_name, monkeypatch):
     import planner.plugins.scheduler.optimization.gds_adapter as adapter
     monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
     from tests.planner.fixtures.factory import demo
-    intent = demo(scenario_name, scan_count=1)
-    intent.scenario.config["sources"][0]["frame"] = "GCRS"
+    intent = demo(snapshot_name, scan_count=1)
+    intent.snapshot.config["sources"][0]["frame"] = "GCRS"
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         GdsScheduler().compile(intent)
 
 
 def test_l3_and_l4_reject_source_before_states_or_science_arrays():
-    schedule = SimpleNamespace(scenario=SimpleNamespace(config={"sources": [source() | {"frame": "Galactic"}]}))
+    schedule = SimpleNamespace(snapshot=SimpleNamespace(config={"sources": [source() | {"frame": "Galactic"}]}))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         antenna_trace(schedule)
-    schedule.scenario.config["science"] = {"delay_model": {"engine": "ariadna"}}
+    schedule.snapshot.config["science"] = {"delay_model": {"engine": "ariadna"}}
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         EopObservationEngine().generate(SimpleNamespace(schedule=schedule), seed=1)
 
@@ -78,11 +78,11 @@ def test_l3_and_l4_reject_source_before_states_or_science_arrays():
 def test_svlbi_l4_rejects_frame_before_orbit_interpolation():
     from planner.plugins.science.svlbi import observation_geometry
     from tests.fixtures.interferometry import demo_intent
-    scenario = demo_intent(scan_count=1).scenario
-    scenario.config["sources"][0]["frame"] = "ITRS"
-    scenario.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
+    snapshot = demo_intent(scan_count=1).snapshot
+    snapshot.config["sources"][0]["frame"] = "ITRS"
+    snapshot.config["science"] = {"bands": {"GP3": {"frequency_hz": 100e9, "bandwidth_hz": 4e9}}}
     from planner.domain import DynamicConstraintFeedback, Goals, ScheduleCandidate, TwinRunResult
-    execution = TwinRunResult(name="frame-check", schedule=ScheduleCandidate(name="empty", scenario=scenario,
+    execution = TwinRunResult(name="frame-check", schedule=ScheduleCandidate(name="empty", snapshot=snapshot,
         goals=Goals(name="none"), actions=[]), success=True, feedback=DynamicConstraintFeedback(name="none"))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
         observation_geometry(execution, {})

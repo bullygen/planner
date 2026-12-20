@@ -14,42 +14,11 @@ from planner import MissionPlanner
 from planner.domain import DataProduct, MissionProject
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
-from planner.integration import ScenarioTask, object_schema
+from planner.integration import ProjectTask, object_schema
 from planner.plugins.scheduler.planning_metrics import schedule_metrics
 
 METRIC = 'example_mean_scan_duration_s'
-from planner.presets.antenna import network_scan_program
-
-
-def build_antenna_input(*, seed=42, scan_count=8):
-    """Учебная сеть из трёх синтетических станций с одинаковыми приводами."""
-    station = {
-        "initial_state": {"az_deg": 180., "el_deg": 45.},
-        "az_limits_deg": [-180., 540.], "el_limits_deg": [5., 90.],
-        "min_elevation_deg": 10.,
-        "max_az_speed_deg_s": 10., "max_el_speed_deg_s": 10.,
-        "az_acceleration_deg_s2": 5., "el_acceleration_deg_s2": 5.,
-        "settle_s": 2.,
-    }
-    config = {
-        "description": "Учебные станции с заданными координатами и пределами движения приводов",
-        "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
-        "minimum_stations_per_science_scan": 3,
-        "scan_duration_range_s": [20., 30.],
-        "geometry_step_s": 5.,
-        "constraints": [],
-        "target_observations_per_day": 1400,
-        "observation_unit": "network_scan",
-        "data_latency": {"status": "not_modeled"},
-        "gds": {"iterations": 300, "restarts": 2, "repair_steps": 80, "seed": seed},
-    }
-    # Максимизируем время сканов и охват целей, минимизируем суммарное время станций.
-    return network_scan_program(
-        seed=seed, scan_count=scan_count, duration_s=25., config=config,
-        epoch_utc="2026-10-09T00:00:00Z", horizon_s=float(scan_count * 120 + 60), time_quantum_s=5.,
-        station=station, locations_deg=[(-20, 40), (0, 55), (30, 45)], altitude_m=100.,
-        offsets_rad_dec_deg=[(-0.65, 10), (0.6, 15), (-0.25, 70), (0.4, -5)],
-    )
+from planner.presets.antenna import build_antenna_input
 
 
 def mean_scan_duration(schedule):
@@ -59,7 +28,7 @@ def mean_scan_duration(schedule):
     отсутствующего выбора возвращается пустой словарь; при нуле выбранных
     действий значение None сохраняет неопределённость среднего.
     """
-    if schedule.scenario.scenario != 'antennaarray':
+    if schedule.snapshot.domain != 'antennaarray':
         return {}
     metrics = schedule_metrics(schedule)
     if not metrics:
@@ -69,7 +38,7 @@ def mean_scan_duration(schedule):
     return {METRIC: (total / count if count else None, 's')}
 
 
-class SummarizePlannedScans(ScenarioTask):
+class SummarizePlannedScans(ProjectTask):
     """Сохранить длительности выбранных антенных сканов проверенного расписания."""
 
     TASK = 'example_planned_antenna_scans'
@@ -95,9 +64,9 @@ class SummarizePlannedScans(ScenarioTask):
 def example_intent(*, seed=42, scan_count=1):
     """Создать учебный антенный вход с критерием этого расширения; не рассчитывать."""
     intent = build_antenna_input(seed=seed, scan_count=scan_count)
-    intent.scenario.config['planning_metrics'] = {
+    intent.snapshot.config['planning_metrics'] = {
         'action_kinds': sorted({goal.kind for goal in intent.goals.get_items()})}
-    intent.scenario.config['objectives'] = [
+    intent.snapshot.config['objectives'] = [
         {'name': 'mean_duration', 'source': 'planning', 'metric': METRIC,
          'direction': 'max', 'unit': 's'}]
     return intent

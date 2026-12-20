@@ -1,5 +1,6 @@
 """Контекстная справка доменов; guide задаётся относительно docs/planner."""
 from copy import deepcopy
+from planner.errors import PlannerError
 
 from planner.domain.data.documentation import section
 
@@ -12,7 +13,7 @@ def configuration_help(plugins=None):
     entries = [row for plugin in plugins if plugin.configuration_entries is not None
                for row in plugin.configuration_entries()]
     entries += section(owner='operation:run_task', prefix='', layer='L1–L4', guide='architecture/EXTENSIONS.md',
-        fields={'task': ('Имя установленного шага сценария. Остальные аргументы описаны в справке выбранного шага.', None)})
+        fields={'task': ('Имя установленного шага расчёта. Остальные аргументы описаны в справке выбранного шага.', None)})
     for operation in ('run_pipeline', 'run_training_pipeline'):
         entries += section(owner='operation:' + operation, prefix='', layer='MSB', guide='architecture/API.md',
             fields={'bindings': ('Имена входов графа и соответствующие им объекты проекта. В шагах вход выбирается ссылкой @имя.', None)})
@@ -23,7 +24,7 @@ def configuration_help(plugins=None):
         'after': ('Имя либо список имён шагов, которые должны завершиться прежде этого шага. Зависимость не подменяет obj результатом указанного шага.', None),
         'attributes': ('Аргументы операции отдельным JSON объектом. Прямое поле шага с тем же именем перекрывает вложенный аргумент целиком; вложенные словари автоматически не объединяются.', None),
     })
-    identities = [(row['owner'], tuple(row['path']), tuple(row['scenarios']), tuple(row.get('formats', ()))) for row in entries]
+    identities = [(row['owner'], tuple(row['path']), tuple(row['domains']), tuple(row.get('formats', ()))) for row in entries]
     if len(identities) != len(set(identities)):
-        raise ValueError('Повтор пути контекстной справки')
+        raise PlannerError('HELP_PATH_DUPLICATE', 'Повтор пути контекстной справки')
     return {'schema_version': 'configuration-help-1.0', 'entries': deepcopy(entries)}

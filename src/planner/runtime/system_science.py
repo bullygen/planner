@@ -11,7 +11,7 @@ from planner.domain.plans import schedule_hash
 from planner.domain.simulation.science import science_identity
 from planner.errors import PlannerError
 from planner.plugins.experiment.design.programs import (
-    SYSTEM_SCENARIO, model_programs, project_schedule, validate_system_goals,
+    SYSTEM_DOMAIN, model_programs, project_schedule, validate_system_goals,
 )
 from planner.ports.runtime_budget import check_budget
 
@@ -26,10 +26,10 @@ def iter_system_executions(planner, execution, *, input_refs=None):
     доставка проверяются обработчиком. Итератор не запускает модели.
     """
     common = planner.materialize(execution)
-    if not isinstance(common,TwinRunResult) or common.schedule.scenario.scenario != SYSTEM_SCENARIO:
+    if not isinstance(common,TwinRunResult) or common.schedule.snapshot.domain != SYSTEM_DOMAIN:
         raise PlannerError('SYSTEM_SCIENCE_CONTEXT', 'Нужно сохранённое исполнение общей программы')
-    validate_system_goals(common.schedule.scenario,common.schedule.goals)
-    programs = model_programs(common.schedule.scenario)
+    validate_system_goals(common.schedule.snapshot,common.schedule.goals)
+    programs = model_programs(common.schedule.snapshot)
     selected = list(programs) if input_refs is None else input_refs
     if (not isinstance(selected,(list,tuple)) or not selected
             or any(not isinstance(name,str) or name not in programs for name in selected)

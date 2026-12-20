@@ -26,10 +26,10 @@ from planner.plugins.twin.antenna.antenna_recovery_metrics import science_summar
 MODE = 'antenna_recovery'
 
 
-def validate_configuration(scenario, registry, configuration):
+def validate_configuration(snapshot, registry, configuration):
     """Отклонить неизвестные поля, неверные события/веса/единицы до nominal run."""
-    if scenario.scenario != 'antennaarray':
-        raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'antenna_recovery предназначен только для наземной антенной сети')
+    if snapshot.domain != 'antennaarray':
+        raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'antenna_recovery предназначен только для наземной антенной сети')
     if (not isinstance(configuration, dict) or configuration.get('mode') != MODE
             or set(configuration) - {'mode', 'cases', 'seed', 'science_requirements'}):
         raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Нужны mode=antenna_recovery, cases, seed и необязательные science_requirements')
@@ -46,7 +46,7 @@ def validate_configuration(scenario, registry, configuration):
         probability = case.get('probability')
         if not finite_number(probability) or not 0 <= probability <= 1:
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Каждый случай требует probability в [0,1]')
-        at_s, _ = validate_antenna_event(scenario, case.get('event'))
+        at_s, _ = validate_antenna_event(snapshot, case.get('event'))
         if type(case.get('release_future_locks', False)) is not bool:
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'release_future_locks должно быть bool')
         if 'goal_ids' in case and (not isinstance(case['goal_ids'], list) or any(not isinstance(k, str) for k in case['goal_ids'])
@@ -56,8 +56,8 @@ def validate_configuration(scenario, registry, configuration):
             window = case['window_s']
             if (not isinstance(window, (list, tuple)) or len(window) != 2
                     or any(not finite_number(v) for v in window)
-                    or not at_s <= window[0] < window[1] <= scenario.horizon_s
-                    or any(abs(v/scenario.time_quantum_s-round(v/scenario.time_quantum_s)) > 1e-8 for v in window)):
+                    or not at_s <= window[0] < window[1] <= snapshot.horizon_s
+                    or any(abs(v/snapshot.time_quantum_s-round(v/snapshot.time_quantum_s)) > 1e-8 for v in window)):
                 raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'window_s должно лежать после события, внутри горизонта и на сетке')
     if not math.isclose(math.fsum(case['probability'] for case in cases), 1., abs_tol=1e-12, rel_tol=0):
         raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Вероятности альтернативных случаев должны давать 1')
@@ -70,14 +70,14 @@ def validate_configuration(scenario, registry, configuration):
                 or requirement['relation'] not in ('min', 'max') or not finite_number(requirement['threshold'])):
             raise PlannerError('RECOVERY_CONFIGURATION_INVALID', 'Научное условие требует metric, min/max, конечный threshold и unit')
         physical_unit(requirement['unit'])
-    scheduler = registry.resolve('scheduler', scenario)
+    scheduler = registry.resolve('scheduler', snapshot)
     if not all(scheduler.spec.capabilities.get(key) for key in ('physical_checks', 'local_window', 'block_configuration_revalidation')):
         raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Оценка recovery требует локального физического repair с перепроверкой блоков')
 
 
 def assess_antenna_recovery(schedule, registry, configuration, *, control=None, progress=None, rollout_recorder=None):
     """Проверить указанную recovery policy; исходный план и прошлое не изменяются."""
-    validate_configuration(schedule.scenario, registry, configuration)
+    validate_configuration(schedule.snapshot, registry, configuration)
     require_checked(schedule)
     if schedule.diagnostics.get('check_level') != 'dynamics':
         raise PlannerError('PLAN_RECHECK_REQUIRED', 'Перед оценкой событий нужна полная проверка L2/L3')
@@ -97,7 +97,7 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
     nominal_evidence = {}
     nominal = observe(schedule, nominal_evidence)
     from planner.runtime.engines.scheduling import scheduler_binding
-    scheduler, twin, _ = scheduler_binding(registry, schedule.scenario)
+    scheduler, twin, _ = scheduler_binding(registry, schedule.snapshot)
     rows, total_probability = [], math.fsum(case['probability'] for case in configuration['cases'])
     for index, case in enumerate(configuration['cases']):
         if control:
@@ -110,7 +110,7 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
         try:
             draft, receipt = prepare_antenna_event(schedule, case['event'], release_future_locks=case.get('release_future_locks', False))
             from planner.physics.antenna.antenna_network import network_availability
-            row['network_availability'] = network_availability(draft.scenario, begin_s=receipt['at_s'], include_intervals=False)
+            row['network_availability'] = network_availability(draft.snapshot, begin_s=receipt['at_s'], include_intervals=False)
             row.update(at_s=receipt['at_s'], control_recovery_s=receipt['resume_s']-receipt['at_s'])
             repaired = repair_antenna_event(draft, receipt, scheduler, twin=twin,
                                              window_s=case.get('window_s'), goal_ids=case.get('goal_ids'))
@@ -139,16 +139,16 @@ def assess_antenna_recovery(schedule, registry, configuration, *, control=None, 
             progress({'completed': index+1, 'total': len(configuration['cases']), 'case': case['name']})
     result = summarize_cases(rows, requirements)
     result.update(**({'nominal_rollout_ref': nominal_evidence['rollout_ref']} if nominal_evidence else {}),
-                  schema='antenna-recovery-1.0', estimator='finite_weighted_event_scenarios', nominal=nominal, samples=rows,
+                  schema='antenna-recovery-1.0', estimator='finite_weighted_events', nominal=nominal, samples=rows,
                   schedule_hash=schedule_hash(schedule), configuration_hash=digest(configuration),
-                  engines={kind: registry.resolve(kind, schedule.scenario).spec.to_dict() for kind in ('scheduler', 'twin', 'observation', 'science')},
-                  policy={'scheduler': scheduler.spec.to_dict(), 'gds_options': deepcopy(schedule.scenario.config.get('gds', {})),
+                  engines={kind: registry.resolve(kind, schedule.snapshot).spec.to_dict() for kind in ('scheduler', 'twin', 'observation', 'science')},
+                  policy={'scheduler': scheduler.spec.to_dict(), 'gds_options': deepcopy(schedule.snapshot.config.get('gds', {})),
                           'seed': seed, 'independent_events_from_original': True, 'station_subset_search': False},
                   applicability=['Вероятности относятся к заданным альтернативным случаям и настроенному бюджету repair',
                                  'Время вычисления repair и физическое время до полезного наблюдения различаются',
                                  'Неподтверждённый поиск не доказывает физическую невозможность восстановления'] + nominal['applicability'])
     from planner.physics.antenna.antenna_network import attach_network_availability
-    return attach_network_availability(result, schedule.scenario)
+    return attach_network_availability(result, schedule.snapshot)
 
 
 def summarize_cases(rows, requirements):

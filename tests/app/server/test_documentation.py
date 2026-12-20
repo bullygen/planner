@@ -56,6 +56,7 @@ def test_conflict_keeps_three_versions_and_private_draft(clients):
     changed = save(owner, url, base=first['commit'], text='accepted\n').json()
     conflict = save(owner, url, base=first['commit'], text='my proposed text\n')
     assert conflict.status_code == 409
+    assert conflict.json()['error_code'] == '0316_DOC_REVISION_CHANGED'
     draft_id = conflict.json()['draft_id']
     draft = owner.get(url + '/doc-drafts/' + draft_id).json()
     assert (draft['base'], draft['current'], draft['proposed']) == ('base\n', 'accepted\n', 'my proposed text\n')

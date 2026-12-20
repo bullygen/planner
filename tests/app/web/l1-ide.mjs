@@ -7,11 +7,11 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
 import {readJson} from './browser-read.mjs';
 
-const [target,scenario='S02',mode]=process.argv.slice(2);
+const [target,example='S02',mode]=process.argv.slice(2);
 const editOnly=mode==='edit';
 const hosted=target.startsWith('http');
 const dir=hosted?null:await mkdtemp('build/checks/l1-ide-');
-const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(scenario==='S08'||editOnly?['--no-worker']:[])],{stdio:'inherit',detached:true});
+const server=hosted?null:spawn(target,['-I','tests/app/web/server.py','--output',dir,...(snapshot==='S08'||editOnly?['--no-worker']:[])],{stdio:'inherit',detached:true});
 let browser,page;
 try{
   let origin=hosted?target:null;
@@ -33,19 +33,19 @@ try{
   const button=name=>page.getByRole('button',{name,exact:true});
   const posted=path=>page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(path));
   await page.goto(origin+'/workbench/');
-  await button('Создать аккаунт').or(button('Загрузить готовый сценарий')).first().waitFor();
+  await button('Создать аккаунт').or(button('Открыть учебный пример')).first().waitFor();
   if(await button('Создать аккаунт').isVisible()){
     await button('Создать аккаунт').click();
     await page.getByLabel('Имя пользователя').fill('l1-'+randomBytes(6).toString('hex'));
     await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(20).toString('hex'));
     await button('Зарегистрироваться').click();
   }
-  await button('Загрузить готовый сценарий').click();
+  await button('Открыть учебный пример').click();
   const creating=posted('/api/v1/projects');
-  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+scenario+'[.]')}).click();
+  await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+snapshot+'[.]')}).click();
   const project=await (await creating).json();
   const scope='/api/v1/projects/'+project.project_id;
-  if(scenario==='S08'){
+  if(snapshot==='S08'){
     await button('Вычисления').click();
     await expect(page.locator('.canvas .react-flow__node:visible')).toHaveCount(7);
     const palette=page.locator('#edge-palette'), inspector=page.locator('#edge-inspector');

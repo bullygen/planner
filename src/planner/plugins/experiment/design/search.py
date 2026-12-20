@@ -16,7 +16,7 @@ from planner.domain import (
     Goals,
     MissionProject,
     PlanEvaluation,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
 )
 from planner.errors import PlannerError
@@ -29,7 +29,7 @@ from planner.plugins.experiment.design.bindings import (
 )
 from planner.plugins.experiment.design.variables import (
     DESIGN_KEY,
-    DESIGN_SCENARIO,
+    DESIGN_DOMAIN,
     normalize_variables,
     parameter_target,
     variant_definition,
@@ -75,17 +75,17 @@ class SystemDesignEvaluator:
                 "repair_limit": repair_limit,
             }
         )
-        scenario = ScenarioSnapshot(
+        model_state = ModelSnapshot(
             name="system-design",
-            scenario=DESIGN_SCENARIO,
+            domain=DESIGN_DOMAIN,
             epoch_utc=self.system["epoch_utc"],
             horizon_s=self.system["horizon_s"],
-            time_quantum_s=baseline.scenario.time_quantum_s,
+            time_quantum_s=baseline.snapshot.time_quantum_s,
             seed=baseline.seed,
-            sandbox=baseline.scenario.sandbox,
+            sandbox=baseline.snapshot.sandbox,
             profile=EngineProfile(name="system-design", outer=engine, scheduler="", twin=""),
             config={
-                "objectives": deepcopy(baseline.scenario.config.get("objectives", [])),
+                "objectives": deepcopy(baseline.snapshot.config.get("objectives", [])),
                 DESIGN_KEY: {
                     "identity": self.identity,
                     "variables": deepcopy(self.variables),
@@ -94,16 +94,16 @@ class SystemDesignEvaluator:
             },
         )
         self.intent = ExperimentIntent(
-            name="system-design", scenario=scenario, seed=baseline.seed, goals=Goals(name="uncompiled")
+            name="system-design", snapshot=model_state, seed=baseline.seed, goals=Goals(name="uncompiled")
         )
-        self.expected_scenario = scenario.to_dict()
+        self.expected_snapshot = model_state.to_dict()
         self.decisions = [
             {"kind": "system_parameter", "name": spec["name"], "bounds": spec["bounds"], "type": "float"}
             for spec in self.variables
         ]
 
     def _proposal(self, intent):
-        expected, actual = self.expected_scenario, intent.scenario.to_dict()
+        expected, actual = self.expected_snapshot, intent.snapshot.to_dict()
         try:
             values = deepcopy(actual["config"][DESIGN_KEY]["values"])
             actual["config"][DESIGN_KEY]["values"] = expected["config"][DESIGN_KEY]["values"]
@@ -181,7 +181,7 @@ class SystemDesignEvaluator:
                 feasible=False,
                 schedule=ScheduleCandidate(
                     name="uncompiled-" + candidate_id[:20],
-                    scenario=intent.scenario,
+                    snapshot=intent.snapshot,
                     goals=Goals(name="uncompiled"),
                     status="INFEASIBLE",
                 ),

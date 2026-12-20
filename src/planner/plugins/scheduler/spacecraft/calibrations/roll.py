@@ -47,9 +47,9 @@ def rolled_parameters(goal, axis, offset_rad):
     return params
 
 
-def calibration_roll(goal, scenario, offset_rad=None):
+def calibration_roll(goal, snapshot, offset_rad=None):
     """Тот же offset при каждом построении кандидата и независимой проверке L2."""
-    orientation = scenario.config['orientation']
+    orientation = snapshot.config['orientation']
     if offset_rad is not None:
         goal.parameters = rolled_parameters(goal, orientation['telescope_axis_body'], offset_rad)
     return goal

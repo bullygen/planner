@@ -29,7 +29,7 @@ def check(*, expected_revision=None):
     version, files = installed_files("asc-mission-planner")
     app_version, app_files = installed_files("aps-app")
     modules = ('planner', 'aps_app.adapters.web.api', 'aps_app.adapters.cli',
-               'aps_app.jobs.worker', 'aps_app.jobs.scenario_runner')
+               'aps_app.jobs.worker')
     for name in modules:
         module = importlib.import_module(name)
         if Path(module.__file__).resolve() not in (app_files if name.startswith('aps_app') else files):
@@ -87,7 +87,7 @@ def check(*, expected_revision=None):
             catalogue = response.json()
             entries = catalogue["configuration_help"]["entries"]
             engines = catalogue["engines"]
-            if not entries or not engines or any(not item["scenarios"] for item in engines):
+            if not entries or not engines or any(not item["domains"] for item in engines):
                 raise RuntimeError("Неполный каталог справки или доменных плагинов")
             if not {'run_pipeline', 'run_training_pipeline'} <= set(catalogue['public_operations']):
                 raise RuntimeError('Нет общих операций пользовательского графа')

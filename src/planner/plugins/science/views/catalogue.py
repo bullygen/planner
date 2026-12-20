@@ -1,22 +1,22 @@
-"""Каталоги ICRF встроенных астрономических сценариев: график сохранённых координат."""
+"""Каталоги ICRF встроенных астрономических вариантов: график сохранённых координат."""
 
 import numpy as np
 from planner.ports import PlotView
 from planner.errors import PlannerError
 
 
-def sky_scenario(entity):
+def sky_snapshot(entity):
     """Найти сохранённый каталог, не загружая научные массивы."""
     allocation = getattr(entity, "allocation", entity)
     intent = getattr(allocation, "intent", allocation)
     subject = getattr(intent, "schedule", intent)
-    return subject if hasattr(subject, "config") else getattr(subject, "scenario", None)
+    return subject if hasattr(subject, "config") else getattr(subject, 'snapshot', None)
 
 
 def draw_catalogue(figure, axis, entity, kind, field):
     """Показать известные координаты; карта не утверждает видимость."""
-    scenario = sky_scenario(entity)
-    rows = scenario.config.get("sources", []) if scenario is not None else []
+    snapshot = sky_snapshot(entity)
+    rows = snapshot.config.get("sources", []) if snapshot is not None else []
     rows = [s for s in rows if s.get("frame") == "ICRF" and isinstance(s.get("ra_rad"), (int, float))
             and isinstance(s.get("dec_rad"), (int, float)) and 0 <= s["ra_rad"] < 2 * np.pi
             and -np.pi / 2 <= s["dec_rad"] <= np.pi / 2]
@@ -39,7 +39,7 @@ def draw_catalogue(figure, axis, entity, kind, field):
 
 def provide_catalogue_plot(entity, kind):
     """ICRF-представление только для астрономических входов."""
-    scenario = sky_scenario(entity)
-    if kind != "sky" or getattr(scenario, "scenario", None) not in ("antennaarray", "spacecraft", "svlbi"):
+    snapshot = sky_snapshot(entity)
+    if kind != "sky" or getattr(snapshot, 'domain', None) not in ("antennaarray", "spacecraft", "svlbi"):
         return None
-    return PlotView(draw=draw_catalogue, subject=lambda item, kind: sky_scenario(item), projection="aitoff")
+    return PlotView(draw=draw_catalogue, subject=lambda item, kind: sky_snapshot(item), projection="aitoff")

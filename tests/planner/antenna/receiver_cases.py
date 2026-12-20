@@ -5,7 +5,7 @@ from planner.domain import (
     EngineProfile,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     TimeWindow,
 )
@@ -35,9 +35,9 @@ def receiver_plan():
     from copy import deepcopy
 
     stations = [{**deepcopy(station), "station_id": name} for name in ("a", "b", "c")]
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="receiver",
-        scenario="antennaarray",
+        domain="antennaarray",
         epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=30.0,
         time_quantum_s=1.0,
@@ -90,7 +90,7 @@ def receiver_plan():
         provenance={"kind": "analytic_test"},
     )
     return check_schedule(
-        ScheduleCandidate(name="program", scenario=scene, goals=goals, actions=actions)
+        ScheduleCandidate(name="program", snapshot=scene, goals=goals, actions=actions)
     ), trajectory
 
 __test__ = False

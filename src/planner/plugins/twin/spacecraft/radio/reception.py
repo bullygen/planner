@@ -23,8 +23,8 @@ class ReceiverAdmissions:
                 raise PlannerError("RECEIVER_STATION_MISMATCH", "Имя входа должно совпадать с ID станции")
             if (
                 data["sender_schedule_hash"] != identity
-                or data["epoch_utc"] != schedule.scenario.epoch_utc
-                or data["horizon_s"] != schedule.scenario.horizon_s
+                or data["epoch_utc"] != schedule.snapshot.epoch_utc
+                or data["horizon_s"] != schedule.snapshot.horizon_s
             ):
                 raise PlannerError(
                     "RECEIVER_PLAN_MISMATCH", "Допуск выдан для другого расписания или часов аппарата"

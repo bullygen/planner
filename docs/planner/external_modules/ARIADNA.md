@@ -19,7 +19,7 @@ Python-модуль `ariadna`. Подготовка CFX, перевод един
 | Задача | Точка входа |
 | --- | --- |
 | Получить задержки из готовых файлов CFX, EOP, JPL и при необходимости SCF | `compute_polynomials(...)` |
-| Рассчитать задержки исполненной наземной сети, включая сдвиги ПВЗ | `AriadnaEopProgram(scenario, actions)` |
+| Рассчитать задержки исполненной наземной сети, включая сдвиги ПВЗ | `AriadnaEopProgram(snapshot, actions)` |
 | Рассчитать космические базы из исполненных сканов и орбиты L3 | `AriadnaSpaceProgram(execution, actions, ...)` |
 | Получить станционные результаты для разных орбит нескольких КА | `AriadnaArrayProgram(programs)` или `AriadnaArrayProgram.from_system(...)` |
 | Получить измерения с шумом и восстановить ПВЗ | `MissionPlanner.synthesize` и `infer`, [глава ПВЗ](../L4_science/astrometry/eop.md) |
@@ -166,13 +166,13 @@ $$
 
 <!-- example: fragment eop -->
 ```python
-program = AriadnaEopProgram(scenario, actions)
+program = AriadnaEopProgram(snapshot, actions)
 result = program.calculate(offsets=(0.0, 0.0, 0.0))
 delay_s = program.delay(result, source, station_a, station_b, time_s)
 ```
 
 `actions` содержит выбранные исполненные научные сканы. Координаты станций
-берутся из `scenario.config['stations'][...]['ecef_m']`, источники — из
+берутся из `snapshot.config['stations'][...]['ecef_m']`, источники — из
 `sources`. В `science.delay_model` обязательны:
 
 | Поле | Содержимое |
@@ -228,7 +228,7 @@ execution = planner.simulate(planner.check(planner.schedule(intent)), seed=42)
 assert execution.success
 exposures = set(EopObservationEngine().exposure_actions(execution.schedule))
 actions = [a for a in execution.executed_actions if a.name in exposures]
-program = AriadnaEopProgram(execution.schedule.scenario, actions)
+program = AriadnaEopProgram(execution.schedule.snapshot, actions)
 result = program.calculate()
 scan = actions[0]
 a, b = scan.resources[:2]
@@ -269,8 +269,8 @@ planner = MissionPlanner(project)
 execution = planner.simulate(planner.check(planner.schedule(intent)), seed=42)
 exposures = set(EopObservationEngine().exposure_actions(execution.schedule))
 actions = [a for a in execution.executed_actions if a.name in exposures]
-configuration = intent.scenario.config['science']['delay_model']
-program = CfxProgram(intent.scenario, actions, configuration)
+configuration = intent.snapshot.config['science']['delay_model']
+program = CfxProgram(intent.snapshot, actions, configuration)
 with TemporaryDirectory() as temporary:
     cfx = Path(temporary) / 'execution.cfx'
     cfx.write_text(program.cfx)
@@ -300,7 +300,7 @@ result = program.calculate()
 values = program.baseline(result, source_id, station_id, time_s)
 ```
 
-[Сценарий КРСДБ](../L4_science/spacecraft/interferometry.md) собирает полный вход. Передайте научные настройки в `configuration`, чтобы сохранить исходный физический сценарий L3. При `None` используются `scenario.config['science']['delay_model']`. В `execution` нужна орбитальная телеметрия L3, в `actions` — выбранные исполненные сканы. В `station_members` ключ `action.name` связывает скан со списком `[station_id, ...]`. По умолчанию каждый скан использует все станции сценария. В `sources` можно передать источники по ID.
+[Сценарий КРСДБ](../L4_science/spacecraft/interferometry.md) собирает полный вход. Передайте научные настройки в `configuration`, чтобы сохранить исходный физический сценарий L3. При `None` используются `snapshot.config['science']['delay_model']`. В `execution` нужна орбитальная телеметрия L3, в `actions` — выбранные исполненные сканы. В `station_members` ключ `action.name` связывает скан со списком `[station_id, ...]`. По умолчанию каждый скан использует все станции сценария. В `sources` можно передать источники по ID.
 
 В `science.delay_model` нужны `engine`, `ephemeris_path`, `eop_path`,
 `stations`, `orbit_frame='GCRS'` и положительный `orbit_max_gap_s`.

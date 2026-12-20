@@ -123,8 +123,8 @@ class TrainingContext(Context):
         self.check()
         if not isinstance(candidate, ExperimentIntent):
             raise PlannerError('EXTERNAL_CANDIDATE_INVALID', 'Нужен ExperimentIntent')
-        if candidate.scenario.scenario not in self.engine.spec.scenarios:
-            raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модуль не поддерживает этот сценарий')
+        if candidate.snapshot.domain not in self.engine.spec.domains:
+            raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Модуль не поддерживает этот вариант')
         result = self.planner.evaluate(candidate.clone())
         self.check()
         return result
@@ -160,7 +160,7 @@ class TrainingContext(Context):
         contract = {'schema_version': FORMAT, 'module': self.engine.spec.plugin_id,
             'implementation': self.engine.spec.implementation_digest, 'request': self._identity,
             'source': digest(self._source), 'parameters': self.parameters, 'seed': self.seed,
-            'scenario': self.scenario.scenario, 'state': state, 'steps': steps, 'metadata': deepcopy(metadata),
+            'domain': self.source.snapshot.domain, 'state': state, 'steps': steps, 'metadata': deepcopy(metadata),
             'files': {ref.role[len(FILE_ROLE):]: ref.to_dict() for ref in references}}
         if self.training_data is not None:
             data = publish_json(self.planner,'external-training-data',self.training_data.to_dict())
@@ -196,8 +196,8 @@ class FunctionTrainer(FunctionEngine):
     """Две содержательные функции train/predict; хранение и контроль задаёт ядро."""
 
     def _bound(self, planner, source):
-        if source.scenario.scenario not in self.spec.scenarios:
-            raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модуль не поддерживает эту задачу')
+        if source.snapshot.domain not in self.spec.domains:
+            raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Модуль не поддерживает эту задачу')
         require_storage(planner)
         engine = copy(self)
         engine.control = planner.control
@@ -207,7 +207,7 @@ class FunctionTrainer(FunctionEngine):
         engine = self._bound(planner, source)
         if type(resume) is not bool:
             raise PlannerError('EXTERNAL_RESUME_INVALID', 'resume должен быть bool')
-        settings = module_settings(source.scenario, self.module.name, {} if parameters is None else parameters)
+        settings = module_settings(source.snapshot, self.module.name, {} if parameters is None else parameters)
         values = _parameters(self.module.parameters, settings)
         inputs = {}
         if isinstance(training_data,str):
@@ -269,8 +269,8 @@ class FunctionTrainer(FunctionEngine):
         with TemporaryDirectory(prefix='external-predict-', dir=planner.run_directory) as scratch:
             previous = verified_model(planner, model, engine, directory=Path(scratch))
             model, contract, _ = previous
-            if source.scenario.scenario != contract['scenario']:
-                raise PlannerError('ENGINE_SCENARIO_MISMATCH', 'Модель обучалась для другого сценария')
+            if source.snapshot.domain != contract['domain']:
+                raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Модель обучалась для другого варианта')
             context = TrainingContext(engine, source.clone(), 'predict', planner=planner, directory=scratch,
                 parameters=contract['parameters'], previous=previous)
             context.check()
@@ -279,14 +279,14 @@ class FunctionTrainer(FunctionEngine):
             if context.source.to_dict() != source.to_dict():
                 raise PlannerError('EXTERNAL_SOURCE_CHANGED', 'Функция применения изменила исходную задачу')
             if isinstance(candidate, ExperimentIntent):
-                if candidate.scenario.profile.to_dict() != source.scenario.profile.to_dict():
+                if candidate.snapshot.profile.to_dict() != source.snapshot.profile.to_dict():
                     raise PlannerError('EXTERNAL_PROFILE_CHANGED', 'Предложение должно использовать выбранные L2–L4')
                 result = context.evaluate(candidate)
             else:
                 if isinstance(candidate, (list, tuple)):
                     candidate = context.schedule(candidate)
                 if (not isinstance(candidate, ScheduleCandidate)
-                        or candidate.scenario.to_dict() != source.scenario.to_dict()
+                        or candidate.snapshot.to_dict() != source.snapshot.to_dict()
                         or [g.to_dict() for g in candidate.goals.get_items()] != [g.to_dict() for g in source.goals.get_items()]):
                     raise PlannerError('EXTERNAL_CANDIDATE_INVALID', 'План должен сохранять исходные цели и физические входы')
                 from planner.runtime.engines.scheduling import check_candidate
@@ -301,4 +301,4 @@ class FunctionTrainer(FunctionEngine):
 
 def selected_trainer(planner, source, name=None):
     """Только установленный модуль; JSON хранит имя, а не Python-путь."""
-    return planner.registry.get('training', name or source.scenario.config.get('training_module', ''))
+    return planner.registry.get('training', name or source.snapshot.config.get('training_module', ''))

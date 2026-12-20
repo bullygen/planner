@@ -1,9 +1,9 @@
 """L3: приведение исходных состояний антенн и КА к общему формату проверки блоков."""
 
 
-def antenna_state_samples(scenario, trace):
+def antenna_state_samples(snapshot, trace):
     """В антенной трассе координаты относятся к концу скана, а не time_s начала."""
-    for station in scenario.config["stations"]:
+    for station in snapshot.config["stations"]:
         yield _station_row(0., station["station_id"], station["initial_state"])
     for row in trace:
         if "station_id" in row:
@@ -17,9 +17,9 @@ def _station_row(time_s, station_id, values):
             for key, value in values.items() if key not in ("time_s", "start_s", "end_s")}}
 
 
-def spacecraft_state_samples(scenario, trace):
+def spacecraft_state_samples(snapshot, trace):
     """Начальные условия ресурсной модели и фактические отсчёты SOAP/балансов."""
-    resources = scenario.config.get("resources", {})
+    resources = snapshot.config.get("resources", {})
     if resources:
         battery, storage = resources["battery"], resources["storage"]
         yield {"time_s": 0., "battery_charge_ah": battery["initial_charge_ah"],

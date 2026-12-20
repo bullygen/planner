@@ -13,7 +13,7 @@ STATION_FAULT = 'ground_station_unavailable'
 
 
 def channel_bindings(action, *, required=False, stations_required=False):
-    """Каждой скорости соответствует явный канал; неоднозначные legacy списки не угадываются."""
+    """Каждой скорости соответствует явный канал."""
     rates = action.parameters.get('channel_rates_bps', [])
     if not rates or any(not finite_number(rate) or rate <= 0 for rate in rates):
         raise PlannerError('DOWNLINK_INVALID', 'Скорости каналов должны быть конечными и положительными')
@@ -42,20 +42,20 @@ def channel_bindings(action, *, required=False, stations_required=False):
     return result
 
 
-def compile_station_events(scenario, events, *, schedule=None, prefix=False):
+def compile_station_events(snapshot, events, *, schedule=None, prefix=False):
     """Интервалы внешней недоступности не меняют мощность и состояние борта."""
     if not isinstance(events, list):
         raise PlannerError('STATION_FAULT_INVALID', 'События недоступности станций должны быть списком')
     if not events:
         return []
-    known = {station['station_id'] for station in scenario.config.get('stations', [])}
+    known = {station['station_id'] for station in snapshot.config.get('stations', [])}
     if schedule is not None:
         # Миссия сохраняет каталог baseline в неизменяемом контексте сеанса.
         for placement in schedule.blocks:
             contract = placement.node.contract
             science = contract.science_contract if contract else {}
-            if science.get('scenario') == 'svlbi':
-                raw = science['source_context']['scenario']
+            if science.get('domain') == 'svlbi':
+                raw = science['source_context']['snapshot']
                 config = raw.config if hasattr(raw, 'config') else raw['config']
                 known.update(station['station_id'] for station in config.get('stations', []))
         for action in schedule.actions:
@@ -69,7 +69,7 @@ def compile_station_events(scenario, events, *, schedule=None, prefix=False):
             raise PlannerError('STATION_FAULT_INVALID', 'Нужен непустой список уникальных ID станций')
         start, end = event['start_s'], event['end_s']
         if (any(not finite_number(value) for value in (start, end)) or
-                not 0 <= start < end or not prefix and not scenario.config.get('past_until_s', 0.) <= start < end <= scenario.horizon_s):
+                not 0 <= start < end or not prefix and not snapshot.config.get('past_until_s', 0.) <= start < end <= snapshot.horizon_s):
             raise PlannerError('STATION_FAULT_INVALID', 'Недоступность должна лежать в будущем горизонте')
         if schedule is not None and set(ids) - known:
             raise PlannerError('STATION_FAULT_INVALID', 'Станция не найдена среди baseline и привязок downlink', station_ids=sorted(set(ids)-known))

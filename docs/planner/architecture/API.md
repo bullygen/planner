@@ -18,6 +18,8 @@ python -I main.py
 
 Имя в `@experiment` обозначает вычисления. Имя в `project.get_item` должно совпасть с именем входного объекта. Для обучения можно получить несколько объектов, например мир и `session-families` в [S06](../../../tutorials/scenarios/S06/main.py). Сами данные семейства находятся в `world.additional` внутри `make_world()`.
 
+В `World.draft(..., inputs=...)` словарь `input_files` связывает имя файла с `sha256`, `size_bytes` и `media_type`. Для обычного входного файла библиотека вычислит имя объекта, роль и адрес по содержимому. В `world.input_file` передайте ключ из этого словаря. Сама таблица должна быть доступна в установке при расчёте. Особые роли и сведения об источнике сохраняются в полной записи. В `model_headers` поле `snapshot.goal_reference_fields` принимает имя стандартной схемы `spacecraft` или `svlbi`, а для особой схемы укажите словарь полей ссылок. Сеансы с общими приборами и разными целями показаны в [программе S06](../experiment/scenarios/graph_transformer.md#как-устроено-сравнение).
+
 При импорте `from main import run_experiment` расчёт не стартует. В своём скрипте можно передать в эту функцию уже открытые `MissionPlanner` и `MissionProject`. Для нового локального запуска импортируйте `create_project` и `run_local_experiment` из `planner.client.project_inputs`. Вызовите `project = create_project(run_experiment)`, измените нужный объект MSB и выполните `plan, execution, measurements, estimate = run_local_experiment(project, run_experiment)`. Создавайте свежий проект для каждой точки. Чтобы получить доступ к сохранённым объектам и числовым рядам без повторного запуска, используйте [пример чтения результата](../experiment/scenarios/single_dish.md).
 
 Конструктор восстанавливает связи из явных присваиваний и вызовов. Используйте значения Python, именованные параметры и ссылки на предыдущие результаты. Циклы перебора, ветвления по результатам и собственную аналитику размещайте в отдельном скрипте. [Правила синхронизации с IDE](../../app/architecture/SOURCE.md).
@@ -162,7 +164,7 @@ updated = remote.upload_file("second.vtk", filename=name, replace=original)
 `spacecraft_parameter_fields(product)` из `planner.authoring` перечисляет редактируемые поля модели аппарата.
 Каждая запись содержит путь, единицу модели, источник и значение. Для неизвестной величины возвращается `None`.
 
-Для правки расписания передайте в `planner.authoring.revise_observations` расписание, исходную программу, новое имя и список правок. Новая программа сохранит допустимое окно. Функция `position_series(twin, scenario)` из `planner.physics.telemetry` читает эпоху, систему и единицы трёх координат из результата.
+Для правки расписания передайте в `planner.authoring.revise_observations` расписание, исходную программу, новое имя и список правок. Новая программа сохранит допустимое окно. Функция `position_series(twin, snapshot)` из `planner.physics.telemetry` читает эпоху, систему и единицы трёх координат из результата.
 
 Полные самостоятельные примеры:
 [внешний L1](../../../tutorials/optimization/07_external_optimizer.py),

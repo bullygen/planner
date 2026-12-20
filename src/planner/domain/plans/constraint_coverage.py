@@ -1,4 +1,4 @@
-"""Общий отчёт §9.2 PDF для всех сценариев, без запуска вычислительных движков.
+"""Общий отчёт §9.2 PDF для всех моделей, без запуска вычислительных движков.
 
 Библиотечное правило не становится активным от самого факта сохранения.
 Применяемые правила берутся из выбранного snapshot, процедур целей и блоков.
@@ -8,7 +8,7 @@
 
 from planner.domain.models import (
     ConstraintCoverageReport, ConstraintSpec, ExperimentIntent, PlanEvaluation,
-    RoutineDefinition, ScenarioSnapshot, ScheduleCandidate, TwinRunResult,
+    RoutineDefinition, ModelSnapshot, ScheduleCandidate, TwinRunResult,
 )
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -22,22 +22,22 @@ CATEGORIES = ("without_owner", "without_evidence", "unreleased", "incomplete_rou
 
 def _context(entity):
     """Выбрать физический контекст по типу, не угадывая его по имени объекта."""
-    if isinstance(entity, ScenarioSnapshot):
+    if isinstance(entity, ModelSnapshot):
         return entity, None
     if isinstance(entity, ExperimentIntent):
-        return entity.scenario, entity
+        return entity.snapshot, entity
     if isinstance(entity, ScheduleCandidate):
-        return entity.scenario, entity
+        return entity.snapshot, entity
     if isinstance(entity, TwinRunResult):
-        return entity.schedule.scenario, entity.schedule
+        return entity.schedule.snapshot, entity.schedule
     if isinstance(entity, PlanEvaluation):
-        return entity.schedule.scenario, entity.schedule
-    raise PlannerError("COVERAGE_CONTEXT_INVALID", "Выберите сценарий, научную задачу, расписание или результат исполнения")
+        return entity.schedule.snapshot, entity.schedule
+    raise PlannerError("COVERAGE_CONTEXT_INVALID", "Выберите модель, научную задачу, расписание или результат исполнения")
 
 
-def _rules(scenario, plan, *, executed_only=False):
+def _rules(snapshot, plan, *, executed_only=False):
     """Правила снимка, процедур и вложенных блоков; область входит в свидетельство."""
-    for index, rule in enumerate(scenario.config.get("constraints", [])):
+    for index, rule in enumerate(snapshot.config.get("constraints", [])):
         yield f"config.constraints[{index}]", rule.to_dict() if isinstance(rule, ConstraintSpec) else rule
     executed = {action.goal_id for action in getattr(plan, "actions", ())} if executed_only else None
     for goal in plan.goals.get_items() if plan is not None else ():
@@ -73,14 +73,14 @@ provenance-поля пользовательского ConstraintSpec не об�
         if offset <= position < offset + page_size:
             items[category].append(row)
 
-    scenario = plan = None
+    snapshot = plan = None
     current_hash = None
     active = []
     if object_name is not None:
-        scenario, plan = _context(project.get_item(object_name))
-        current_hash = digest(scenario.to_dict())
-        active = list(_rules(scenario, plan))
-        for value, prefix in ((scenario, "scenario"), (plan, "plan")):
+        snapshot, plan = _context(project.get_item(object_name))
+        current_hash = digest(snapshot.to_dict())
+        active = list(_rules(snapshot, plan))
+        for value, prefix in ((snapshot, "snapshot"), (plan, "plan")):
             if value is not None:
                 fields = sorted(set(value.payload_refs) & {"config", "blocks", "goals"})
                 if fields:
@@ -134,11 +134,11 @@ provenance-поля пользовательского ConstraintSpec не об�
             execution = member.twin
         candidate = (member if isinstance(member, ScheduleCandidate) else
                      member.schedule if isinstance(member, (TwinRunResult, PlanEvaluation)) else None)
-        if candidate is None or scenario is None:
+        if candidate is None or snapshot is None:
             continue
         # Полный trace для идентичности плана не нужен; вынесенные inputs нужны.
         missing = set(candidate.payload_refs) - {"state_trace"}
-        missing.update("scenario." + field for field in candidate.scenario.payload_refs)
+        missing.update("snapshot." + field for field in candidate.snapshot.payload_refs)
         missing.update(f"goals[{goal.name}].parameters" for goal in candidate.goals.get_items()
                        if "parameters" in goal.payload_refs)
         if execution is not None:
@@ -147,7 +147,7 @@ provenance-поля пользовательского ConstraintSpec не об�
         if missing:
             emit("unavailable_payloads", {"name": member.name, "fields": sorted(missing)})
             continue
-        if digest(candidate.scenario.to_dict()) != current_hash:
+        if digest(candidate.snapshot.to_dict()) != current_hash:
             continue
         identity = schedule_hash(candidate)
         if execution is not None and schedule_hash(execution.schedule) != identity:
@@ -160,9 +160,9 @@ provenance-поля пользовательского ConstraintSpec не об�
         if selected_identity is not None and identity != selected_identity:
             confirmed = False
         if confirmed:
-            validated.update((path, digest(rule)) for path, rule in _rules(candidate.scenario, candidate, executed_only=True))
+            validated.update((path, digest(rule)) for path, rule in _rules(candidate.snapshot, candidate, executed_only=True))
             emit("validation_evidence", {"name": member.name, "schedule_hash": identity,
-                                          "scenario_hash": current_hash})
+                                          "snapshot_hash": current_hash})
         violations = execution.feedback.violations if execution is not None else candidate.violations
         if execution is None and not dynamic:
             continue
@@ -175,7 +175,7 @@ provenance-поля пользовательского ConstraintSpec не об�
     for path, rule in active:
         if (path, digest(rule)) not in validated:
             emit("revalidation_required", {"name": rule.get("name", path),
-                 "reference": f"{object_name}:{path}", "scenario_hash": current_hash,
+                 "reference": f"{object_name}:{path}", "snapshot_hash": current_hash,
                  "reason": "no_matching_dynamic_validation"})
     return ConstraintCoverageReport(name="constraint-coverage", context_ref=object_name,
-        scenario_hash=current_hash, counts=counts, items=items, offset=offset, page_size=page_size)
+        snapshot_hash=current_hash, counts=counts, items=items, offset=offset, page_size=page_size)

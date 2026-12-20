@@ -21,7 +21,7 @@ def schedule():
                       start_s=3., duration_s=3., resources=['r1', 'r2', 'r3']),
                Action(name='slew', goal_id='move', kind='slew', target_id='unobserved',
                       start_s=2., duration_s=1., resources=['r1'])]
-    return ScheduleCandidate(name='schedule', scenario=intent.scenario, goals=intent.goals, actions=actions)
+    return ScheduleCandidate(name='schedule', snapshot=intent.snapshot, goals=intent.goals, actions=actions)
 
 
 def test_scheduling_criteria_count_only_selected_actions_and_resource_use():
@@ -41,14 +41,14 @@ def test_empty_schedule_has_measured_zero_assignments():
                                          {'action_kinds': ['a'], 'unknown': True}])
 def test_selection_must_be_explicit_and_unambiguous(configuration):
     value = schedule()
-    value.scenario.config['planning_metrics'] = configuration
+    value.snapshot.config['planning_metrics'] = configuration
     with pytest.raises(PlannerError, match='PLANNING_METRICS_INVALID'):
         schedule_metrics(value)
 
 
 def test_external_provider_declares_units_and_runs_once_per_evaluation():
     value, calls = schedule(), []
-    value.scenario.config['objectives'] = [
+    value.snapshot.config['objectives'] = [
         {'name': 'energy', 'source': 'planning', 'metric': 'energy', 'unit': 'kJ', 'direction': 'min'},
         {'name': 'time', 'source': 'planning', 'metric': 'duration', 'unit': 'min', 'direction': 'max'}]
     def provide(candidate):
@@ -61,15 +61,15 @@ def test_external_provider_declares_units_and_runs_once_per_evaluation():
         planning_metric_values(value, (plugin, plugin))
 
 
-@pytest.mark.parametrize('scenario', ['antennaarray', 'spacecraft', 'svlbi'])
-def test_default_profiles_do_not_resolve_scientific_engines(scenario):
+@pytest.mark.parametrize('snapshot', ['antennaarray', 'spacecraft', 'svlbi'])
+def test_default_profiles_do_not_resolve_scientific_engines(snapshot):
     from tests.planner.fixtures.factory import demo
-    intent = demo(scenario, scan_count=1)
+    intent = demo(snapshot, scan_count=1)
     def forbidden(*args, **kwargs):
         pytest.fail('Default profile must not resolve a scientific engine')
-    assert configured_science(NS(resolve=forbidden), intent.scenario) == (None, None)
-    assert 'science' not in intent.scenario.config
-    assert not any(spec['source'] == 'science' for spec in intent.scenario.config['objectives'])
+    assert configured_science(NS(resolve=forbidden), intent.snapshot) == (None, None)
+    assert 'science' not in intent.snapshot.config
+    assert not any(spec['source'] == 'science' for spec in intent.snapshot.config['objectives'])
 
 
 def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch, tmp_path):
@@ -83,7 +83,7 @@ def test_tiny_network_evaluation_has_schedule_objectives_without_l4(monkeypatch,
     assert evaluation.feasible and evaluation.science is None
     assert evaluation.objectives == {'scheduled_time': 25., 'station_time': 75., 'targets': 1.}
     from copy import deepcopy
-    intent.scenario.config['stations'].append(dict(deepcopy(intent.scenario.config['stations'][0]), station_id='fourth'))
+    intent.snapshot.config['stations'].append(dict(deepcopy(intent.snapshot.config['stations'][0]), station_id='fourth'))
     choices = [['synthetic-0', 'synthetic-1', 'synthetic-2'], ['synthetic-0', 'synthetic-1', 'synthetic-2', 'fourth']]
     result = planner.optimize(intent, variables=[{'kind': 'station_subset_choice', 'goal_id': 'scan-0',
         'type': 'int', 'bounds': [0, 1], 'choices': choices}], parameters={'generations': 1, 'population': 4})

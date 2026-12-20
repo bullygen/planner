@@ -18,8 +18,8 @@ FORMAT = 'workflow-observations-1.0'
 class WorkflowObservationEngine:
     """Передать сведения об исполнении через обычный generate без научной модели."""
 
-    def __init__(self, *, scenarios):
-        self.spec = engine_spec(type(self), 'observation', 'workflow_observation', scenarios=tuple(scenarios),
+    def __init__(self, **selection):
+        self.spec = engine_spec(type(self), 'observation', 'workflow_observation', **selection,
             workflow_placeholder=True, physical_science=False,
             description='Проверка workflow: записи исполнения без модели измерений')
 
@@ -37,7 +37,7 @@ class WorkflowObservationEngine:
                     'resources': list(action.resources), 'scientific_values': None}
                    for action in execution.executed_actions]
         nominal_api = self.spec.capabilities.get('nominal_api')
-        return SyntheticDataset(name='workflow-observations', scenario=execution.schedule.scenario.clone(),
+        return SyntheticDataset(name='workflow-observations', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule), records=records, fidelity=FIDELITY,
             arrays={'format': FORMAT}, provenance={
                 'engine': self.spec.clone(), 'seed': seed, 'execution_hash': execution.fingerprint(),
@@ -48,8 +48,8 @@ class WorkflowObservationEngine:
 class NominalAriadnaObservationEngine(WorkflowObservationEngine):
     """Номинальная точка ARIADNA в pipeline; задержки не вычисляются."""
 
-    def __init__(self, *, scenarios):
-        self.spec = engine_spec(type(self), 'observation', 'ariadna_nominal', scenarios=tuple(scenarios),
+    def __init__(self, **selection):
+        self.spec = engine_spec(type(self), 'observation', 'ariadna_nominal', **selection,
             workflow_placeholder=True, physical_science=False, nominal_api='ariadna',
             description='Номинальная ARIADNA: проверка интерфейса без расчёта задержек')
 
@@ -57,8 +57,8 @@ class NominalAriadnaObservationEngine(WorkflowObservationEngine):
 class WorkflowScienceEngine:
     """Закончить служебный проход L4, оставив научное содержание недоступным."""
 
-    def __init__(self, *, scenarios):
-        self.spec = engine_spec(type(self), 'science', 'workflow_science', scenarios=tuple(scenarios),
+    def __init__(self, **selection):
+        self.spec = engine_spec(type(self), 'science', 'workflow_science', **selection,
             workflow_placeholder=True, physical_science=False,
             description='Проверка workflow: учёт записей, научные оценки не вычислены')
 

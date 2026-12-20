@@ -1,10 +1,10 @@
 """Trusted-node one-request CLI; the packet is signed and contains no host paths."""
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
+from aps_app.adapters.cli import CommandParser
 from aps_app.launcher.controller import Launcher
 from aps_app.launcher.podman import PodmanDriver
 from aps_app.launcher.policy import LaunchPolicy
@@ -14,7 +14,7 @@ from planner.errors import PlannerError
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = CommandParser(description=__doc__)
     parser.add_argument('--policy', required=True, type=Path)
     parser.add_argument('--key-file', required=True, type=Path)
     parser.add_argument('--state', required=True, type=Path)

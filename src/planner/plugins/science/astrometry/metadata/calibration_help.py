@@ -32,16 +32,16 @@ STREAM = {
 def _requests(owner):
     """Одинаковые характеристики качества, разные временные и станционные связи."""
     rows = []
-    for scenario, guide in (("spacecraft", "L2_scheduler/spacecraft/observations.md"), ("svlbi", "L2_scheduler/spacecraft/observations.md")):
-        scope = dict(owner=owner, scenarios=(scenario,), layer="L2/L4", guide=guide)
+    for model_state, guide in (("spacecraft", "L2_scheduler/spacecraft/observations.md"), ("svlbi", "L2_scheduler/spacecraft/observations.md")):
+        scope = dict(owner=owner, domains=(model_state,), layer="L2/L4", guide=guide)
         rows += section(**scope, prefix="parameters", fields={
             "calibration_request": ("Явная роль, ограничения качества и условия выбора калибратора для этого действия.", None),
         })
-        fields = QUALITY if scenario == "spacecraft" else QUALITY | {
+        fields = QUALITY if model_state == "spacecraft" else QUALITY | {
             "bands": ("Полосы запроса должны в точности совпадать с полосами калибровочного скана. Для каждой нужны качество каталога и SEFD обязательных станций.", None),
         }
         rows += section(**scope, prefix="parameters.calibration_request", fields=fields)
-        if scenario == "spacecraft":
+        if model_state == "spacecraft":
             rows += section(**scope, prefix="parameters", fields={
                 "flag_is_calibration_needed": ("Требуется ли калибровка научной цели Single Dish. При true заполните calibration_request.", None),
                 "calibration_goal_id": ("ID назначенной цели калибровки; связь проверяется по расписанию и качеству каталога.", None),
@@ -67,27 +67,27 @@ def _requests(owner):
 def entries():
     """Пути каталога не копируются внутрь snapshot: ближайший MSB type задаёт owner."""
     rows = []
-    for scenario, key, guide in (("spacecraft", "calibration", "L2_scheduler/spacecraft/observations.md"),
+    for model_state, key, guide in (("spacecraft", "calibration", "L2_scheduler/spacecraft/observations.md"),
                                   ("svlbi", "svlbi_calibration", "L2_scheduler/spacecraft/observations.md")):
-        scope = dict(owner="ScenarioSnapshot", scenarios=(scenario,), layer="L2/L4", guide=guide)
+        scope = dict(owner='ModelSnapshot', domains=(model_state,), layer="L2/L4", guide=guide)
         order = ("Явно ['omitted_priority', 'slew_s']: сначала минимум суммы приоритетов пропущенных optional целей, затем минимум подтверждённого времени перенаведений."
-                 if scenario == "spacecraft" else "Явно ['slew_s']: минимум времени перенаведений среди подтверждённых рассмотренных назначений.")
-        rows += section(**scope, prefix="config", fields={key: ("Каталог, контракты наблюдений и конечный бюджет выбора калибраторов для данного сценария.", None)})
+                 if model_state == "spacecraft" else "Явно ['slew_s']: минимум времени перенаведений среди подтверждённых рассмотренных назначений.")
+        rows += section(**scope, prefix="config", fields={key: ("Каталог, контракты наблюдений и конечный бюджет выбора калибраторов для данного варианта.", None)})
         rows += section(**scope, prefix="config." + key, fields={
             "catalogue": ("Сохранённая версия DataProduct формата calibration-catalogue-1.0. Во время планирования каталог из сети не обновляется.", None),
             "contracts": ("Физические условия наблюдения каждого калибратора по source_id.", None),
             "selection_order": (order + " Полный перебор назначений не доказывает глобальный оптимум GDS.", None),
-            "max_combinations": ("Максимум проверяемых назначений, целое 1–10000. " + ("По умолчанию 32." if scenario == "spacecraft" else "Задаётся явно."), "назначения"),
+            "max_combinations": ("Максимум проверяемых назначений, целое 1–10000. " + ("По умолчанию 32." if model_state == "spacecraft" else "Задаётся явно."), "назначения"),
         })
         prefix = "config." + key + ".contracts.*"
         rows += section(**scope, prefix=prefix, fields={
-            "windows_s": ("Допустимые интервалы [начало, конец] в секундах от эпохи сценария. Они дополнительно ограничиваются горизонтом и сроком годности измерений.", "s"),
+            "windows_s": ("Допустимые интервалы [начало, конец] в секундах от эпохи варианта. Они дополнительно ограничиваются горизонтом и сроком годности измерений.", "s"),
             "roll_rad": ("Заданный угол крена при построении ориентации по направлению источника и опорным осям корпуса.", "rad"),
             "pointing_tolerance_rad": ("Допустимая ошибка наведения относительно заданной ориентации; проверяется физическим L3.", "rad"),
         })
-        if scenario == "spacecraft":
+        if model_state == "spacecraft":
             rows += section(**scope, prefix=prefix, fields={
-                "required_exposure_s": ("Положительная длительность калибровочного наблюдения на сетке сценария; должна помещаться в разрешённое окно.", "s"),
+                "required_exposure_s": ("Положительная длительность калибровочного наблюдения на сетке варианта; должна помещаться в разрешённое окно.", "s"),
                 "partial_science_allowed": ("Явный флаг контракта наблюдения. Калибровочный режим сам по себе не добавляет научную экспозицию основной цели; задайте false.", None),
                 "instrument": ("Прибор, эксклюзивные ресурсы, мощность, полосы и потоки записи наблюдения.", None),
             })
@@ -143,7 +143,7 @@ def entries():
         "snapshot_name": ("Имя сохранённого DataProduct формата alma-flux-1.0 с исходным запросом и ответом.", None),
         "estimate_index": ("Индекс соответствующей пары request/response в snapshot, начиная с нуля.", "индекс"),
     })
-    operations = dict(scenarios=("spacecraft", "svlbi"), layer="Входы L2/L4", guide="L2_scheduler/spacecraft/observations.md")
+    operations = dict(domains=("spacecraft", "svlbi"), layer="Входы L2/L4", guide="L2_scheduler/spacecraft/observations.md")
     rows += section(**operations, owner="operation:refresh_calibration_flux", prefix="", fields={
         "requests": ("От 1 до 100 явных запросов потока. Операция обращается к сети и создаёт новый snapshot; существующий каталог не изменяется.", None),
         "timeout_s": ("Timeout одного HTTP запроса, 0 < значение ≤ 120; по умолчанию 30. Не является общим временем всех запросов и mirrors.", "s"),

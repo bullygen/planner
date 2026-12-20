@@ -12,11 +12,11 @@ from planner.domain.mission.decision_changes import decision_changes
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 from tests.fixtures.measurement_engines import setup
 
 
-class ReadFixture(ScenarioTask):
+class ReadFixture(ProjectTask):
     TASK = 'fixture_read'
     READ_ONLY = True
     PARAMETERS_SCHEMA = object_schema({'value': {'type': 'integer'}}, required=('value',))
@@ -58,10 +58,10 @@ def test_catalogue_and_dispatch_share_the_registered_task_schema(monkeypatch):
 
 def test_new_instrument_id_roundtrips_and_unsupported_engine_is_rejected():
     planner, intent = setup()
-    snapshot = intent.scenario.clone()
-    snapshot.scenario = 'laboratory.detector'
-    assert type(snapshot).from_dict(snapshot.to_dict()).scenario == 'laboratory.detector'
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+    snapshot = intent.snapshot.clone()
+    snapshot.domain = 'laboratory.detector'
+    assert type(snapshot).from_dict(snapshot.to_dict()).domain == 'laboratory.detector'
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
         planner.registry.resolve('twin', snapshot)
 
 
@@ -74,8 +74,8 @@ def test_changed_fields_use_actions_not_echoed_decisions_and_keep_null_distinct(
     plan.repaired_decisions = {'preferred_starts_s': {action.goal_id: action.start_s+3},
                               'nested': {'changed': 2}, 'added': None}
     intent.provenance['decision_variables'] = [{'kind': 'config', 'path': ['coefficient']}]
-    intent.scenario.config['coefficient'] = 3
-    plan.scenario.config['coefficient'] = 4
+    intent.snapshot.config['coefficient'] = 3
+    plan.snapshot.config['coefficient'] = 4
     report = decision_changes(intent, plan)
     rows = {tuple(row['path']): row for row in report['entries']}
     start = rows['decisions', 'preferred_starts_s', action.goal_id]
@@ -83,7 +83,7 @@ def test_changed_fields_use_actions_not_echoed_decisions_and_keep_null_distinct(
     assert start['unit'] == 's'
     assert rows['decisions', 'nullable']['before_present'] and not rows['decisions', 'nullable']['after_present']
     assert rows['decisions', 'added']['after_present'] and rows['decisions', 'added']['after'] is None
-    assert rows['scenario', 'config', 'coefficient']['after'] == 4
+    assert rows['snapshot', 'config', 'coefficient']['after'] == 4
     assert report['schedule_hash'] == schedule_hash(plan)
 
 
@@ -136,7 +136,7 @@ from types import SimpleNamespace
 from planner.runtime.registry import EngineRegistry
 from planner.domain import EngineSpec
 custom = EngineSpec(name='lab', kind='outer', plugin_id='lab', plugin_version='1', implementation_digest='fixture',
-                    scenarios=['lab'], capabilities={'optimizer_modes': {'pareto': {'type': 'object'}}})
+                    domains=['lab'], capabilities={'optimizer_modes': {'pareto': {'type': 'object'}}})
 registry = EngineRegistry(plugins=())
 registry.register(SimpleNamespace(spec=custom, optimize=lambda: None))
 registry.close()
@@ -149,19 +149,14 @@ assert 'planner.plugins.builtin' not in sys.modules
     subprocess.run([sys.executable, "-I", "-c", script, str(Path(planner.__file__).parents[1])], check=True)
 
 
-def test_plugin_tree_has_computation_levels_training_and_experiments():
-    root = Path('src/planner/plugins')
-    assert {p.name for p in root.iterdir() if p.is_dir() and p.name != '__pycache__'} == {
-        'outer', 'scheduler', 'twin', 'science', 'training', 'experiment'}
-    for layer in ('outer', 'scheduler', 'twin', 'science', 'experiment'):
-        assert all((root / layer / domain / '__init__.py').is_file() for domain in ('antenna', 'spacecraft'))
-        assert not list((root / layer).glob('spacecraft*.py'))
-        assert not list((root / layer).glob('antenna*.py'))
-    # Обучение разделено на общий контракт и конкретную архитектуру;
-    # предметные признаки располагаются внутри её окружения.
-    assert (root / 'training' / 'core' / '__init__.py').is_file()
-    for domain in ('antenna', 'spacecraft'):
-        assert (root / 'training' / 'graph_transformer' / 'environment' / domain / '__init__.py').is_file()
+def test_builtin_computation_levels_and_experiment_operations_are_registered():
+    with MissionPlanner(MissionProject(name='levels')) as planner:
+        for kind, name in [('outer', 'nsga'), ('scheduler', 'gds'), ('twin', 'antenna'),
+                           ('observation', 'eop'), ('science', 'fisher')]:
+            assert planner.registry.get(kind, name).spec.plugin_id == name
+        catalogue = planner.get_catalogue()
+        assert {'train', 'benchmark', 'propose'} <= catalogue['public_operations'].keys()
+        assert {'compile_experiment_system', 'evaluate_experiment_system'} <= catalogue['tasks'].keys()
 
 
 @pytest.mark.parametrize('missing', ['soap_adapter', 'gds', 'pymoo,astropy_healpix,skimage'])
@@ -210,3 +205,16 @@ with MissionPlanner(MissionProject(name='ground')) as planner:
         assert result.success and len(result.executed_actions) == 1
 """
     subprocess.run([sys.executable, '-I', '-c', script, str(Path(planner.__file__).parents[1]), missing], check=True)
+
+
+def test_physics_plugins_take_a_model_independently_of_the_project():
+    import re
+    from tests.fixtures.antenna import demo_intent
+
+    library = Path(__file__).parents[3] / 'src/planner'
+    embedded = re.compile(r'scenario|сценар|\bS0[1-9]\b|tutorials[./]', re.I)
+    assert not [p for p in library.rglob('*') if p.suffix in {'.py', '.json'} and embedded.search(p.name + '\n' + p.read_text())]
+    intent = demo_intent()
+    assert intent.snapshot.domain == 'antennaarray'
+    assert intent.to_dict()['snapshot']['domain'] == 'antennaarray'
+    assert type(intent).from_dict(intent.to_dict()).snapshot.to_dict() == intent.snapshot.to_dict()

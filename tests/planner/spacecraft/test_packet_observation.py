@@ -15,9 +15,9 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_reso
 
 def packet_plan(latency=1.):
     plan = plan_with_clock(latency=latency)
-    plan.scenario.profile.observation = 'packet_delivery'
-    plan.scenario.profile.science = 'data_freshness'
-    plan.scenario.config['science'] = {'delivery': {
+    plan.snapshot.profile.observation = 'packet_delivery'
+    plan.snapshot.profile.science = 'data_freshness'
+    plan.snapshot.config['science'] = {'delivery': {
         'asset_id': 'literal-laboratory-asset', 'receiver_id': 'earth',
         'generation_timestamp': 'acquisition_end', 'product_granularity': 'action_band',
         'streams': [{'stream_id': 'flux', 'initial_generated_at_s': 0., 'source_ref': 'analytic-initial-state'}]}}
@@ -74,9 +74,9 @@ def test_delivery_after_horizon_does_not_refresh_the_receiver():
 def test_unknown_receiver_history_never_becomes_zero_delivery(mutation):
     plan = packet_plan()
     if mutation == 'missing_clock':
-        del plan.scenario.config['resources']['storage']['delivery_clock']
+        del plan.snapshot.config['resources']['storage']['delivery_clock']
     else:
-        plan.scenario.config['science']['delivery']['receiver_id'] = 'another-receiver'
+        plan.snapshot.config['science']['delivery']['receiver_id'] = 'another-receiver'
     data, result = infer(plan)
     assert not data.arrays['receipt_history_complete'] and not data.records
     assert result.inference['status'] == 'UNKNOWN'
@@ -87,7 +87,7 @@ def test_unknown_receiver_history_never_becomes_zero_delivery(mutation):
 def test_empty_observation_set_does_not_prove_another_receivers_history():
     plan = packet_plan()
     plan.actions.clear()
-    plan.scenario.config['science']['delivery']['receiver_id'] = 'another-receiver'
+    plan.snapshot.config['science']['delivery']['receiver_id'] = 'another-receiver'
     data, result = infer(plan)
     assert not data.arrays['products'] and not data.arrays['receipt_history_complete']
     assert result.metrics['unique_delivered_bytes'] is None
@@ -106,7 +106,7 @@ def test_product_identity_is_independent_of_transmission_schedule():
 
 def test_corrupted_frame_transmits_bytes_but_cannot_refresh_science():
     plan = packet_plan()
-    plan.scenario.config['observation_failures'] = [{'type': 'scan_failed', 'scan_ids': ['observe']}]
+    plan.snapshot.config['observation_failures'] = [{'type': 'scan_failed', 'scan_ids': ['observe']}]
     data, result = infer(plan)
     assert data.records[0]['received_at_s'] == 4. and data.records[0]['usable'] is False
     assert result.metrics['unique_delivered_bytes'] == 0.
@@ -116,6 +116,6 @@ def test_corrupted_frame_transmits_bytes_but_cannot_refresh_science():
 @pytest.mark.parametrize('streams', [[{'stream_id': []}], [{'stream_id': 'x'}]])
 def test_invalid_stream_catalogue_is_a_structured_error(streams):
     plan = packet_plan()
-    plan.scenario.config['science']['delivery']['streams'] = streams
+    plan.snapshot.config['science']['delivery']['streams'] = streams
     with pytest.raises(PlannerError, match='DELIVERY_DATA_INVALID'):
         PacketDeliveryObservationEngine().generate(resource_execution(plan))

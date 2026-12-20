@@ -34,7 +34,7 @@ application_plugin = plugin(module)
 
 | Поле или метод `context` | Назначение |
 |---|---|
-| `source`, `scenario`, `seed`, `parameters` | Исходная задача, условия опыта, начальное значение генератора и проверенные настройки |
+| `source`, `snapshot`, `seed`, `parameters` | Исходная задача, условия опыта, начальное значение генератора и проверенные настройки |
 | `operation` | Текущая операция `train` или `predict` |
 | `directory` | Рабочий каталог. APS удалит его после вызова |
 | `training_data` | Копия обучающего набора `DataProduct`, если вы передали его в `train` |
@@ -225,7 +225,7 @@ with TemporaryDirectory() as temporary:
     contract = read_json(planner, by_role(model, 'external-contract'))
     rewards = contract['metadata']['rewards']
     assert len(rewards) == 4
-    assert set(rewards) <= {20. / intent.scenario.horizon_s, 25. / intent.scenario.horizon_s}
+    assert set(rewards) <= {20. / intent.snapshot.horizon_s, 25. / intent.snapshot.horizon_s}
     result = planner.propose(intent, model_entry=model, sandbox=True)
     assert result.feasible and result.science is None
     print(result.objectives)

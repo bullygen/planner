@@ -19,7 +19,7 @@ from tests.fixtures.training import complete_contract, contract_inputs
 
 
 def science_episode(data, fidelity):
-    data.plan.scenario.config['objectives'] = [{'name': 'score', 'source': 'science', 'metric': 'score', 'unit': '1', 'direction': 'max'}]
+    data.plan.snapshot.config['objectives'] = [{'name': 'score', 'source': 'science', 'metric': 'score', 'unit': '1', 'direction': 'max'}]
     labels = deepcopy(data.labels)
     labels.update(simulation_success=True, science={'fidelity': fidelity, 'metrics': {'score': 2.}, 'provenance': {'training_labels': {'metrics': {
         'score': {'producer': 'laboratory.score', 'quantity': 'score', 'unit': '1', 'fidelity': fidelity,
@@ -33,8 +33,8 @@ def test_proxy_science_remains_proxy_and_cannot_merge_into_another_fidelity(read
     synthetic = science_episode(ready_episode, 'synthetic')
     assert proxy['label_sources']['objective:score']['fidelity'] == 'proxy'
     assert proxy['label_sources']['objective:score']['stage'] == 'L4'
-    assert proxy['fast_labels']['estimated_objectives'] == {}
-    assert proxy['expensive_labels']['l4_science']['fidelity'] == 'proxy'
+    assert proxy['label_sources']['objective:score']['tier'] == 'expensive'
+    assert proxy['science_evaluation']['fidelity'] == 'proxy'
     first, second = {}, {}
     add_sources(first, proxy); add_sources(second, synthetic)
     with pytest.raises(PlannerError, match='LABEL_SOURCE_CONFLICT'):
@@ -43,11 +43,10 @@ def test_proxy_science_remains_proxy_and_cannot_merge_into_another_fidelity(read
         merge_sources(first, second)
 
 
-@pytest.mark.parametrize('damage', ['source', 'expensive', 'missing', 'unknown_metric'])
+@pytest.mark.parametrize('damage', ['source', 'missing', 'unknown_metric'])
 def test_episode_rejects_forged_or_missing_label_origin(ready_episode, damage):
     value = ready_episode.make()
     if damage == 'source': value['label_sources']['duration_s']['tier'] = 'expensive'
-    elif damage == 'expensive': value['expensive_labels']['simulation_success'] = True
     elif damage == 'missing': del value['label_sources']['duration_s']
     else: value['metrics']['invented'] = 123.
     with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
@@ -135,7 +134,7 @@ def test_l1_untrained_objective_uses_explicit_baseline_before_screening(registry
     from planner.plugins.training.graph_transformer.model import graph
     planner, make = registry_fixture
     entry = register_with_literal_benchmark(planner, make())
-    intent = NS(scenario=NS(sandbox=True, config={'learned_outer': {'model_entry': entry.name,
+    intent = NS(snapshot=NS(sandbox=True, config={'learned_outer': {'model_entry': entry.name,
                                                 'offspring_multiplier': 2, 'exploration_fraction': .25, 'ood_range_tolerance': 0.},
                                                 'objectives': [{'name': 'score'}]}))
     contract = {'trained_stages': ['gds_imitation_pretrain', 'simulator_value_training'],

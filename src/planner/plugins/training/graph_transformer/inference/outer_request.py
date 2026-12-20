@@ -39,8 +39,8 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         raise PlannerError('INFERENCE_BUDGET', 'Population превышает заявленный offspring_multiplier')
     if source['generation'] >= source['generation_budget']:
         raise PlannerError('INFERENCE_BUDGET', 'generation находится за пределами generation_budget')
-    units = objective_units(intent.scenario)
-    specs = intent.scenario.config['objectives']
+    units = objective_units(intent.snapshot)
+    specs = intent.snapshot.config['objectives']
     if not specs:
         raise PlannerError('OBJECTIVE_INVALID', 'Нужна хотя бы одна явная цель L1')
     for spec in variables:
@@ -66,7 +66,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
     entry = model_entry(planner, request['model_id'])
     if entry.state in ('REJECTED', 'RETIRED'):
         raise PlannerError('MODEL_NOT_APPROVED', 'Модель отозвана')
-    reason = _decision_issue(variables) or _approval(planner, entry, intent.scenario,
+    reason = _decision_issue(variables) or _approval(planner, entry, intent.snapshot,
         effective_configuration, variables, {'generations': source['generation_budget'], 'population': count})
     if reason is None:
         bundle, reason = _value_bundle(planner, entry, intent, external_limits=limits)

@@ -1,7 +1,7 @@
 """Run the evaluate operation on existing ExperimentIntent objects.
 
 Methods select an installed scheduler and its explicit GDS settings; the physical
-scenario, goals and L3/L4 models remain the frozen case input. Other families can
+model_state, goals and L3/L4 models remain the frozen case input. Other families can
 register different trusted executors without modifying the worker or MSB core.
 """
 
@@ -47,8 +47,8 @@ class IntentEvaluationFamily:
             if set(case['snapshot']) != {'intent'}:
                 raise PlannerError('EXPERIMENT_CASE_INVALID', 'Для intent_evaluation нужен snapshot с полным intent')
             intent = ExperimentIntent.from_dict(case['snapshot']['intent'])
-            if intent.scenario.scenario != definition['scenario_id']:
-                raise PlannerError('EXPERIMENT_CASE_INVALID', 'Сценарий intent отличается от протокола')
+            if intent.snapshot.domain != definition['domain_id']:
+                raise PlannerError('EXPERIMENT_CASE_INVALID', 'Вариант intent отличается от протокола')
         for method in definition['methods']:
             config = method['configuration']
             if (set(config) - {'scheduler', 'repair_limit', 'gds'} or not {'scheduler', 'repair_limit'} <= set(config)
@@ -62,23 +62,23 @@ class IntentEvaluationFamily:
     def run_case(self, planner, protocol, case, method, seed):
         intent = planner.materialize(ExperimentIntent.from_dict(case['snapshot']['intent']))
         original = intent.to_dict()
-        physical = deepcopy(intent.scenario.to_dict())
+        physical = deepcopy(intent.snapshot.to_dict())
         physical['profile'].pop('scheduler', None)
         physical['profile'].pop('outer', None)
         physical['config'].pop('gds', None)
         intent.seed = seed
-        intent.scenario.seed = seed
-        intent.scenario.profile.scheduler = method['configuration']['scheduler']
+        intent.snapshot.seed = seed
+        intent.snapshot.profile.scheduler = method['configuration']['scheduler']
         if 'gds' in method['configuration']:
-            intent.scenario.config['gds'] = deepcopy(method['configuration']['gds'])
-        intent.scenario.config.setdefault('gds', {})['seed'] = seed
+            intent.snapshot.config['gds'] = deepcopy(method['configuration']['gds'])
+        intent.snapshot.config.setdefault('gds', {})['seed'] = seed
         intent.name = 'experiment-intent-' + digest({'input': case['input_hash'], 'method': method, 'seed': seed})[:20]
         if intent.name not in {item.name for item in planner.project.get_items()}:
             planner.project.add_item(intent)
         evaluation = planner.evaluate(intent, repair_limit=method['configuration']['repair_limit'])
         evaluation = planner.materialize(evaluation)
         manifest = json.loads((planner.run_directory / 'manifest.json').read_text())
-        model_identity = digest({'physical_scenario': physical, 'versions': manifest['versions']})
+        model_identity = digest({'physical_model': physical, 'versions': manifest['versions']})
         reference = 'evaluation:' + evaluation.name + ':' + evaluation.fingerprint()
         scopes, checks = [], {}
         try:
@@ -103,7 +103,7 @@ class IntentEvaluationFamily:
             checks['dynamics'] = {'status': 'UNKNOWN', 'source_ref': reference,
                                   'reason': 'execution_failed_or_unavailable; inspect_original_violations'}
         science = evaluation.science
-        science_requested = (bool(intent.scenario.profile.observation or intent.scenario.profile.science)
+        science_requested = (bool(intent.snapshot.profile.observation or intent.snapshot.profile.science)
             or science is not None or 'science' in protocol.to_dict()['fidelity_policy']['required_checks']
             or any(metric.metric_id.startswith('science:') or metric.scope == 'science_evaluated' or metric.kind == 'science'
                    for metric in protocol.metrics))

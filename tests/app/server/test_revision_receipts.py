@@ -3,8 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from aps_app.db.database import Database, upgrade_schema
-from sqlalchemy import text
 
 from planner.errors import PlannerError
 
@@ -59,28 +57,11 @@ def test_crash_after_publish_rolls_back_receipt_and_retry_recovers(service, monk
     project, revision = workspace(service)
     def send():
         return service.configure(project, 'work', 'owner', base_revision=revision, entity=entity(), request_key='crash')
-    original = service._event
     def crash(*args, **kwargs):
         raise OSError('injected transaction failure')
-    monkeypatch.setattr(service, '_event', crash)
-    with pytest.raises(OSError, match='injected'):
+    with monkeypatch.context() as patch, pytest.raises(OSError, match='injected'):
+        patch.setattr('aps_app.projects.service.append_event', crash)
         send()
     assert service.read(project, 'work', 'owner')['revision'] == revision
-    monkeypatch.setattr(service, '_event', original)
     accepted = send()
     assert accepted['status'] == 'accepted' and send() == accepted
-
-
-def test_migration_retains_previous_branch_and_draft(tmp_path):
-    database = Database.sqlite(tmp_path / 'previous.sqlite', migrate=False)
-    with database.transaction(write=True) as connection:
-        upgrade_schema(connection, '0011_pool_executor')
-        connection.execute(text("INSERT INTO project_branches (project_id,id,head_revision,owner,protected) VALUES ('p','b','r','owner',0)"))
-        connection.execute(text("INSERT INTO project_drafts (id,project_id,branch_id,user_id,base_revision,payload,status) VALUES ('d','p','b','owner','r','user-text','conflict')"))
-    database.migrate()
-    with database.transaction() as connection:
-        branch = connection.execute(text('SELECT * FROM project_branches')).mappings().one()
-        draft = connection.execute(text('SELECT * FROM project_drafts')).mappings().one()
-        assert branch['head_revision'] == 'r' and branch['request_key'] is None
-        assert draft['payload'] == 'user-text' and draft['status'] == 'conflict' and draft['response'] is None
-    database.close()

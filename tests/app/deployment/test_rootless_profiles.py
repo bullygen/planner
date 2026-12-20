@@ -105,7 +105,7 @@ def test_restore_verifies_complete_cold_trees_before_switching(deployment, tmp_p
     assert (target["state"] / "pgdata/PG_VERSION").read_text() == "16"
 
 
-def test_encrypted_secrets_bound_to_manifest(tmp_path):
+def test_encrypted_secrets_bound_to_manifest(tmp_path, monkeypatch):
     material = tmp_path / "password"
     material.write_text("private-test-value")
     key = tmp_path / "recover"
@@ -121,6 +121,9 @@ def test_encrypted_secrets_bound_to_manifest(tmp_path):
     manifest.write_text('{"test":false}')
     with pytest.raises(InvalidTag):
         backup_secrets.unseal(tmp_path, key, {"password": tmp_path / "other"})
+    monkeypatch.setattr("sys.argv", ["restore", "unseal", str(tmp_path), str(key), json.dumps({"password": str(tmp_path / "other")})])
+    with pytest.raises(SystemExit, match=r"^\d{4}_BACKUP_VERIFICATION_FAILED:"):
+        backup_secrets.main()
     assert not (tmp_path / "other").exists()
 
 
@@ -181,7 +184,7 @@ def test_metadata_bootstrap_is_repeatable_and_pool_selects_engine_digest(tmp_pat
 
 def test_import_preserves_approved_model_tables_on_conflict(tmp_path):
     data, source = tmp_path / "data", tmp_path / "source"
-    with pytest.raises(ValueError, match="model_inputs"):
+    with pytest.raises(ValueError, match=r"^\d{4}_MODEL_TABLE_MISSING: .*model_inputs"):
         import_models(data, source)
     assert not data.exists()
     tables = source / "soap/Files"
@@ -191,7 +194,7 @@ def test_import_preserves_approved_model_tables_on_conflict(tmp_path):
     import_models(data, source)
     (tables / "weather.dat").write_bytes(b"different")
     (tables / "earlier.dat").write_bytes(b"extra")
-    with pytest.raises(ValueError, match="weather.dat"):
+    with pytest.raises(ValueError, match=r"^\d{4}_MODEL_TABLE_CONFLICT: .*weather.dat"):
         import_models(data, source)
     stored = data / "projects/model-inputs/models/soap/Files"
     assert (stored / "weather.dat").read_bytes() == b"original"

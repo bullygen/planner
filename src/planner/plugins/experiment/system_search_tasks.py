@@ -3,8 +3,6 @@
 import re
 from copy import deepcopy
 from pathlib import Path
-from typing import ClassVar
-
 from planner.runtime.engines.optimization import run_optimizer
 from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, PipelineDefinition
 from planner.errors import PlannerError
@@ -13,112 +11,108 @@ from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_sys
 from planner.plugins.experiment.design.variables import DESIGN_KEY
 from planner.plugins.experiment.design.search import SystemDesignEvaluator, checked_candidate
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest, safe_path
 
 
-class OptimizeExperimentSystem(ScenarioTask):
-    """Исследовать объявленные параметры и участников исходного состава."""
-
-    TASK = "optimize_experiment_system"
-    PARAMETERS_SCHEMA = object_schema({'variables': {'type': 'array'}, 'engine': {'type': 'string', 'minLength': 1},
+@project_task("optimize_experiment_system", ('dataproduct',), (OptimizationResult,),
+    parameters_schema=object_schema({'variables': {'type': 'array'}, 'engine': {'type': 'string', 'minLength': 1},
         'mode': {'enum': ['pareto', 'extrema']}, 'parameters': {'type': 'object'},
-        'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}})
-    RESULT_TYPES = (OptimizationResult,)
-    INPUT_FORMATS: ClassVar = {"dataproduct": (SYSTEM_FORMAT, BINDINGS_FORMAT)}
-
-    def run_dataproduct(self, obj, attributes):
-        obj = self.planner.materialize(obj)
-        definition = obj.data if obj.format_id == SYSTEM_FORMAT else obj.data.get("system", {})
-        settings = definition.get("optimization", {})
-        if not isinstance(settings, dict) or settings.keys() - self.PARAMETERS_SCHEMA["properties"].keys():
-            raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
-        attributes = {**deepcopy(settings), **attributes}
-        if self.planner.run_directory is None:
-            raise PlannerError("RUN_DIRECTORY_REQUIRED", "Для сохраняемого поиска нужен каталог расчёта")
-        mode = attributes.get("mode", "pareto")
-        if mode not in ("pareto", "extrema"):
-            raise PlannerError("SYSTEM_DESIGN_INVALID", "Поиск состава поддерживает pareto и extrema")
-        bound = (
-            bind_system(self.planner, obj)
-            if obj.format_id == SYSTEM_FORMAT
-            else obj
-        )
-        engine_name = attributes.get("engine", "nsga")
-        # Увеличение числа поколений использует прежний штатный checkpoint.
-        key = digest(
-            {
-                "bound": bound.provenance.get("binding_hash"),
-                "variables": attributes.get("variables"),
-                "engine": engine_name,
-                "mode": mode,
-                "repair_limit": attributes.get("repair_limit", 3),
-            }
-        )
-        directory = Path(self.planner.run_directory) / "system-design" / key
-        evaluator = SystemDesignEvaluator(
-            self.planner,
-            bound,
-            attributes.get("variables"),
-            directory,
-            engine=engine_name,
-            repair_limit=attributes.get("repair_limit", 3),
-        )
-        engine = self.planner.registry.resolve("outer", evaluator.intent.scenario)
-        result = run_optimizer(
-            engine,
-            evaluator.intent,
-            {"mode": mode, "variables": evaluator.decisions, "parameters": attributes.get("parameters", {})},
-            evaluator,
-            directory / "search",
-            control=self.planner.control,
-            progress=self.planner.progress,
-        )
-        evaluator._proposal(evaluator.intent)
-        artifacts, published = [], {}
-        summaries = [result]
-        if mode == "extrema":
-            summaries = [result[spec["name"]] for spec in evaluator.intent.scenario.config["objectives"]]
-        for summary in summaries:
-            for point in summary["front"]:
-                source, payload, sha = evaluator.candidate(point)
-                point["values"] = payload["values"]
-                point["candidate_sha256"] = sha
-                if self.planner.artifact_store is not None:
-                    if sha not in published:
-                        ref = self.planner.artifact_store.put_artifact_file(
-                            self.planner.project.name,
-                            source,
-                            role="experiment-design",
-                            media_type="application/json",
-                        )
-                        artifacts.append(ref)
-                        published[sha] = ref.sha256
-                    point["candidate_artifact"] = published[sha]
-        from planner.plugins.experiment.forms.design import design_descriptions
-        from planner.plugins.scheduler.planning_metrics import METRIC_TITLES
-
-        criteria = deepcopy(evaluator.intent.scenario.config["objectives"])
-        for spec in criteria:
-            if spec["source"] == "planning" and spec["metric"] in METRIC_TITLES:
-                spec.setdefault("title", METRIC_TITLES[spec["metric"]])
-        metadata = {
-            "directory": key,
-            "variables": evaluator.variables,
-            "binding_hash": bound.provenance["binding_hash"],
-            "identity": evaluator.identity,
-            "descriptions": design_descriptions(self.planner, evaluator.snapshots, evaluator.variables, system_schema()),
-            "objectives": criteria,
+        'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
+    input_formats={"dataproduct": (SYSTEM_FORMAT, BINDINGS_FORMAT)})
+def OptimizeExperimentSystem(context, obj, attributes):
+    """Исследовать объявленные параметры и участников исходного состава."""
+    obj = context.planner.materialize(obj)
+    definition = obj.data if obj.format_id == SYSTEM_FORMAT else obj.data.get("system", {})
+    settings = definition.get("optimization", {})
+    if not isinstance(settings, dict) or settings.keys() - context.PARAMETERS_SCHEMA["properties"].keys():
+        raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
+    attributes = {**deepcopy(settings), **attributes}
+    if context.planner.run_directory is None:
+        raise PlannerError("RUN_DIRECTORY_REQUIRED", "Для сохраняемого поиска нужен каталог расчёта")
+    mode = attributes.get("mode", "pareto")
+    if mode not in ("pareto", "extrema"):
+        raise PlannerError("SYSTEM_DESIGN_INVALID", "Поиск состава поддерживает pareto и extrema")
+    bound = (
+        bind_system(context.planner, obj)
+        if obj.format_id == SYSTEM_FORMAT
+        else obj
+    )
+    engine_name = attributes.get("engine", "nsga")
+    # Увеличение числа поколений использует прежний штатный checkpoint.
+    key = digest(
+        {
+            "bound": bound.provenance.get("binding_hash"),
+            "variables": attributes.get("variables"),
+            "engine": engine_name,
+            "mode": mode,
+            "repair_limit": attributes.get("repair_limit", 3),
         }
-        return self.keep(
-            OptimizationResult(
-                name="system-design",
-                mode=mode,
-                results=result,
-                artifacts=artifacts,
-                provenance={DESIGN_KEY: metadata},
-            )
+    )
+    directory = Path(context.planner.run_directory) / "system-design" / key
+    evaluator = SystemDesignEvaluator(
+        context.planner,
+        bound,
+        attributes.get("variables"),
+        directory,
+        engine=engine_name,
+        repair_limit=attributes.get("repair_limit", 3),
+    )
+    engine = context.planner.registry.resolve("outer", evaluator.intent.snapshot)
+    result = run_optimizer(
+        engine,
+        evaluator.intent,
+        {"mode": mode, "variables": evaluator.decisions, "parameters": attributes.get("parameters", {})},
+        evaluator,
+        directory / "search",
+        control=context.planner.control,
+        progress=context.planner.progress,
+    )
+    evaluator._proposal(evaluator.intent)
+    artifacts, published = [], {}
+    summaries = [result]
+    if mode == "extrema":
+        summaries = [result[spec["name"]] for spec in evaluator.intent.snapshot.config["objectives"]]
+    for summary in summaries:
+        for point in summary["front"]:
+            source, payload, sha = evaluator.candidate(point)
+            point["values"] = payload["values"]
+            point["candidate_sha256"] = sha
+            if context.planner.artifact_store is not None:
+                if sha not in published:
+                    ref = context.planner.artifact_store.put_artifact_file(
+                        context.planner.project.name,
+                        source,
+                        role="experiment-design",
+                        media_type="application/json",
+                    )
+                    artifacts.append(ref)
+                    published[sha] = ref.sha256
+                point["candidate_artifact"] = published[sha]
+    from planner.plugins.experiment.forms.design import design_descriptions
+    from planner.plugins.scheduler.planning_metrics import METRIC_TITLES
+
+    criteria = deepcopy(evaluator.intent.snapshot.config["objectives"])
+    for spec in criteria:
+        if spec["source"] == "planning" and spec["metric"] in METRIC_TITLES:
+            spec.setdefault("title", METRIC_TITLES[spec["metric"]])
+    metadata = {
+        "directory": key,
+        "variables": evaluator.variables,
+        "binding_hash": bound.provenance["binding_hash"],
+        "identity": evaluator.identity,
+        "descriptions": design_descriptions(context.planner, evaluator.snapshots, evaluator.variables, system_schema()),
+        "objectives": criteria,
+    }
+    return context.keep(
+        OptimizationResult(
+            name="system-design",
+            mode=mode,
+            results=result,
+            artifacts=artifacts,
+            provenance={DESIGN_KEY: metadata},
         )
+    )
 
 
 def design_candidate(planner, result, index=0, *, objective=None):
@@ -157,42 +151,38 @@ def design_candidate(planner, result, index=0, *, objective=None):
     return checked_candidate(raw, point, point["candidate_sha256"])
 
 
-class SelectExperimentDesign(ScenarioTask):
+@project_task("select_experiment_design", ('optimizationresult',), (DataProduct,),
+    parameters_schema=object_schema({'index': {'type': 'integer', 'minimum': 0},
+                                       'objective': {'type': ['string', 'null']}}),
+    publication_types=(ExperimentIntent, PipelineDefinition))
+def SelectExperimentDesign(context, obj, attributes):
     """Сохранить выбранный состав и его физические входы как отдельные объекты."""
+    payload = design_candidate(context.planner, obj, **attributes)
+    from planner.plugins.experiment.design.bindings import read_bound_system, restore_model
 
-    TASK = "select_experiment_design"
-    PARAMETERS_SCHEMA = object_schema({'index': {'type': 'integer', 'minimum': 0},
-                                       'objective': {'type': ['string', 'null']}})
-    RESULT_TYPES = (DataProduct,)
-    PUBLICATION_TYPES = (ExperimentIntent, PipelineDefinition)
-
-    def run_optimizationresult(self, obj, attributes):
-        payload = design_candidate(self.planner, obj, **attributes)
-        from planner.plugins.experiment.design.bindings import read_bound_system, restore_model
-
-        bound = DataProduct.from_dict(payload["bindings"])
-        from planner.runtime.system.workflow import read_workflow
-        bound_data = read_bound_system(bound, require_complete=True)
-        workflow = read_workflow(self.planner, bound_data)
-        if workflow is not None:
-            workflow.provenance['source_workflow'] = {
-                'name': workflow.name, 'hash': bound_data['workflow']['hash']}
-        renames = {}
-        prepared = []
-        for name in payload["inputs"]:
-            source, _ = restore_model(self.planner, bound_data, name)
-            source.provenance["system_design_input"] = {
-                "input_ref": name,
-                "candidate_id": payload["evaluation"]["provenance"][DESIGN_KEY]["candidate_id"],
-            }
-            # Все входы проверены и восстановлены до первого изменения проекта.
-            prepared.append((name, source))
-        for name, source in prepared:
-            renames[name] = self.keep(source).name
-        definition = deepcopy(payload["system"])
-        if workflow is not None:
-            definition['workflow_ref'] = self.keep(workflow).name
-        rename_references(definition, renames)
-        product = system_product("selected-design", definition)
-        product.provenance[DESIGN_KEY] = deepcopy(payload["evaluation"]["provenance"][DESIGN_KEY])
-        return self.keep(product)
+    bound = DataProduct.from_dict(payload["bindings"])
+    from planner.runtime.system.workflow import read_workflow
+    bound_data = read_bound_system(bound, require_complete=True)
+    workflow = read_workflow(context.planner, bound_data)
+    if workflow is not None:
+        workflow.provenance['source_workflow'] = {
+            'name': workflow.name, 'hash': bound_data['workflow']['hash']}
+    renames = {}
+    prepared = []
+    for name in payload["inputs"]:
+        source, _ = restore_model(context.planner, bound_data, name)
+        source.provenance["system_design_input"] = {
+            "input_ref": name,
+            "candidate_id": payload["evaluation"]["provenance"][DESIGN_KEY]["candidate_id"],
+        }
+        # Все входы проверены и восстановлены до первого изменения проекта.
+        prepared.append((name, source))
+    for name, source in prepared:
+        renames[name] = context.keep(source).name
+    definition = deepcopy(payload["system"])
+    if workflow is not None:
+        definition['workflow_ref'] = context.keep(workflow).name
+    rename_references(definition, renames)
+    product = system_product("selected-design", definition)
+    product.provenance[DESIGN_KEY] = deepcopy(payload["evaluation"]["provenance"][DESIGN_KEY])
+    return context.keep(product)

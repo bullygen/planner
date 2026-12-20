@@ -40,12 +40,12 @@ def published_units(entity):
     arrays=getattr(entity,'arrays',None)
     if isinstance(arrays,dict) and isinstance(arrays.get('units'),dict):
         units.update({k:v for k,v in arrays['units'].items() if isinstance(v,str)})
-    if getattr(getattr(entity,'scenario',None),'scenario',None)=='antennaarray' and hasattr(entity,'records'):
+    if getattr(getattr(entity,'snapshot',None),'domain',None)=='antennaarray' and hasattr(entity,'records'):
         # This is the unit used in the antennaarray delay record contract.
         units.update({key:'s' for key in ('observed_delay_s','reference_delay_s','expected_delay_s','sigma_delay_s',
                                          'linearization_remainder_s','scan_start_s','scan_end_s')})
     schedule=getattr(entity,'schedule',entity)
-    if getattr(getattr(schedule,'scenario',None),'scenario',None)=='antennaarray':
+    if getattr(getattr(schedule,'snapshot',None),'domain',None)=='antennaarray':
         from planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
         for key in ('az_deg','el_deg','az_velocity_deg_s','el_velocity_deg_s','cumulative_slew_deg','long_slew_count'):
             if key in ANTENNA_FIELDS:

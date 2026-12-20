@@ -73,7 +73,7 @@ def earth_orientation_fields():
     })
 
 
-def intent_form(*, title, scenario, frame, config_schema, twin, goal_kinds,
+def intent_form(*, title, domain, frame, config_schema, twin, goal_kinds,
                 source_options=None, resource_options=None, parameters=None, validate=None):
     """Самостоятельный опыт с редактируемой программой наблюдений."""
     window = object_fields('Окно наблюдения', {
@@ -99,11 +99,11 @@ def intent_form(*, title, scenario, frame, config_schema, twin, goal_kinds,
     }, ('name', 'target_id', 'kind', 'duration_s', 'windows', 'resources'))
     if parameters is not None:
         goal['properties']['parameters'] = parameters
-    return physical_input_form(title=title, scenario=scenario, frame=frame, config_schema=config_schema,
+    return physical_input_form(title=title, domain=domain, frame=frame, config_schema=config_schema,
                                twin=twin, goal=goal, validate=validate)
 
 
-def physical_input_form(*, title, scenario, frame, config_schema, twin, goal=None, validate=None, prepare=None):
+def physical_input_form(*, title, domain, frame, config_schema, twin, goal=None, validate=None, prepare=None):
     """Без собственной формы цели модель получает наблюдения из состава опыта."""
     name = {'type': 'string', 'default': 'goals', 'x-hidden': True}
     if goal is None:
@@ -122,17 +122,17 @@ def physical_input_form(*, title, scenario, frame, config_schema, twin, goal=Non
         'horizon_s': number('Горизонт', 's', exclusiveMinimum=0),
         'time_quantum_s': number('Шаг расписания', 's', exclusiveMinimum=0),
         'frame': {'const': frame, 'x-hidden': True},
-        'scenario': {'const': scenario, 'x-hidden': True},
+        'domain': {'const': domain, 'x-hidden': True},
         'config': config_schema,
         # Профиль редактирует общий ModuleSelector.
         'profile': {'type': 'object', 'x-hidden': True},
-    }, ('epoch_utc', 'horizon_s', 'time_quantum_s', 'frame', 'scenario', 'config', 'profile'))
+    }, ('epoch_utc', 'horizon_s', 'time_quantum_s', 'frame', 'domain', 'config', 'profile'))
     schema = object_fields(title, {
         'type': {'const': 'ExperimentIntent', 'x-hidden': True}, 'name': string_field('Имя'),
-        'scenario': scene,
+        'snapshot': scene,
         'goals': goals,
         'seed': {'type': 'integer', 'title': 'Зерно воспроизводимости', 'default': 42},
-    }, ('type', 'name', 'scenario', 'goals'))
+    }, ('type', 'name', 'snapshot', 'goals'))
     if goal is None:
         schema['description'] = 'Здесь задаются физические условия и оборудование. Программу наблюдений и передач задайте в составе эксперимента.'
         scene['properties']['sandbox'] = {
@@ -140,7 +140,7 @@ def physical_input_form(*, title, scenario, frame, config_schema, twin, goal=Non
             'description': 'Допускает короткие контрольные наблюдения и предварительные измерения. Не означает аппаратный допуск.',
         }
     draft = {'type': 'ExperimentIntent', 'name': '', 'seed': 42,
-        'scenario': {'name': 'conditions', 'scenario': scenario, 'frame': frame, 'config': {},
+        'snapshot': {'name': 'conditions', 'domain': domain, 'frame': frame, 'config': {},
             'profile': {'name': 'models', 'outer': 'nsga', 'scheduler': 'gds', 'twin': twin,
                         'observation': '', 'science': ''}, 'sandbox': True},
         'goals': {'name': 'goals', 'items': {}}}

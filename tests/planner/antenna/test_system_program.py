@@ -19,8 +19,8 @@ def test_program_is_built_only_from_common_observations_preserving_physics():
     assert {goal.name for goal in program.goals.get_items()}=={'common-first','common-second'}
     assert [goal.duration_s for goal in program.goals.get_items()]==[20.,30.]
     assert 'scan-0' not in {goal.name for goal in program.goals.get_items()}
-    assert program.scenario.config==source.scenario.config
-    assert program.scenario.profile.to_dict()==source.scenario.profile.to_dict()
+    assert program.snapshot.config==source.snapshot.config
+    assert program.snapshot.profile.to_dict()==source.snapshot.profile.to_dict()
     assert program.provenance['system_program']['binding_hash']==bound.provenance['binding_hash']
     assert source.to_dict()==source_before and system.to_dict()==system_before
 
@@ -35,7 +35,7 @@ def test_common_program_executes_two_scans_with_single_station_history():
     assert len(trace)==2
     assert trace[1]['entry_state']['ready_s']==trace[0]['end_s']
     assert len(result.twin.final_state)==3
-    assert result.schedule.scenario.provenance['system_program']['system_name']==system.name
+    assert result.schedule.snapshot.provenance['system_program']['system_name']==system.name
     assert len(source.goals.get_items())==1 and source.goals.get_items()[0].duration_s==25.
 
 
@@ -44,7 +44,7 @@ def test_common_program_executes_two_scans_with_single_station_history():
                                        ('execution_checkpoint',{'old':True})])
 def test_old_program_conditions_are_not_silently_discarded(field,value):
     planner,source,system=observing_system()
-    source.scenario.config[field]=value
+    source.snapshot.config[field]=value
     bound=bind_system(planner,system)
     with pytest.raises(PlannerError,match='SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED'):
         compile_system_program(planner,bound)

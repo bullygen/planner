@@ -10,23 +10,23 @@ from planner.domain import Violation
 from planner.errors import PlannerError
 
 
-def schedule(rows, scenario="spacecraft"):
-    return NS(state_trace=rows, violations=[], scenario=NS(scenario=scenario, epoch_utc="2020-01-01T00:00:00Z", config={}))
+def schedule(rows, domain="spacecraft"):
+    return NS(state_trace=rows, violations=[], snapshot=NS(domain=domain, epoch_utc="2020-01-01T00:00:00Z", config={}))
 
 
-@pytest.mark.parametrize("scenario", ["spacecraft", "svlbi", "laboratory"])
-def test_extra_rotors_keep_units_and_hard_limits_only_for_spacecraft(scenario):
+@pytest.mark.parametrize("snapshot", ["spacecraft", "svlbi", "laboratory"])
+def test_extra_rotors_keep_units_and_hard_limits_only_for_spacecraft(snapshot):
     """Опасный запас ротора 12 виден; отрицательный момент сам по себе допустим."""
     item = schedule([
         {"time_s": 0, "rw_12": -5, "wheel_12_margin_nms": 2, "rw_x": -1, "wheel_0_margin_nms": -100},
         {"time_s": 1, "rw_12": -8, "wheel_12_margin_nms": -1},
-    ], scenario)
+    ], snapshot)
     fields = {f["field"]: f for f in telemetry_summary(item)["fields"]}
     rotor, margin = fields["rw_12"], fields["wheel_12_margin_nms"]
     assert rotor["groups"][0]["minimum"] == -8
     assert not rotor["zero_limit"] and not fields["rw_x"]["zero_limit"]
     assert not fields["wheel_0_margin_nms"]["zero_limit"]
-    if scenario == "laboratory":
+    if snapshot == "laboratory":
         assert rotor["unit"] is None and margin["unit"] is None
         assert not margin["zero_limit"] and margin["label"] == "wheel_12_margin_nms"
     else:

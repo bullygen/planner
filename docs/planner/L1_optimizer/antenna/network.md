@@ -12,7 +12,7 @@ L1 выбирает источник, станции и предпочтител
 <!-- example: signature planner.plugins.scheduler.antenna.antenna_candidates:propose_scan_intents -->
 ```python
 propose_scan_intents(
-    scenario, *, source_ids, station_ids, start_s, end_s, cadence_s,
+    snapshot, *, source_ids, station_ids, start_s, end_s, cadence_s,
     duration_s, flexibility_s=None, seed, max_candidates=2000,
 )
 ```
@@ -55,7 +55,7 @@ $$
 Здесь проверяются ID источников, их включённость, разные существующие
 станции, минимальный состав сети, диапазон длительностей и совместимость
 с сеткой. Время, длительность и свобода сдвига должны лежать на сетке
-`scenario.time_quantum_s`.
+`snapshot.time_quantum_s`.
 
 Заявке достаточно источника, станций и длительности экспозиции. Тогда GDS ищет по всему горизонту. Для сохранённой заявки с явным предпочтительным началом p, длительностью T и свободой f окно равно
 
@@ -177,7 +177,7 @@ from planner import MissionPlanner
 from planner.domain import MissionProject
 
 intent, variables = run_path('tutorials/antenna/17_network_search_example.py')['inputs']()
-assert not intent.scenario.profile.observation and not intent.scenario.profile.science
+assert not intent.snapshot.profile.observation and not intent.snapshot.profile.science
 project = MissionProject(name='network-search')
 project.add_item(intent)
 with TemporaryDirectory() as directory:

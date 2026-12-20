@@ -20,7 +20,7 @@ def prepare_antenna_program(source, context):
     Явные приборы используют общий привод носителя. Прежние входы без
     system_instruments сохраняют объединённую роль станции.
     """
-    system, config = context.system, source.scenario.config
+    system, config = context.system, source.snapshot.config
     if source.initial_schedule is not None or source.blocks or source.decisions:
         raise PlannerError('SYSTEM_PROGRAM_CONFIGURATION_UNSUPPORTED', 'Нужен вход без прежних решений, расписаний и блоков')
     explicit = 'system_instruments' in config
@@ -69,7 +69,7 @@ def prepare_antenna_program(source, context):
             resources.append(local[8:])
         parameters = {'instrument_ids': ids} if explicit else {}
         if explicit:
-            selected_instruments(source.scenario, parameters, resources)
+            selected_instruments(source.snapshot, parameters, resources)
         goals.add(ObservationGoal(name=observation['id'], target_id=target[7:], kind='science_scan',
             duration_s=observation['duration_s'], resources=resources, parameters=parameters,
             windows=request_windows(observation), optional=False))

@@ -6,20 +6,21 @@ from types import SimpleNamespace as NS
 import pytest
 
 from planner.errors import PlannerError
+from planner.plugins.outer.optimization.learned import outer_search_contract
+from planner.plugins.outer.optimization.nsga import OuterOptimizer
 from planner.plugins.training.graph_transformer.evaluation import outer_benchmark as outer
 from tests.fixtures.benchmark import DEFINITIONS, FRONT, admission_evidence, configuration, ranking, records, save_benchmark
 
 
 def test_hypervolume_uses_min_max_signs_and_fixed_units():
-    summary, outside = outer.front_summary(FRONT, DEFINITIONS, configuration())
+    summary = outer.front_summary(FRONT, DEFINITIONS, configuration())
     assert summary == {'cost': 2., 'science': 3., outer.HV_NAME: 2.}
-    assert outside == 0
-    assert outer.front_summary([], DEFINITIONS, configuration())[0] == {outer.HV_NAME: 0.}
+    assert outer.front_summary([], DEFINITIONS, configuration()) == {outer.HV_NAME: 0.}
 
 
 def test_larger_hypervolume_does_not_compensate_critical_point_loss():
     learned = [{'objectives': {'cost': 1., 'science': .5}}, {'objectives': {'cost': 3.5, 'science': 10.}}]
-    assert outer.front_summary(learned, DEFINITIONS, configuration())[0][outer.HV_NAME] > 2.
+    assert outer.front_summary(learned, DEFINITIONS, configuration())[outer.HV_NAME] > 2.
     assert not outer.front_covered(FRONT, learned, DEFINITIONS, {'cost': 0., 'science': 0.})
     rows = records()
     rows[0]['learned']['front'] = learned
@@ -86,11 +87,11 @@ def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tm
     planner = NS(project=project, artifact_store=store, run_directory=tmp_path / 'runs')
     monkeypatch.setattr(approval, 'software_manifest', lambda **kwargs: {'code': 'fixture'})
     config = configuration()
-    config['search_contract'] = outer.outer_search_contract(config['learned_outer'], config['variables_by_family']['a'], config)
+    config['search_contract'] = outer_search_contract(config['learned_outer'], config['variables_by_family']['a'], config)
     entry = ModelRegistryEntry(name='weights-fixture', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
     evidence = admission_evidence('l1')
     benchmark = save_benchmark(planner, evidence)
-    record = approval.checked_evidence(planner, entry, benchmark)
+    record = approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})['roles']['l1']
     entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     assert approval.production_approval(planner, entry, 'l1', config['search_contract']) is None
     assert approval.production_approval(planner, entry, 'l1', config['search_contract'], definitions={**DEFINITIONS, 'new': {}}) == '0937_PRODUCTION_OBJECTIVES_NOT_BENCHMARKED'
@@ -140,27 +141,27 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
     from planner.storage.local_project_store import ProjectStore
     monkeypatch.setattr(callbacks, 'visibility', lambda *args, **kwargs: {'visible': True})
     parent = checked_plan(monkeypatch)
-    parent.scenario.config['sources'][0].update(ra_rad=0., dec_rad=0.)
-    parent.scenario.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
-    parent.scenario.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
-    parent.scenario.profile.observation, parent.scenario.profile.science = 'eop', 'fisher'
-    intent = ExperimentIntent(name='fixture-intent', scenario=parent.scenario, goals=parent.goals)
+    parent.snapshot.config['sources'][0].update(ra_rad=0., dec_rad=0.)
+    parent.snapshot.config['gds'] = {'iterations': 30, 'restarts': 1, 'repair_steps': 20, 'seed': 42}
+    parent.snapshot.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
+    parent.snapshot.profile.observation, parent.snapshot.profile.science = 'eop', 'fisher'
+    intent = ExperimentIntent(name='fixture-intent', snapshot=parent.snapshot, goals=parent.goals)
     store = ProjectStore(tmp_path / 'data')
     project = store.create('search')
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run')
     class Observation:
-        SCENARIOS = ('antennaarray',)
+        DOMAINS = ('antennaarray',)
         def __init__(self):
             self.spec = engine_spec(type(self), 'observation', 'eop')
         def generate(self, execution, seed):
             from planner.domain.plans import schedule_hash
-            return SyntheticDataset(name='fixture', scenario=execution.schedule.scenario,
+            return SyntheticDataset(name='fixture', snapshot=execution.schedule.snapshot,
                                     schedule_hash=schedule_hash(execution.schedule),
                                     records=[{'start': execution.executed_actions[0].start_s}], fidelity='test-double')
         def exposure_actions(self, schedule):
             return [a.name for a in schedule.actions]
     class Science:
-        SCENARIOS = ('antennaarray',)
+        DOMAINS = ('antennaarray',)
         def __init__(self):
             self.spec = engine_spec(type(self), 'science', 'fisher')
         def infer(self, data):
@@ -198,7 +199,7 @@ def test_two_tiny_outer_searches_use_real_gds_l3_and_fake_science_without_torch(
     resumed = outer.run_method(planner, entry, bundle, intent, variables, config, tmp_path / 'learned', 'learned')
     assert not resumed['cost_complete'] and resumed['front'] == learned['front']
     assert resumed['gds']['compiled_problems'] == 0  # Кэш не выдаётся за новые вызовы GDS.
-    monkeypatch.setattr(outer.OuterOptimizer, 'optimize', lambda *args, **kwargs: pytest.fail('completed search reran'))
+    monkeypatch.setattr(OuterOptimizer, 'optimize', lambda *args, **kwargs: pytest.fail('completed search reran'))
     assert outer.run_method(planner, entry, bundle, intent, variables, config, tmp_path / 'learned', 'learned') == resumed
 
 
@@ -216,8 +217,8 @@ def test_public_benchmark_selects_holdouts_and_publishes_role_evidence(monkeypat
     project = store.create('benchmark')
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run')
     parent = checked_plan(monkeypatch)
-    parent.scenario.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
-    intent = ExperimentIntent(name='fixture', scenario=parent.scenario, goals=parent.goals)
+    parent.snapshot.config['objectives'] = [dict(name=key, source='science', metric=key, **value) for key, value in DEFINITIONS.items()]
+    intent = ExperimentIntent(name='fixture', snapshot=parent.snapshot, goals=parent.goals)
     from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
     indexed = []
     for family, split in [('train-only', 'train'), ('a', 'test'), ('b', 'test'), ('ood', 'ood_test')]:
@@ -260,10 +261,10 @@ def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tm
     project = MissionProject(name='role-gate'); project.add_item(entry)
     registry = EngineRegistry(context=EngineContext(project=project))
     planner = registry.context
-    intent = NS(scenario=NS(sandbox=False, config={'learned_outer': {'model_entry': entry.name}}))
+    intent = NS(snapshot=NS(sandbox=False, config={'learned_outer': {'model_entry': entry.name}}))
     def forbidden(*args, **kwargs):
         pytest.fail('unapproved model weights loaded')
     monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=forbidden, value_prediction=forbidden))
-    monkeypatch.setattr(outer.OuterOptimizer, 'optimize', lambda *args, **kwargs: {'baseline': True})
+    monkeypatch.setattr(OuterOptimizer, 'optimize', lambda *args, **kwargs: {'baseline': True})
     result = LearnedOuterOptimizer(planner).optimize(intent, [{'kind': 'duration'}], forbidden, tmp_path)
     assert result == {'baseline': True, 'learned_fallback': '1064_ROLE_BENCHMARK_REQUIRED'}

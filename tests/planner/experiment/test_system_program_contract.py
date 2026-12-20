@@ -32,8 +32,8 @@ def test_common_boundary_rejects_bad_compiler_result(failure,code):
         result=prepare_antenna_program(input_value,context)
         if failure=='missing': result['observation_goals'].pop('common-second')
         elif failure=='old': result['observation_goals']['common-first']=['scan-0']
-        elif failure=='physics': result['intent'].scenario.config['eop']['dut1_s']=1.
-        elif failure=='source': input_value.scenario.config['eop']['dut1_s']=1.
+        elif failure=='physics': result['intent'].snapshot.config['eop']['dut1_s']=1.
+        elif failure=='source': input_value.snapshot.config['eop']['dut1_s']=1.
         else: context.system['observations'].clear()
         return result
     planner=with_prepare(planner,incorrect)
@@ -49,7 +49,7 @@ def test_multiple_model_states_require_explicit_common_objectives():
     other=source.clone();other.name='second-network'
     planner.project.add_item(other)
     value=deepcopy(system.data)
-    for index,station in enumerate(other.scenario.config['stations']):
+    for index,station in enumerate(other.snapshot.config['stations']):
         identity=f'second-{index}'
         value['components'].append({'id':identity,'title':identity,'kind':'antenna','roles':['carrier']})
         value['model_bindings'].append({'component_id':identity,'input_ref':other.name,
@@ -76,6 +76,6 @@ def test_prepare_retains_training_module_and_parameters(code, model, world, doma
     before = source.to_dict()
     with MissionPlanner(project, plugins=notebook_plugins(module)) as planner:
         prepared = planner.prepare(project.get_item(world))
-    assert prepared.scenario.config['training_module'] == module.name
-    assert prepared.scenario.config['module_parameters'][module.name] == {'steps': 4}
+    assert prepared.snapshot.config['training_module'] == module.name
+    assert prepared.snapshot.config['module_parameters'][module.name] == {'steps': 4}
     assert source.to_dict() == before

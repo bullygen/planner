@@ -26,9 +26,9 @@ from planner.storage.local_project_store import digest
 
 def repair_feedback(schedule):
     """Точное входное правило проекта уже известно до нового причинного прогона."""
-    policies = stabilization_policies(schedule.scenario)
+    policies = stabilization_policies(schedule.snapshot)
     durations = {}
-    quantum = schedule.scenario.time_quantum_s
+    quantum = schedule.snapshot.time_quantum_s
     # Тот же допуск сетки, что при переводе измерений в dump_feedback.
     for goal in schedule.goals.get_items():
         if goal.name in policies:
@@ -37,15 +37,15 @@ def repair_feedback(schedule):
     return DynamicConstraintFeedback(name='dump-stabilization-requirement', realized_durations=durations)
 
 
-def validate_event(scenario, registry, event, *, window_s, schedule=None):
+def validate_event(snapshot, registry, event, *, window_s, schedule=None):
     """Точное время обнаружения; все новые воздействия начинаются не раньше него."""
-    if (scenario.scenario not in ('spacecraft', 'svlbi') or not isinstance(event, dict)
+    if (snapshot.domain not in ('spacecraft', 'svlbi') or not isinstance(event, dict)
             or set(event) != {'at_s', 'failures'} or not isinstance(event['failures'], list) or not event['failures']
             or not finite_number(event['at_s'])
-            or not scenario.config.get('past_until_s', 0.) <= event['at_s'] <= window_s[0]):
+            or not snapshot.config.get('past_until_s', 0.) <= event['at_s'] <= window_s[0]):
         raise PlannerError('RECOVERY_EVENT_INVALID', 'Нужны at_s и непустой failures; событие предшествует будущему окну')
     at = event['at_s']
-    compile_failures(scenario, event['failures'], schedule=schedule, registry=registry)
+    compile_failures(snapshot, event['failures'], schedule=schedule, registry=registry)
     for fault in event['failures']:
         if fault.get('type') == 'SOAP_model_parameter_perturbation':
             raise PlannerError('RECOVERY_EVENT_INVALID', 'Covariance задаёт MC ансамбль, а recovery требует конкретного события')
@@ -69,7 +69,7 @@ def validate_event(scenario, registry, event, *, window_s, schedule=None):
 
 def _rules(candidate, selected):
     """Точные необходимые условия доступности; общего science score здесь нет."""
-    config = candidate.scenario.config
+    config = candidate.snapshot.config
     from planner.physics.instrumentation.instrument_bands import cryogenic_groups
     cold = cryogenic_groups(config['resources']) if any(fault['type'] == 'cryocooler_failure' for fault in config.get('hardware_failures', [])) else ()
     for goal in candidate.goals.get_items():
@@ -79,7 +79,7 @@ def _rules(candidate, selected):
         for fault in config.get('observation_failures', []):
             if fault['type'] == 'scan_failed':
                 if goal.name in fault.get('goal_ids', []):
-                    bad.append([0., candidate.scenario.horizon_s])
+                    bad.append([0., candidate.snapshot.horizon_s])
             elif goal.target_id in fault['source_ids'] and (fault['type'] != 'calibrator_unavailable' or goal.kind in CALIBRATIONS):
                 bad.append([fault['start_s'], fault['end_s']])
         for fault in config.get('hardware_failures', []):
@@ -88,7 +88,7 @@ def _rules(candidate, selected):
                 any(stream['group_fractions'][i] > 0 for i in fault['group_indices'])
                 for stream in goal.parameters.get('recording_streams', []))
             if lost_band or lost_write:
-                bad.append([fault['at_s'], candidate.scenario.horizon_s])
+                bad.append([fault['at_s'], candidate.snapshot.horizon_s])
         partial = goal.kind not in CALIBRATIONS and goal.parameters.get('partial_science_allowed', False)
         for i, (a, b) in enumerate(union(bad)):
             # Полное наблюдение не пересекает отказ; частичное имеет ненулевой
@@ -116,15 +116,15 @@ def prepare(schedule, event, *, window_s, goal_ids):
     candidate = advance_horizon(lean, at, name='recovery-draft')
     failures = deepcopy(event['failures'])
     # В новом плане меняются ID действий. И новые, и унаследованные маски привязаны к целям.
-    for fault in [*failures, *candidate.scenario.config.get('observation_failures', [])]:
+    for fault in [*failures, *candidate.snapshot.config.get('observation_failures', [])]:
         if fault['type'] == 'scan_failed' and 'scan_ids' in fault:
             ids = set(fault.pop('scan_ids'))
             fault['goal_ids'] = sorted({a.goal_id for a in candidate.actions if a.name in ids})
     apply_failures(candidate, failures)
     from planner.plugins.scheduler.window import PlanningWindow
     window = PlanningWindow.prepare(candidate, *window_s, goal_ids=goal_ids)
-    candidate.scenario.config.setdefault('constraints', []).extend(_rules(candidate, set(goal_ids)))
-    candidate.scenario.config['recovery_data_requirements'] = {'at_s': at, 'goal_ids': list(goal_ids)}
+    candidate.snapshot.config.setdefault('constraints', []).extend(_rules(candidate, set(goal_ids)))
+    candidate.snapshot.config['recovery_data_requirements'] = {'at_s': at, 'goal_ids': list(goal_ids)}
     receipt = {'event': deepcopy(event), 'event_hash': digest(event), 'at_s': at, 'window_s': list(window_s),
         'goal_ids': list(goal_ids), 'parent_schedule': schedule.name, 'parent_checked_hash': schedule.checked_hash,
         'state_samples': samples, 'state_samples_hash': digest(samples),
@@ -140,17 +140,17 @@ def data_violations(execution):
 его execution masks. Отсутствующие в текущем prefix цели ещё не проверяются.
 """
     schedule = execution.schedule
-    policy = schedule.scenario.config.get('recovery_data_requirements')
+    policy = schedule.snapshot.config.get('recovery_data_requirements')
     if policy is None:
         return []
     resources = execution.final_state.get('resources', {})
-    if schedule.scenario.config.get('hardware_failures') and 'data_loss_intervals' not in resources:
+    if schedule.snapshot.config.get('hardware_failures') and 'data_loss_intervals' not in resources:
         raise PlannerError('RECOVERY_STATE_UNAVAILABLE', 'L3 не вернул учёт данных аппаратного отказа')
     losses = resources.get('data_loss_intervals', [])
     errors = []
     for action in schedule.actions:
         if (action.goal_id not in policy['goal_ids'] or action.start_s < policy['at_s']
-                or action.get_end_s() > schedule.scenario.horizon_s
+                or action.get_end_s() > schedule.snapshot.horizon_s
                 or not (action.parameters.get('produces_observations') or action.kind in CALIBRATIONS)):
             continue
         bands = action.parameters.get('bands') or [None]

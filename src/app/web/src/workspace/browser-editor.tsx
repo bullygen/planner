@@ -18,7 +18,7 @@ import Inputs from './editor/inputs.tsx';
 import {example, inputCall, type Input} from './editor/analysis.ts';
 import {linkFile,setLinks,insertion,serialize,type Links} from './editor/links.ts';
 import {Tool,FileIcon} from './editor/actions.tsx';
-import {inputFilename} from '../presentation.ts';
+import {diagnosticText,inputFilename} from '../presentation.ts';
 import Merge from './editor/merge.tsx';
 import {useBoard} from './editor/preview.ts';
 import './browser-editor.css';
@@ -156,7 +156,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     if(lease?.id===workspace.id && lease.version>version)openSketch();
   },[]);
   function openSketch(){
-    if(dirty||busy){setError('Сохраните изменения и перечитайте файлы эскиза.');return;}
+    if(dirty||busy){setError(diagnosticText('2161_UI_SKETCH_RELOAD_REQUIRED: Сохраните изменения и перечитайте файлы эскиза.'));return;}
     void refresh().then(()=>setPath('sketch/world.py')).catch(reason=>setError(String(reason)));
   }
   useEffect(()=>{
@@ -167,7 +167,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
       const value=(event as CustomEvent<Selection>).detail;
       if(value.workspace_id!==workspace.id)return;
       if(value.code_commit!==head_commit||value.file in changes||proposal?.[value.file]){
-        setError('Сверьте файл с сохранённым кодом перед переходом.');return;
+        setError(diagnosticText('1189_SELECTION_STALE: Сверьте файл с сохранённым кодом перед переходом.'));return;
       }
       setPath(value.file);select(value);
     }
@@ -177,7 +177,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   async function share(){
     const view=editor.current;
     const span=view?.state.selection.main;
-    if(!view||!span||span.empty){setError('Выделите фрагмент кода.');return;}
+    if(!view||!span||span.empty){setError(diagnosticText('1956_UI_CODE_SELECTION_REQUIRED: Выделите фрагмент кода.'));return;}
     const point=(pos:number)=>{
       const line=view.state.doc.lineAt(pos);
       return {line:line.number-1,character:pos-line.from};
@@ -224,13 +224,13 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     setPath(name);setData(true);
   }
   async function manage(op:'create'|'rename'|'copy'|'delete',from:string,to:string){
-    if(loading||disabled)throw Error('Дождитесь загрузки файлов.');
+    if(loading||disabled)throw Error(diagnosticText('1984_UI_FILES_LOADING: Дождитесь загрузки файлов.'));
     const deleting=op==='delete', moving=op==='rename'||deleting;
     if(!deleting && (!to || to in Object.prototype || to===linkFile || paths.includes(to) ||
         to.split('/').some(part=>['','.','..','.aps','.git','.aps-editor'].includes(part)) ||
         paths.some(p=>p.startsWith(to+'/')||to.startsWith(p+'/'))))
-      throw Error('Укажите свободное имя в папке проекта.');
-    if(deleting&&paths.length===1)throw Error('Оставьте в проекте хотя бы один файл.');
+      throw Error(diagnosticText('2136_UI_PROJECT_NAME_TAKEN: Укажите свободное имя в папке проекта.'));
+    if(deleting&&paths.length===1)throw Error(diagnosticText('2095_UI_LAST_PROJECT_FILE: Оставьте в проекте хотя бы один файл.'));
     const next={...changes}, bindings={...links};
     if(op==='create')next[to]='';
     else if(!deleting){
@@ -313,7 +313,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     } catch (reason) {
       if (reason instanceof ApiError && reason.status<500) setPending(null);
       setError(reason instanceof ApiError && reason.status===409
-        ? 'Файлы или проект изменились в другом окне. Скопируйте свои правки и откройте редактор заново.'
+        ? diagnosticText('1978_UI_EDITOR_CONCURRENT_CHANGE: Файлы или проект изменились в другом окне. Скопируйте свои правки и откройте редактор заново.', reason.body.code)
         : reason instanceof Error ? reason.message : String(reason));
     } finally { setBusy(false); }
   }
@@ -393,7 +393,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
     {incoming && incoming.length>0 && <div className="editor-proposal">Предпросмотр из конструктора
       {incoming.map(p=><button key={p} onClick={()=>setPath(p)}>{p}</button>)}
       <button title="Скрыть" onClick={()=>ignore(board!.cursor)}><X size={15} aria-hidden="true"/>Скрыть</button>
-      {conflict&&'Сохраните местные изменения перед объединением.'}</div>}
+      {conflict&&diagnosticText('2116_UI_MERGE_SAVE_REQUIRED: Сохраните местные изменения перед объединением.')}</div>}
     {catalogue.error && <p role="alert">{catalogue.error.message}</p>}
     <div className="ide-document" inert={disabled}>
       {!path ? <button className="blank-editor" onClick={newAnalysis}><FilePlus2 size={18}/>Создать скрипт анализа</button> :

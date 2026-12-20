@@ -7,7 +7,7 @@ from collections import Counter
 
 from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
-from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ModelSnapshot
 from planner.plugins.science.spacecraft.spacecraft_catalogue import GenerateScienceCatalogue
 from planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienceCatalogue
 
@@ -15,15 +15,15 @@ from planner.plugins.science.spacecraft.spacecraft_catalogue import ExportScienc
 def main():
     """Два шага используют ту же операцию MSB, что любой другой прибор."""
     project = MissionProject(name="catalogue-example")
-    scene = ScenarioSnapshot(
+    scene = ModelSnapshot(
         name="catalogue-context",
-        scenario="spacecraft",
+        domain="spacecraft",
         epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=7200.0,
         time_quantum_s=60.0,
         profile=EngineProfile(name="not-used"),
     )
-    intent = ExperimentIntent(name="input", scenario=scene, goals=Goals(name="empty"), seed=42)
+    intent = ExperimentIntent(name="input", snapshot=scene, goals=Goals(name="empty"), seed=42)
     project.add_item(intent)
     plugin = ApplicationPlugin(
         name="catalogue-only", tasks=(GenerateScienceCatalogue, ExportScienceCatalogue)

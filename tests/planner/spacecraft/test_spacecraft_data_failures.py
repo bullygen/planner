@@ -47,7 +47,7 @@ def observe(plan, final):
 @pytest.mark.parametrize('quantum', [.5, 2.])
 def test_fifo_failure_preserves_oldest_transmitted_prefix_and_loses_only_buffer_and_new_writes(quantum):
     plan = schedule()
-    plan.scenario.config['resources']['integration_step_s'] = quantum
+    plan.snapshot.config['resources']['integration_step_s'] = quantum
     plan.actions = [recording('old', 0., 2.), recording('new', 2., 6.),
         Action(name='read', goal_id='read', kind='downlink', target_id='ground', start_s=2., duration_s=4.,
             parameters={'channel_rates_bps': [8.], 'data_mode': 'independent', 'group_fractions': [1., 0., 0., 0., 0., 0., 0.]})]
@@ -61,7 +61,7 @@ def test_fifo_failure_preserves_oldest_transmitted_prefix_and_loses_only_buffer_
     assert final['storage_lost_buffered_bytes'][0] == 6.
     assert final['storage_lost_unwritten_bytes'][0] == 4.
     assert final['storage_disabled_groups'] == [0]
-    assert final['memory_free_bytes'] == sum(variant.scenario.config['resources']['storage']['capacity_bytes'][1:])
+    assert final['memory_free_bytes'] == sum(variant.snapshot.config['resources']['storage']['capacity_bytes'][1:])
     losses = final['data_loss_intervals']
     assert usable_intervals(variant, variant.actions[0], 'GP3', losses=losses) == [[0., 1.]]
     assert usable_intervals(variant, variant.actions[1], 'GP3', losses=losses) == []
@@ -114,7 +114,7 @@ def test_powered_off_receivers_stop_only_their_recording_and_keep_healthy_band(k
 
 def test_fifo_initial_bytes_have_no_invented_observation_id_and_adjacent_chunks_merge():
     plan = schedule()
-    resources = plan.scenario.config['resources']
+    resources = plan.snapshot.config['resources']
     resources['storage']['fifo_tracking'] = True
     resources['storage']['initial_used_bytes'][0] = 3.
     resources['integration_step_s'] = .25
@@ -133,7 +133,7 @@ def test_fifo_initial_bytes_have_no_invented_observation_id_and_adjacent_chunks_
 def test_hardware_inputs_are_explicit_and_invalid_event_does_not_mutate_plan(change):
     plan = schedule(); before = plan.to_dict()
     with pytest.raises(PlannerError):
-        compile_failures(plan.scenario, [fault(group_indices=[0]) | change], schedule=plan)
+        compile_failures(plan.snapshot, [fault(group_indices=[0]) | change], schedule=plan)
     assert plan.to_dict() == before
 
 
@@ -141,7 +141,7 @@ def test_ambiguous_multiband_recording_is_rejected_before_running_balance():
     plan = schedule(); plan.actions = [recording('mixed', 0., 6., ('GP2', 'GP4'))]
     del plan.actions[0].parameters['recording_streams'][0]['band']
     with pytest.raises(PlannerError, match='STORAGE_LINEAGE_INPUT_MISSING'):
-        compile_failures(plan.scenario, [fault(group_indices=[0])], schedule=plan)
+        compile_failures(plan.snapshot, [fault(group_indices=[0])], schedule=plan)
 
 
 def test_scan_and_source_masks_leave_physical_execution_unchanged():
@@ -177,7 +177,7 @@ def test_partial_vlbi_scan_uses_actual_integration_for_radiometer_noise():
     assert rows and all(r['coherent_integration_s'] == 1. for r in rows)
     assert all(r['end_s'] <= scan.start_s + 1. or r['start_s'] >= scan.get_end_s() - 1. for r in rows)
     from planner.plugins.science.svlbi import baseline_noise_jy
-    config = plan.scenario.config
+    config = plan.snapshot.config
     for row in rows:
         station = next(s for s in config['stations'] if s['station_id'] == row['ground_station_id'])
         band = config['science']['bands'][row['band']]
@@ -198,21 +198,21 @@ def test_failed_downlink_does_not_invalidate_simultaneous_onboard_recording():
 def test_simultaneous_hardware_faults_require_joint_power_state():
     plan = schedule()
     events = [fault('cryocooler_failure', at=2.), fault(at=2., group_indices=[0])]
-    compile_failures(plan.scenario, events)
+    compile_failures(plan.snapshot, events)
     events[1]['load_w'][0]['value'] = 99.
     with pytest.raises(PlannerError, match='SPACECRAFT_FAULT_INVALID'):
-        compile_failures(plan.scenario, events)
+        compile_failures(plan.snapshot, events)
 
 
-def test_generic_ensemble_uses_observer_exposure_hook_without_new_scenario_branch():
+def test_generic_ensemble_uses_observer_exposure_hook_without_new_snapshot_branch():
     from tests.planner.runtime.test_science_degradation import fixture
     from tests.planner.runtime.test_science_degradation import configuration
     from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
-    observer = registry.resolve('observation', plan.scenario)
+    observer = registry.resolve('observation', plan.snapshot)
     observer.observation_assessment = lambda execution, data: {
-        'success': execution.schedule.scenario.config['offset_s'] == 0.,
-        'usable_exposure_s': 1. if execution.schedule.scenario.config['offset_s'] == 0. else .25}
+        'success': execution.schedule.snapshot.config['offset_s'] == 0.,
+        'usable_exposure_s': 1. if execution.schedule.snapshot.config['offset_s'] == 0. else .25}
     result = assess_ensemble(plan, registry, configuration())
     assert result['success_probability'] == .75
     assert result['cvar_exposure_loss'] == .75
@@ -228,11 +228,11 @@ def test_abort_snapshot_does_not_import_future_ssd_loss_or_forget_failed_downlin
     from tests.planner.runtime.test_routine_conditions import rule
     from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
     plan, run = spacecraft_result(rule())  # Abort at t=2, exactly on resource grid.
-    config = schedule().scenario.config['resources']
-    plan.scenario.config['resources'] = config
-    plan.scenario.config['soap_payload'] = {}
-    plan.scenario.sandbox = True
-    plan.scenario.config['hardware_failures'] = [fault(at=3., group_indices=[0])]
+    config = schedule().snapshot.config['resources']
+    plan.snapshot.config['resources'] = config
+    plan.snapshot.config['soap_payload'] = {}
+    plan.snapshot.sandbox = True
+    plan.snapshot.config['hardware_failures'] = [fault(at=3., group_indices=[0])]
     plan.actions[0].parameters.update(recording('before', 0., 1.).parameters)
     plan.actions.append(Action(name='bad-link', goal_id='bad-link', kind='downlink', target_id='', start_s=0., duration_s=4.,
         parameters={'channel_rates_bps': [800.], 'data_mode': 'independent', 'group_fractions': [1., 0., 0., 0., 0., 0., 0.]}))
@@ -259,7 +259,7 @@ def test_known_unplaced_optional_goal_failure_has_no_effect_on_other_observation
     after = SingleDishObservationEngine().generate(run)
     assert after.records == before.records
     with pytest.raises(PlannerError, match='OBSERVATION_FAULT_INVALID'):
-        compile_failures(run.schedule.scenario, [{'type': 'scan_failed', 'goal_ids': ['absent']}], schedule=run.schedule)
+        compile_failures(run.schedule.snapshot, [{'type': 'scan_failed', 'goal_ids': ['absent']}], schedule=run.schedule)
 
 
 @pytest.mark.parametrize('assessment', [[], {'success': True, 'usable_exposure_s': 99.},
@@ -269,7 +269,7 @@ def test_invalid_observer_contract_is_not_counted_as_random_hardware_failure(ass
     from tests.planner.runtime.test_science_degradation import configuration
     from planner.plugins.twin.uncertainty import assess_ensemble
     plan, registry = fixture()
-    registry.resolve('observation', plan.scenario).observation_assessment = lambda execution, data: assessment
+    registry.resolve('observation', plan.snapshot).observation_assessment = lambda execution, data: assessment
     with pytest.raises(PlannerError, match='EXPOSURE_CONTRACT_INVALID'):
         assess_ensemble(plan, registry, configuration())
 
@@ -280,6 +280,6 @@ def test_hardware_fault_never_treats_missing_recording_model_as_zero_rate():
     plan = schedule(); plan.actions = [recording('observation', 0., 6.)]
     del plan.actions[0].parameters['recording_streams']
     with pytest.raises(PlannerError, match='STORAGE_LINEAGE_INPUT_MISSING'):
-        compile_failures(plan.scenario, [fault(group_indices=[0])], schedule=plan)
+        compile_failures(plan.snapshot, [fault(group_indices=[0])], schedule=plan)
     plan.actions[0].parameters['recording_streams'] = []
-    compile_failures(plan.scenario, [fault(group_indices=[0])], schedule=plan)
+    compile_failures(plan.snapshot, [fault(group_indices=[0])], schedule=plan)

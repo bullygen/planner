@@ -9,10 +9,10 @@ from planner.domain.data.documentation import section
 
 def entries():
     """Границы budget/grid совпадают с scheduler.momentum.configuration."""
-    scope = dict(scenarios=("spacecraft", "svlbi"), layer="L2/L3", guide="L2_scheduler/spacecraft/observations.md")
-    rows = section(**scope, owner="ScenarioSnapshot", prefix="config.momentum_management", fields={
-        "start_grid_s": ("Непустой упорядоченный список различных стартов разгрузки: неотрицательные секунды от эпохи внутри горизонта и на сетке сценария. Порядок задаёт перебор.", "s"),
-        "duration_grid_s": ("Непустой упорядоченный список различных положительных длительностей разгрузки на сетке сценария; native L3 проверяет выполнение.", "s"),
+    scope = dict(domains=("spacecraft", "svlbi"), layer="L2/L3", guide="L2_scheduler/spacecraft/observations.md")
+    rows = section(**scope, owner='ModelSnapshot', prefix="config.momentum_management", fields={
+        "start_grid_s": ("Непустой упорядоченный список различных стартов разгрузки: неотрицательные секунды от эпохи внутри горизонта и на сетке варианта. Порядок задаёт перебор.", "s"),
+        "duration_grid_s": ("Непустой упорядоченный список различных положительных длительностей разгрузки на сетке варианта; native L3 проверяет выполнение.", "s"),
         "selection_order": ("Явно first_feasible_in_grid_order: первый подтверждённый вариант в заданном порядке сетки. Это политика поиска, не доказательство глобального оптимума.", None),
         "max_dumps": ("Максимальное число новых разгрузок при текущем поиске, целое 1–10000. Зафиксированные пары сохраняются отдельно.", "разгрузки"),
         "max_candidates": ("Предел проверяемых кандидатов L2, целое 1–10000. Считает все проверенные варианты, включая повторные проверки с уточнённой стабилизацией.", "кандидаты"),
@@ -20,7 +20,7 @@ def entries():
         "approval_state": ("Статус создаваемых ограничений соседства; по умолчанию draft. Значение released не заменяет физическую проверку.", None),
         "template": ("Полный явный контракт пары разгрузка/стабилизация. Перед поиском также задайте transition.idle_hold_parameters для удержания КА.", None),
     })
-    rows += section(**scope, owner="ScenarioSnapshot", prefix="config.momentum_management.template", fields={
+    rows += section(**scope, owner='ModelSnapshot', prefix="config.momentum_management.template", fields={
         "policy": ("nominal: t = 70 + 14·Δv, где t в s, Δv в mm/s; pessimistic: 3600 s. Это правило задания, не фундаментальный закон. L3 уточняет время по измеренной Δv, затем оно округляется вверх до сетки.", None),
         "delta_v_measure": ("total — сумма модулей native приращений скорости по шагам; net — модуль их итогового вектора. Выбор задаётся явно; значение Δv вычисляет L3.", None),
         "target_quaternion_wxyz": ("Целевая ориентация для удержания/стабилизации, кватернион [w,x,y,z] по соглашению SOAP.", "1"),

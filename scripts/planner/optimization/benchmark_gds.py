@@ -108,8 +108,8 @@ def main():
             from planner.storage.local_project_store import digest
             report.update(gds_version=gds.__version__,native_sha256=hashlib.sha256(Path(gds._core.__file__).read_bytes()).hexdigest(),
                 input_identity=digest(intent.to_dict()),goals=len(intent.goals.get_items()),
-                horizon_s=intent.scenario.horizon_s,quantum_s=intent.scenario.time_quantum_s,
-                scheduler=intent.scenario.profile.scheduler,twin=intent.scenario.profile.twin,
+                horizon_s=intent.snapshot.horizon_s,quantum_s=intent.snapshot.time_quantum_s,
+                scheduler=intent.snapshot.profile.scheduler,twin=intent.snapshot.profile.twin,
                 input= intent.to_dict())
         with measurement.stage('planning'):
             plan = planner.schedule(intent)

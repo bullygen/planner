@@ -148,7 +148,7 @@ observer.exposure_actions(schedule)   # ID научных действий дл�
 
 ## Физические входы и формат измерений
 
-Задайте входы в `scenario.config['external_spectrum']`.
+Задайте входы в `snapshot.config['external_spectrum']`.
 
 | Поле | Значение |
 | --- | --- |
@@ -253,26 +253,9 @@ assert unresolved['estimate'] is None and unresolved['covariance'] is None
 
 В `fit_spectrum(records, reference_hz, *, control=None, max_nfev=100)` параметр `control` принимает функцию проверки остановки. Исполнитель получает объект через `bind_run_control` и передаёт численной функции свой метод `check_control`.
 
-## Запуск установленного пакета отдельным worker
-
-<!-- example: runnable external_spectrum_worker -->
-```python
-from tempfile import TemporaryDirectory
-from scipy_spectrum_example import WORKFLOW, example_intent
-from aps_app.jobs.scenario_runner import run
-from planner.storage.local_project_store import ProjectStore
-
-with TemporaryDirectory() as directory:
-    receipt = run(WORKFLOW, data_root=directory, project_id='spectrum-example',
-        source=example_intent(science=True), attributes={'compute_budget': {
-            'cpu_count': 1, 'rss_bytes': 1024**3, 'wall_time_s': 30.0,
-            'cpu_time_s': 30.0, 'simulator_calls': 20}})
-    assert receipt['status'] == 'COMPLETE'
-    project = ProjectStore(directory).open('spectrum-example')
-    result = project.get_item(receipt['results']['result']['output']['name'])
-    assert result.feasible and result.science.metrics['observations'] == 3
-    print(result.objectives)
-```
+Для выполнения на сервере установите пакет и SciPy в среде расчёта. Выберите
+его генератор и оцениватель в параметрах модели и запустите программу
+из конструктора. Проверьте число измерений и их единицы в результатах L4.
 
 ## Отказы и точки входа API
 

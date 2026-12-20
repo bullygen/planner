@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import insert, select, update
 
+from aps_app.projects.events import append_event
 from aps_app.db.schema import doc_remotes, doc_requests, projects
 from aps_app.docs_sync.git import REF, commit_id
 from planner.errors import PlannerError
@@ -103,6 +104,6 @@ class GitSynchronizer:
                 connection.execute(pending.values(sync_status=status, error_code=error))
                 if status == 'SYNCED':
                     connection.execute(update(doc_remotes).where(doc_remotes.c.project_id == project).values(synced_head=head))
-                self.docs.projects._event(connection, project, 'docs.sync')
+                append_event(connection, project, 'docs.sync')
             return {'sync_status': status, 'error_code': error, 'local_commit': head, 'remote_commit': actual,
                 'branch': remote['branch']}

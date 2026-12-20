@@ -7,7 +7,7 @@ from tests.planner.experiment.test_asset_studies import FixedScheduler
 from tests.planner.experiment.test_asset_studies import make_study
 from tests.planner.experiment.test_asset_studies import planner
 
-from planner.domain import DataProduct, TimeWindow
+from planner.domain import TimeWindow
 from planner.errors import PlannerError
 from planner.plugins.experiment.asset_studies import read_study
 from planner.plugins.experiment.asset_studies import shared_bookings
@@ -79,7 +79,7 @@ def test_failed_search_never_starts_twins_or_claims_mission_infeasibility(tmp_pa
 def test_station_availability_and_per_asset_time_grids_are_both_respected(tmp_path):
     value, intents = read_study(flexible_study(duration=1.))
     value['shared_resources']['station']['availability_s'] = [[2.5, 6.]]
-    intents[1].scenario.time_quantum_s = 2.
+    intents[1].snapshot.time_quantum_s = 2.
     value['assets'][1]['intent'] = intents[1].to_dict()
     product = study_product(**{key: item for key, item in value.items() if key != 'schema_version'})
     report, _, twin = evaluate(tmp_path, product)
@@ -91,7 +91,7 @@ def test_locked_contact_cannot_be_moved_by_the_coordinator(tmp_path):
     value, intents = read_study(flexible_study())
     plan = FixedScheduler().plan(intents[0])
     contact = next(action for action in plan.actions if action.goal_id == 'send')
-    intents[0].scenario.config['locked_actions'] = [contact.to_dict()]
+    intents[0].snapshot.config['locked_actions'] = [contact.to_dict()]
     value['assets'][0]['intent'] = intents[0].to_dict()
     product = study_product(**{key: item for key, item in value.items() if key != 'schema_version'})
     mp, _, twin = planner(tmp_path); mp.project.add_item(product)
@@ -103,7 +103,7 @@ def test_locked_contact_cannot_be_moved_by_the_coordinator(tmp_path):
 def test_contact_selector_uses_event_boundaries_on_a_billion_second_window():
     value, intents = read_study(flexible_study())
     for row, intent in zip(value['assets'], intents, strict=True):
-        intent.scenario.horizon_s = 1e9
+        intent.snapshot.horizon_s = 1e9
         intent.goals.get('send').windows = [TimeWindow(name='long-window', start_s=2., end_s=1e9)]
         row['intent'] = intent.to_dict()
     plans = [FixedScheduler().plan(intent) for intent in intents]
@@ -123,65 +123,57 @@ def test_duplicate_contact_and_noninteger_search_budget_are_rejected():
         flexible_study(max_checks=True)
 
 
-def test_legacy_independent_snapshot_keeps_its_hash_and_behavior(tmp_path):
+def test_independent_snapshot_requires_planning_and_preserves_input(tmp_path):
     product = make_study()
-    data = product.to_dict()
-    del data['data']['planning']
-    data['data_schema']['required'].remove('planning')
-    data['provenance']['study_hash'] = digest(data['data'])
-    legacy = DataProduct.from_dict(data); original = legacy.to_dict()
-    report, _, twin = evaluate(tmp_path, legacy)
+    original = product.to_dict()
+    assert product.data['planning'] == {'method': 'independent'}
+    report, _, twin = evaluate(tmp_path, product)
     assert report['status'] == 'VALID' and twin.calls == 2
-    assert report['planning']['method'] == 'independent'
-    assert legacy.to_dict() == original
+    assert report['planning']['method'] == 'independent' and product.to_dict() == original
+    del product.data['planning']
+    product.provenance['study_hash'] = digest(product.data)
+    with pytest.raises(PlannerError, match='ASSET_STUDY_INVALID'):
+        read_study(product)
+
+
+def moved_contact(tmp_path, monkeypatch, product, instrument, start_s, *, change_goal=False):
+    mp, _, twin = planner(tmp_path)
+    mp.project.add_item(product)
+    engine = mp.registry.resolve('scheduler', read_study(product)[1][0].snapshot)
+    original = engine.plan
+    calls = {}
+
+    def inconsistent_output(intent):
+        plan = original(intent)
+        name = intent.snapshot.config['science']['solar']['context']['instrument_id']
+        calls[name] = calls.get(name, 0) + 1
+        if calls[name] == 2 and name == instrument:
+            if change_goal:
+                plan.goals.get('send').windows = [TimeWindow(name='changed-output-contract', start_s=2., end_s=6.)]
+            next(action for action in plan.actions if action.goal_id == 'send').start_s = start_s
+            plan = check_schedule(plan)
+        return plan
+
+    monkeypatch.setattr(engine, 'plan', inconsistent_output)
+    if change_goal:
+        response = mp.run_task(product, task='evaluate_asset_study', raise_on_error=False)
+        assert not response.ok and '1131_SCHEDULER_GOALS_CHANGED' in response.error
+        assert twin.calls == 0
+        calls.clear()
+        change_goal = False
+    report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
+    assert calls == {'main-imager': 2, 'oaim-imager': 2}
+    assert not report['execution_admitted'] and twin.calls == 0
+    return report
 
 
 def test_changed_unselected_contact_is_caught_by_the_final_joint_check(tmp_path, monkeypatch):
-    product = flexible_study(order=('main',))
-    mp, _, twin = planner(tmp_path); mp.project.add_item(product)
-    engine = mp.registry.resolve('scheduler', read_study(product)[1][0].scenario)
-    original = engine.plan
-    calls = {}
-    def moved_reservation(intent):
-        plan = original(intent)
-        instrument = intent.scenario.config['science']['solar']['context']['instrument_id']
-        calls[instrument] = calls.get(instrument, 0) + 1
-        if calls[instrument] == 2 and instrument == 'oaim-imager':
-            next(action for action in plan.actions if action.goal_id == 'send').start_s = 4.
-            plan = check_schedule(plan)
-        return plan
-    monkeypatch.setattr(engine, 'plan', moved_reservation)
-    report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
+    report = moved_contact(tmp_path, monkeypatch, flexible_study(order=('main',)), 'oaim-imager', 4.)
     assert report['planning']['status'] == 'VALID'
-    assert calls == {'main-imager': 2, 'oaim-imager': 2}
     assert report['shared_resources']['status'] == report['status'] == 'INVALID'
-    assert not report['execution_admitted'] and twin.calls == 0
 
 
 def test_local_planner_cannot_silently_replace_a_selected_contact(tmp_path, monkeypatch):
-    product = flexible_study()
-    mp, _, twin = planner(tmp_path); mp.project.add_item(product)
-    engine = mp.registry.resolve('scheduler', read_study(product)[1][0].scenario)
-    original = engine.plan
-    calls = {}
-    def inconsistent_output(intent):
-        plan = original(intent)
-        instrument = intent.scenario.config['science']['solar']['context']['instrument_id']
-        calls[instrument] = calls.get(instrument, 0) + 1
-        if calls[instrument] == 2 and instrument == 'main-imager':
-            if change_goal:
-                plan.goals.get('send').windows = [TimeWindow(name='changed-output-contract', start_s=2., end_s=6.)]
-            next(action for action in plan.actions if action.goal_id == 'send').start_s = 3.
-            plan = check_schedule(plan)
-        return plan
-    monkeypatch.setattr(engine, 'plan', inconsistent_output)
-    change_goal = True
-    response = mp.run_task(product, task='evaluate_asset_study', raise_on_error=False)
-    assert not response.ok and '1131_SCHEDULER_GOALS_CHANGED' in response.error
-    assert twin.calls == 0
-
-    calls.clear()
-    change_goal = False
-    report = mp.materialize(mp.run_task(product, task='evaluate_asset_study')).data
+    report = moved_contact(tmp_path, monkeypatch, flexible_study(), 'main-imager', 3., change_goal=True)
     assert report['planning']['failure_reason'] == 'chosen_contact_changed_by_local_planner'
-    assert report['status'] == 'UNKNOWN' and not report['execution_admitted'] and twin.calls == 0
+    assert report['status'] == 'UNKNOWN'

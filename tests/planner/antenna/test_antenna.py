@@ -43,7 +43,7 @@ def test_noise_covariances():
 def test_geometry_and_end_to_end(evaluated):
     """Симметрия baseline, ортогональность Earth transform и Schur complement."""
     intent, plan, twin, data, science = evaluated
-    args = (intent.scenario.epoch_utc, 60., (0., 0., 0.))
+    args = (intent.snapshot.epoch_utc, 60., (0., 0., 0.))
     matrix = earth_matrix(args[0], args[1], *args[2])
     np.testing.assert_allclose(matrix @ matrix.T, np.eye(3), atol=1e-14)
     assert twin.success and len(twin.executed_actions) == 8
@@ -65,6 +65,6 @@ def test_manual_edit_invalidates_and_fault_has_no_data(evaluated):
     assert check_schedule(changed, dynamics=True).status == "INFEASIBLE"
     from planner.plugins.twin.antenna.antennaarray import antenna_trace
     failed = plan.clone()
-    failed.scenario.config["stations"][0]["available"] = False
+    failed.snapshot.config["stations"][0]["available"] = False
     errors, _, _, executed = antenna_trace(failed)
     assert errors and not executed

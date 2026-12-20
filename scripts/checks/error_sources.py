@@ -51,17 +51,19 @@ def _numbered_message(message):
             and bool(message.args) and isinstance(message.args[0], ast.Constant))
 
 
-def _tutorial_messages(tree):
+def _public_messages(tree):
     # A local rejection handled by the solver is not itself a public diagnostic.
     caught = {inner for block in ast.walk(tree) if isinstance(block, ast.Try)
-              for handler in block.handlers if isinstance(handler.type, ast.Name)
+              for handler in block.handlers if handler.type
               for statement in block.body for inner in ast.walk(statement)
               if isinstance(inner, ast.Raise) and isinstance(inner.exc, ast.Call)
-              and getattr(inner.exc.func, 'id', '') == handler.type.id}
+              and any(isinstance(t, ast.Name) and t.id in {getattr(inner.exc.func, 'id', ''), 'Exception', 'BaseException'}
+                      for t in ast.walk(handler.type))}
     for node in ast.walk(tree):
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node not in caught:
             call = node.exc
-            if getattr(call.func, 'id', '') not in {'ValueError', 'RuntimeError', 'FileNotFoundError', 'FileExistsError'}:
+            if getattr(call.func, 'id', '') not in {'ValueError', 'RuntimeError', 'FileNotFoundError', 'FileExistsError',
+                                                        'TimeoutError', 'KeyError', 'ImportError', 'TypeError'}:
                 continue
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'error' and (
                 isinstance(node.func.value, ast.Name) and node.func.value.id == 'parser'):
@@ -72,10 +74,10 @@ def _tutorial_messages(tree):
             yield node.lineno
 
 
-def _python(path, *, tutorial=False):
+def _python(path, *, public=False):
     tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
-    if tutorial:
-        for line in _tutorial_messages(tree):
+    if public:
+        for line in _public_messages(tree):
             yield line, None, True
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
@@ -89,6 +91,9 @@ def _python(path, *, tutorial=False):
             if function in {'PlannerError', 'RemoteError', 'error_code', 'SoapAdapterError', 'make_issue',
                             '_issue', 'OutsideDomain', 'fail', 'fallback'}:
                 fields.extend(node.args[:1])
+            elif function == 'step_arguments':
+                fields.extend(node.args[2:3])
+                direct = False
             elif function == 'check_cycles':
                 fields.extend(node.args[1:2])
         elif isinstance(node, ast.Dict):
@@ -118,10 +123,13 @@ def _client(path):
     pattern = r"\b(?:errorName|error\.body\.code[^\n;]*?)\s*[!=]==?\s*['\"]([A-Z][A-Z0-9_]+)['\"]"
     for token in re.finditer(pattern, text):
         yield text.count('\n', 0, token.start(1)) + 1, token[1], False
+    for token in re.finditer(r"""\bthrow\s+(?:new\s+)?(?:Error|TypeError|RangeError)\s*\(\s*['"`]""", text):
+        if not re.match(_NUMBERED + r'(?=:\s)', text[token.end():]):
+            yield text.count('\n', 0, token.start()) + 1, None, True
     for group in re.finditer(r'\[([^][;]+)\]\.includes\(errorName\)', text):
         for token in re.finditer(r"""['"]([A-Z][A-Z0-9_]+)['"]""", group[1]):
             yield text.count('\n', 0, group.start(1) + token.start(1)) + 1, token[1], False
-    for token in re.finditer(rf"""['"]({_NUMBERED})(?=['"]|:\s)""", text):
+    for token in re.finditer(rf"""['"`]({_NUMBERED})(?=['"`]|:\s)""", text):
         yield text.count('\n', 0, token.start(1)) + 1, token[1], True
 
 
@@ -145,7 +153,9 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
     for directory in _PYTHON:
         for path in (root / directory).rglob('*.py'):
             if 'build' not in path.relative_to(root).parts:
-                check(path, _python(path, tutorial=directory == 'tutorials'))
+                public = directory == 'tutorials' or directory == 'src/planner' and (
+                    path.parent == root / directory or 'client' in path.relative_to(root).parts)
+                check(path, _python(path, public=public))
     soap = root / _SOAP / 'soap_adapter/STATUS_CODES.md'
     if soap.is_file():
         check(soap, _soap(soap))

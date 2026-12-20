@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import type { Entity } from '../api.ts';
 import type { World } from './world.ts';
 
@@ -84,7 +85,7 @@ export function editWorldRow(world:World, section:string, id:string, value:Recor
   const draft=structuredClone(world);
   const rows=draft.data[section];
   const index=rows.findIndex((row:{id:string})=>row.id===id);
-  if(index<0) throw new Error('Строка больше не входит в мир. Откройте список целей заново.');
+  if(index<0) throw new Error(diagnosticText('1989_UI_GOAL_ROW_STALE: Строка больше не входит в мир. Откройте список целей заново.'));
   rows[index]={...value,id};
   return draft;
 }
@@ -147,14 +148,14 @@ export function syncSourceRules(world:World) {
 export function addSourceRule(world:World,source:string,section:RuleSection,rule:Rule,fieldTitle?:string) {
   const links=sourceLinks(world);
   if(!rule.name?.trim() || [...world.data.constraints??[],...world.data.state_conditions??[],...links].some(r=>r.name===rule.name))
-    throw Error('Укажите новое имя условия.');
+    throw Error(diagnosticText('1963_UI_CONDITION_NAME_REQUIRED: Укажите новое имя условия.'));
   const draft=structuredClone(world);
   if(rule.expression.kind==='precedence'){
     const {before,after,min_gap_s,max_gap_s}=rule.expression;
     const available=world.data.observations as Rule[];
     if(before===after || !available.some(o=>o.id===after && o.target_id===source) || !available.some(o=>o.id===before))
-      throw Error('Выберите два разных наблюдения.');
-    if(max_gap_s!==undefined && max_gap_s<min_gap_s)throw Error('Максимальный разрыв меньше минимального.');
+      throw Error(diagnosticText('1972_UI_DISTINCT_OBSERVATIONS_REQUIRED: Выберите два разных наблюдения.'));
+    if(max_gap_s!==undefined && max_gap_s<min_gap_s)throw Error(diagnosticText('1988_UI_GAP_ORDER_INVALID: Максимальный разрыв меньше минимального.'));
   }
   const link={name:rule.name,source,section,...(fieldTitle?{fieldTitle}:{})};
   setLinks(draft,[...sourceLinks(draft),link]);

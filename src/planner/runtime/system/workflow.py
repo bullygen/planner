@@ -9,7 +9,7 @@ from planner.domain.content import digest
 from planner.workflow import STRUCTURE, check_cycles, step_arguments
 
 
-def validate_workflow(planner, definition, *, scenario=None):
+def validate_workflow(planner, definition, *, snapshot=None):
     """Проверить ссылки и рабочую очередь до исполнения моделей.
 
     @execution — готовый PlanEvaluation. Последующая обработка не меняет
@@ -45,9 +45,9 @@ def validate_workflow(planner, definition, *, scenario=None):
             task = planner.registry.task(arguments.get('task'))
             if task.EXECUTION_KIND != 'worker':
                 raise PlannerError('SYSTEM_WORKFLOW_QUEUE', 'Этот шаг требует отдельной очереди обучения', step=name)
-            validate = getattr(task, 'validate_for_scenario', None)
-            if scenario is not None and target == '@execution' and callable(validate):
-                validate(planner.registry, scenario, {key:value for key,value in arguments.items() if key != 'task'})
+            validate = getattr(task, 'validate_for_model', None)
+            if snapshot is not None and target == '@execution' and callable(validate):
+                validate(planner.registry, snapshot, {key:value for key,value in arguments.items() if key != 'task'})
     check_cycles(graph, 'SYSTEM_WORKFLOW_CYCLE', 'В последовательности есть цикл зависимостей')
 
 

@@ -31,7 +31,7 @@ try{
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(23).toString('base64url'));
   await btn('Зарегистрироваться').click();
   if(mode==='S03'){
-    await btn('Загрузить готовый сценарий').click();
+    await btn('Открыть учебный пример').click();
     const creating=posted('/api/v1/projects');
     await page.getByRole('dialog').getByRole('button',{name:/^S03\./}).click();
     const project=await reply(creating);
@@ -48,7 +48,7 @@ try{
       if(argument)await expect(field(argument).locator('input')).toBeVisible();
     }
     // A scheduled network isn't the spectrum exercise. Restore its original processing.
-    const before=(await readJson(page,base)).project.items['earth-rotation-session'].scenario;
+    const before=(await readJson(page,base)).project.items['earth-rotation-session'].snapshot;
     for(const role of ['outer','observation','science'])await select(role).selectOption(before.profile[role]??'');
     await select('scheduler').selectOption('example-scipy-assignment');
     await field('slot_duration_s').locator('input').fill('40');
@@ -71,12 +71,12 @@ try{
     const accepted=await reply(posted('/configure'));
     const source=await readJson(page,base+'/workflow',{object_name:project.graph,revision:accepted.revision});
     const items=(await readJson(page,base)).project.items;
-    const scene=items[items[source.bindings.world].data.model_bindings[0].input_ref].scenario;
+    const scene=items[items[source.bindings.world].data.model_bindings[0].input_ref].snapshot;
     expect(scene.profile.scheduler).toBe('example-scipy-assignment');
     expect(scene.config.training_module).toBe('example-external-ppo');
     expect(scene.config.module_parameters['example-scipy-assignment']).toEqual({slots_s:[40,80,120],slot_duration_s:40});
     expect(scene.config.module_parameters['example-external-ppo']).toEqual({steps:12,durations_s:[20,24]});
-    expect(items['earth-rotation-session'].scenario).toEqual(before);
+    expect(items['earth-rotation-session'].snapshot).toEqual(before);
     const python=source.files['world.py'];
     expect(python).toContain('example-scipy-assignment');
     expect(python).toContain('example-external-ppo');
@@ -180,8 +180,8 @@ try{
     const updated=await readSource(configured.revision);
     expect(updated.files['main.py']).toMatch(/'steps':\s*12\b/);
     const data=(await readJson(page,base)).project.items;
-    expect(data[updated.bindings.antenna].scenario.config.module_parameters['example-external-ppo'].steps).toBe(12);
-    expect(data[old.bindings.antenna].scenario.config.module_parameters['example-external-ppo'].steps).toBe(4);
+    expect(data[updated.bindings.antenna].snapshot.config.module_parameters['example-external-ppo'].steps).toBe(12);
+    expect(data[old.bindings.antenna].snapshot.config.module_parameters['example-external-ppo'].steps).toBe(4);
     await page.goto(origin+'/workbench/');
     await page.getByLabel('Рабочая ветвь').fill('work');
     await page.locator('[data-project-id="'+project.project_id+'"]').getByRole('button',

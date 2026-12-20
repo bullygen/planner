@@ -8,7 +8,7 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from planner.domain import ScenarioGeneratorConfig
+from planner.domain import GenerationConfig
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records
 from planner.plugins.training.graph_transformer.data.batches import production as dataset
@@ -21,7 +21,7 @@ from planner.plugins.training.graph_transformer.data.instance_contract import re
 
 
 def configuration(intent=None):
-    prototype = intent.to_dict() if intent is not None else {'scenario': {'config': {
+    prototype = intent.to_dict() if intent is not None else {'snapshot': {'config': {
         'initial_temperature_k': 15., 'capacity': {'samples': 4}}}}
     return {'max_instances': 2, 'families': [{
         'family_id': 'literal-family', 'split': 'train', 'seed': 11, 'instances': 2,
@@ -38,7 +38,7 @@ def test_explicit_prototype_and_draws_survive_public_save(input_factory, monkeyp
     original_template = deepcopy(template.to_dict())
     monkeypatch.setattr(dataset, 'software_manifest', lambda **kwargs: {'fixture': '1'})
     config = configuration(template)
-    source = planner.configure(planner.project, entity=ScenarioGeneratorConfig(
+    source = planner.configure(planner.project, entity=GenerationConfig(
         name='ranges-v1', config={'generation': config}).to_dict())
     before = source.to_dict()
     output = planner.generate_training_instances(source)
@@ -101,7 +101,7 @@ def test_draws_are_one_scalar_per_parameter_and_integer_bounds_are_inclusive():
     draws = draw_parameters(family, ScalarRng())
     assert [row['value'] for row in draws] == [5, 12.5]
     assert family == original
-    assert apply_parameters(family['intent']['scenario']['config'], draws, 'config') == {
+    assert apply_parameters(family['intent']['snapshot']['config'], draws, 'config') == {
         'capacity': {'samples': 5}, 'initial_temperature_k': 12.5}
 
 
@@ -137,9 +137,9 @@ def test_bad_range_in_last_family_fails_before_any_factory_or_artifact(input_fac
     elif damage == 'bad_bounds': item['bounds'] = [2]
     elif damage == 'parameters_object': family['parameters'] = {}
     elif damage == 'parameter_scalar': family['parameters'] = [12]
-    elif damage == 'missing_option': del family['intent']['scenario']['config']['capacity']['samples']
-    elif damage == 'nonnumeric_option': family['intent']['scenario']['config']['capacity']['samples'] = '2'
-    elif damage == 'bool_option': family['intent']['scenario']['config']['capacity']['samples'] = True
+    elif damage == 'missing_option': del family['intent']['snapshot']['config']['capacity']['samples']
+    elif damage == 'nonnumeric_option': family['intent']['snapshot']['config']['capacity']['samples'] = '2'
+    elif damage == 'bool_option': family['intent']['snapshot']['config']['capacity']['samples'] = True
     elif damage == 'options_with_intent': family['options'] = {'unused': 1}
     elif damage == 'missing_intent_config':
         family['intent'] = {}; family['parameters'] = family['parameters'][1:]
@@ -147,10 +147,9 @@ def test_bad_range_in_last_family_fails_before_any_factory_or_artifact(input_fac
     elif damage == 'overlap': family['parameters'].append({**item, 'path': ['capacity', 'samples', 'child']})
     def forbidden(*a, **k):
         pytest.fail('Invalid ranges must fail before generation or publishing')
-    monkeypatch.setattr(planner.registry, 'make_example', forbidden)
     monkeypatch.setattr(dataset, 'software_manifest', forbidden)
     monkeypatch.setattr(dataset, 'publish_records', forbidden)
-    response = planner.generate_training_instances(ScenarioGeneratorConfig(name='invalid', config={'generation': config}),
+    response = planner.generate_training_instances(GenerationConfig(name='invalid', config={'generation': config}),
                                                    raise_on_error=False)
     assert not response['status'] and any(code in response['error'] for code in ('1532_TRAINING_GENERATOR_INVALID', '1537_TRAINING_INPUT_REQUIRED'))
 

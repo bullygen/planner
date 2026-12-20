@@ -71,11 +71,11 @@ def cryocooler_available(configuration):
     return value
 
 
-def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
+def hardware_timeline(snapshot, failures, *, schedule=None, prefix=False):
     """Return ordered events and the integration boundaries of their power profiles."""
     times, edges = {}, set()
-    groups = len(scenario.config['resources']['storage']['capacity_bytes'])
-    receiver_groups = declared_receiver_groups(scenario.config['resources'].get('formatter', {}))
+    groups = len(snapshot.config['resources']['storage']['capacity_bytes'])
+    receiver_groups = declared_receiver_groups(snapshot.config['resources'].get('formatter', {}))
     for event in failures:
         if not isinstance(event, dict) or event.get('type') not in KINDS:
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Неизвестный аппаратный отказ')
@@ -88,7 +88,7 @@ def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужны точный момент, полный профиль load_w и идентификатор отказавшего узла', required=sorted(required))
         at = event['at_s']
         if (not finite_number(at) or at < 0 or
-                not prefix and not scenario.config.get('past_until_s', 0.) <= at < scenario.horizon_s):
+                not prefix and not snapshot.config.get('past_until_s', 0.) <= at < snapshot.horizon_s):
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Момент отказа должен лежать в будущем горизонте')
         if at in times and times[at] != event['load_w']:
             raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Одновременные отказы требуют одинакового полного load_w для их совместного состояния')
@@ -99,7 +99,7 @@ def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
             value = event['group_indices']
             if not isinstance(value, list) or not value or any(type(i) is not int or not 0 <= i < groups for i in value) or len(set(value)) != len(value):
                 raise PlannerError('SPACECRAFT_FAULT_INVALID', 'Нужны уникальные индексы существующих групп SSD, начиная с 0')
-        edges.update(fault_profile(event['load_w'], scenario.horizon_s))
+        edges.update(fault_profile(event['load_w'], snapshot.horizon_s))
     if schedule is not None and failures:
         from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
         for action in schedule.actions:
@@ -128,12 +128,12 @@ def disabled_bands(events, time_s, *, cryogenic=('GP4', 'GP5')):
 def data_losses(schedule, events):
     """Отсутствие данных отключённого приёмника не отменяет движение корпуса."""
     result = []
-    cold = cryogenic_groups(schedule.scenario.config['resources']) if any(event['type'] == 'cryocooler_failure' for event in events) else ()
+    cold = cryogenic_groups(schedule.snapshot.config['resources']) if any(event['type'] == 'cryocooler_failure' for event in events) else ()
     for action in schedule.actions:
         for band in action.parameters.get('bands', []):
             starts = [event['at_s'] for event in events if band in disabled_bands([event], event['at_s'], cryogenic=cold)]
             if starts:
-                start, end = max(action.start_s, min(starts)), min(action.get_end_s(), schedule.scenario.horizon_s)
+                start, end = max(action.start_s, min(starts)), min(action.get_end_s(), schedule.snapshot.horizon_s)
                 if start < end:
                     result.append({'action_id': action.name, 'band': band, 'start_s': start, 'end_s': end,
                                    'reason': 'receiver_powered_off'})

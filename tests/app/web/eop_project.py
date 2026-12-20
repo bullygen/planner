@@ -140,7 +140,7 @@ def verify(out):
     arrays = data['arrays']
     design, cov, residual = map(np.array, (arrays['design'], arrays['covariance'], arrays['residual']))
     scales = np.array(arrays['parameter_scales'])
-    prior = np.array(data['scenario']['config']['science']['prior_covariance_scaled'])
+    prior = np.array(data['snapshot']['config']['science']['prior_covariance_scaled'])
     # Solve the augmented whitened least-squares system independently of the planner estimator.
     root = np.linalg.cholesky(cov)
     matrix = np.vstack([np.linalg.solve(root, design), np.linalg.solve(np.linalg.cholesky(prior), np.eye(len(scales)))])
@@ -206,7 +206,7 @@ def statistics(out):
     from scipy.stats import binom, chi2, norm
     model = read(out / 'local-measure.json')
     estimate = read(out / 'local-estimate.json')['inference']
-    arrays, config = model['arrays'], model['scenario']['config']['science']
+    arrays, config = model['arrays'], model['snapshot']['config']['science']
     scales = np.array(arrays['parameter_scales'])
     criteria = {'seed': 20261121, 'trials': 8192, 'familywise_alpha': .001, 'coverage_probability': .95, 'scaled_atol': 1e-8,
                 'analytic_rtol': 1e-7, 'scope': 'fixed one-scan design and prior, repeated synthetic Gaussian noise'}

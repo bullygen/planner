@@ -32,11 +32,11 @@ def test_non_spectral_calibration_does_not_require_radio_receiver_model(inputs):
 def test_explicit_receiver_inputs_are_independent_and_remain_editable():
     from tests.fixtures.interferometry import demo_intent
     intent = demo_intent(scan_count=3)
-    config = intent.scenario.config['receiver_bands']
+    config = intent.snapshot.config['receiver_bands']
     assert config == receiver_bands()
     config['GP5']['rf_range_ghz'][0] = 275.
     assert receiver_bands()['GP5']['rf_range_ghz'] == [300., 373.]
-    assert type(intent).from_dict(intent.to_dict()).scenario.config['receiver_bands'] == config
+    assert type(intent).from_dict(intent.to_dict()).snapshot.config['receiver_bands'] == config
 
 
 @pytest.mark.parametrize('value', [
@@ -72,7 +72,7 @@ def gp5_schedule():
     for item in [*schedule.actions, *schedule.goals.get_items()]:
         if 'bands' in item.parameters:
             item.parameters['bands'] = ['GP5']
-    config = schedule.scenario.config
+    config = schedule.snapshot.config
     science = config['science']
     science['bands']['GP5'] = science['bands'].pop('GP3') | {'frequency_hz': 298e9, 'bandwidth_hz': 4e9}
     science['spacecraft_sefd_jy']['GP5'] = science['spacecraft_sefd_jy'].pop('GP3')
@@ -87,15 +87,15 @@ def test_l4_uses_configured_gp5_range_and_max_if_bandwidth():
     observer = VisibilityObservationEngine()
     with pytest.raises(PlannerError, match='BAND_INVALID'):
         observer.generate(execution(schedule))
-    schedule.scenario.config['receiver_bands']['GP5']['rf_range_ghz'][0] = 275.
+    schedule.snapshot.config['receiver_bands']['GP5']['rf_range_ghz'][0] = 275.
     data = observer.generate(execution(schedule))
     assert len(data.records) == 18
     assert all(row['frequency_hz'] == 298e9 and row['band'] == 'GP5' for row in data.records)
-    assert data.scenario.config['receiver_bands']['GP5']['rf_range_ghz'] == [275., 373.]
-    schedule.scenario.config['science']['bands']['GP5']['bandwidth_hz'] = 6e9
+    assert data.snapshot.config['receiver_bands']['GP5']['rf_range_ghz'] == [275., 373.]
+    schedule.snapshot.config['science']['bands']['GP5']['bandwidth_hz'] = 6e9
     with pytest.raises(PlannerError, match='BAND_INVALID'):
         observer.generate(execution(schedule))
-    schedule.scenario.config['receiver_bands']['GP5']['max_bandwidth_hz'] = 6e9
+    schedule.snapshot.config['receiver_bands']['GP5']['max_bandwidth_hz'] = 6e9
     wider = observer.generate(execution(schedule))
     # Та же длительность/SEFD: радиометрический шум масштабируется с B^(-1/2).
     assert wider.records[0]['sigma_visibility'] / data.records[0]['sigma_visibility'] == pytest.approx((4/6)**.5)
@@ -143,24 +143,24 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
     assert updated.provenance['receiver_bands']['GP4']['rf_range_ghz'][0] == 230.
 
 
-@pytest.mark.parametrize('scenario_name', ['spacecraft', 'svlbi'])
-def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, scenario_name):
+@pytest.mark.parametrize('snapshot_name', ['spacecraft', 'svlbi'])
+def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, snapshot_name):
     from tests.fixtures.spacecraft import demo_intent as sd
     from tests.fixtures.interferometry import demo_intent as vlbi
-    from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_sources
+    from planner.physics.astrometry.calibration import calibration_sources
     from planner.plugins.scheduler.spacecraft.calibrations.interferometry import catalogue as vlbi_catalogue
     catalogue, snapshot = inputs
     updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
-    intent = (sd if scenario_name == 'spacecraft' else vlbi)()
+    intent = (sd if snapshot_name == 'spacecraft' else vlbi)()
     before = deepcopy(intent.to_dict())
-    intent.scenario.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
+    intent.snapshot.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='BAND_INVALID'):
         with_calibration_catalogue(intent, updated)
     intent = type(intent).from_dict(before)
     accepted = with_calibration_catalogue(intent, updated)
-    accepted.scenario.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
+    accepted.snapshot.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='BAND_INVALID'):
-        (calibration_sources if scenario_name == 'spacecraft' else vlbi_catalogue)(accepted.scenario)
+        (calibration_sources if snapshot_name == 'spacecraft' else vlbi_catalogue)(accepted.snapshot)
 
 
 def test_new_receiver_names_use_explicit_frequency_limits():

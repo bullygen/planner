@@ -51,7 +51,7 @@ def test_equal_sample_beam_matches_single_baseline_cosine_without_dense_operator
 def test_geometry_uses_execution_and_calibration_masks(damage):
     data = geometry_execution()
     if damage == 'station_off':
-        data.schedule.scenario.config['stations'][0]['available'] = False
+        data.schedule.snapshot.config['stations'][0]['available'] = False
     else:
         kind = {'failed_service': 'service_scan', 'failed_calibration': 'calibration_scan', 'no_scans': 'science_scan'}[damage]
         excluded = [a.name for a in data.executed_actions if a.kind == kind]
@@ -73,7 +73,7 @@ def test_geometry_uses_execution_and_calibration_masks(damage):
 def test_invalid_geometry_rejected_before_any_geometry_or_arrays(monkeypatch, field, value):
     from planner.plugins.science import svlbi_geometry
     data = geometry_execution()
-    data.schedule.scenario.config['science']['geometry'][field] = value
+    data.schedule.snapshot.config['science']['geometry'][field] = value
     def forbidden(*args, **kwargs): pytest.fail('Invalid geometry reached allocation')
     monkeypatch.setattr(svlbi_geometry, 'observation_geometry', forbidden)
     with pytest.raises(PlannerError, match='SVLBI_GEOMETRY_INVALID'):
@@ -82,7 +82,7 @@ def test_invalid_geometry_rejected_before_any_geometry_or_arrays(monkeypatch, fi
 
 def test_geometry_sample_budget_and_saved_record_identity_are_enforced():
     data = geometry_execution()
-    data.schedule.scenario.config['science']['geometry']['max_samples'] = 1
+    data.schedule.snapshot.config['science']['geometry']['max_samples'] = 1
     with pytest.raises(PlannerError, match='SCIENCE_MEMORY_BUDGET'):
         GeometryObservationEngine().generate(data)
     dataset = GeometryObservationEngine().generate(geometry_execution())
@@ -112,24 +112,24 @@ def test_geometry_station_evidence_does_not_imply_sensitivity_or_calibration_qua
     from planner.plugins.science.astrometry.ground_array import validate_ground_array
     from planner.plugins.scheduler.spacecraft.observation_sequence import sequence_violations
     data = geometry_execution()
-    scenario = data.schedule.scenario
-    scenario.sandbox = False
+    snapshot = data.schedule.snapshot
+    snapshot.sandbox = False
     with pytest.raises(PlannerError, match='SVLBI_GROUND_EVIDENCE_REQUIRED'):
-        validate_ground_array(scenario, require_sensitivity=False)
-    for station in scenario.config['stations']:
+        validate_ground_array(snapshot, require_sensitivity=False)
+    for station in snapshot.config['stations']:
         station['provenance'] = {'synthetic': False, 'coordinates': 'fixture:coordinates',
             'availability': 'fixture:availability', 'bands': 'fixture:bands'}
-    assert validate_ground_array(scenario, require_sensitivity=False)
+    assert validate_ground_array(snapshot, require_sensitivity=False)
     # Разрешение геометрии не отменяет исходный строгий контракт L2/visibility.
     assert '1359_SVLBI_GROUND_ARRAY_INVALID' in {violation.code for violation in sequence_violations(data.schedule)}
-    scenario.config['stations'][0]['sefd_jy'] = {'GP3': -1.}
+    snapshot.config['stations'][0]['sefd_jy'] = {'GP3': -1.}
     with pytest.raises(PlannerError, match='SVLBI_GROUND_ARRAY_INVALID'):
-        validate_ground_array(scenario, require_sensitivity=False)
+        validate_ground_array(snapshot, require_sensitivity=False)
 
 
 @pytest.mark.parametrize('parameters', [{}, {'service_goal_id': 'service'}])
 def test_public_record_preserves_si_offset_through_utc_leap_second(parameters):
-    row = geometry_record(scenario=NS(epoch_utc='2016-12-31T23:59:59Z'),
+    row = geometry_record(snapshot=NS(epoch_utc='2016-12-31T23:59:59Z'),
         action=NS(name='scan', target_id='target', parameters=parameters),
         station={'station_id': 'A'}, band='GP3', begin=.5, end=1.5, frequency=100e9, uvw=[1., 2., 3.],
         orbit=lambda t, derivative=0: np.array([10. + t, 0., 0.]) if not derivative else np.array([1., 0., 0.]),

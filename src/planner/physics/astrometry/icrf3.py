@@ -1,4 +1,4 @@
-"""Импорт официальной таблицы ICRF3 S/X для антенного сценария; без сети.
+"""Импорт официальной таблицы ICRF3 S/X для антенной сети; без сети.
 
 Формат и единицы заданы заголовком IERS icrf3sx.txt:
 https://datacenter.iers.org/products/reference-systems/celestial/icrf3/icrf3sx.txt

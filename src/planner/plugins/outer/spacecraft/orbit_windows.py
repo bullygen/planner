@@ -33,8 +33,8 @@ def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, s
     из явно выбранного source_id либо источника sky_model. L4 не требуется;
     даты качества калибраторов не меняются при поиске.
     """
-    if intent.scenario.scenario != "svlbi":
-        raise PlannerError("ORBIT_SCENARIO_INVALID", "Поиск предназначен для КРСДБ")
+    if intent.snapshot.domain != "svlbi":
+        raise PlannerError('2211_ORBIT_MODEL_INVALID', "Поиск предназначен для КРСДБ")
     if store is None:
         raise PlannerError("ORBIT_STORE_REQUIRED", "Поиск орбиты требует хранилища проекта")
     path = safe_path(store.project_path(project_id) / "files", orbit_path)
@@ -47,16 +47,16 @@ def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, s
             or (right - left) / search_step_s + 2 > max_search_samples):
         raise PlannerError("ORBIT_SEARCH_BUDGET", "Проверьте шаг поиска и max_search_samples")
     if source_id is None:
-        source_id = intent.scenario.config.get('science', {}).get('sky_model', {}).get('source_id')
+        source_id = intent.snapshot.config.get('science', {}).get('sky_model', {}).get('source_id')
     if not isinstance(source_id, str) or not source_id:
         raise PlannerError('SOURCE_REQUIRED', 'Выберите source_id для геометрического поиска орбиты')
-    sources = [s for s in intent.scenario.config["sources"] if s["source_id"] == source_id]
+    sources = [s for s in intent.snapshot.config["sources"] if s["source_id"] == source_id]
     if len(sources) != 1:
         raise PlannerError("SOURCE_UNAVAILABLE", "Нужен один каталожный источник с выбранным source_id")
     parameters = {"search_start_utc": search_start_utc, "search_end_utc": search_end_utc,
                   "max_mean_projection_m": max_mean_projection_m, "search_step_s": search_step_s,
                   "max_gap_s": max_gap_s, "max_search_samples": max_search_samples, "source_id": source_id}
-    candidates = orbit.projected_windows(sources[0], window_s=intent.scenario.horizon_s,
+    candidates = orbit.projected_windows(sources[0], window_s=intent.snapshot.horizon_s,
         max_mean_projected_baseline_m=max_mean_projection_m, step_s=search_step_s,
         start_offset_s=left, end_offset_s=right)
     for index, window in enumerate(candidates):
@@ -91,14 +91,14 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     with tempfile.TemporaryDirectory(prefix="orbit-", dir=temporary_root) as directory:
         from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
         prepared = prepare_orbit_file(orbit, Path(directory), epoch_utc=epoch_utc,
-            horizon_s=search.intent.scenario.horizon_s, step_s=soap_step_s, max_rows=max_rows)
+            horizon_s=search.intent.snapshot.horizon_s, step_s=soap_step_s, max_rows=max_rows)
         artifact = store.put_artifact_file(project_id, prepared["path"], role="svlbi-prepared-orbit", media_type="text/plain")
     result = search.intent.clone()
     result.initial_schedule = None
-    result.scenario.epoch_utc = epoch_utc
-    config = deepcopy(result.scenario.config)
+    result.snapshot.epoch_utc = epoch_utc
+    config = deepcopy(result.snapshot.config)
     payload = config["soap_payload"]
-    payload["simulation"].update(start_time=epoch_utc.removesuffix("Z"), interval=result.scenario.horizon_s,
+    payload["simulation"].update(start_time=epoch_utc.removesuffix("Z"), interval=result.snapshot.horizon_s,
                                  step=soap_step_s)
     payload["simulation"].pop("orbit_file", None)
     payload["spacecraft"]["state_vector"] = prepared["initial_state_vector"]
@@ -106,7 +106,7 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     payload["forces"].update(gravity_force=False, outer_gravity=False, solar_pressure_force=False)
     config["prepared_orbit"] = {"artifact": artifact.to_dict(), "provenance": prepared["provenance"],
                                 "initial_state_vector": prepared["initial_state_vector"]}
-    result.scenario.config = config
+    result.snapshot.config = config
     result.provenance = deepcopy(result.provenance) | {
         "orbit_window_search": search.name, "orbit_window_search_hash": digest(search.to_dict()),
         "candidate_index": candidate_index, "candidate": deepcopy(candidate),

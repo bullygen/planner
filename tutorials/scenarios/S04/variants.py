@@ -9,7 +9,7 @@ from planner.presets.tracking import delivery_order, set_session_horizon
 
 def change(project, value):
     for component in ('body', 'second-body'):
-        instruments = world_input(project, component).scenario.config['system_instruments']
+        instruments = world_input(project, component).snapshot.config['system_instruments']
         solar = instruments['receiver']['measurement_model']['science_config']['solar']
         registry = solar['context']['parameter_registry']
         threshold = next(p for p in registry['parameters'] if p['parameter_id'] == 'threshold')
@@ -26,13 +26,13 @@ def score(result):
 def make_variant(*, rounds):
     """Продлить или ограничить текущую кривую и заявки по числу циклов."""
     if type(rounds) is not int or rounds < 2:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Программе необходимы хотя бы два цикла', field='rounds', scenario='S04')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Программе необходимы хотя бы два цикла', field='rounds', example='S04')
     project = load_world_project(__file__)
     world = world_input(project).data
     horizon = 82. + 20. * (rounds - 1)
     set_session_horizon(project, world, horizon)
     for component in ('body', 'second-body'):
-        instruments = world_input(project, component).scenario.config['system_instruments']
+        instruments = world_input(project, component).snapshot.config['system_instruments']
         solar = instruments['receiver']['measurement_model']['science_config']['solar']
         context = solar['context']
         context['end_s'] = horizon

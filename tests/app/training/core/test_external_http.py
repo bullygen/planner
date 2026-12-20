@@ -21,7 +21,7 @@ def test_external_training_catalogue_and_trainer_queue(tmp_path, monkeypatch):
     store = ProjectStore(tmp_path)
     project = store.create('external-http')
     intent = demo_intent(scan_count=1)
-    intent.scenario.config['training_module'] = module.name
+    intent.snapshot.config['training_module'] = module.name
     project.add_item(intent)
     store.save(project.name, project)
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])

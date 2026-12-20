@@ -13,7 +13,7 @@ from planner.domain import MissionProject, ScheduleCandidate
 from planner.plugins.science.data_products import calibration_catalogue
 from planner.errors import PlannerError
 from planner.physics.astrometry.calibration import CalibrationSourceSelector
-from planner.physics.astrometry.calibration import calibration_time
+from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.physics.astrometry.calibration import measurement_interval
 from planner.plugins.science.astrometry.flux.calibration_updates import apply_flux_snapshot
@@ -50,7 +50,7 @@ def test_merge_preserves_dates_roundtrip_and_reparses_derived_flux(inputs):
     assert evidence["compact_fraction"]["epoch_utc"] == "2015-05-02T00:00:00Z"
     assert evidence["flux_jy"]["support_epochs_utc"] == ["2015-05-31T00:00:00.000000000Z"]
     begin, end = measurement_interval(value, 30.)
-    assert begin == end == calibration_time("2015-06-01T00:00:00Z")
+    assert begin == end == utc_time("2015-06-01T00:00:00Z")
     assert catalogue.to_dict() == before
     assert DataProduct.from_dict(result.to_dict()).to_dict() == result.to_dict()
     assert result.provenance["flux_snapshot_name"] == snapshot.name
@@ -99,7 +99,7 @@ def test_nearest_measurement_date_limits_future_fit_and_negative_age(inputs, mon
         snapshot = refresh_flux([REQUEST])
         result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
         begin, end = measurement_interval(result.data["sources"][0]["measurements"]["GP4"], 30.)
-        assert not begin <= calibration_time("2015-06-01T00:00:00Z") <= end
+        assert not begin <= utc_time("2015-06-01T00:00:00Z") <= end
 
 
 def test_partial_component_evidence_is_not_silently_filled(inputs):
@@ -109,46 +109,46 @@ def test_partial_component_evidence_is_not_silently_filled(inputs):
         measurement_evidence(value)
 
 
-@pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
-def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, scenario_name):
+@pytest.mark.parametrize("snapshot_name", ["spacecraft", "svlbi"])
+def test_msb_versions_catalogue_then_intent_and_drops_initial_schedule(inputs, snapshot_name):
     from planner import MissionPlanner
     from tests.fixtures.spacecraft import demo_intent as spacecraft_intent
     from tests.fixtures.interferometry import demo_intent as svlbi_intent
 
     catalogue, snapshot = inputs
-    intent = (spacecraft_intent if scenario_name == "spacecraft" else svlbi_intent)()
-    intent.initial_schedule = ScheduleCandidate(name="old-approximation", scenario=intent.scenario.clone(), goals=intent.goals.clone())
+    intent = (spacecraft_intent if snapshot_name == "spacecraft" else svlbi_intent)()
+    intent.initial_schedule = ScheduleCandidate(name="old-approximation", snapshot=intent.snapshot.clone(), goals=intent.goals.clone())
     original = intent.to_dict()
     project = MissionProject(name="offline-calibration")
     for entity in (catalogue, snapshot, intent):
         project.add_item(entity)
     planner = MissionPlanner(project)
-    updated = planner.run_task(catalogue, snapshot_name=snapshot.name, assignments=[ASSIGNMENT], receiver_bands=intent.scenario.config['receiver_bands'], task='apply_calibration_flux')
+    updated = planner.run_task(catalogue, snapshot_name=snapshot.name, assignments=[ASSIGNMENT], receiver_bands=intent.snapshot.config['receiver_bands'], task='apply_calibration_flux')
     next_intent = planner.run_task(intent, catalogue_name=updated.name, task='apply_calibration_catalogue')
-    key = "svlbi_calibration" if scenario_name == "svlbi" else "calibration"
-    assert next_intent.scenario.config[key]["catalogue"] == updated.to_dict()
+    key = "svlbi_calibration" if snapshot_name == "svlbi" else "calibration"
+    assert next_intent.snapshot.config[key]["catalogue"] == updated.to_dict()
     assert next_intent.initial_schedule is None and intent.to_dict() == original
     assert next_intent.name != intent.name and planner.journal.entries
     assert next_intent.provenance["requires_scheduling"]
 
 
-@pytest.mark.parametrize("scenario_name", ["spacecraft", "svlbi"])
-def test_both_window_builders_honor_independent_stale_compactness(scenario_name):
+@pytest.mark.parametrize("snapshot_name", ["spacecraft", "svlbi"])
+def test_both_window_builders_honor_independent_stale_compactness(snapshot_name):
     from tests.fixtures.interferometry import catalogue_demo_intent
     from planner.plugins.scheduler.spacecraft.calibrations.interferometry import calibration_options as vlbi_options
     from tests.planner.spacecraft.test_calibration_planning import program
     from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_options as sd_options
 
-    intent = program() if scenario_name == "spacecraft" else catalogue_demo_intent()
-    key = "calibration" if scenario_name == "spacecraft" else "svlbi_calibration"
-    for source in intent.scenario.config[key]["catalogue"]["data"]["sources"]:
+    intent = program() if snapshot_name == "spacecraft" else catalogue_demo_intent()
+    key = "calibration" if snapshot_name == "spacecraft" else "svlbi_calibration"
+    for source in intent.snapshot.config[key]["catalogue"]["data"]["sources"]:
         for measurement in source["measurements"].values():
             entries = measurement_evidence(measurement)
             entries["compact_fraction"]["epoch_utc"] = "2000-01-01T00:00:00Z"
             measurement["quantity_evidence"] = entries
-    if scenario_name == "spacecraft":
-        options, rejected = sd_options(intent.scenario, intent.goals.get_items()[0])
+    if snapshot_name == "spacecraft":
+        options, rejected = sd_options(intent.snapshot, intent.goals.get_items()[0])
     else:
         goal = next(g for g in intent.goals.get_items() if g.kind == "calibration_scan")
-        options, rejected = vlbi_options(intent.scenario, intent.goals, goal)
+        options, rejected = vlbi_options(intent.snapshot, intent.goals, goal)
     assert not options and rejected

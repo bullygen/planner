@@ -26,7 +26,7 @@ CASE_FILE = None      # Имя входного файла проекта со �
 
 def generate(execution, context):
     """L4. Учитываем время накопления только выполненных сканов."""
-    receiver = context.scenario.config['receiver']
+    receiver = context.snapshot.config['receiver']
     exposures = set(context.exposure_actions())
     return context.dataset(records=[
         dict(goal=scan.goal_id, station=station,
@@ -51,7 +51,7 @@ ANALYSE = Module('worst-noise', 'L4.infer', infer, NETWORK, data_schema=SCHEMA)
 def experiment(settle_s, duration_s=25, sefd_jy=1000, catalog=CATALOG, bandwidth_hz=1e6):
     """Построить независимый вариант. GDS сам выбирает начало каждого скана."""
     intent = build_antenna_input(scan_count=len(catalog))
-    config = intent.scenario.config
+    config = intent.snapshot.config
     config['gds'].update(iterations=40, restarts=1)
     config['sources'] = []
     config['objectives'] = []
@@ -80,7 +80,7 @@ def describe(result, requested):
              for a in actions if a.kind == 'science_scan']
     missing = {g.name for g in plan.goals.get_items()} - {a['goal'] for a in scans}
     row = dict(requested=requested, scans=scans, missing=sorted(missing), status=plan.status,
-               settle_s=plan.scenario.config['stations'][0]['settle_s'])
+               settle_s=plan.snapshot.config['stations'][0]['settle_s'])
     if result.science and result.science.metrics.get('noise') is not None and scans and not missing:
         row.update(noise_jy=result.science.metrics['noise'],
                    measurements=result.science.inference['measurements'],
@@ -123,7 +123,7 @@ def verify_boundary(planner, result, limit):
     """Проверить фиксированное расписание на границе и на 1 мс выше неё."""
     def check(settle):
         plan = result.schedule.clone()
-        for station in plan.scenario.config['stations']:
+        for station in plan.snapshot.config['stations']:
             station['settle_s'] = settle
         return planner.check(plan)
 
@@ -136,7 +136,7 @@ def verify_boundary(planner, result, limit):
 def optimize(intent, context):
     """L1. Алгоритм получает допустимость и критерий после каждой пробы."""
     cases = context.inputs['variables']
-    config = intent.scenario.config
+    config = intent.snapshot.config
     metric = config['objectives'][0]['name']
     limit = config['limit_jy']
     descending = config['algorithm'] == 'descending'
@@ -161,7 +161,7 @@ def optimize(intent, context):
         # Шум пропорционален 1/√B. Проверяем новую полосу один раз для каждой исходной пробы.
         if (config['algorithm'] == 'bandwidth' and i < len(cases)
                 and 'noise_jy' in row and 0 < limit < row['noise_jy']):
-            width = point.schedule.scenario.config['receiver']['bandwidth_hz']
+            width = point.schedule.snapshot.config['receiver']['bandwidth_hz']
             pending.append(dict(case, bandwidth_hz=width * (row['noise_jy'] / limit)**2))
         if point.feasible and (best is None or point.objectives[metric] > best.objectives[metric]):
             best, index = point, i
@@ -191,7 +191,7 @@ def run(directory, cases=CASES, limit=NOISE_LIMIT_JY, algorithm='series', metric
         intent = experiment(**cases[0])
         SEARCH.use(intent)
         objective = dict(name=metric, source='script', metric=metric, direction='max', unit='s')
-        intent.scenario.config.update(objectives=[objective], algorithm=algorithm, limit_jy=limit)
+        intent.snapshot.config.update(objectives=[objective], algorithm=algorithm, limit_jy=limit)
         result = planner.optimize(intent, variables=cases).results
         summary = report(result['trials'], limit, metric, search=result)
         winner = result['front'][0] if result['front'] else None

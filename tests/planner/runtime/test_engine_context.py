@@ -17,7 +17,7 @@ class CounterTwin:
         self.calls = []
         self.closed = False
         self.spec = EngineSpec(name='counter', kind='twin', plugin_id='counter', plugin_version='1',
-            scenarios=['laboratory'], implementation_digest='1'*64)
+            domains=['laboratory'], implementation_digest='1'*64)
 
     def close(self):
         self.closed = True
@@ -75,7 +75,7 @@ def test_legacy_explicit_instances_are_copied_instead_of_shared():
     class Legacy:
         def __init__(self):
             self.values=[]
-            self.spec=EngineSpec(name='legacy',kind='twin',plugin_id='legacy',scenarios=['laboratory'],
+            self.spec=EngineSpec(name='legacy',kind='twin',plugin_id='legacy',domains=['laboratory'],
                                  plugin_version='1', implementation_digest='1'*64)
     template=EngineRegistry(plugins=());engine=Legacy();template.register(engine)
     first=MissionPlanner(MissionProject(name='one'),registry=template)
@@ -87,7 +87,7 @@ def test_legacy_explicit_instances_are_copied_instead_of_shared():
 def test_uncopyable_legacy_state_requires_a_factory():
     from threading import Lock
     class Legacy:
-        spec=EngineSpec(name='locked',kind='twin',plugin_id='locked',scenarios=['laboratory'],
+        spec=EngineSpec(name='locked',kind='twin',plugin_id='locked',domains=['laboratory'],
                         plugin_version='1', implementation_digest='1'*64)
         def __init__(self):self.lock=Lock()
     template=EngineRegistry(plugins=());template.register(Legacy())
@@ -104,7 +104,6 @@ def test_factory_identity_mismatch_is_rejected_before_registration():
     from dataclasses import replace
 
     from planner.operations.contracts import planning_contracts
-    from planner.operations.workflow import Configure
     created = []
     def recording_factory(context):
         engine = CounterTwin(context)
@@ -115,7 +114,7 @@ def test_factory_identity_mismatch_is_rejected_before_registration():
                            contract_version='unsupported')
     plugin = ApplicationPlugin(name='broken',
         engine_factories=(EngineFactory('twin', 'counter', recording_factory),),
-        operations=((Configure, incompatible),))
+        operations=((MissionPlanner.operation_implementations()[contract.operation], incompatible),))
     with pytest.raises(PlannerError, match='OPERATION_CONTRACT_MISMATCH'):
         MissionPlanner(MissionProject(name='bad-registration'), plugins=(plugin,))
     assert created and created[0].closed

@@ -45,16 +45,15 @@ def initial_summary(state):
 def canonical_fields(episode, record, labels):
     """Дополнить готовую episode полями §11; не угадывать результаты или версии."""
     spec = record['generator']
-    version = record.get('generator_version', spec.get('plugin_version'))
-    if version is None and spec.get('model_hash'):
-        version = 'sha256:' + spec['model_hash']
+    version = 'sha256:' + spec['model_hash'] if spec.get('model_hash') else spec.get('plugin_version')
     parameters = record.get('generator_parameters')
-    if parameters is not None and record.get('perturbation'):
+    if not version or not isinstance(parameters, dict):
+        raise PlannerError('TRAINING_EPISODE_INVALID', 'Укажите версию генератора и параметры расчёта плана')
+    if record.get('perturbation'):
         parameters = {**parameters, 'perturbation': record['perturbation']}
-    episode['generator'].update(engine_version=version, parameters=parameters)
+    episode['generator'].update(engine=spec, engine_version=version, parameters=parameters)
     episode['plan'] = record['actions']
     episode['initial_state'] = initial_summary(episode['state_trace_summary'][0])
-    episode['objective_vector_fast'] = {'duration_s': episode['metrics']['duration_s']}
     episode['simulation'] = None
     episode['science_evaluation'] = None
     episode['robustness_ref'] = labels.get('robustness_ref') if labels is not None else None
@@ -62,10 +61,12 @@ def canonical_fields(episode, record, labels):
         if labels['simulation_success'] is not None:
             episode['simulation'] = {'success': labels['simulation_success'], 'final_state': labels['physical_outcome'],
                                      'reference': episode['evaluation_ref'], 'field': 'physical_outcome'}
-            from planner.plugins.training.graph_transformer.metrics.physical_labels import (
-                validate_sources,
-            )
-            episode['simulation']['label_sources'] = validate_sources(labels.get('physical_label_sources'), labels['physical_outcome'])
+            from planner.plugins.training.graph_transformer.metrics.physical_labels import validate_sources
+            from planner.plugins.twin.label_sources import field_value
+            sources = validate_sources(labels.get('physical_label_sources'), labels['physical_outcome'])
+            episode['simulation']['label_sources'] = sources
+            for name, descriptor in sources['state'].items():
+                episode['metrics']['resource:' + name] = float(field_value(labels['physical_outcome'], descriptor['path']))
         if labels.get('science') is not None:
             # Covariance, images и подробный inference остаются в одном исходном
             # label artifact; episode хранит ссылку и паспорт уровня результата.
@@ -84,31 +85,23 @@ def canonical_fields(episode, record, labels):
             if violation not in episode['violations']:
                 episode['violations'].append(violation)
     episode['provenance'].update(initial_state_scope='decoder_features', state_schema=FEATURE_SCHEMA,
-        generator_metadata='recorded' if version is not None and parameters is not None else 'incomplete_archive',
         fast_metric_units={'duration_s': 's'}, mask_encoding='base64-packbits-little')
-    from planner.plugins.training.graph_transformer.metrics.label_sources import (
-        episode_sources,
-        label_groups,
-    )
+    from planner.plugins.training.graph_transformer.metrics.label_sources import episode_sources
     episode['label_sources'] = episode_sources(episode)
-    episode.update(label_groups(episode))
     return episode
 
 
-def validate_episode(value, *, graph=None):
+def validate_episode(value, *, graph=None, manifest=None):
     """Проверить запись перед публикацией/forward без распаковки матрицы T×N."""
-    validate_record(value, packaged_validator(__package__, 'training-episode-1.0'),
+    validate_record(value, packaged_validator('planner.domain.data', 'training-episode-1.0'),
         code='1525_TRAINING_EPISODE_INVALID', invalid_json='Episode должна быть конечным JSON',
         invalid_schema='Неполный или неверный контракт episode; пересоберите dataset')
     steps, width = value['valid_action_masks']['shape']
     targets, eligible, states = value['teacher_actions'], value['policy_eligible'], value['state_trace_summary']
     ids = value['action_goal_ids']
-    known_generator = value['generator']['engine_version'] is not None and value['generator']['parameters'] is not None
-    if value['provenance']['generator_metadata'] != ('recorded' if known_generator else 'incomplete_archive'):
-        raise PlannerError('TRAINING_EPISODE_INVALID', 'Неизвестные параметры/версия генератора должны быть обозначены явно')
-    engine = value['generator'].get('engine', {})
+    engine = value['generator']['engine']
     expected_version = 'sha256:' + engine['model_hash'] if engine.get('model_hash') else engine.get('plugin_version')
-    if expected_version is not None and value['generator']['engine_version'] != expected_version:
+    if value['generator']['engine_version'] != expected_version:
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Версия generator противоречит сохранённому паспорту/весам')
     if (steps != len(targets) or steps != len(eligible) or steps != len(states)
             or width != len(ids) + 1 or targets[-1] != len(ids)
@@ -123,9 +116,8 @@ def validate_episode(value, *, graph=None):
                      key=lambda item: (item['start_s'], item['name']))
     if targets != [positions[item['goal_id']] for item in actions] + [len(ids)]:
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Teacher sequence не соответствует сохранённому плану')
-    # Older saved episodes only recorded the structural check in this contract.
     teacher_status = value['provenance'].get('physical_teacher_status')
-    if teacher_status is not None and value['provenance']['label_scope'] != 'physical':
+    if (teacher_status is not None) != (value['provenance']['label_scope'] == 'physical'):
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Статус физической проверки требует соответствующего источника')
     policy_feasible = value['structural_feasible'] and (teacher_status is None or teacher_status == 'FEASIBLE')
     for step, (target, allowed, state) in enumerate(zip(targets, eligible, states)):
@@ -136,8 +128,8 @@ def validate_episode(value, *, graph=None):
             raise PlannerError('TRAINING_EPISODE_INVALID', 'Неверные размеры или missing flags state trace')
     if value['initial_state'] != initial_summary(states[0]):
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Initial state не совпадает с первым состоянием')
-    fast = {'duration_s': max((item['start_s'] + item['duration_s'] for item in value['plan']), default=0.)}
-    if value['objective_vector_fast'] != fast or value['metrics'].get('duration_s') != fast['duration_s']:
+    duration = max((item['start_s'] + item['duration_s'] for item in value['plan']), default=0.)
+    if value['metrics'].get('duration_s') != duration:
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Быстрые метрики противоречат сохранённому плану')
     simulation = value['simulation']
     if (value['simulation_summary'] is None) != (value['evaluation_ref'] is None):
@@ -152,5 +144,5 @@ def validate_episode(value, *, graph=None):
     if value['science_evaluation'] is not None and simulation is None:
         raise PlannerError('TRAINING_EPISODE_INVALID', 'Научный label требует фактического результата L3')
     from planner.plugins.training.graph_transformer.metrics.label_sources import validate_sources
-    validate_sources(value)
+    validate_sources(value, manifest)
     return value

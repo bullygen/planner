@@ -1,4 +1,4 @@
-"""Политика F0–F4 для всех сценариев без общего эвристического quality score.
+"""Политика F0–F4 для всех моделей без общего эвристического quality score.
 
 F0 — checker, F1 — nominal twin, F2 — малый ансамбль, F3 — Monte Carlo,
 F4 — high-confidence/rare-strata Monte Carlo. Выбор перспективного плана
@@ -15,7 +15,7 @@ from planner.plugins.twin.rollouts import rollout_scope
 TIERS = ("F2", "F3", "F4")
 
 
-def validate_assessment(scenario, registry, assessment):
+def validate_assessment(snapshot, registry, assessment):
     """Проверить единицы и sampling protocol до L2/F1 общего workflow."""
     from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
     from planner.plugins.twin.uncertainty import _validate_configuration, assessment_engines
@@ -28,7 +28,7 @@ def validate_assessment(scenario, registry, assessment):
     if mode is not None:
         if "fidelity_policy" in assessment:
             raise PlannerError("FIDELITY_POLICY_INVALID", "Конечный набор recovery cases не является адаптивным MC ансамблем")
-        mode.validate(scenario, registry, configuration)
+        mode.validate(snapshot, registry, configuration)
         return
     if "fidelity_policy" in assessment:
         policy = assessment["fidelity_policy"]
@@ -38,16 +38,16 @@ def validate_assessment(scenario, registry, assessment):
         configuration = configuration | {"samples_per_stratum": stages[0]["samples_per_stratum"],
                                          "confidence": 1 - (1 - policy.get("confidence", .95)) / len(stages)}
     _validate_configuration(configuration)
-    assessment_engines(scenario, registry, configuration)
+    assessment_engines(snapshot, registry, configuration)
     for plugin in registry.application_plugins():
         for validate in plugin.assessment_validators:
-            validate(scenario, registry, configuration)
-    prepare_sampling(configuration, scenario, registry)
+            validate(snapshot, registry, configuration)
+    prepare_sampling(configuration, snapshot, registry)
 
 
 def assess_configuration(schedule, registry, assessment, *, control=None, progress=None, rollout_recorder=None):
     """Одинаковый uncertainty protocol для операций, L1 и teacher labels."""
-    validate_assessment(schedule.scenario, registry, assessment)
+    validate_assessment(schedule.snapshot, registry, assessment)
     mode = assessment_mode(registry, assessment["configuration"])
     recording = {'rollout_recorder': rollout_recorder} if rollout_recorder is not None else {}
     if mode is not None:
@@ -105,17 +105,17 @@ def assess_fidelity(schedule, registry, configuration, policy, *, control=None, 
     # Проверить sampling configuration до дорогого F1, даже если исполнение откажет.
     from planner.plugins.twin.uncertainty import _validate_configuration, assessment_engines
     _validate_configuration(configuration | {"samples_per_stratum": stages[0]["samples_per_stratum"], "confidence": look_confidence})
-    assessment_engines(schedule.scenario, registry, configuration)
+    assessment_engines(schedule.snapshot, registry, configuration)
     from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
-    prepare_sampling(configuration, schedule.scenario, registry, schedule=schedule)
-    checked = registry.resolve("scheduler", schedule.scenario).check(schedule, twin=None, dynamics=False)
+    prepare_sampling(configuration, schedule.snapshot, registry, schedule=schedule)
+    checked = registry.resolve("scheduler", schedule.snapshot).check(schedule, twin=None, dynamics=False)
     require_checked(checked)
     if control:
         control()
     evidence = {}
-    with rollout_scope(rollout_recorder, checked, checked.scenario.seed, {'phase': 'fidelity_nominal', 'changes': []},
+    with rollout_scope(rollout_recorder, checked, checked.snapshot.seed, {'phase': 'fidelity_nominal', 'changes': []},
                        evidence=evidence, key='nominal_rollout_ref') as run:
-        nominal = run.call(registry.resolve('twin', checked.scenario), 'simulate_nominal', checked, checked.scenario.seed)
+        nominal = run.call(registry.resolve('twin', checked.snapshot), 'simulate_nominal', checked, checked.snapshot.seed)
     if not nominal.success:
         result = {"fidelity": "F1", "nominal_success": False, "n_runs": 0, "twin_calls": 1, "samples": [],
                 "metric_units": {"n_runs": "1", "twin_calls": "1", "success_probability": "1", "success_interval": "1"},
@@ -124,7 +124,7 @@ def assess_fidelity(schedule, registry, configuration, policy, *, control=None, 
                 "success_interval": None, "fidelity_history": []}
         for plugin in registry.application_plugins():
             for annotate in plugin.assessment_annotations:
-                result = annotate(result, checked.scenario)
+                result = annotate(result, checked.snapshot)
         return result
     cache, history = {}, []
     minimum = policy.get("minimum_tier", stages[0]["tier"])

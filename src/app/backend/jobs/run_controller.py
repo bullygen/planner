@@ -6,13 +6,18 @@ import os
 import traceback
 from contextlib import ExitStack
 
-from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_planner, job_subject, utc_now
+from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_failure, job_planner, job_subject, utc_now
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.execution.output_merge import merge_job_outputs
 from planner.domain import MissionProject, RunManifest
 from planner.errors import PlannerError
 from planner.runtime.provenance import software_manifest
 from planner.storage.local_project_store import ProjectStore, atomic_json, digest, file_digest
+
+
+def _failed(jobs, job, directory, error, **details):
+    atomic_json(directory / 'error.json', {'code': error.code, 'error': str(error), **details})
+    jobs.update(job['id'], job['token'], status='FAILED', error=str(error))
 
 
 def execute_job(data_root, job_id, token):
@@ -32,9 +37,7 @@ def execute_job(data_root, job_id, token):
         current = jobs.get(job_id)
         if current['token'] != token or current['status'] != 'RUNNING':
             raise
-        atomic_json(directory / 'error.json', {'code': getattr(error, 'code', None),
-            'error': str(error), 'traceback': traceback.format_exc()})
-        jobs.update(job_id, token, status='FAILED', error=str(error))
+        _failed(jobs, job, directory, job_failure(error, 'prepare'), traceback=traceback.format_exc())
 
 
 def _execute_job(store, jobs, job, directory, cleanup):
@@ -91,21 +94,19 @@ def _execute_job(store, jobs, job, directory, cleanup):
         verify_environment(planner, environment)
     versions = software_manifest(planner=planner)
     from aps_app.jobs.execution.environment import environment_digest, executor_manifest
-    executor = executor_manifest() if request.get('provenance', {}).get('executor') is not None else None
+    executor = executor_manifest()
     manifest_path = directory / "manifest.json"
     previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
     if (previous and previous["versions"] != versions or
-            request.get('engine_digest') is not None and request['engine_digest'] != environment_digest(versions, executor)):
+            request['engine_digest'] != environment_digest(versions, executor)):
         message = "Версии изменились; нужен новый run вместо resume"
         if previous:
             previous.update(state="FAILED", finished_at=utc_now())
             atomic_json(manifest_path, previous)
-        atomic_json(directory / "error.json", {"code": "1623_VERSION_MISMATCH", "error": message,
-                                                "current_versions": versions})
-        jobs.update(job_id, token, status="FAILED", error=message)
+        _failed(jobs, job, directory, PlannerError('VERSION_MISMATCH', message), current_versions=versions)
         return
     manifest = RunManifest(name=job_id, project_fingerprint=job["fingerprint"],
-                           scenario_hash=digest(subject.to_dict()),
+                           snapshot_hash=digest(subject.to_dict()),
                            provenance={'execution_kind': kind, 'job_request': request_identity(request),
                                        'fencing_token': job.get('fencing_token', 0),
                                        **({'resource_allocation': job['resource_allocation']} if job.get('resource_allocation') else {}),
@@ -163,9 +164,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
             manifest = store.open(job['project_id']).get_item(job_id)
             return
         manifest.state, manifest.finished_at = "FAILED", utc_now()
-        atomic_json(directory / "error.json", {"code": getattr(error, 'code', None),
-                                                "error": str(error), "traceback": traceback.format_exc()})
-        jobs.update(job_id, token, status="FAILED", error=str(error))
+        _failed(jobs, job, directory, job_failure(error, 'execute'), traceback=traceback.format_exc())
     finally:
         journal = directory / "journal.json"
         if manifest.state != 'COMPLETE' and journal.exists():

@@ -14,12 +14,12 @@ from tests.fixtures.antenna import demo_intent
 def test_recorded_plan_revision_checks_source_and_replays_on_an_independent_snapshot():
     intent = demo_intent(scan_count=1)
     goal = intent.goals.get_items()[0]
-    plan = ScheduleCandidate(name='verified-output', scenario=intent.scenario, goals=intent.goals, actions=[
+    plan = ScheduleCandidate(name='verified-output', snapshot=intent.snapshot, goals=intent.goals, actions=[
         Action(name='integration', goal_id=goal.name, kind=goal.kind, start_s=50., duration_s=goal.duration_s,
                resources=goal.resources, target_id=goal.target_id)])
     project = MissionProject(name='calendar')
     manifest = RunManifest(name='source-job', state='COMPLETE', started_at='2014-04-23T13:00:00Z', project_fingerprint=project.fingerprint(),
-                           scenario_hash=plan.scenario.fingerprint(), pipeline={'operation': 'check'},
+                           snapshot_hash=plan.snapshot.fingerprint(), pipeline={'operation': 'check'},
                            provenance={'result_name': plan.name, 'experiment_revision': {'revision':'source-revision'}})
     for item in (plan, manifest):
         project.add_item(item)

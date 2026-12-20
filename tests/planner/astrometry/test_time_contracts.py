@@ -8,9 +8,8 @@ import pytest
 
 from soap_adapter import SoapSimulator
 from soap_adapter.payload import load_payload, validate_payload
-from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.domain import EngineProfile, ModelSnapshot
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import calibration_time
 from planner.physics.astrometry.geometry import times
 from planner.physics.astrometry.geometry import times_array
 from planner.physics.spacecraft.orbits import OrbitTable
@@ -24,13 +23,13 @@ from planner.physics.astrometry.time import datetime_compatible_offset
 def test_accepted_snapshot_time_reaches_geometry_and_event(suffix):
     """Обе записи UTC из доменного контракта обозначают один и тот же instant."""
     epoch = "2020-01-01T00:00:00.123456789" + suffix
-    scenario = ScenarioSnapshot(frame="ICRF", name="time-contract", scenario="antennaarray", epoch_utc=epoch,
+    snapshot = ModelSnapshot(frame="ICRF", name="time-contract", domain="antennaarray", epoch_utc=epoch,
                                 horizon_s=2., time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name="classic"))
     expected = "2020-01-01T00:00:01.123456789"
-    assert times(scenario.epoch_utc, 1., 0.).utc.isot == expected
-    assert times_array(scenario.epoch_utc, [0., 1.], 0.)[1].utc.isot == expected
-    assert calibration_time(epoch).utc.isot == epoch.removesuffix(suffix)
-    assert antenna_event_offset(scenario, expected + suffix) == 1.
+    assert times(snapshot.epoch_utc, 1., 0.).utc.isot == expected
+    assert times_array(snapshot.epoch_utc, [0., 1.], 0.)[1].utc.isot == expected
+    assert utc_time(epoch).utc.isot == epoch.removesuffix(suffix)
+    assert antenna_event_offset(snapshot, expected + suffix) == 1.
 
 
 @pytest.mark.parametrize("invalid", ["2020-01-01T00:00:00", "2020-01-01T00:00:00+03:00",
@@ -67,11 +66,11 @@ def test_orbit_and_fixed_sessions_accept_the_same_utc_spellings(tmp_path):
 
 def test_mission_calendar_formats_utc_without_running_allocation():
     from planner.plugins.outer.spacecraft.mission import validate_calendar
-    scenario = SimpleNamespace(scenario="spacecraft", epoch_utc="2020-01-01T00:00:00+00:00",
+    snapshot = SimpleNamespace(domain="spacecraft", epoch_utc="2020-01-01T00:00:00+00:00",
                                horizon_s=20., time_quantum_s=1., sandbox=True, config={})
     windows = [{"window_id": "short", "mission_year": 1, "campaign_id": "c", "start_s": 0.,
                 "end_s": 10., "quantum_s": 1., "allowed_modes": ["point"]}]
-    result = validate_calendar(SimpleNamespace(scenario=scenario, initial_schedule=None), windows)
+    result = validate_calendar(SimpleNamespace(snapshot=snapshot, initial_schedule=None), windows)
     assert result[0]["end_utc"] == "2020-01-01T00:00:10.000000000Z"
 
 

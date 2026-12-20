@@ -14,12 +14,12 @@ from tests.planner.spacecraft.test_mission_campaigns import window
 
 def program():
     value=demo_intent(exposure_s=3.,scan_count=2)
-    value.scenario.horizon_s=12.
+    value.snapshot.horizon_s=12.
     first,second=value.goals.get_items()
     second.windows=[TimeWindow(name='later',start_s=8.,end_s=11.)]
     first.parameters['predicates']={'science':['paired']}
     second.parameters['predicates']={'env':['later']}
-    value.scenario.config['constraints']=[
+    value.snapshot.config['constraints']=[
         {'name':'later','kind':'hard','approval_state':'released','expression':{
             'kind':'formula','goal_ids':[second.name],'source':'start >= 8'}},
         {'name':'paired','kind':'soft','approval_state':'released','units':{'suitability':'1'},'expression':{
@@ -30,17 +30,17 @@ def program():
 def test_full_program_constraints_and_group_references_survive_two_prefixes():
     value,windows=program();original=value.to_dict()
     allocation=allocate_mission(value,windows)
-    twin=TwinFixture();solver=GdsScheduler(spacecraft_twin=twin)
+    twin=TwinFixture();solver=GdsScheduler(twin=twin)
     first=refine_next_window(allocation,solver,twin)
     assert first.status=='PARTIAL'
     require_checked(first.schedule)
-    assert first.schedule.scenario.config['constraints']==[]
+    assert first.schedule.snapshot.config['constraints']==[]
     assert first.schedule.goals.get(value.goals.get_items()[0].name).parameters['predicates']=={'science':['paired']}
     saved=first.to_dict()
     second=refine_next_window(allocation,solver,twin,progress=first)
     assert second.status=='REFINED'
     require_checked(second.schedule)
-    assert second.schedule.scenario.config['constraints']==value.scenario.config['constraints']
+    assert second.schedule.snapshot.config['constraints']==value.snapshot.config['constraints']
     assert second.schedule.diagnostics['formula_constraints']['snapshot_rule_count']==1
     assert second.schedule.diagnostics['soft_constraints']['rules'][0]['negative_log_suitability']==0.
     assert second.schedule.actions[0].to_dict()==dict(first.schedule.actions[0].to_dict(),locked=True)
@@ -49,11 +49,11 @@ def test_full_program_constraints_and_group_references_survive_two_prefixes():
 
 def test_typo_in_future_constraint_is_rejected_before_first_window_simulation():
     value,windows=program()
-    value.scenario.config['constraints'][0]['expression']['goal_ids']=['unknown']
+    value.snapshot.config['constraints'][0]['expression']['goal_ids']=['unknown']
     allocation=allocate_mission(value,windows)
     twin=TwinFixture()
     with pytest.raises(PlannerError,match='CONSTRAINT_INVALID'):
-        refine_next_window(allocation,GdsScheduler(spacecraft_twin=twin),twin)
+        refine_next_window(allocation,GdsScheduler(twin=twin),twin)
     assert not twin.calls
 
 
@@ -61,13 +61,13 @@ def test_deferred_groups_are_visible_and_active_rule_removal_is_rejected():
     from planner.plugins.science.spacecraft.spacecraft_observations import observations_report
     from planner.plugins.scheduler.checker import check_schedule
     value,windows=program();allocation=allocate_mission(value,windows)
-    twin=TwinFixture();solver=GdsScheduler(spacecraft_twin=twin)
+    twin=TwinFixture();solver=GdsScheduler(twin=twin)
     first=refine_next_window(allocation,solver,twin)
     scope=observations_report(first.schedule)['observations'][0]['predicate_scope']['science']
     assert scope=={'active':[],'deferred':['paired']}
     second=refine_next_window(allocation,solver,twin,progress=first)
     assert observations_report(second.schedule)['observations'][0]['predicate_scope']['science']=={'active':['paired'],'deferred':[]}
-    second.schedule.scenario.config['constraints']=[]
+    second.schedule.snapshot.config['constraints']=[]
     invalid=check_schedule(second.schedule)
     assert invalid.status=='INFEASIBLE'
     assert any(v.code=='0763_OBSERVATION_PREDICATE_CONTEXT_INVALID' for v in invalid.violations)
@@ -80,10 +80,10 @@ def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_second
     value=intent();goals=Goals(name='one');goal=value.goals.get_items()[0].clone()
     goal.windows=[TimeWindow(name='coarse',start_s=60.,end_s=62.)]
     goal.parameters['soap']={'kind':'stop'};goals.add(goal)
-    value.goals=goals;value.scenario.horizon_s=120.
-    value.scenario.config['transition']['idle_hold_parameters']={'additional_power_w':1.}
-    source=ScheduleCandidate(name='coarse',scenario=value.scenario,goals=goals)
-    twin=ReplayFixture();solver=GdsScheduler(spacecraft_twin=twin)
+    value.goals=goals;value.snapshot.horizon_s=120.
+    value.snapshot.config['transition']['idle_hold_parameters']={'additional_power_w':1.}
+    source=ScheduleCandidate(name='coarse',snapshot=value.snapshot,goals=goals)
+    twin=ReplayFixture();solver=GdsScheduler(twin=twin)
     result=solver.repair(source,DynamicConstraintFeedback(name='empty'),window_s=[0.,120.],goal_ids=[goal.name],quantum_s=60.)
     require_checked(result)
     transition=next(a for a in result.actions if a.kind=='slew')
@@ -98,10 +98,10 @@ def test_coarse_local_grid_reserves_slots_but_retains_physical_transition_second
 
 def test_calendar_assignment_preserves_campaign_labels_and_excludes_fixed_session(monkeypatch):
     from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_windows
-    value,_=program();value.scenario.horizon_s=18.
+    value,_=program();value.snapshot.horizon_s=18.
     sessions=[{'window_id':'fixed','mission_year':1,'start_s':6.,'end_s':7.,'locked':True},
               {'window_id':'fixed2','mission_year':1,'start_s':17.,'end_s':18.,'locked':True}]
-    value.scenario.config['reserved_windows']=sessions
+    value.snapshot.config['reserved_windows']=sessions
     windows=campaign_windows([
         {'mission_year':1,'campaign_id':'cold','start_s':0.,'end_s':6.,'allowed_modes':['point']},
         {'mission_year':1,'campaign_id':'later','start_s':6.,'end_s':18.,'allowed_modes':['point']}],
@@ -116,5 +116,5 @@ def test_calendar_assignment_preserves_campaign_labels_and_excludes_fixed_sessio
     assert [w['campaign_id'] for w in allocation.windows]==['cold','later','later']
     assert all(w['mission_year']==1 for w in allocation.windows)
     from datetime import datetime
-    epoch=datetime.fromisoformat(value.scenario.epoch_utc)
+    epoch=datetime.fromisoformat(value.snapshot.epoch_utc)
     assert [(datetime.fromisoformat(w['start_utc'])-epoch).total_seconds() for w in allocation.windows]==[0.,7.,13.]

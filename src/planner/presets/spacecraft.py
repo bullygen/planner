@@ -158,7 +158,7 @@ def pointing_program(*, seed, exposure_s, scan_count, max_angle_deg, roll_axis_b
     from planner.plugins.scheduler.spacecraft.goal_references import goal_reference_fields
     from planner.domain import Goals, ObservationGoal
     from planner.errors import PlannerError
-    from planner.domain import EngineProfile, ExperimentIntent, ScenarioSnapshot
+    from planner.domain import EngineProfile, ExperimentIntent, ModelSnapshot
     from planner.physics.spacecraft.orientation import attitude_for_target
 
     if scan_count < 1 or exposure_s < 2:
@@ -202,11 +202,11 @@ def pointing_program(*, seed, exposure_s, scan_count, max_angle_deg, roll_axis_b
             },
         ],
     }
-    scenario = ScenarioSnapshot(
+    snapshot = ModelSnapshot(
         frame="ICRF",
         goal_reference_fields=goal_reference_fields("spacecraft"),
         name="spacecraft-demo",
-        scenario="spacecraft",
+        domain="spacecraft",
         epoch_utc=epoch,
         horizon_s=payload["simulation"]["interval"],
         time_quantum_s=time_quantum_s,
@@ -235,7 +235,7 @@ def pointing_program(*, seed, exposure_s, scan_count, max_angle_deg, roll_axis_b
                 },
             )
         )
-    return ExperimentIntent(name="spacecraft-demo", scenario=scenario, goals=goals, seed=seed)
+    return ExperimentIntent(name="spacecraft-demo", snapshot=snapshot, goals=goals, seed=seed)
 
 
 def build_spacecraft_input(*, seed=42, exposure_s=1200.0, scan_count=2):
@@ -313,7 +313,7 @@ def resource_inputs(horizon_s):
             "capacity_bytes": [52800000000000.0] * 7,
             "initial_used_bytes": [0.0] * 7,
             "mapping": {"GP2": [0], "GP3": [1, 2], "GP4": [3, 4], "GP5": [5, 6]},
-            "mapping_status": "unconfirmed_scenario_input",
+            "mapping_status": "unconfirmed_model_input",
             "capacity_unit": "decimal_TB",
         },
         "formatter": {

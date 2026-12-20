@@ -5,7 +5,7 @@ from planner.domain.data.documentation import section
 
 def entries():
     """UI metadata повторяет смысл входов dataset/learning, а не их валидацию."""
-    data = dict(owner="ScenarioGeneratorConfig", layer="Обучение L1/L2", guide="L5_training/README.md")
+    data = dict(owner='GenerationConfig', layer="Обучение L1/L2", guide="L5_training/README.md")
     rows = [
         *section(**data, prefix="config", fields={
             "generation": ("Семейства входных задач и предел их числа; каждое семейство принадлежит одному split.", None),
@@ -21,10 +21,10 @@ def entries():
             "families": ("Непересекающиеся семейства задач; физические дубликаты между splits отвергаются.", None),
             "version_policy": ("Политика версий передаётся из instances в teacher, L3/L4 и dataset. record записывает происхождение; pinned запрещает отсутствующие или несовпадающие паспорта до вызова и кэша. Не обновляет зависимости.", None),
             "version_policy.mode": ("record (по умолчанию) либо pinned. Закрепление разрешается только явной настройкой пользователя; новая версия автоматически не принимается.", None),
-            "version_policy.adapters": ("pinned: SHA-256 полного паспорта training adapter по ID сценария. Можно закрепить несколько установленных сценариев.", None),
+            "version_policy.adapters": ("pinned: SHA-256 полного паспорта training adapter по ID варианта. Можно закрепить несколько установленных вариантов.", None),
             "version_policy.adapters.*": ("64 строчных hex символа: digest(passport(adapter)). Включает код, объявленную версию и внешние входы адаптера.", None),
             "version_policy.engines": ("pinned: словари scheduler, twin, observation, science. В каждом — plugin_id и SHA-256 фактического паспорта. Отсутствующий используемый исполнитель запрещён.", None),
-            "version_policy.engines.*.*": ("SHA-256 passport(engine) без scenario_inputs. Закрепляет код, spec и provenance_inputs; физические входы каждого instance записываются отдельно.", None),
+            "version_policy.engines.*.*": ("SHA-256 passport(engine) без model_inputs. Закрепляет код, spec и provenance_inputs; физические входы каждого instance записываются отдельно.", None),
             "version_policy.software_sha256": ("Необязательно: SHA-256 всего software_manifest дополнительно запрещает изменение сборки, lock, Python, пакетов, registry и внешних входов. При переносе в другое окружение может потребоваться явно создать новую конфигурацию.", None),
         }),
         *section(**data, prefix="config.generation.families.*", fields={
@@ -35,7 +35,7 @@ def entries():
             "intent": ("Полный ExperimentIntent, самостоятельно собранный пользователем. Сохраняется как immutable вход задачи.", None),
             "objective_names": ("Подмножество имён objectives исходного intent; неизвестные и повторяющиеся имена запрещены.", None),
             "parameters": ("Явные проектные диапазоны конфигурации модели. Это план выборки задач, не модель физической неопределённости.", None),
-            "parameters.*.target": ("config: существующее численное поле scenario.config явного входа intent.", None),
+            "parameters.*.target": ("config: существующее численное поле config модели явного входа intent.", None),
             "parameters.*.distribution": ("uniform (по умолчанию): равномерное вещественное число; uniform_integer: равномерное целое, обе границы включены. Целочисленные границы должны помещаться в signed int64.", None),
             "parameters.*.path": ("Непустой список ключей словаря/неотрицательных индексов списка, выбирающий существующее конечное числовое поле target. Повторяющиеся и перекрывающиеся пути запрещены; произвольный код не выполняется.", None),
             "parameters.*.bounds": ("Нижняя и верхняя границы в единицах выбранного параметра; для uniform_integer только целые JSON числа, для uniform — конечный вещественный диапазон. При равных границах значение фиксировано.", "единица выбранного параметра"),
@@ -47,7 +47,7 @@ def entries():
         *section(**data, prefix="config.perturbations", fields={
             "per_plan": ("Число создаваемых локальных возмущений одного учительского плана, от 0 до 100.", "варианты"),
             "seed": ("Seed move/drop/swap возмущений; locked и исполненные действия сохраняются.", None),
-            "move_slots": ("Положительный диапазон перемещения в слотах сетки сценария.", "слоты"),
+            "move_slots": ("Положительный диапазон перемещения в слотах сетки варианта.", "слоты"),
         }),
         *section(**data, prefix="config.selection", fields={
             "max_rollouts": ("Неотрицательная целая квота выбранных номинальных планов. Вложенные robustness/repair исполнения и native preflight считаются отдельно.", "планы"),
@@ -70,8 +70,8 @@ def entries():
     ]
     rows += section(owner='operation:train', prefix='', layer='L5',
         guide='L5_training/external.md', fields={
-            'module': ('Для внешнего L5 на ExperimentIntent: имя установленного обучающего модуля. Без явного имени используется scenario.config.training_module; путь импорта в JSON не передаётся.', None),
-            'parameters': ('Параметры внешнего L5 по схеме выбранного модуля. Дополняют и заменяют соответствующие значения scenario.config.module_parameters для этого модуля.', None),
+            'module': ('Для внешнего L5 на ExperimentIntent: имя установленного обучающего модуля. Без явного имени используется config модели.training_module; путь импорта в JSON не передаётся.', None),
+            'parameters': ('Параметры внешнего L5 по схеме выбранного модуля. Дополняют и заменяют соответствующие значения config модели.module_parameters для этого модуля.', None),
             'resume': ('Для внешнего L5: boolean, по умолчанию false. true продолжает сохранённое обучение с теми же входами, параметрами и реализацией; отсутствие подходящего сохранения вызывает отказ.', None),
         })
     # Эти шаги dataset pipeline доступны и как самостоятельные MSB операции.
@@ -135,14 +135,4 @@ def entries():
         })
     rows += section(owner="task:training_result", layer="Обучение L1/L2", guide="L5_training/README.md",
                     prefix="", fields={"benchmarks": ("Имена сохранённых BenchmarkRun: не более одного для L1 и одного для L2. Без полного evidence рекомендация остаётся MANUAL_REVIEW; статус модели не меняется.", None)})
-    rows += section(owner="task:training_project", layer="Обучение L1/L2", guide="L5_training/README.md",
-                    prefix="", fields={
-        "bindings": ("Для каждой роли выберите сохранённые объекты и их поля или файлы. Снимок закрепляет этот состав. Пустая роль означает, что результат отсутствует.", None),
-        "bindings.*.*.name": ("Имя сохранённого объекта открытого проекта. В снимок входит его содержимое на момент выбора.", None),
-        "bindings.*.*.path": ("Путь до конфигурации: список буквальных ключей JSON и неотрицательных индексов. Для результатов выбирается целый объект без path.", None),
-        "bindings.*.*.artifact_role": ("Только для ModelArtifact: model-weights или model-contract выбранного TrainingRun/ModelRegistryEntry. Файл проверяется по размеру и SHA-256 без загрузки весов.", None),
-        "bindings.*.*.namespace": ("Только для SimulatorConfig: папка формата внутри configs, например soap. Без поля используется simulators. Строчные латинские буквы, цифры, дефис и подчёркивание; назначение не определяется по содержимому физического JSON.", None),
-    })
-    rows += section(owner="task:training_project_files", layer="Обучение L1/L2", guide="L5_training/README.md",
-                    prefix="", fields={"": ("Создать каталоги и файлы из выбранного состава. Операция использует сохранённые веса, индексы и телеметрию. Аргументы не нужны.", None)})
     return rows

@@ -7,7 +7,7 @@
 import json
 
 from planner.domain import (Action, BlockContract, EngineProfile, Goals, ObservationGoal,
-    ScenarioSnapshot, ScheduleCandidate)
+    ModelSnapshot, ScheduleCandidate)
 from planner.domain.block_decisions import prepare_block_starts
 from planner.domain.hierarchy import configuration_hash
 from planner.domain.plans import freeze_selection, insert_block, intent_from_schedule
@@ -16,17 +16,17 @@ from planner.plugins.scheduler.checker import check_schedule
 
 
 def example():
-    scene=ScenarioSnapshot(frame="ICRF", name='structure-only',scenario='spacecraft',epoch_utc='2026-01-01T00:00:00Z',
+    scene=ModelSnapshot(frame="ICRF", name='structure-only',domain='spacecraft',epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=30.,time_quantum_s=1.,config={},profile=EngineProfile(observation="eop", science="fisher", name='structure-only',twin='soap'))
     goals=Goals(name='goals'); actions=[]
     for index,start in enumerate((0.,3.)):
         key='action-'+str(index)
         goals.add(ObservationGoal(name=key,kind='point',target_id='synthetic',duration_s=2.))
         actions.append(Action(name=key,goal_id=key,kind='point',target_id='synthetic',start_s=start,duration_s=2.))
-    source=check_schedule(ScheduleCandidate(name='source',scenario=scene,goals=goals,actions=actions))
+    source=check_schedule(ScheduleCandidate(name='source',snapshot=scene,goals=goals,actions=actions))
     contract=BlockContract(name='structural-example',validated_config_hashes=[configuration_hash(scene)])
     block=freeze_selection(source,[a.name for a in actions],name='block',contract=contract)
-    target=ScheduleCandidate(name='target',scenario=scene.clone(),goals=Goals(name='target-goals'))
+    target=ScheduleCandidate(name='target',snapshot=scene.clone(),goals=Goals(name='target-goals'))
     placed=insert_block(target,block,1.,{},name='placed',placement_id='B')
     intent=intent_from_schedule(placed,name='search')
     variables=[{'kind':'block_start','placement_id':'B','bounds':[5.,10.]}]

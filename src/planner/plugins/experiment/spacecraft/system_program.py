@@ -42,7 +42,7 @@ CONFIGURATION_FIELDS = {
 
 def instrument_definitions(intent):
     """Прочитать явно заданные приборы; корпус не становится прибором автоматически."""
-    instruments = intent.scenario.config.get("system_instruments", {})
+    instruments = intent.snapshot.config.get("system_instruments", {})
     validate_instruments(instruments)
     return deepcopy(instruments)
 
@@ -109,7 +109,7 @@ def _mounted_orientation(source, item, mount):
         # These axes constrain pointing of this instrument. The SOAP input still owns the
         # spacecraft orientation limits, telescope/shield geometry and body dynamics.
         return axes
-    orientation = source.scenario.config.get("orientation", {})
+    orientation = source.snapshot.config.get("orientation", {})
     for key, vector in (("telescope_axis_body", axis), ("reference_axis_body", reference)):
         if key == "reference_axis_body" and key not in orientation:
             continue
@@ -133,11 +133,11 @@ def prepare_spacecraft_program(source, context):
     Передача, отдельные калибровки и смещённые центры требуют своих моделей
     связи; здесь они не заменяются независимыми либо упрощёнными действиями.
     """
-    scene, system = source.scenario, context.system
-    if scene.scenario == "svlbi" and "svlbi_receivers" in scene.config:
+    scene, system = source.snapshot, context.system
+    if scene.domain == "svlbi" and "svlbi_receivers" in scene.config:
         from .array_program import prepare_array_program
         return prepare_array_program(source, context)
-    if scene.scenario != "spacecraft":
+    if scene.domain != "spacecraft":
         raise PlannerError(
             "SYSTEM_PROGRAM_UNAVAILABLE", "Этот перевод относится к одиночному телескопу spacecraft"
         )

@@ -10,7 +10,7 @@ import math
 from pathlib import Path
 import erfa
 from planner import MissionPlanner
-from planner.domain import EngineProfile, ExperimentIntent, Goals, ScenarioSnapshot
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ModelSnapshot
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -27,8 +27,8 @@ def build_input():
             "az_acceleration_deg_s2": 5., "el_acceleration_deg_s2": 5., "settle_s": 2.,
             "provenance": {"kind": "synthetic"},
         })
-    return ExperimentIntent(name="network", goals=Goals(name="selected-scans"), scenario=ScenarioSnapshot(
-        name="network", scenario="antennaarray", frame="ICRF", epoch_utc="2026-10-09T00:00:00Z",
+    return ExperimentIntent(name="network", goals=Goals(name="selected-scans"), snapshot=ModelSnapshot(
+        name="network", domain="antennaarray", frame="ICRF", epoch_utc="2026-10-09T00:00:00Z",
         horizon_s=180., time_quantum_s=5., sandbox=True, profile=EngineProfile(name="network", twin="antenna"),
         config={"stations": stations, "sources": [], "minimum_stations_per_science_scan": 3,
                 "scan_duration_range_s": [20., 30.], "constraints": [],
@@ -48,7 +48,7 @@ def main(args):
         catalogue = planner.run_task(intent, file_path="icrf3.txt", task="import_icrf3")
         # Экспозиция длится 25 с. Начало выбирает планировщик в пределах видимости.
         requests = [{"candidate_id": "chosen-scan", "source_id": args.source_id,
-                     "station_ids": [s["station_id"] for s in intent.scenario.config["stations"]],
+                     "station_ids": [s["station_id"] for s in intent.snapshot.config["stations"]],
                      "duration_s": 25.}]
         selected = planner.run_task(intent, catalogue_name=catalogue.name, scan_intents=requests,
                                    task="generate_antenna_candidates")

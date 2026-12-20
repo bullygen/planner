@@ -46,15 +46,15 @@ def goal_for_transition(action):
 class SpacecraftCallbacks:
     """Физические providers с явным бюджетом нативных вызовов и причинным prefix."""
 
-    def __init__(self, scenario, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
+    def __init__(self, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
                  constraint_goals=None, parallel=False, forecast_end_s=None):
-        self.scenario, self.goals = scenario, goals
+        self.snapshot, self.goals = snapshot, goals
         self.constraint_goals = goals if constraint_goals is None else constraint_goals
         from planner.plugins.scheduler.spacecraft.scoring.contract import validate
-        self.preference_policy = validate(scenario, self.constraint_goals)
+        self.preference_policy = validate(snapshot, self.constraint_goals)
         self.origin_s, self.prefix = origin_s, prefix
         self.parallel = parallel
-        self.forecast_end_s = scenario.horizon_s if forecast_end_s is None else forecast_end_s
+        self.forecast_end_s = snapshot.horizon_s if forecast_end_s is None else forecast_end_s
         self.revalidate_block_configuration = revalidate_block_configuration
         if twin is None:
             from planner.plugins.twin import spacecraft_twin
@@ -74,14 +74,14 @@ class SpacecraftCallbacks:
         self.counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
         # Полный контекст проверяется один раз. Каждый causal prefix содержит
         # только уже материализованные действия и применимые к ним правила.
-        if scenario.config.get('constraints'):
+        if snapshot.config.get('constraints'):
             from planner.domain.preferences import soft_preferences
             from planner.domain.formula_constraints import snapshot_formulas
             from planner.domain.precedence import snapshot_precedences
-            soft_preferences(scenario, self.constraint_goals)
-            snapshot_formulas(scenario, self.constraint_goals)
-            snapshot_precedences(scenario, self.constraint_goals)
-        transition = scenario.config.get("transition")
+            soft_preferences(snapshot, self.constraint_goals)
+            snapshot_formulas(snapshot, self.constraint_goals)
+            snapshot_precedences(snapshot, self.constraint_goals)
+        transition = snapshot.config.get("transition")
         if not isinstance(transition, dict):
             raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужна конфигурация переходов")
         grid = transition.get("duration_grid_s")
@@ -90,7 +90,7 @@ class SpacecraftCallbacks:
         if grid is not None and (not isinstance(grid, (list, tuple)) or not grid or not all(positive(value) for value in grid)):
             raise PlannerError("TRANSITION_GRID_INVALID", "Нужна конечная положительная сетка сроков")
         self.grid = sorted(set(float(v) for v in (grid or ())))
-        if any(abs(v / scenario.time_quantum_s - round(v / scenario.time_quantum_s)) > 1e-8 for v in self.grid):
+        if any(abs(v / snapshot.time_quantum_s - round(v / snapshot.time_quantum_s)) > 1e-8 for v in self.grid):
             raise PlannerError("TRANSITION_GRID_INVALID", "Сетка slew должна состоять из положительных кратных time_quantum_s")
         # Физический срок лежит на базовой сетке исполнения, а локальный GDS
         # резервирует ceil(seconds / slot_seconds) слотов. Отбрасывать короткий
@@ -103,7 +103,7 @@ class SpacecraftCallbacks:
         """Переиспользовать физический ответ только при явно объявленных входах twin."""
         provider = getattr(self.twin, "transition_cache_identity", None)
         if callable(provider):
-            model = provider(self.scenario)
+            model = provider(self.snapshot)
         else:
             provider = getattr(self.twin, "provenance_inputs", None)
             model = provider() if callable(provider) else None
@@ -111,7 +111,7 @@ class SpacecraftCallbacks:
             return None
         goals = [goal.to_dict() for goal in self.goals]
         return digest({"model": model, "twin_type": type(self.twin).__module__ + "." + type(self.twin).__qualname__,
-                       "scenario": self.scenario.to_dict(), "goals": goals,
+                       'snapshot': self.snapshot.to_dict(), "goals": goals,
                        "constraint_goals": goals if self.constraint_goals is self.goals else [goal.to_dict() for goal in self.constraint_goals],
                        "prefix": self.prefix.to_dict() if self.prefix is not None else None,
                        "origin_s": self.origin_s, "forecast_end_s": self.forecast_end_s,
@@ -187,13 +187,13 @@ class SpacecraftCallbacks:
             # только уже начавшиеся действия и считает их до horizon_s.
             records.extend(record for record in placements if record[1] < horizon_s and auxiliary(self.goals[record[0]]))
         locked_by_goal, locked_by_name = {}, {}
-        for saved in self.scenario.config.get("locked_actions", []):
+        for saved in self.snapshot.config.get("locked_actions", []):
             locked_by_goal.setdefault(saved["goal_id"], saved)
             locked_by_name.setdefault(saved["name"], saved)
         for index, start_s, duration_s in records:
             goal = self.goals[index if index >= 0 else -index - 1]
             if index < 0:
-                action = transition_action(goal, start_s, duration_s, self.scenario.config)
+                action = transition_action(goal, start_s, duration_s, self.snapshot.config)
                 goals.add(goal_for_transition(action))
             else:
                 saved = locked_by_goal.get(goal.name)
@@ -212,28 +212,28 @@ class SpacecraftCallbacks:
                 actions.append(saved.clone())
                 goals.add(original_goals[saved.goal_id])
         from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
-        for hold in idle_hold_actions(actions, self.scenario.config, start_s=self.origin_s, end_s=horizon_s):
+        for hold in idle_hold_actions(actions, self.snapshot.config, start_s=self.origin_s, end_s=horizon_s):
             actions.append(hold)
             goals.add(goal_for_transition(hold))
-        scenario = self.scenario.clone()
-        scenario.horizon_s = max(scenario.time_quantum_s, horizon_s)
-        if scenario.config.get('constraints'):
+        snapshot = self.snapshot.clone()
+        snapshot.horizon_s = max(snapshot.time_quantum_s, horizon_s)
+        if snapshot.config.get('constraints'):
             from planner.domain.formula_constraints import project_snapshot_constraints
-            if scenario.scenario == 'spacecraft':
+            if snapshot.domain == 'spacecraft':
                 from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
-                retain_predicate_context(scenario, self.constraint_goals)
-            scenario.config['constraints'] = project_snapshot_constraints(scenario.config['constraints'], {a.goal_id for a in actions})
+                retain_predicate_context(snapshot, self.constraint_goals)
+            snapshot.config['constraints'] = project_snapshot_constraints(snapshot.config['constraints'], {a.goal_id for a in actions})
         names = {a.name for a in actions}
         # Будущие locked actions не обязаны присутствовать в prefix. Их сохранение
         # целиком проверяется после декодирования полного плана.
-        scenario.config["locked_actions"] = [a for a in scenario.config.get("locked_actions", []) if a["name"] in names]
+        snapshot.config["locked_actions"] = [a for a in snapshot.config.get("locked_actions", []) if a["name"] in names]
         for action in actions:
             saved = locked_by_name.get(action.name)
             if saved:
                 action.locked = saved.get("locked", False)
         known_blocks = {b.name: b for b in ([*self.prefix.blocks] if self.prefix else [])}
         known_blocks.update({b.name: b for b in blocks if set(b.action_map.values()) <= names})
-        schedule = ScheduleCandidate(name="soap-prefix", scenario=scenario, goals=goals, actions=actions,
+        schedule = ScheduleCandidate(name="soap-prefix", snapshot=snapshot, goals=goals, actions=actions,
                                      blocks=[b.clone() for b in known_blocks.values()])
         checked = check_schedule(schedule, revalidate_block_configuration=self.revalidate_block_configuration,
                                  allow_pending_calibration=True, allow_pending_controls=True,
@@ -245,7 +245,7 @@ class SpacecraftCallbacks:
                       "violations": [v.code for v in checked.violations]}
         else:
             self.native_evaluations += 1
-            result = self.twin.simulate_nominal(checked, scenario.seed)
+            result = self.twin.simulate_nominal(checked, snapshot.seed)
             from planner.plugins.twin.spacecraft.faults.recovery import data_violations
             data_errors = data_violations(result)
             from planner.domain.simulation import native_result_view
@@ -283,7 +283,7 @@ class SpacecraftCallbacks:
             if self.preference_policy is not None:
                 from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
                 answer['preference_metrics'] = summarize(result, self.constraint_goals, self.preference_policy,
-                    origin_s=self.origin_s, locked_actions=self.scenario.config.get('locked_actions', []))
+                    origin_s=self.origin_s, locked_actions=self.snapshot.config.get('locked_actions', []))
         self.assert_model_unchanged()
         self.violation_codes.update(answer["violations"])
         if answer["computation_status"] in ("SUCCESS", "INFEASIBLE", "STRUCTURAL_INVALID"):
@@ -356,7 +356,7 @@ class SpacecraftCallbacks:
         error = (Rotation.from_quat(goal.parameters["target_quaternion_wxyz"], scalar_first=True).inv() *
                  Rotation.from_quat(quaternion, scalar_first=True)).magnitude()
         return bool(error <= goal.parameters["pointing_tolerance_rad"] and
-                    math.hypot(*rate) <= self.scenario.config["transition"]["angular_rate_tolerance_rad_s"])
+                    math.hypot(*rate) <= self.snapshot.config["transition"]["angular_rate_tolerance_rad_s"])
 
     def _first_settled_sample(self, telemetry, goal, earliest_s):
         """Find a common native output timestamp satisfying both pointing tolerances."""
@@ -403,7 +403,7 @@ class SpacecraftCallbacks:
             answer.status, answer.certificate = gds.DurationStatus.FEASIBLE, "no-automatic-pointing-request"
             return answer
         if start == 0 and not records and (self.prefix is None or not self.prefix.actions):
-            initial = self.scenario.config["soap_payload"]["spacecraft"]
+            initial = self.snapshot.config["soap_payload"]["spacecraft"]
             state = {"quaternion_wxyz": initial["quaternion"], "angular_velocity_body_rad_s": initial["angular_velocity"]}
         else:
             prior = self.replay(records, start, context)
@@ -420,8 +420,8 @@ class SpacecraftCallbacks:
         if measured:
             # A turn must leave room for the following exposure in its window.
             # SOAP measures the maneuver and settling within that available time.
-            quantum = self.scenario.time_quantum_s
-            deadline = self.latest_exposure_start_s.get(goal.name, self.scenario.horizon_s)
+            quantum = self.snapshot.time_quantum_s
+            deadline = self.latest_exposure_start_s.get(goal.name, self.snapshot.horizon_s)
             # The proposed exposure already has a start in this GDS candidate.
             # Reserve only the time available before it for the physical turn.
             for index, placed_start, _ in self._placements(placements):
@@ -453,7 +453,7 @@ class SpacecraftCallbacks:
                 if settled > durations[0]:
                     durations.append(settled)
         for duration in durations:
-            if start + duration > self.scenario.horizon_s:
+            if start + duration > self.snapshot.horizon_s:
                 continue
             candidate = [*records, (-after - 1, start, duration)]
             result = self.replay(candidate, start + duration, context, duration_only=measured)
@@ -486,7 +486,7 @@ def complete_projected_pointing(local, twin):
     indices = {g.name: i for i, g in enumerate(goals)}
     actions = sorted(local.actions, key=lambda a: (a.start_s, a.name))
     auxiliary_actions = [a for a in actions if auxiliary(a)]
-    callbacks = SpacecraftCallbacks(local.scenario, goals, twin, parallel=bool(auxiliary_actions))
+    callbacks = SpacecraftCallbacks(local.snapshot, goals, twin, parallel=bool(auxiliary_actions))
     records, turns = [], []
     previous_end = 0.
     for action in actions:
@@ -511,7 +511,7 @@ def complete_projected_pointing(local, twin):
                     activity_ids=[action.goal_id], observed={"available_s": action.start_s-previous_end,
                         "required_s": duration.seconds, "earliest_start_s": earliest})
             if duration.seconds:
-                turn = transition_action(goals[index], previous_end, duration.seconds, local.scenario.config)
+                turn = transition_action(goals[index], previous_end, duration.seconds, local.snapshot.config)
                 measurement = dict(callbacks.transition_measurements[duration.certificate])
                 # The native execution archives its own run receipt. The plan retains the stable
                 # measurement and binary so repeated validation yields the same schedule identity.
@@ -521,17 +521,17 @@ def complete_projected_pointing(local, twin):
                 records.append((-index-1, previous_end, duration.seconds))
         records.append((index, action.start_s, action.duration_s))
         previous_end = action.get_end_s()
-    controls = turns + idle_hold_actions([*actions, *turns], local.scenario.config)
+    controls = turns + idle_hold_actions([*actions, *turns], local.snapshot.config)
     for control in controls:
         local.goals.add(goal_for_transition(control))
     local.actions = sorted([*actions, *controls], key=lambda a: (a.start_s, a.name))
     return [control.to_dict() for control in controls], None
 
 
-def install_callbacks(problem, scenario, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
+def install_callbacks(problem, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
                       operation_wrapper=None, constraint_goals=None, parallel=False, forecast_end_s=None):
     """Провайдеры остаются в compiled GDS, удерживая только cache одной задачи."""
-    callbacks = SpacecraftCallbacks(scenario, goals, twin, origin_s=origin_s, prefix=prefix,
+    callbacks = SpacecraftCallbacks(snapshot, goals, twin, origin_s=origin_s, prefix=prefix,
                                    revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=planning_quantum_s,
                                    constraint_goals=constraint_goals, parallel=parallel, forecast_end_s=forecast_end_s)
     for goal in goals:

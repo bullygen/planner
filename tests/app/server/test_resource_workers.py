@@ -6,11 +6,10 @@ from importlib import metadata
 from pathlib import Path
 
 import pytest
-from aps_app.db.schema import job_resource_requests
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import recover_orphans, run_worker, supervise_job
-from sqlalchemy import delete, select, update
+from sqlalchemy import update
 
 from planner.domain import DataProduct, EngineProfile, PipelineDefinition
 from planner.errors import PlannerError
@@ -69,17 +68,9 @@ def test_docker_script_executor_is_pinned_by_the_server(monkeypatch):
         application_plugin()
 
 
-def test_verified_migration_preserves_request_and_separate_worker_releases_capacity(context):
+def test_separate_worker_releases_capacity(context):
     import aps_app
     store, jobs, job = context
-    original = jobs.read_request(job)
-    with jobs.queue.database.transaction(write=True) as connection:
-        connection.execute(delete(job_resource_requests).where(job_resource_requests.c.job_id == job['id']))
-    assert jobs.index_resources()[0]['status'] == 'verified'
-    with jobs.queue.database.transaction() as connection:
-        assert connection.execute(select(job_resource_requests)).first() is None
-    assert jobs.index_resources(apply=True)[0]['status'] == 'indexed'
-    assert jobs.read_request(job) == original
     try:
         installed = Path(metadata.distribution('aps-app').locate_file('aps_app/__init__.py')).resolve()
     except metadata.PackageNotFoundError:

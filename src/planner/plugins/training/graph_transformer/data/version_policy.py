@@ -50,17 +50,17 @@ class VersionGate:
             raise PlannerError('PROVENANCE_INPUT_CHANGED', 'Компонент не соответствует закреплённой политике версий',
                                reason='training_version_policy', component=component, expected=expected, actual=actual)
 
-    def domain(self, planner, scenario_id):
+    def domain(self, planner, domain_id):
         """Выбрать установленный адаптер и проверить именно этот экземпляр."""
         from planner.plugins.training.graph_transformer.environment.registry import training_domain
-        component = training_domain(scenario_id, plugins=planner.registry.application_plugins())
-        self.adapter(scenario_id, component)
+        component = training_domain(domain_id, plugins=planner.registry.application_plugins())
+        self.adapter(domain_id, component)
         return component
 
-    def adapter(self, scenario_id, component):
-        """Паспорт adapter выбирается явным ID сценария установленного плагина."""
+    def adapter(self, domain_id, component):
+        """Паспорт adapter выбирается явным ID варианта установленного плагина."""
         if self.policy['mode'] == 'pinned':
-            self._check('adapter:' + scenario_id, self.policy['adapters'].get(scenario_id), digest(passport(component)))
+            self._check('adapter:' + domain_id, self.policy['adapters'].get(domain_id), digest(passport(component)))
 
     def engine(self, component):
         """Фактический экземпляр, а не только запись каталога или номер release."""
@@ -69,19 +69,19 @@ class VersionGate:
             expected = self.policy['engines'].get(spec.kind, {}).get(spec.plugin_id)
             self._check(spec.kind + ':' + spec.plugin_id, expected, digest(passport(component)))
 
-    def label(self, value, scenario_id):
+    def label(self, value, domain_id):
         """Закреплённый L4 не принимает сохранённый L3 другого происхождения."""
         if self.policy['mode'] != 'pinned':
             return
         metadata = value.get('provenance', {})
-        self._check('adapter:' + scenario_id, self.policy['adapters'].get(scenario_id),
+        self._check('adapter:' + domain_id, self.policy['adapters'].get(domain_id),
                     digest(metadata.get('training_adapter')))
         for kind, call in metadata.get('runtime_engines', {}).items():
             saved = call.get('passport', {})
             spec = saved.get('spec', {})
             identity = spec.get('plugin_id', '')
-            # scenario_inputs принадлежат отдельной задаче, не версии компонента.
-            version = {key: item for key, item in saved.items() if key != 'scenario_inputs'}
+            # model_inputs принадлежат отдельной задаче, не версии компонента.
+            version = {key: item for key, item in saved.items() if key != 'model_inputs'}
             expected = self.policy['engines'].get(kind, {}).get(identity)
             self._check(kind + ':' + identity, expected, digest(version))
         expected = self.policy.get('software_sha256')
@@ -95,7 +95,7 @@ def capture_policy(planner, intents, *, pin_software=False, teacher_physical_che
     """Подготовить редактируемые pins из выбранных intent без запуска моделей.
 
     Это явный запрос оператора, не автоматическое принятие нового исполнителя
-    при несовпадении. Сценарные входы остаются отдельными hashes каждой задачи.
+    при несовпадении. Для каждой задачи ведётся отдельный хеш входов.
     """
     from planner.runtime.provenance import software_manifest
     from planner.plugins.training.graph_transformer.environment.registry import training_domain
@@ -110,9 +110,9 @@ def capture_policy(planner, intents, *, pin_software=False, teacher_physical_che
             raise PlannerError('TRAINING_VERSION_POLICY_INVALID', 'Один plugin_id имеет разные паспорта в выбранном составе', plugin_id=identity)
         pins[identity] = sha
     for intent in intents:
-        scene = intent.scenario
-        adapter = training_domain(scene.scenario, plugins=planner.registry.application_plugins())
-        result['adapters'][scene.scenario] = digest(passport(adapter))
+        scene = intent.snapshot
+        adapter = training_domain(scene.domain, plugins=planner.registry.application_plugins())
+        result['adapters'][scene.domain] = digest(passport(adapter))
         for kind in KINDS:
             if getattr(scene.profile, kind):
                 engine = planner.registry.resolve(kind, scene)

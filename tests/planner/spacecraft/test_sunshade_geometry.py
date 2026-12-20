@@ -41,10 +41,10 @@ def test_right_section_can_rotate_independently():
     original = load_world_project(TUTORIAL).get_item('telescope-trial')
     before = original.to_dict()
     trial = configure_screen(load_world_project(TUTORIAL), right_y_m=3.5).get_item('telescope-trial')
-    left, right, *other = trial.scenario.config['soap_payload']['geometry']['polygons']['parameters']
+    left, right, *other = trial.snapshot.config['soap_payload']['geometry']['polygons']['parameters']
     right['normal'][:] = [0., 0., 1.]
     other[0]['position'][0] += 1.
-    assert left['normal'] == before['scenario']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['normal']
+    assert left['normal'] == before['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters'][0]['normal']
     assert right['position'][1] == 3.5
     assert original.to_dict() == before
 
@@ -77,7 +77,7 @@ def test_compare_uses_both_executions_and_the_selected_geometry(monkeypatch):
                  'config': {'soap_payload': {'geometry': {'polygons': {'parameters': [{}, section]}}}}}
         action = {'name': 'point', 'goal_id': 'scan', 'kind': 'point', 'target_id': 'star',
                   'start_s': 0., 'duration_s': 4., 'resources': ['scope'], 'parameters': {'band': 'GP3'}}
-        plan = dict(scenario=scene, actions=[action], status='FEASIBLE', checked_hash=str(y))
+        plan = dict(snapshot=scene, actions=[action], status='FEASIBLE', checked_hash=str(y))
         units = {f'{field}_{axis}': unit for field, unit in [('torque','N m'), ('center_of_pressure','m')]
                  for axis in 'xyz'}
         inputs[prefix + 'plan'] = plan
@@ -127,7 +127,7 @@ def test_s08_script_and_comparison_follow_renamed_world_and_model(tmp_path):
     reference = variant['reference_project'](trial)
     for project, y in ((trial, 3.2), (reference, 2.0)):
         model = project.get_item('new-instrument')
-        section = model.scenario.config['soap_payload']['geometry']['polygons']['parameters'][1]
+        section = model.snapshot.config['soap_payload']['geometry']['polygons']['parameters'][1]
         assert section['position'][1] == y
         assert project.get_item('new-screen').data['horizon_s'] == 8.
 
@@ -142,7 +142,7 @@ def test_s08_short_uses_calibration_from_world(tmp_path):
     (tmp_path / 'world.py').write_text(edited)
     shutil.copyfile(TUTORIAL, tmp_path / 'main.py')
     model = configure_screen(load_world_project(tmp_path / 'main.py'), compact=True).get_item('telescope-trial')
-    registry = model.scenario.config['science']['radiometer']['parameter_registry']
+    registry = model.snapshot.config['science']['radiometer']['parameter_registry']
     sefd = next(row for row in registry['parameters'] if row['parameter_id'] == 'sefd')
     assert (sefd['value'] * u.Unit(sefd['unit'])).to_value(u.Jy) == pytest.approx(1800.)
     band = next(row for row in registry['parameters'] if row['parameter_id'] == 'bandwidth')

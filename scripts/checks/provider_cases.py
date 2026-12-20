@@ -69,7 +69,7 @@ def main(worker=None):
                 receipt['reference'] = 'declared exposure bounds; no global optimum claim'
             elif args.level == 'L2':
                 assert result.status == 'FEASIBLE' and result.checked_hash
-                options = intent.scenario.config['module_parameters'][engine_id]
+                options = intent.snapshot.config['module_parameters'][engine_id]
                 goals = intent.goals.get_all()
                 starts = {a.goal_id: a.start_s for a in result.actions}
                 assert len(result.actions) == len(set(starts.values())) == len(goals) == 2
@@ -86,7 +86,7 @@ def main(worker=None):
             elif args.level == 'L3':
                 assert result.success and len(result.executed_actions) == 2
                 assert abs(result.final_state['time_s'] - 1.) < 1e-10
-                parameters = intent.scenario.config['mechanism']
+                parameters = intent.snapshot.config['mechanism']
                 inertia = parameters['inertia_com_kg_m2'] + parameters['mass_kg'] * parameters['length_m'] ** 2
                 stiffness = parameters['mass_kg'] * parameters['gravity_m_s2'] * parameters['length_m']
                 omega = math.sqrt(stiffness / inertia)

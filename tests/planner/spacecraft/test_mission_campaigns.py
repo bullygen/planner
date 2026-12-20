@@ -21,7 +21,7 @@ from planner.plugins.scheduler.spacecraft.spacecraft_campaigns import campaign_w
 class TwinFixture:
     """Проверяет causal records и failure handling; динамику подтверждает native tutorial."""
 
-    SCENARIOS = ("spacecraft",)
+    DOMAINS = ("spacecraft",)
 
     def __init__(self, fail_after=None):
         self.calls, self.fail_after = [], fail_after
@@ -29,11 +29,11 @@ class TwinFixture:
 
     def simulate_nominal(self, plan, seed):
         self.calls.append(plan.clone())
-        success = self.fail_after is None or plan.scenario.horizon_s <= self.fail_after
+        success = self.fail_after is None or plan.snapshot.horizon_s <= self.fail_after
         ordered = sorted(plan.actions, key=lambda a: a.start_s)
-        quat = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else plan.scenario.config["soap_payload"]["spacecraft"]["quaternion"]
+        quat = ordered[-1].parameters["target_quaternion_wxyz"] if ordered else plan.snapshot.config["soap_payload"]["spacecraft"]["quaternion"]
         return TwinRunResult(name="fixture", schedule=plan, success=success, executed_actions=plan.actions if success else [],
-            telemetry=[{"time_s": plan.scenario.horizon_s, "battery_reserve_margin_ah": 10.}],
+            telemetry=[{"time_s": plan.snapshot.horizon_s, "battery_reserve_margin_ah": 10.}],
             final_state={"quaternion_wxyz": quat, "angular_velocity_body_rad_s": [0., 0., 0.]},
             feedback=DynamicConstraintFeedback(name="feedback", violations=[] if success else
                 [Violation(name="synthetic-failure", code="FIXTURE_FAILURE", message="Отказ тестового L3")]))
@@ -47,13 +47,13 @@ def window(name, start, end, quantum=1., modes=None):
 def test_year_catalogue_allocation_has_no_year_gds_matrix():
     intent = demo_intent()
     day = 86400.
-    intent.scenario.horizon_s, intent.scenario.time_quantum_s = 365 * day, 60.
+    intent.snapshot.horizon_s, intent.snapshot.time_quantum_s = 365 * day, 60.
     sources = generate_catalogue(count=1000, modes=['point'] * 800 + ['scan_bkna'] * 100
                                  + ['scan_spacecraft'] * 50 + ['spectral_survey'] * 50)
-    intent.scenario.config["sources"] = sources
+    intent.snapshot.config["sources"] = sources
     sessions = [{"window_id": f"vlbi-{i}", "mission_year": 1, "start_s": d * day, "end_s": (d + 1) * day,
                  "locked": True} for i, d in enumerate((100, 200, 300))]
-    intent.scenario.config["reserved_windows"] = sessions
+    intent.snapshot.config["reserved_windows"] = sessions
     groups = []
     survey = [s["source_id"] for s in sources if s["mode"] == "spectral_survey"]
     for index in range(2):
@@ -84,7 +84,7 @@ def test_year_catalogue_allocation_has_no_year_gds_matrix():
 
 def test_capacity_infeasibility_and_whole_optional_group_omission():
     intent = demo_intent(exposure_s=1200., scan_count=2)
-    intent.scenario.horizon_s = 1200.
+    intent.snapshot.horizon_s = 1200.
     for goal in intent.goals.get_items():
         goal.windows = [TimeWindow(name="w", start_s=0., end_s=1200.)]
     calendar = [window("only", 0., 1200.)]
@@ -99,7 +99,7 @@ def test_capacity_infeasibility_and_whole_optional_group_omission():
 
 def mixed_grid_program():
     intent = demo_intent(exposure_s=1200., scan_count=2)
-    intent.scenario.horizon_s = 2520.
+    intent.snapshot.horizon_s = 2520.
     goals = intent.goals.get_items()
     goals[0].windows = [TimeWindow(name="first", start_s=2., end_s=1202.)]
     goals[1].windows = [TimeWindow(name="second", start_s=1320., end_s=2520.)]
@@ -111,25 +111,25 @@ def test_refinement_keeps_fine_prefix_when_next_grid_is_sixty_seconds(tmp_path):
     intent, calendar = mixed_grid_program()
     twin = TwinFixture()
     registry = default_registry()
-    registry.engines[("scheduler", "gds")] = GdsScheduler(spacecraft_twin=twin)
+    registry.engines[("scheduler", "gds")] = GdsScheduler(twin=twin)
     registry.engines[("twin", "soap")] = twin
     project = MissionProject(name="campaigns"); project.add_item(intent)
     planner = MissionPlanner(project, registry=registry, run_directory=tmp_path)
     twin = planner.registry.get('twin', 'soap')
     allocation = planner.run_task(intent, windows=calendar, task='allocate_mission')
     first = planner.run_task(allocation, task='refine_mission')
-    assert first.status == "PARTIAL" and first.schedule.scenario.horizon_s == 1260.
+    assert first.status == "PARTIAL" and first.schedule.snapshot.horizon_s == 1260.
     assert len(first.schedule.goals.get_items()) == 1
     original = first.to_dict()
     second = planner.run_task(first, task='refine_mission')
     assert second.status == "REFINED" and second.processed_window_ids == ["fine", "coarse"]
     require_checked(second.schedule)
-    assert second.schedule.scenario.time_quantum_s == 1.
+    assert second.schedule.snapshot.time_quantum_s == 1.
     assert second.schedule.diagnostics["planning_quantum_s"] == 60.
     assert second.schedule.diagnostics["gds_grid_cells"] == 21
     assert second.schedule.actions[0].start_s == 2. and second.schedule.actions[0].duration_s == 1200.
     assert second.schedule.actions[0].locked and first.to_dict() == original
-    assert any(p.scenario.horizon_s > 1260. and p.actions[0].start_s == 2. for p in twin.calls)
+    assert any(p.snapshot.horizon_s > 1260. and p.actions[0].start_s == 2. for p in twin.calls)
     assert second.schedule.name in {x.name for x in project.get_items()}
     assert MissionProgress.from_dict(second.to_dict()).to_dict() == second.to_dict()
 
@@ -138,7 +138,7 @@ def test_l3_failure_keeps_last_confirmed_prefix():
     intent, calendar = mixed_grid_program()
     allocation = allocate_mission(intent, calendar)
     twin = TwinFixture(fail_after=1260.)
-    scheduler = GdsScheduler(spacecraft_twin=twin)
+    scheduler = GdsScheduler(twin=twin)
     first = refine_next_window(allocation, scheduler, twin)
     prior = deepcopy(first.schedule.to_dict())
     failed = refine_next_window(allocation, scheduler, twin, progress=first)
@@ -152,15 +152,15 @@ def test_l3_failure_keeps_last_confirmed_prefix():
 
 def test_reserved_intervals_do_not_invent_an_experiment_or_observations():
     intent, _ = mixed_grid_program()
-    intent.scenario.horizon_s = 5040.
+    intent.snapshot.horizon_s = 5040.
     sessions = [{"window_id": f"s{i}", "mission_year": 1, "start_s": float(a), "end_s": float(b), "locked": True}
                 for i, (a, b) in enumerate(((0, 60), (120, 180)))]
-    intent.scenario.config["reserved_windows"] = sessions
+    intent.snapshot.config["reserved_windows"] = sessions
     for goal in intent.goals.get_items():
         goal.windows = [TimeWindow(name="later", start_s=180., end_s=5040.)]
     allocation = allocate_mission(intent, [window("after-sessions", 180., 5040., 60.)])
     twin = TwinFixture()
-    progress = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    progress = refine_next_window(allocation, GdsScheduler(twin=twin), twin)
     assert progress.status == 'REFINED'
     assert all(a.start_s >= 180. for a in progress.schedule.actions if a.kind == 'point')
 
@@ -172,22 +172,22 @@ def test_materialized_fixed_sessions_are_replayed_before_science_window():
     from planner.plugins.scheduler.checker import check_schedule
 
     intent = demo_intent(exposure_s=3., scan_count=3)
-    intent.scenario.horizon_s = 100.
-    intent.scenario.config["reserved_windows"] = [
+    intent.snapshot.horizon_s = 100.
+    intent.snapshot.config["reserved_windows"] = [
         {"window_id": f"s{i}", "mission_year": 1, "start_s": a, "end_s": b, "locked": True}
         for i, (a, b) in enumerate(((0., 6.), (6., 12.)))]
     twin = TwinFixture()
-    placed = ScheduleCandidate(name="fixed", scenario=intent.scenario.clone(), goals=Goals(name="fixed-goals"))
+    placed = ScheduleCandidate(name="fixed", snapshot=intent.snapshot.clone(), goals=Goals(name="fixed-goals"))
     for i, start in enumerate((2., 7.)):
         goal = intent.goals.get_items()[i].clone()
         goal.windows = [TimeWindow(name="fixed", start_s=start, end_s=start + 3.)]
         goals = Goals(name="block-goals"); goals.add(goal)
         action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                         start_s=start, duration_s=3., resources=goal.resources, parameters=goal.parameters)
-        checked = check_schedule(ScheduleCandidate(name="block", scenario=intent.scenario.clone(), goals=goals, actions=[action]),
-                                 dynamics=True, spacecraft_twin=twin)
+        checked = check_schedule(ScheduleCandidate(name="block", snapshot=intent.snapshot.clone(), goals=goals, actions=[action]),
+                                 dynamics=True, twin=twin)
         node = freeze_selection(checked, [action.name], name=f"session-{i}", contract=BlockContract(
-            name="contract", validated_config_hashes=[configuration_hash(intent.scenario)]))
+            name="contract", validated_config_hashes=[configuration_hash(intent.snapshot)]))
         node.provenance["fixed_window_id"] = f"s{i}"
         placed = insert_block(placed, node, start, {}, name=f"placed-{i}")
     future = intent.goals.get_items()[2].clone()
@@ -196,7 +196,7 @@ def test_materialized_fixed_sessions_are_replayed_before_science_window():
     intent.blocks = [p.clone() for p in placed.blocks]
     allocation = allocate_mission(intent, [window("science", 20., 100.)])
     assert allocation.summary["fixed_goal_count"] == 2 and allocation.summary["task_count"] == 1
-    result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    result = refine_next_window(allocation, GdsScheduler(twin=twin), twin)
     require_checked(result.schedule)
     assert result.status == "REFINED"
     assert [a.to_dict() for a in result.schedule.actions[:2]] == [a.to_dict() for a in placed.actions]
@@ -211,7 +211,7 @@ def test_group_span_is_checked_after_real_gds_ordering():
         "minimum_span_s": 6., "maximum_span_s": 6.}])
     assert allocation.status == "ALLOCATED"
     # Фиксированные окна экспозиций 2–5 и 7–10 дают span 8 s, а не 6 s.
-    result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    result = refine_next_window(allocation, GdsScheduler(twin=twin), twin)
     assert result.status == "REPAIR_REQUIRED" and result.schedule is None
     assert result.last_attempt.checked_hash is None
     error, = result.last_attempt.violations
@@ -220,11 +220,11 @@ def test_group_span_is_checked_after_real_gds_ordering():
     assert result.history[-1]["validated_until_s"] == 0.
 
     # Удержания 0–2 и 5–7 с принадлежат группе. Второе не прерывает наблюдение.
-    intent.scenario.config["transition"]["idle_hold_parameters"] = {"additional_power_w": 1.}
+    intent.snapshot.config["transition"]["idle_hold_parameters"] = {"additional_power_w": 1.}
     allocation = allocate_mission(intent, [window("group", 0., 12.)], groups=[{
         "group_id": "two-points", "goal_ids": list(intent.goals.get_all()),
         "minimum_span_s": 10., "maximum_span_s": 10.}])
-    result = refine_next_window(allocation, GdsScheduler(spacecraft_twin=twin), twin)
+    result = refine_next_window(allocation, GdsScheduler(twin=twin), twin)
     assert result.status == "REFINED"
     require_checked(result.schedule)
     assert [(a.start_s, a.get_end_s()) for a in result.schedule.actions

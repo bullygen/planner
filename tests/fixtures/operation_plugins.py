@@ -26,7 +26,7 @@ def planner_for(modules, *, directory=None, **plugin_options):
     for module in modules:
         key = {'L1': 'outer', 'L2': 'scheduler', 'L3': 'twin',
                'L4.generate': 'observation', 'L4.infer': 'science'}[module.level]
-        setattr(intent.scenario.profile, key, module.name)
+        setattr(intent.snapshot.profile, key, module.name)
     project = MissionProject(name='functional-modules')
     project.add_item(intent)
     return MissionPlanner(project, plugins=notebook_plugins(*modules, **plugin_options), run_directory=directory), intent

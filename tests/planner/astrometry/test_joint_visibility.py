@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from planner.domain import EngineProfile, ScenarioSnapshot, SyntheticDataset
+from planner.domain import EngineProfile, ModelSnapshot, SyntheticDataset
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.flux.array_flux import ArrayFluxEngine
 from planner.plugins.science.astrometry.flux.array_visibility import FORMAT, station_response, substream
@@ -19,7 +19,7 @@ def sky_data():
     ids = ['calibrate','observe']
     cfg = {'data_location':'ground','point_sources':src,'participants':stations,'observation_ids':ids,'receiver_id':'centre',
            'delay_model':{},'efficiency':1.,'as_of_s':8.}
-    scene = ScenarioSnapshot(name='control',scenario='composed-system',epoch_utc='2014-08-23T08:29:43Z',
+    scene = ModelSnapshot(name='control',domain='composed-system',epoch_utc='2014-08-23T08:29:43Z',
         horizon_s=10.,time_quantum_s=1.,profile=EngineProfile(name='science'),config={'science':cfg})
     rows=[{'observation_id':gid,'station_a':a,'station_b':b,'role':src[name]['role'],'target_id':name,
            'frequency_hz':40e9,'polarization':'R','direction_icrf':[1.,0.,0.],'sigma_visibility':2.,
@@ -27,7 +27,7 @@ def sky_data():
            'receipts':{r:{'status':'DELIVERED','received_at_s':8.} for r in (a,b)}}
           for gid,name,flux in [('calibrate','standard',20.),('observe','target',7.)]
           for a,b in [('A','B'),('A','C'),('B','C')]]
-    return SyntheticDataset(name='test',records=rows,schedule_hash='control',scenario=scene,provenance={'format_id':FORMAT})
+    return SyntheticDataset(name='test',records=rows,schedule_hash='control',snapshot=scene,provenance={'format_id':FORMAT})
 
 
 def test_joint_fit_recovers_point_flux_without_target_truth_and_propagates_thermal_variance():
@@ -82,7 +82,7 @@ def test_ground_writer_admits_only_completed_scans_that_fit_local_storage():
 def test_calibrator_scale_sets_scientific_flux_and_missing_target_truth_is_supported():
     data=sky_data()
     # Perfectly shared station amplitudes, a high-S/N observed calibration and an unknown target.
-    for station in data.scenario.config['science']['participants'].values():
+    for station in data.snapshot.config['science']['participants'].values():
         station['log_gain_std']=.2
     for row in data.records:
         row['visibility_real'] *= 1.25
@@ -95,7 +95,7 @@ def test_calibrator_scale_sets_scientific_flux_and_missing_target_truth_is_suppo
 
 def test_processing_time_is_separate_from_the_arrival_of_the_second_record():
     data=sky_data()
-    cfg=data.scenario.config['science']
+    cfg=data.snapshot.config['science']
     cfg.update(as_of_s=10.,processing={'correlation_latency_s':1.,'fit_latency_s':2.,'source':'test clock'})
     for row in data.records:
         row['correlation_ready_s']=9.
@@ -124,6 +124,6 @@ def test_thermal_flux_fit_agrees_with_independent_inverse_variance_estimator_acr
 @pytest.mark.parametrize('bad_ref', ['B', '', []])
 def test_spacecraft_requires_distinct_execution_input_refs(bad_ref):
     data = sky_data()
-    data.scenario.config['science']['participants']['A']['input_ref'] = bad_ref
+    data.snapshot.config['science']['participants']['A']['input_ref'] = bad_ref
     with pytest.raises(PlannerError, match='ARRAY_STATION_CONFIG'):
         ArrayFluxEngine().infer(data)

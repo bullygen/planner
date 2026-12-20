@@ -1,6 +1,6 @@
 """Парное сравнение learned L1 и classical NSGA на test/OOD families.
 
-Все сценарии используют свои L2–L4 через MissionPlanner.evaluate. Здесь нет
+Все варианты используют свои L2–L4 через MissionPlanner.evaluate. Здесь нет
 физических эвристик: фронты содержат только измеренные objectives. Масштабы,
 reference point и допуски задаются до запуска и входят в identity benchmark.
 """
@@ -16,10 +16,8 @@ from planner.domain import ScheduleCandidate, TwinRunResult
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.learned import (
     LearnedOuterOptimizer,
-    outer_search_contract as outer_search_contract,
     validate_learned_configuration,
 )
-from planner.plugins.outer.optimization.nsga import OuterOptimizer as OuterOptimizer
 from planner.plugins.scheduler.optimization.statistics import measure_gds
 from planner.plugins.training.core.storage import publish_json, publish_records
 from planner.plugins.training.graph_transformer.environment.runtime import (
@@ -31,9 +29,9 @@ from planner.plugins.training.graph_transformer.evaluation.benchmark import (
     benchmark_metrics,
     split_limits,
 )
+from planner.plugins.training.core.evaluation import execution_summary
 from planner.plugins.training.graph_transformer.metrics.execution_metrics import (
     ExecutionAccumulator,
-    execution_summary,
 )
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import atomic_json, digest
@@ -54,7 +52,7 @@ def front_summary(front, definitions, configuration):
     result = {name: float((min if definitions[name]["direction"] == "min" else max)(values[:, index]))
               for index, name in enumerate(names)} if len(values) else {}
     result[HV_NAME] = float(HV(ref_point=reference).do(score)) if len(values) else 0.
-    return result, int(np.sum(np.any(score > reference, axis=1)))
+    return result
 
 
 def front_covered(baseline, learned, definitions, tolerances):
@@ -79,7 +77,7 @@ def outer_metrics(records, ranking, definitions, configuration):
         row.update(n_goals=record.get("n_goals"), n_nodes=record.get("n_nodes"))
         for method, label in (("classical", "gds"), ("learned", "learned")):
             value = record[method]
-            objectives, _ = front_summary(value["front"], definitions, configuration)
+            objectives = front_summary(value["front"], definitions, configuration)
             row[label] = {**value, "structural_feasible": bool(value["front"]),
                           "simulation_success": bool(value["front"]) and not value.get("false_feasible", 0),
                           "objectives": objectives if value["front"] else None,
@@ -95,7 +93,7 @@ def outer_metrics(records, ranking, definitions, configuration):
                                                 configuration["objective_absolute_tolerance"]) for row in test),
         all_retained_plans_physically_checked=all(not row[method].get("false_feasible", 0) for row in records for method in ("classical", "learned")))
     result["passed"] = all(result["gates"].values())
-    result.update(role="l1", baseline="classical_pymoo_with_gds_and_scenario_l3_l4",
+    result.update(role="l1", baseline='classical_pymoo_with_gds_and_model_l3_l4',
                   outcome_unit="nonempty_physically_validated_pareto_front",
                   hypervolume=configuration["hypervolume"], critical_coverage="componentwise_absolute_tolerances",
                   cold_model_loading_scope="reported_separately_not_amortized")
@@ -155,16 +153,16 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
     atomic_json(timing, {"started": True, "cost_complete": cost_complete})
     child = planner.child_planner(planner.project, directory)
     try:
-        counted = CountingTwin(child.registry.resolve("twin", intent.scenario))
+        counted = CountingTwin(child.registry.resolve("twin", intent.snapshot))
         child.registry.engines[("twin", counted.spec.plugin_id)] = counted
         # Baseline использует тот же измеряемый twin; фабрику выбирает адаптер прибора.
-        scheduler = runtime_scheduler(child, intent.scenario, twin=counted)
-        native_calls(child, intent.scenario, counted)
+        scheduler = runtime_scheduler(child, intent.snapshot, twin=counted)
+        native_calls(child, intent.snapshot, counted)
         child.registry.engines[("scheduler", scheduler.spec.plugin_id)] = scheduler
         candidate = intent.clone()
-        candidate.scenario.profile.scheduler = scheduler.spec.plugin_id
-        candidate.scenario.profile.outer = "learned" if method == "learned" else "nsga"
-        candidate.scenario.config["learned_outer"] = dict(configuration["learned_outer"], model_entry=entry.name)
+        candidate.snapshot.profile.scheduler = scheduler.spec.plugin_id
+        candidate.snapshot.profile.outer = "learned" if method == "learned" else "nsga"
+        candidate.snapshot.config["learned_outer"] = dict(configuration["learned_outer"], model_entry=entry.name)
         arguments = {key: configuration[key] for key in ("generations", "population")}
         arguments.update(mode="pareto", control=planner.control, progress=planner.progress)
         started = time.monotonic()
@@ -205,7 +203,7 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
 
         summaries_ref, _ = publish_records(planner, "outer-benchmark-executions", summaries())
         output = {"front": result["front"], "wall_s": elapsed, "cost_complete": cost_complete, "gds": counters.result(),
-                  "full_native_calls": native_calls(child, intent.scenario, counted), 'twin_calls': counted.calls,
+                  "full_native_calls": native_calls(child, intent.snapshot, counted), 'twin_calls': counted.calls,
                   'baseline_engine': scheduler.spec.to_dict(),
                   "fallback": result.get("learned_fallback"), **outcomes,
                   "evaluation_count": result["evaluation_count"], "screened_candidates": result["screened_candidates"],

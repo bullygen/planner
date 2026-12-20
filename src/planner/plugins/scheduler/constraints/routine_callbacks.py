@@ -1,11 +1,11 @@
-"""L2 всех сценариев: hard предусловие относится к началу размещения, не ко всем слотам."""
+"""L2 всех вариантов: hard предусловие относится к началу размещения, не ко всем слотам."""
 
 import gds
 
 from planner.domain.simulation.routines import routine_allowed
 
 
-def duration_guard(provider, goals, scenario, *, origin_s=0.):
+def duration_guard(provider, goals, snapshot, *, origin_s=0.):
     """Проверить фактическую длительность provider без изменения модели динамики.
 
 Нулевая suitability запрещает любой занятый слот в GDS, поэтому она не может
@@ -16,7 +16,7 @@ def duration_guard(provider, goals, scenario, *, origin_s=0.):
         result = provider(request)
         if result.status == gds.DurationStatus.FEASIBLE and not routine_allowed(
                 goals[request.after], origin_s + request.start_seconds,
-                duration_s=result.seconds, sandbox=scenario.sandbox):
+                duration_s=result.seconds, sandbox=snapshot.sandbox):
             # Provider может переиспользовать собственный cached result. Не
             # портим его отказом конкретного размещения/предусловия.
             rejected = gds.DurationResult()

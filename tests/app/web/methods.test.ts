@@ -3,22 +3,35 @@ import test from 'node:test';
 import {moduleContract} from '../../../src/app/web/src/forms/input-contracts.ts';
 import {methodInput, trainingMethod, trainingChange, rowsOf, updateParameters} from '../../../src/app/web/src/forms/blocks/methods.ts';
 
-const original={name:'dish',type:'ExperimentIntent',scenario:{scenario:'antennaarray',
+const original={name:'dish',type:'ExperimentIntent',snapshot:{domain:'antennaarray',
   profile:{scheduler:'gds',outer:'nsga',twin:'antenna'},config:{training_module:'ppo',module_parameters:{ppo:{steps:4}}}}};
 const engines=['outer','scheduler','twin','observation','science','training'].map(kind=>({
-  kind,plugin_id:kind==='training'?'ppo':'demo-'+kind,scenarios:['antennaarray']}));
-const catalogue={input_forms:{},system_inputs:{},engines:[...engines,{kind:'twin',plugin_id:'pendulum',scenarios:['mechanism']}]};
+  kind,plugin_id:kind==='training'?'ppo':'demo-'+kind,domains:['antennaarray']}));
+const catalogue={input_forms:{},system_inputs:{},engines:[...engines,
+  {kind:'twin',plugin_id:'pendulum',domains:['mechanism']},
+  {kind:'observation',plugin_id:'receiver',domains:['antennaarray'],capabilities:{instrument_selection:true}},
+]};
 
-test('a model accepts installed methods for its own scenario without mutating its previous version',()=>{
-  let model:any=structuredClone(original);
-  for(const entry of engines)model=moduleContract.select(model,catalogue,entry.kind,entry.plugin_id);
-  assert.deepEqual(model.scenario.profile,{outer:'demo-outer',scheduler:'demo-scheduler',twin:'demo-twin',
+test('one model offers installed roles separately from its instrument and retains independent inputs',()=>{
+  const domain=original.snapshot.domain;
+  let model:any=original;
+  const before=structuredClone(model);
+  for(const entry of engines){
+    const choices=moduleContract.choices(catalogue,domain,entry.kind);
+    assert.deepEqual(choices.map(option=>option.value),[entry.plugin_id]);
+    model=moduleContract.select(model,entry.kind,choices[0].value);
+  }
+  assert.deepEqual(moduleContract.choices(catalogue,domain,'observation',true).map(row=>row.value),['receiver']);
+  assert.deepEqual(model.snapshot.profile,{outer:'demo-outer',scheduler:'demo-scheduler',twin:'demo-twin',
     observation:'demo-observation',science:'demo-science'});
-  assert.equal(model.scenario.config.training_module,'ppo');
-  assert.throws(()=>moduleContract.select(model,catalogue,'twin','pendulum'));
+  assert.equal(model.snapshot.config.training_module,'ppo');
+  assert.equal(moduleContract.select(model,'training','').snapshot.config.training_module,undefined);
+  assert.deepEqual(moduleContract.select(model,'observation','').snapshot.profile,
+    {...model.snapshot.profile,observation:'',science:''});
+  assert.deepEqual(original,before);
   const changed=updateParameters(model,'demo-scheduler',{slots_s:[12,34],preferred_start_s:{a:12}});
-  assert.deepEqual(changed.scenario.config.module_parameters,{ppo:{steps:4},'demo-scheduler':{slots_s:[12,34],preferred_start_s:{a:12}}});
-  assert.deepEqual(model.scenario.config.module_parameters,{ppo:{steps:4}});
+  assert.deepEqual(changed.snapshot.config.module_parameters,{ppo:{steps:4},'demo-scheduler':{slots_s:[12,34],preferred_start_s:{a:12}}});
+  assert.deepEqual(model.snapshot.config.module_parameters,{ppo:{steps:4}});
 });
 
 test('training and optimization resolve the same direct intent or a single prepared model',()=>{

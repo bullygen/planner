@@ -18,19 +18,19 @@ def native_propellant_history(schedule, telemetry):
     Линейная интерполяция cumulative mass действует только между native шагами.
     Их границы добавляются в ресурсную сетку. В начальной точке расход равен 0.
     """
-    engines = schedule.scenario.config["soap_payload"].get("control_systems", {}).get("pulse_engines", {})
+    engines = schedule.snapshot.config["soap_payload"].get("control_systems", {}).get("pulse_engines", {})
     requested = bool(engines.get("count")) or any(a.parameters.get("soap", {}).get("kind") == "dump" for a in schedule.actions)
     if not requested:
         return None
     if any("propellant_flow_kg_s" in a.parameters for a in schedule.actions):
         raise PlannerError("PROPELLANT_DOUBLE_COUNT", "При native двигателях/разгрузке удалите ручной propellant_flow_kg_s")
-    initial = float(schedule.scenario.config["resources"]["initial_propellant_kg"])
+    initial = float(schedule.snapshot.config["resources"]["initial_propellant_kg"])
     if engines.get("count"):
         onboard = sum(float(e["propellant_mass_kg"]) for e in engines["parameters"])
         if not math.isclose(onboard, initial, abs_tol=1e-9, rel_tol=0):
             raise PlannerError("PROPELLANT_INITIAL_MISMATCH", "Ресурсный запас должен совпадать с суммой native баков", native_kg=onboard, resource_kg=initial)
     rows = [r for r in telemetry or [] if r.get("table") == "telemetry"]
-    horizon = schedule.scenario.horizon_s
+    horizon = schedule.snapshot.horizon_s
     errors = []
 
     def fail(message):

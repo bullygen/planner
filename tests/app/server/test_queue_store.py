@@ -4,7 +4,6 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
 
 import pytest
 from aps_app.jobs.queue.store import SQLQueueStore
@@ -21,12 +20,11 @@ def queue(database):
 
 def submit(queue, *, project='project', kind='worker', number=0):
     identifier = uuid.uuid4().hex
-    now = datetime.now(UTC).isoformat()
-    queue.insert_job({'id': identifier, 'project_id': project, 'operation': 'run_pipeline',
-        'object_name': 'workflow', 'attributes': '{"value":7}', 'owner': 'operator', 'status': 'QUEUED',
-        'requested': None, 'token': None, 'progress': '{}', 'error': None, 'created_at': now,
-        'updated_at': now, 'fingerprint': 'immutable-input', 'result_name': None, 'pid': None}, kind,
-        {'sha256': 'a' * 64, 'idempotency_key': 'b' * 64})
+    from planner.runtime.compute_budget import DEFAULT_LIMITS
+    queue.insert_job({'job_id': identifier, 'project_id': project, 'operation': 'run_pipeline',
+        'object_name': 'workflow', 'attributes': {'value': 7, 'compute_budget': DEFAULT_LIMITS},
+        'owner': 'operator', 'execution_kind': kind, 'project_fingerprint': 'immutable-input',
+        'engine_digest': 'a'*64, 'idempotency_key': 'b'*64})
     return identifier
 
 
@@ -49,7 +47,7 @@ def test_independent_submissions_keep_same_content_identity(queue):
     first, second = submit(store), submit(store)
     assert first != second
     assert store.envelope_identity(first)['idempotency_key'] == store.envelope_identity(second)['idempotency_key']
-    assert store.get(first)['attributes'] == {'value': 7}
+    assert store.get(first)['attributes']['value'] == 7
     assert len(store.list(limit=1)) == 1 and len(store.list(limit=1, offset=1)) == 1
 
 

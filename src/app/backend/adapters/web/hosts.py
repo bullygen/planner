@@ -1,4 +1,4 @@
-"""Проверка конкретных HTTP Host, включая IPv6; независима от сценария прибора."""
+"""Проверка конкретных HTTP Host, включая IPv6."""
 
 import ipaddress
 import os
@@ -41,7 +41,10 @@ def server_hosts(allowed_hosts=None, authentication_mode=None):
     """Validate server settings before either HTTP listener accepts traffic."""
     hosts = (os.environ.get("MISSION_PLANNER_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]").split(",")
              if allowed_hosts is None else allowed_hosts)
-    allowed_host_names(hosts)
+    try:
+        allowed_host_names(hosts)
+    except ValueError as error:
+        raise PlannerError('HOST_CONFIGURATION_INVALID', 'Укажите конкретные имена или IP без порта и масок') from error
     mode = authentication_mode if authentication_mode is not None else os.environ.get('MISSION_PLANNER_AUTH_MODE', 'password')
     # Older installs may still supply 'none'. Every profile now uses accounts.
     if mode not in ('password', 'none'):

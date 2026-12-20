@@ -4,7 +4,7 @@ import Folders from 'lucide-react/icons/folders';
 import GitFork from 'lucide-react/icons/git-fork';
 import Globe from 'lucide-react/icons/globe';
 import Lock from 'lucide-react/icons/lock';
-import { distinctTitles, readableName, shownJson } from '../presentation.ts';
+import { diagnosticText, distinctTitles, readableName, shownJson } from '../presentation.ts';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Branch } from '../api.ts';
@@ -17,7 +17,7 @@ type Source = { source_text: string; source_hash: string; source_path?: string; 
 function snapshotText(path: string, text: string) {
   if (!path.endsWith('.json')) return text;
   try { return shownJson(JSON.parse(text)); }
-  catch { return 'Не удалось прочитать данные этого файла.'; }
+  catch { return diagnosticText('2162_UI_SOAP_FILE_UNREADABLE: Не удалось прочитать данные этого файла.'); }
 }
 export function SoapTables({tables}: {tables: Branch['soap_tables']}) {
   if (!tables) return null;

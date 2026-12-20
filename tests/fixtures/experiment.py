@@ -7,7 +7,7 @@ from tests.fixtures.antenna import demo_intent
 def definition():
     return {"schema_version": "experiment-protocol-1.0", "protocol_id": "laboratory-study", "revision": 1,
         "parent_protocol_hash": None, "hypothesis": "Literal candidate reduces declared duration",
-        "experiment_family": "laboratory", "scenario_id": "laboratory", "scientific_goal": "Contract fixture, not a physical claim",
+        "experiment_family": "laboratory", "domain_id": "laboratory", "scientific_goal": "Contract fixture, not a physical claim",
         "baseline_methods": ["reference"], "methods": [{"method_id": name, "configuration": {}} for name in ("reference", "candidate")],
         "inputs": {"catalogue": None, "orbit": None, "ground_network": None, "cases": [
             {"case_id": name, "family_id": family, "split": "test", "snapshot": {"literal": i, "source_kind": "synthetic"}}
@@ -30,7 +30,7 @@ def definition():
 
 def protocol_definition():
     value = definition()
-    value.update(protocol_id='antenna-queue-contract', experiment_family='intent_evaluation', scenario_id='antennaarray',
+    value.update(protocol_id='antenna-queue-contract', experiment_family='intent_evaluation', domain_id='antennaarray',
         hypothesis='An already feasible small case is unaffected by an unused repair allowance',
         scientific_goal='Pipeline contract with declared synthetic antenna inputs, not mission validation')
     # Два последовательных наблюдения достаточны для проверки сохранённого

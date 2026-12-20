@@ -26,9 +26,9 @@ def test_receiver_keeps_distinct_stream_clocks_and_has_no_spacecraft_state():
     assert result.metrics['unique_delivered_bytes'] == 50.0
     assert result.metrics['worst_stream_mean_age_s'] == pytest.approx(3.8)
     assert len(result.inference['streams']) == 2
-    assert data.scenario.scenario == 'data_delivery'
-    assert data.scenario.profile.twin == data.scenario.profile.scheduler == ''
-    assert 'resources' not in data.scenario.config
+    assert data.snapshot.domain == 'data_delivery'
+    assert data.snapshot.profile.twin == data.snapshot.profile.scheduler == ''
+    assert 'resources' not in data.snapshot.config
     assert [a.to_dict(), b.to_dict()] == before
 
 def test_explicit_stream_equivalence_combines_versions_instead_of_averaging_ages():
@@ -90,7 +90,7 @@ def test_collection_obeys_memory_admission_and_cancellation():
 def study(identifier):
     main, oaim = inputs()
     for asset, intent in (('main', main), ('oaim', oaim)):
-        add_delivery(intent.scenario, intent.goals, asset=asset)
+        add_delivery(intent.snapshot, intent.goals, asset=asset)
     return study_product(study_id=identifier, shared_resources={name: {'capacity': 1.0, 'unit': '1'} for name in ('main-link', 'oaim-link')}, required_scopes=['structural', 'model_feasible', 'science_evaluated'], assumptions=['Explicit independent model states'], assets=[{'asset_id': role, 'role': role, 'intent': value.to_dict(), 'shared_bindings': {asset: {'contact': asset + '-link'} for asset in ('main', 'oaim')}[role], **({'analysis_channels': {'main': CHANNELS, 'oaim': CHANNELS}[role]} if role in {'main': CHANNELS, 'oaim': CHANNELS} else {})} for role, value in (('main', main), ('oaim', oaim))])
 
 def test_common_task_collects_materialized_sources_without_new_simulation(tmp_path):

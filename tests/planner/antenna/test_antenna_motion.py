@@ -11,6 +11,7 @@ from planner.physics.antenna.antenna import transition_state
 from planner.physics.antenna.antenna_motion import axis_motion
 from planner.physics.antenna.antenna_motion import braking_motion
 from planner.physics.antenna.antenna_motion import require_axis_limits
+from tests.fixtures.antenna import Providers
 
 
 @pytest.mark.parametrize('distance', [0., 1., -1., 4., -4., 20., -20.])
@@ -108,19 +109,16 @@ def test_l2_callback_preserves_velocity_from_gds_state(monkeypatch):
     import planner.physics.antenna.antenna as antenna
     from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
     from planner.plugins.scheduler.antenna.tracking.callbacks import scheduler_state_vector
-    class Providers:
-        def set_duration_provider(self, callback, *args): self.operation = callback
-        def set_transition_provider(self, callback, *args): self.transition = callback
     monkeypatch.setattr(antenna, 'az_el', lambda *args: (.5, 0.))
     station = {'station_id': 'A', 'az_limits_deg': [-180., 540.], 'el_limits_deg': [-5., 90.],
                'max_az_speed_deg_s': 3., 'max_el_speed_deg_s': 3.,
                'az_acceleration_deg_s2': 1., 'el_acceleration_deg_s2': 1., 'settle_s': 0.,
                'initial_state': {'az_deg': 0., 'el_deg': 0., 'az_velocity_deg_s': 2.}}
     problem = Providers()
-    scenario = SimpleNamespace(config={'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}},
+    snapshot = SimpleNamespace(config={'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}},
                                time_quantum_s=1., epoch_utc='unused')
     goal = SimpleNamespace(duration_s=1., target_id='fixed', resources=['A'])
-    install_callbacks(problem, scenario, [goal], {'fixed': {}}, [station])
+    install_callbacks(problem, snapshot, [goal], {'fixed': {}}, [station])
     state = scheduler_state_vector([station], {'fixed': {}})
     response = problem.transition(SimpleNamespace(after=0, state=state, start_seconds=0.))
     assert response.status == gds.DurationStatus.FEASIBLE
@@ -157,10 +155,10 @@ def test_l3_rejects_start_that_requires_ignoring_initial_velocity(monkeypatch):
                 for name in ('A', 'B', 'C')]
     config = {'sources': [{'source_id': 'fixed', 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.}], 'stations': stations,
               'minimum_stations_per_science_scan': 3, 'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}}
-    scenario = SimpleNamespace(config=config, epoch_utc='unused', time_quantum_s=1.)
+    snapshot = SimpleNamespace(config=config, epoch_utc='unused', time_quantum_s=1.)
     action = Action(name='one', goal_id='one', kind='science_scan', target_id='fixed', resources=['A', 'B', 'C'],
                     start_s=2., duration_s=1.)
-    errors, trace, states, executed = antenna_trace(SimpleNamespace(scenario=scenario, actions=[action]))
+    errors, trace, states, executed = antenna_trace(SimpleNamespace(snapshot=snapshot, actions=[action]))
     assert len(errors) == 3 and {error.code for error in errors} == {'1213_SLEW_TOO_LONG'}
     assert trace == [] and executed == []
     assert all(state['az_velocity_deg_s'] == 2. for state in states.values())

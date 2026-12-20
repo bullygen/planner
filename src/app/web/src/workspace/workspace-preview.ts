@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import { requestId } from '../request-id.ts';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
@@ -61,7 +62,7 @@ function useEditorPreview(root:string,link:Link|null,client:string) {
       void request<{status:string}>(base+'/live-preview',{...context,side:'editor',client_id:client,
         seq:++seq.current,...(publish?{files}:{clear:true})}).then(reply=>{
         if(active)warn(reply.status==='incomplete'?'Завершите ввод для предпросмотра на доске.':'');
-      }).catch(()=>{if(active)warn('Предпросмотр недоступен. Проверьте код перед применением.');});
+      }).catch(error=>{if(active)warn(diagnosticText('2135_UI_PREVIEW_UNAVAILABLE: Предпросмотр недоступен. Проверьте код перед применением.', error));});
     },220);
     return ()=>{active=false;clearTimeout(timer);};
   },[base,link,client,draft]);

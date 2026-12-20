@@ -11,7 +11,7 @@ from planner.domain import SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates
-from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
+from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN
 from planner.plugins.science.astrometry.ariadna_array import AriadnaArrayProgram
 from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
 from planner.plugins.science.spacecraft.coverage import masks
@@ -87,7 +87,7 @@ def station_scales(spec):
 
 
 def recording(native, action, station):
-    scene, params = native.schedule.scenario, action.parameters
+    scene, params = native.schedule.snapshot, action.parameters
     instrument = scene.config.get('system_instruments',{}).get(station['instrument'],{})
     declared = instrument.get('observation_contract',{}).get('instrument')
     if not declared or params.get('instrument') != declared:
@@ -109,7 +109,7 @@ def recording(native, action, station):
 
 
 class ArrayVisibilityEngine:
-    SCENARIOS = (SYSTEM_SCENARIO,)
+    DOMAINS = (SYSTEM_DOMAIN,)
     IMPLEMENTATION_PACKAGES = ('numpy','scipy','astropy')
     IMPLEMENTATION_FILES = {'cfx':'../ariadna_cfx.py','files':'../ariadna_inputs.py',
                             'stream':'../../../twin/spacecraft/spacecraft_storage.py',
@@ -127,13 +127,13 @@ class ArrayVisibilityEngine:
                          'description':'Корреляция записей двух бортов после доставки, с задержками полной ARIADNA.'})
 
     def exposure_actions(self, schedule):
-        ids = set(configuration(schedule.scenario)['observation_ids'])
+        ids = set(configuration(schedule.snapshot)['observation_ids'])
         return [a.name for a in schedule.actions if a.goal_id in ids and a.kind=='system_observation']
 
     def generate(self, execution, seed=42):
         from astropy.time import TimeDelta
         from planner.physics.astrometry.time import utc_time
-        scene = execution.schedule.scenario
+        scene = execution.schedule.snapshot
         epoch = utc_time(scene.epoch_utc)
         cfg = configuration(scene)
         refs = sorted(cfg['participants'])
@@ -150,7 +150,7 @@ class ArrayVisibilityEngine:
         for owner, native, mapping in iter_system_executions(self.context, execution, input_refs=sorted(set(owners.values()))):
             observed = {a.goal_id:a for a in native.executed_actions}
             losses = masks.execution_losses(native) if owner in space.values() else []
-            catalogue = {s['source_id']:s for s in native.schedule.scenario.config['sources']}
+            catalogue = {s['source_id']:s for s in native.schedule.snapshot.config['sources']}
             for key in requested:
                 ids = mapping.get(key, ())
                 action = observed.get(ids[0]) if len(ids)==1 else None
@@ -161,7 +161,7 @@ class ArrayVisibilityEngine:
                         continue
                     spec = cfg['participants'][ref]
                     if ref in ground:
-                        feed = native.schedule.scenario.config.get('system_instruments',{}).get(spec['instrument'],{})
+                        feed = native.schedule.snapshot.config.get('system_instruments',{}).get(spec['instrument'],{})
                         device = feed.get('observation_contract',{}).get('recorder')
                         if (not device or feed['carrier_id']!=spec['station_id'] or spec['station_id'] not in action.resources
                                 or spec['instrument'] not in action.parameters.get('instrument_ids',[]) or device['band']!=spec['band']):
@@ -232,7 +232,7 @@ class ArrayVisibilityEngine:
                         'visibility_real':float(visibility.real),'visibility_imag':float(visibility.imag),'sigma_visibility':sigma,
                         'receiver_id':cfg['receiver_id'],'receipts':receipts,
                         'time_is_upper_bound':any(v.get('time_is_upper_bound',False) for v in receipts.values()),'available_at_s':available,'data_age_at_arrival_s':available-t,'correlation_ready_s':ready})
-        return SyntheticDataset(name='array-visibilities', scenario=scene.clone(), schedule_hash=schedule_hash(execution.schedule),
+        return SyntheticDataset(name='array-visibilities', snapshot=scene.clone(), schedule_hash=schedule_hash(execution.schedule),
             records=records, fidelity='synthetic', provenance={'engine':self.spec.clone(),'format_id':FORMAT,'seed':seed,
                 'record_units':UNITS,'rejected':rejected,'source_execution':execution.name,
                 'model_results':deepcopy(execution.provenance['model_results']),

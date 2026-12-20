@@ -6,7 +6,7 @@ from itertools import islice
 def rule_sources(plan):
     """Resolve recorded identities against this plan's own input snapshot."""
     rules={}
-    entries=plan.scenario.config.get('constraints') or []
+    entries=plan.snapshot.config.get('constraints') or []
     for index,entry in enumerate(entries if isinstance(entries,(list,tuple)) else []):
         item=entry.to_dict() if hasattr(entry,'to_dict') else entry
         if isinstance(item,dict) and item.get('name'):

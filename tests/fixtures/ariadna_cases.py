@@ -20,7 +20,7 @@ def scientific_intent(scan_count=1):
     if not ephemeris.is_file():
         pytest.skip('Full native control requires the JPL DE440t data file')
     intent = demo_intent(scan_count=scan_count)
-    scene = intent.scenario
+    scene = intent.snapshot
     scene.epoch_utc = '2014-04-23T13:00:00Z'
     scene.profile.observation, scene.profile.science = 'eop', 'fisher'
     sources = scene.config['sources']
@@ -57,7 +57,7 @@ def execution():
     goal = intent.goals.get_items()[0]
     action = Action(name='scan', goal_id=goal.name, target_id=goal.target_id, kind=goal.kind,
         resources=deepcopy(goal.resources), start_s=60., duration_s=25.)
-    schedule = ScheduleCandidate(name='native-input-control', scenario=intent.scenario, goals=intent.goals, actions=[action])
+    schedule = ScheduleCandidate(name='native-input-control', snapshot=intent.snapshot, goals=intent.goals, actions=[action])
     return SimpleNamespace(name='ariadna-control', schedule=schedule, executed_actions=[action], telemetry=[])
 
 __test__ = False

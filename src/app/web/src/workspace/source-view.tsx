@@ -1,6 +1,6 @@
 import {Braces, Cable} from './editor/icons.ts';
 import { requestId } from '../request-id.ts';
-import {downloadText, stepLabel} from '../presentation.ts';
+import {diagnosticText,downloadText, stepLabel} from '../presentation.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request } from '../api.ts';
@@ -39,7 +39,7 @@ export default function SourceView({ project, branch, user, saving, selected, on
     try {
       if (!pendingRange.current) {
         const accepted = source.data, span = accepted.source_map[node];
-        if (!span || span.source_hash !== accepted.source_hash) throw new Error('Карта выбранного блока устарела.');
+        if (!span || span.source_hash !== accepted.source_hash) throw new Error(diagnosticText('1945_UI_BLOCK_MAP_STALE: Карта выбранного блока устарела.'));
         const lines = accepted.source_text.split(/\r\n|\r|\n/);
         const workspace = await request<{ id: string; version: number }>(projectUrl(project) + '/workspaces',
           { branch_id: branch.branch_id, revision: accepted.revision, graph_name: graph });

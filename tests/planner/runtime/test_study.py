@@ -120,7 +120,7 @@ def test_analysis_distinguishes_plan_goals_from_command_count(tmp_path):
     from planner.presets.antenna import build_antenna_input
 
     intent = build_antenna_input(scan_count=4)
-    intent.scenario.provenance['system_program'] = {'observation_goals': {
+    intent.snapshot.provenance['system_program'] = {'observation_goals': {
         'first': ['scan-0'], 'second': ['scan-1', 'scan-2'], 'absent': ['scan-3']}}
     def action(index, number, start, duration):
         return SimpleNamespace(name=str(number), goal_id=f'scan-{index}', start_s=start, duration_s=duration,
@@ -129,7 +129,7 @@ def test_analysis_distinguishes_plan_goals_from_command_count(tmp_path):
     first = intent.goals.items['scan-0'].duration_s
     actions = [action(0, 0, 0., first/2), action(0, 1, 50., first/2),
                action(1, 2, 100., first), action(2, 3, 150., first)]
-    plan = SimpleNamespace(status='PARTIAL', scenario=intent.scenario, goals=intent.goals, actions=actions, diagnostics={})
+    plan = SimpleNamespace(status='PARTIAL', snapshot=intent.snapshot, goals=intent.goals, actions=actions, diagnostics={})
     # The fourth receipt has the same ID but a different duration.
     execution = SimpleNamespace(executed_actions=actions[:3] + [action(2, 3, 150., first/3)], telemetry=[])
     observed = analyze(plan, execution, tmp_path)
@@ -163,7 +163,7 @@ def test_schedule_plot_separates_labels_without_losing_short_intervals():
     from planner.runtime.telemetry.schedule_plot import draw_schedule_rows
 
     intent = build_antenna_input(scan_count=3)
-    plan = ScheduleCandidate(name='sky', scenario=intent.scenario, goals=intent.goals)
+    plan = ScheduleCandidate(name='sky', snapshot=intent.snapshot, goals=intent.goals)
     for i, start in enumerate([0., 2., 200.]):
         plan.actions.append(Action(name=f'point-{i}', goal_id=f'scan-{i}', start_s=start, duration_s=2.,
                                    kind='science_scan', target_id='ICRF J094635.0+101706', resources=['receiver']))

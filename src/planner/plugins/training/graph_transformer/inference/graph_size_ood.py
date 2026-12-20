@@ -1,9 +1,9 @@
 """Training §37: наблюдавшиеся размеры validation-графов и формальный OOD.
 
 Минимум и максимум относятся к уникальным входам сохранённых validation
-episodes, отдельно для каждого сценария. Это область проверенных размеров,
+episodes, отдельно для каждого варианта. Это область проверенных размеров,
 не оценка вероятности отказа и не статистическая модель необычности масок.
-Память накопителя зависит от числа сценариев, а не от числа входных графов.
+Память накопителя зависит от числа вариантов, а не от числа входных графов.
 """
 
 from copy import deepcopy
@@ -30,16 +30,16 @@ def graph_size(graph):
 
 def empty_ranges():
     """Пустой validation split не создаёт диапазон из train или test."""
-    return {'schema': SCHEMA, 'split': 'validation', 'by_scenario': {}}
+    return {'schema': SCHEMA, 'split': 'validation', 'by_domain': {}}
 
 
 def add_graph(ranges, graph):
     """Добавить один уникальный validation instance; дедупликация выполняется SQLite."""
     sizes = graph_size(graph)
-    scenario = graph.get('scenario')
-    if not isinstance(scenario, str) or not scenario:
-        raise PlannerError('TRAINING_GRAPH_SIZE_INVALID', 'Нужно имя сценария validation-графа')
-    entry = ranges['by_scenario'].setdefault(scenario, {'instance_count': 0,
+    snapshot = graph.get('domain')
+    if not isinstance(snapshot, str) or not snapshot:
+        raise PlannerError('TRAINING_GRAPH_SIZE_INVALID', 'Нужно имя варианта validation-графа')
+    entry = ranges['by_domain'].setdefault(snapshot, {'instance_count': 0,
         **{name: {'minimum': size, 'maximum': size} for name, size in sizes.items()}})
     entry['instance_count'] += 1
     for name, size in sizes.items():
@@ -51,13 +51,13 @@ def validate_ranges(value, *, error_code='0698_MODEL_CONTRACT_INVALID', maximum_
     """Проверить целые границы; отсутствие старой записи не заменять нулём."""
     if value is None:
         return
-    valid = (isinstance(value, dict) and set(value) == {'schema', 'split', 'by_scenario'}
+    valid = (isinstance(value, dict) and set(value) == {'schema', 'split', 'by_domain'}
              and value.get('schema') == SCHEMA and value.get('split') == 'validation'
-             and isinstance(value.get('by_scenario'), dict))
+             and isinstance(value.get('by_domain'), dict))
     total = 0
     if valid:
-        for scenario, entry in value['by_scenario'].items():
-            valid = (isinstance(scenario, str) and bool(scenario) and isinstance(entry, dict)
+        for snapshot, entry in value['by_domain'].items():
+            valid = (isinstance(snapshot, str) and bool(snapshot) and isinstance(entry, dict)
                      and set(entry) == {'instance_count', *FIELDS}
                      and type(entry.get('instance_count')) is int and entry['instance_count'] > 0)
             if not valid:
@@ -82,7 +82,7 @@ def validate_ranges(value, *, error_code='0698_MODEL_CONTRACT_INVALID', maximum_
 def assess_graph_size(graph, reference):
     """Точные включительные границы; нет произвольного tolerance или train fallback."""
     validate_ranges(reference)
-    entry = reference['by_scenario'].get(graph['scenario']) if reference is not None else None
+    entry = reference['by_domain'].get(graph['domain']) if reference is not None else None
     try:
         sizes = graph_size(graph)
     except PlannerError:

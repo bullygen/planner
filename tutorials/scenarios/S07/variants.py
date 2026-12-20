@@ -87,7 +87,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
     if packet is not None:
         from aps_decision_transformer import CASES, FORMAT
         if source_root is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите один источник входов опыта', field='source_root, packet', scenario='S07')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите один источник входов опыта', field='source_root, packet', example='S07')
         project=MissionProject.from_dict(json.loads(Path(packet).read_bytes()))
         for name, format_id in (('training-trajectories', FORMAT), ('transfer-holdouts', CASES)):
             product = project.get_item(name)
@@ -98,7 +98,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
         if not corpus.data.get('dataset_id') or corpus.data['dataset_id'] != cases.data.get('dataset_id'):
             raise PlannerError('EXAMPLE_TRANSFER_DATASET', 'Траектории и контрольные случаи должны ссылаться на один исходный набор S06')
         session = session_model(project)
-        science = session.scenario.to_dict()['config'].get('science')
+        science = session.snapshot.to_dict()['config'].get('science')
         if not isinstance(science, dict) or not isinstance(science.get('delay_model'), dict):
             raise PlannerError('INPUTS_REQUIRED', 'Для сеанса в пакете нужна модель задержек ARIADNA')
         pinned = references(science['delay_model'])
@@ -106,7 +106,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
             raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Для подготовки нужны те же закреплённые файлы ARIADNA, что и в пакете S06')
         return prepare_new_session(project)
     if source_root is None:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для создания входов передайте хранилище S06 или закреплённый пакет', field='source_root, packet', scenario='S07')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для создания входов передайте хранилище S06 или закреплённый пакет', field='source_root, packet', example='S07')
     store = ProjectStore(source_root)
     original = store.open(source_project)
     archive = TrainingArchive(store, original)
@@ -115,7 +115,7 @@ def make_variant(*, source_root=None, source_project='s06-graph-transformer', fi
         corpus=training_examples(archive, reader.materialize(dataset))
         holdouts=heldout_cases(archive, reader.materialize(bench))
     physical=session_model(original).clone()
-    if file_refs is not None and file_refs!=physical.scenario.to_dict()['config']['science']['delay_model']['file_refs']:
+    if file_refs is not None and file_refs!=physical.snapshot.to_dict()['config']['science']['delay_model']['file_refs']:
         raise PlannerError('EXAMPLE_TRANSFER_FILES', 'Нужны те же версии файлов астрометрии, что и при разметке')
     world=world_input(original).clone()
     project=MissionProject(name='return-conditioned-sessions')

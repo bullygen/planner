@@ -14,10 +14,10 @@ def goal_identities(goals):
     return {goal.name: digest(goal.to_dict()) for goal in goals.get_items()}
 
 
-def constraint_identities(scenario):
+def constraint_identities(snapshot):
     """Содержание именованных правил; дополнения L2 учитываются отдельно."""
     result = {}
-    rules = scenario.config.get("constraints", [])
+    rules = snapshot.config.get("constraints", [])
     if not isinstance(rules, list):
         raise PlannerError("SYSTEM_CONSTRAINT_INVALID", "Правила программы должны быть списком")
     for raw in rules:
@@ -36,7 +36,7 @@ def constraint_identities(scenario):
 
 
 def _origin(subject):
-    stamp = subject.scenario.provenance.get("system_program")
+    stamp = subject.snapshot.provenance.get("system_program")
     own = subject.provenance.get("system_program")
     if stamp is None and own is None:
         return None
@@ -85,7 +85,7 @@ def validate_program_origin(subject):
         raise PlannerError(
             "SYSTEM_GOALS_CHANGED", "Набор целей изменён вне подготовки программы или расчёта L2"
         )
-    actual = constraint_identities(subject.scenario)
+    actual = constraint_identities(subject.snapshot)
     expected = stamp.get("constraint_identities", {})
     derived = subject.provenance.get("system_generated_constraints", {})
     if not isinstance(derived, dict) or set(derived) & set(expected) or actual != {**expected, **derived}:
@@ -117,7 +117,7 @@ def record_program_result(source, result):
         result.provenance["system_generated_goals"] = derived
     else:
         result.provenance.pop("system_generated_goals", None)
-    actual = constraint_identities(result.scenario)
+    actual = constraint_identities(result.snapshot)
     expected = stamp.get("constraint_identities", {})
     if any(actual.get(name) != identity for name, identity in expected.items()):
         raise PlannerError("SYSTEM_PROGRAM_CONSTRAINTS_CHANGED", "L2 изменил исходные правила программы")

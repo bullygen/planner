@@ -12,7 +12,7 @@ const maxBytes = 512 * 1024;
 // Files outside the text contract are never implicitly turned into deletions.
 async function localFile(root, name) {
   const target = path.resolve(root, name);
-  if (!target.startsWith(root + path.sep)) throw Error('Файл вне рабочей папки');
+  if (!target.startsWith(root + path.sep)) throw Error('1656_WORKSPACE_PATH_INVALID: Файл вне рабочей папки');
   let file;
   try {
     // Check each existing component so a missing target behind a symlink
@@ -96,7 +96,7 @@ function install(vscode, context, folder, connect, current, publish, retained, r
   context.subscriptions.push(source, { dispose() { stopped = true; clearTimeout(timer); } },
     vscode.workspace.registerTextDocumentContentProvider('aps-git', { async provideTextDocumentContent(uri) {
       const client = await connect();
-      if (uri.authority !== current()?.id) throw Error('Рабочая область изменилась');
+      if (uri.authority !== current()?.id) throw Error('2057_UI_IDE_SCM_WORKSPACE_CHANGED: Рабочая область изменилась');
       return uri.query === 'empty' ? '' : (await client.file(uri.path.slice(1), uri.query)).text;
     } }));
   const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '**/*'));
@@ -104,8 +104,8 @@ function install(vscode, context, folder, connect, current, publish, retained, r
   register('aps.gitStage', async row => {
     if (!row?.name || base !== current()?.head_commit) return;
     const value = await localFile(await fs.realpath(folder.uri.fsPath), row.name);
-    if (value === undefined) throw Error('Нужен текстовый файл до 512 KiB');
-    if (chosen.size >= 32 && !chosen.has(row.name)) throw Error('В одном коммите можно подготовить до 32 файлов');
+    if (value === undefined) throw Error('1647_WORKSPACE_FILE_LIMIT: Нужен текстовый файл до 512 KiB');
+    if (chosen.size >= 32 && !chosen.has(row.name)) throw Error('2054_UI_IDE_SCM_FILE_COUNT: В одном коммите можно подготовить до 32 файлов');
     chosen.set(row.name, value?.text ?? null); await refresh();
   });
   register('aps.gitUnstage', async row => { chosen.delete(row?.name); await refresh(); });
@@ -115,9 +115,9 @@ function install(vscode, context, folder, connect, current, publish, retained, r
     let pending = retained('aps.pendingScm');
     if (!pending) {
       await refresh();
-      if (!chosen.size) throw Error('Сначала нажмите + у нужных файлов');
+      if (!chosen.size) throw Error('2056_UI_IDE_SCM_SELECTION_REQUIRED: Сначала нажмите + у нужных файлов');
       const message = source.inputBox.value.trim();
-      if (!message || message.length > 200 || /[\r\n]/.test(message)) throw Error('Введите сообщение до 200 символов в одну строку');
+      if (!message || message.length > 200 || /[\r\n]/.test(message)) throw Error('2055_UI_IDE_SCM_MESSAGE_INVALID: Введите сообщение до 200 символов в одну строку');
       pending = { version: current().version, changes: Object.fromEntries(chosen), message, key: randomUUID() };
       await retain('aps.pendingScm', pending);
     }

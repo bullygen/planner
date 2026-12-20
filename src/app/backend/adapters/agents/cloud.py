@@ -93,6 +93,8 @@ class CloudModel:
             if not isinstance(value, dict):
                 raise ValueError()
             return value
+        except PlannerError:
+            raise
         except (httpx.RequestError, ValueError, UnicodeError, RecursionError):
             raise PlannerError("AGENT_PROVIDER_UNAVAILABLE", "Провайдер недоступен или вернул некорректный ответ") from None
 
@@ -142,6 +144,8 @@ class CloudModel:
                 raise ValueError()
             return {"role":"assistant","content":text,
                     "tool_calls":[{"function":{"name":fn,"arguments":args}} for _,fn,args in calls]}, counts
+        except PlannerError:
+            raise
         except (KeyError, TypeError, ValueError, IndexError):
             raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента") from None
 

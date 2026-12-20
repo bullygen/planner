@@ -20,7 +20,7 @@ def _tables(world, models):
                            if isinstance(binding, dict) and isinstance(binding.get('input_ref'), str))
     for name in owners:
         model = models.get(name)
-        scene = model.get('scenario') if isinstance(model, dict) else None
+        scene = model.get('snapshot') if isinstance(model, dict) else None
         config = scene.get('config') if isinstance(scene, dict) else None
         if isinstance(config, dict):
             configurations.append((name, config.get('science')))
@@ -69,3 +69,46 @@ def select_file(world, models, *, owner, role, name, registered_files):
             refs[role] = selected
             return {'world': changed_world, 'models': changed_models}
     raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите назначение таблицы физического мира')
+
+def world_headers(inputs, *, compact=False):
+    """Use short forms only for exact, reproducible project file and goal declarations."""
+    from planner.plugins.scheduler.spacecraft.goal_references import GOAL_REFERENCE_PARAMETERS, goal_reference_fields
+    from msb_arch import ValidationError
+    from planner.storage.local_project_store import artifact_reference
+
+    result = dict(inputs)
+    if 'input_files' in inputs:
+        if not isinstance(inputs['input_files'], dict):
+            raise PlannerError('WORLD_INPUT_FILE_INVALID', 'Задайте входные файлы по именам')
+        files = result['input_files'] = dict(inputs['input_files'])
+        keys = ('sha256', 'size_bytes', 'media_type')
+        for name, ref in files.items():
+            if not isinstance(ref, dict) or not ref.keys() >= set(keys):
+                continue
+            short = {k:ref[k] for k in keys}
+            if compact and ref.get('role') == 'project-input' or not compact and len(ref) == len(keys):
+                try:
+                    full = artifact_reference(**short, role='project-input').to_dict()
+                except (TypeError, ValueError, ValidationError) as error:
+                    raise PlannerError('WORLD_INPUT_FILE_INVALID', 'Проверьте хеш, размер и тип файла', file=name) from error
+                if not compact or full == ref:
+                    files[name] = short if compact else full
+    if 'model_headers' in inputs:
+        if not isinstance(inputs['model_headers'], dict):
+            raise PlannerError('WORLD_MODEL_HEADER_INVALID', 'Задайте описания моделей по именам')
+        headers = result['model_headers'] = dict(inputs['model_headers'])
+        for name, header in headers.items():
+            if not isinstance(header, dict) or not isinstance(header.get('snapshot', {}), dict):
+                raise PlannerError('WORLD_MODEL_HEADER_INVALID', 'Задайте описание модели словарём', model=name)
+            snapshot = header.get('snapshot', {})
+            fields = snapshot.get('goal_reference_fields')
+            if compact and fields:
+                fields = next((k for k in GOAL_REFERENCE_PARAMETERS if goal_reference_fields(k) == fields), fields)
+            elif not compact and isinstance(fields, str):
+                if fields not in GOAL_REFERENCE_PARAMETERS:
+                    raise PlannerError('WORLD_GOAL_SCHEMA_UNKNOWN', 'Укажите известную схему ссылок или имена полей целей')
+                fields = goal_reference_fields(fields)
+            else:
+                continue
+            headers[name] = {**header, 'snapshot': {**snapshot, 'goal_reference_fields': fields}}
+    return result

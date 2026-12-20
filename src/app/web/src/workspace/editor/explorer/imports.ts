@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../../../ide_extension/presentation.cjs';
 import {pathError} from './tree.ts';
 
 export type Incoming = {file:File; path:string; text?:string; shared:boolean; saved?:string};
@@ -25,14 +26,14 @@ export function importIssue(rows:Incoming[], sizes:Record<string,number>, canUpl
   const privatePaths=Object.keys(sizes), seen=new Set<string>();
   let total=Object.values(sizes).reduce((a,b)=>a+b,0), count=0;
   for(const {file,path,text,shared} of rows){
-    if(shared&&!canUpload)return 'Нет права загружать общие данные проекта.';
-    if(!shared&&text===undefined)return 'В редактор можно добавить текст UTF-8 до 512 КиБ.';
-    if(seen.has(path))return 'Укажите разные имена для выбранных файлов.';
+    if(shared&&!canUpload)return diagnosticText('2137_UI_PROJECT_UPLOAD_DENIED: Нет права загружать общие данные проекта.');
+    if(!shared&&text===undefined)return diagnosticText('1647_WORKSPACE_FILE_LIMIT: В редактор можно добавить текст UTF-8 до 512 КиБ.');
+    if(seen.has(path))return diagnosticText('2067_UI_IMPORT_DUPLICATE_NAMES: Укажите разные имена для выбранных файлов.');
     seen.add(path);
     const issue=pathError(path,shared?[]:privatePaths);
     if(issue)return path+' · '+issue;
     if(!shared){privatePaths.push(path);total+=file.size;count++;}
   }
-  if(count && (privatePaths.length>128 || total>8*1024**2))return 'Для файлов IDE доступно 128 файлов и 8 МиБ. Выберите «Данные проекта» для больших файлов.';
+  if(count && (privatePaths.length>128 || total>8*1024**2))return diagnosticText('1666_WORKSPACE_TREE_LIMIT: Для файлов IDE доступно 128 файлов и 8 МиБ. Выберите «Данные проекта» для больших файлов.');
   return '';
 }

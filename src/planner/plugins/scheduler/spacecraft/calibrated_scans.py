@@ -69,7 +69,7 @@ def observation_sequence(
                     "name": f"before-{name}",
                     "kind": "hard",
                     "approval_state": "draft",
-                    "owner": "scenario",
+                    "owner": 'snapshot',
                     "evidence_refs": ["vision_svlbi:scan-calibration"],
                     "expression": {
                         "kind": "precedence",

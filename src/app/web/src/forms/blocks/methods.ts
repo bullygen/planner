@@ -20,12 +20,12 @@ export function methodInput(source:string|undefined,bindings:Record<string,strin
 }
 
 export function updateParameters(model:Model,id:string,parameters:Model){
-  const scene=model.scenario,config=scene.config;
-  return {...model,scenario:{...scene,config:{...config,module_parameters:{...config.module_parameters,[id]:parameters}}}};
+  const scene=model.snapshot,config=scene.config;
+  return {...model,snapshot:{...scene,config:{...config,module_parameters:{...config.module_parameters,[id]:parameters}}}};
 }
 
 export function trainingMethod(args:Model,model?:Model):string{
-  return args.module || model?.scenario?.config?.training_module || '';
+  return args.module || model?.snapshot?.config?.training_module || '';
 }
 
 export function trainingChange(step:Step,chosen:string,model?:Model){

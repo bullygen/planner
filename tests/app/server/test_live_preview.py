@@ -23,10 +23,10 @@ def live(tmp_path, database, monkeypatch):
         yield app, owner, colleague
 
 
-def opened(live, scenario=None, *, created=None):
+def opened(live, snapshot=None, *, created=None):
     app, owner, other = live
     if created is None:
-        created = owner.post('/api/v1/projects', json={'scenario': scenario}).json()
+        created = owner.post('/api/v1/projects', json={'example': snapshot}).json()
     root = '/api/v1/projects/' + created['project_id']
     discovery = root + '/branches/' + created['branch_id'] + '/live-preview'
     query = {'graph_name': created['graph']}
@@ -63,14 +63,16 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
     start = state()
     def send(seq, files=None, **extra):
         return owner.post(url,json={**context,'side':'editor','client_id':'one','seq':seq, **({'files':files} if files is not None else {}), **extra})
-    assert send(1, {'world.py':edit+'('}).json()['status'] == 'incomplete'
-    assert owner.get(url, params=ask).json()['status'] == 'incomplete'
+    broken = send(1, {'world.py':edit+'('}).json()
+    assert broken['status'] == 'incomplete' and broken['code'][:4].isdigit()
+    assert owner.get(url, params=ask).json()['code'] == broken['code']
+    assert send(1, {'world.py':edit+'('}).json() == broken
     accepted = send(3, {'world.py':edit})
     assert accepted.status_code == 200, accepted.text
     result = owner.get(url, params=ask).json()
     assert result['status']=='ready' and result['cursor']==accepted.json()['cursor']
     model = result['worlds']['world']['models']['spacecraft-demo']
-    parameters = model['scenario']['config']['science']['radiometer']['parameter_registry']['parameters']
+    parameters = model['snapshot']['config']['science']['radiometer']['parameter_registry']['parameters']
     sefd = next(row for row in parameters if row['parameter_id'] == 'sefd')
     assert (sefd['value'] * u.Unit(sefd['unit'])).to_value(u.Jy) == pytest.approx(1800., rel=1e-14)
     assert result['files']['world.py'] == edit and result['worlds']['world']['path'] == 'world.py'
@@ -90,7 +92,7 @@ def test_private_editor_preview_preserves_both_stores_and_orders_clients(live, m
         return int(number) if number.is_integer() else number
     fields = json.loads(json.dumps(result['worlds']['world']), parse_float=browser_number)
     board = {key: fields[key] for key in ('world', 'models')}
-    parameters = board['models']['spacecraft-demo']['scenario']['config']['science']['radiometer']['parameter_registry']['parameters']
+    parameters = board['models']['spacecraft-demo']['snapshot']['config']['science']['radiometer']['parameter_registry']['parameters']
     next(p for p in parameters if p['parameter_id']=='sefd').update(value=1650, unit='Jy')
     owner.post(url,json={**context,'side':'board','client_id':'board','seq':1,'board':{'worlds':{'world':board}}}).raise_for_status()
     proposal = owner.get(url, params={**context,'side':'editor','after':0}).json()
@@ -155,7 +157,7 @@ def test_board_preview_uses_personal_text_and_shared_physical_roles(live):
     assert set(found['worlds'])=={'world','reference'}
     for role in found['worlds'].values():
         model=next(iter(role['models'].values()))
-        assert model['scenario']['config']['orientation']['safety_buffer_deg']==0.075
+        assert model['snapshot']['config']['orientation']['safety_buffer_deg']==0.075
     assert found['files']['telescope.py']==changed
     assert found['worlds']['reference']['path']=='reference_world.py'
     # Start the independent board edit at its personal Git base.
@@ -229,7 +231,7 @@ def test_sunshade_personal_preview_keeps_one_model_and_six_steps(live):
     assert set(result['graph']['steps']) == {'program', 'schedule', 'check', 'execute', 'measure', 'estimate'}
     assert result['worlds']['world']['path'] == 'world.py'
     model, = result['worlds']['world']['models'].values()
-    panels = model['scenario']['config']['soap_payload']['geometry']['polygons']['parameters']
+    panels = model['snapshot']['config']['soap_payload']['geometry']['polygons']['parameters']
     assert [face['position'][1] for face in panels[:2]] == [-2., 3.25]
     assert owner.get(ws + '/file', params={'path': 'world.py'}).json()['text'] == text
     assert owner.get(ws).json()['current_project_revision'] == created['revision']

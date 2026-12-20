@@ -100,12 +100,12 @@ def receiver_admission(name, execution, trajectory, *, target_id, station_id, ca
         not isinstance(execution, TwinRunResult)
         or not execution.success
         or execution.feedback.violations
-        or execution.schedule.scenario.scenario != "antennaarray"
+        or execution.schedule.snapshot.domain != "antennaarray"
     ):
         raise PlannerError("RECEIVER_EXECUTION_REQUIRED", "Нужен успешный расчёт наземного сопровождения")
     require_checked(execution.schedule)
     orbit = input_trajectory(trajectory)
-    scene = execution.schedule.scenario
+    scene = execution.schedule.snapshot
     stamp = execution.provenance.get("target_trajectories", {}).get(target_id, {})
     sender_hash = orbit.provenance.get("schedule_hash")
     if (

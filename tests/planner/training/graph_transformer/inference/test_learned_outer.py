@@ -10,7 +10,7 @@ from tests.fixtures.antenna import demo_intent
 
 def test_offspring_screening_replays_only_actual_scientific_evaluations(tmp_path):
     intent = demo_intent(scan_count=2)
-    intent.scenario.config["objectives"] = intent.scenario.config["objectives"][:1]
+    intent.snapshot.config["objectives"] = intent.snapshot.config["objectives"][:1]
     project = MissionProject(name="outer-screening"); project.add_item(intent)
     planner = MissionPlanner(project)
     variables = [{"kind": "preferred_start", "goal_id": f"scan-{i}", "bounds": [60. + i*120, 75. + i*120]} for i in range(2)]

@@ -6,7 +6,7 @@ from planner.runtime.telemetry.schedule_activities import action_key
 
 
 def request_goals(plan):
-    stamp = plan.scenario.provenance.get('system_program', {})
+    stamp = plan.snapshot.provenance.get('system_program', {})
     if 'observation_goals' in stamp:
         return stamp['observation_goals']
     return {key: [key] for key, goal in plan.goals.items.items()
@@ -23,7 +23,7 @@ def sessions(plan, mapping):
 
 
 def _sources(world, plan):
-    stamp = plan.scenario.provenance.get('system_program', {})
+    stamp = plan.snapshot.provenance.get('system_program', {})
     sources = {c['id']: dict(id=c['id'], title=c['title'], component=c, models=[])
                for c in world.get('components', []) if 'target' in c['roles']}
     bindings = {(b['input_ref'], b['object_id'][7:]): b['component_id']
@@ -31,9 +31,9 @@ def _sources(world, plan):
     candidates = defaultdict(set)
     for (_, key), sid in bindings.items():
         candidates[key].add(sid)
-    config = plan.scenario.config
+    config = plan.snapshot.config
     inputs = [(stamp.get('input_ref'), config)]
-    inputs.extend((ref, record['intent']['scenario']['config'])
+    inputs.extend((ref, record['intent']['snapshot']['config'])
                   for ref, record in config.get('system_programs', {}).items() if 'intent' in record)
     for ref, cfg in inputs:
         for model in cfg.get('sources') or ():

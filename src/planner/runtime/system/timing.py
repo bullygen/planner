@@ -22,7 +22,7 @@ def apply_program_timing(intent, system, mapping):
     Одна календарная запись должна соответствовать одному действию. Проверка
     физики, пересечений и общих правил остаётся у штатных L2/L3.
     """
-    quantum = intent.scenario.time_quantum_s
+    quantum = intent.snapshot.time_quantum_s
     for request in [*system['observations'], *system['transfers']]:
         if 'start_s' not in request:
             continue

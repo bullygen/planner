@@ -4,23 +4,17 @@ import json
 import os
 import uuid
 from contextlib import ExitStack, nullcontext
-from typing import ClassVar
 
 from aps_app.jobs import CONTAINER_EXECUTORS
-from aps_app.jobs.execution.invocation import job_subject, operation_contract, utc_now
+from aps_app.jobs.execution.invocation import job_subject, operation_contract
 from planner.errors import PlannerError
-from planner.catalogue import installed_operations, standard_operations
+from planner.catalogue import installed_operations
 from planner.storage.model_inputs import model_files
 from planner.storage.local_project_store import atomic_json, json_bytes
 
 
 class JobManager:
     """Atomic claim и управление pause/cancel; server не выполняет heavy operations."""
-
-    _standard = standard_operations()
-    TRAINING_OPERATIONS: ClassVar = {item.operation for item in _standard if item.execution_kind == 'trainer'}
-    HEAVY_OPERATIONS: ClassVar = {item.operation for item in _standard if item.execution_kind in {'worker', 'trainer'}}
-    del _standard
 
     def __init__(self, store, *, plugins=None, queue_store=None, database_url=None, lease_seconds=30.):
         self.store = store
@@ -34,9 +28,12 @@ class JobManager:
         if queue_store is None:
             url = database_url or os.environ.get('APS_DATABASE_URL')
             database = Database.for_root(store.root, url=url)
-            queue_store = SQLQueueStore(database, training_operations=type(self).TRAINING_OPERATIONS,
-                                        lease_seconds=lease_seconds)
+            queue_store = SQLQueueStore(database, lease_seconds=lease_seconds)
         self.queue = queue_store
+        self.get = queue_store.get
+        self.list = queue_store.list
+        self.claim = queue_store.claim
+        self.publication_guard = queue_store.publication_guard
 
     def task_kinds(self):
         """Очереди доверенных шагов для GUI; представления читаются отдельным GET API."""
@@ -60,7 +57,7 @@ class JobManager:
         from aps_app.jobs.compute_budget import resolve_limits
         kind = self.execution_kind(operation, attributes)
         attributes = dict(attributes)
-        job_id, now = uuid.uuid4().hex, utc_now()
+        job_id = uuid.uuid4().hex
         with self.store.lock(project_id) as root, ExitStack() as cleanup:
             if project_snapshot is None:
                 project = self.store.open(project_id)
@@ -80,7 +77,6 @@ class JobManager:
             from planner import MissionPlanner
             from planner.ports.operation import portable
             from aps_app.projects.access import require_run_permission
-            from planner.domain.content import digest
             planner = MissionPlanner(project, plugins=self.registry.application_plugins(), artifact_store=self.store,
                                      model_inputs=model_inputs,
                                      operation_guard=require_run_permission if revision_context is not None else None)
@@ -156,17 +152,11 @@ class JobManager:
                 retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
             request = envelope.to_dict()
             atomic_json(directory / "request.json", request)
-            self.queue.insert_job({'id': job_id, 'project_id': project_id, 'operation': operation,
-                'object_name': object_name, 'attributes': json_bytes(attributes).decode(), 'owner': owner,
-                'status': 'QUEUED', 'requested': None, 'token': None, 'progress': '{}', 'error': None,
-                'created_at': now, 'updated_at': now, 'fingerprint': expected_fingerprint,
-                'result_name': None, 'pid': None}, kind,
-                {'sha256': digest(request), 'idempotency_key': envelope.idempotency_key},
-                connection=connection, resource_request=request)
+            self.queue.insert_job(request, connection=connection)
         return self.queue.get(job_id, connection=connection)
 
     def read_request(self, job, *, control=None):
-        """Restore canonical requests and legacy snapshots without executing providers."""
+        """Check the frozen request and its project without executing providers."""
         from planner.domain.jobs import JobEnvelope
         from planner.domain.content import digest
         directory = self.store.project_path(job['project_id']) / 'runs' / job['id']
@@ -179,32 +169,28 @@ class JobManager:
         if not isinstance(value, dict):
             raise PlannerError('JOB_ENVELOPE_INVALID', 'Нужен JSON-объект запроса')
         fixed = self.queue.envelope_identity(job['id'])
-        if fixed is not None:
-            if digest(value) != fixed['sha256']:
-                raise PlannerError('JOB_INPUT_CHANGED', 'Закреплённый конверт задания изменился')
-            try:
-                envelope = JobEnvelope.from_dict(value)
-            except Exception as error:
-                raise PlannerError('JOB_ENVELOPE_INVALID', 'Некорректный переносимый запрос') from error
-            if (envelope.to_dict() != value or envelope.idempotency_key != fixed['idempotency_key']
-                    or envelope.job_id != job['id'] or envelope.project_id != job['project_id']):
-                raise PlannerError('JOB_ENVELOPE_INVALID', 'Конверт не соответствует записи задания')
-            from aps_app.jobs.offline.bundle import checked_digest, verify_reference
-            try:
-                if checked_digest(directory / 'input-project.json', control) != envelope.input_project.sha256:
-                    raise PlannerError('JOB_INPUT_CHANGED', 'Исходная версия проекта изменилась')
-                for reference in [envelope.input_project, *envelope.input_artifacts]:
-                    if control is None:
-                        self.store.artifact_path(job['project_id'], reference)
-                    else:
-                        verify_reference(self.store.project_path(job['project_id']), reference, control=control)
-            except OSError as error:
-                raise PlannerError('JOB_INPUT_MISSING', 'Исходный файл задания недоступен') from error
-        elif value.get('format_id') is not None or value.get('type') is not None:
+        if fixed is None:
             raise PlannerError('JOB_ENVELOPE_INVALID', 'Нет закреплённой идентичности конверта')
-        else:
-            # Before explicit queue metadata, the migrated DB preserves the original pool.
-            value.setdefault('execution_kind', job['execution_kind'])
+        if digest(value) != fixed['sha256']:
+            raise PlannerError('JOB_INPUT_CHANGED', 'Закреплённый конверт задания изменился')
+        try:
+            envelope = JobEnvelope.from_dict(value)
+        except Exception as error:
+            raise PlannerError('JOB_ENVELOPE_INVALID', 'Некорректный переносимый запрос') from error
+        if (envelope.to_dict() != value or envelope.idempotency_key != fixed['idempotency_key']
+                or envelope.job_id != job['id'] or envelope.project_id != job['project_id']):
+            raise PlannerError('JOB_ENVELOPE_INVALID', 'Конверт не соответствует записи задания')
+        from aps_app.jobs.offline.bundle import checked_digest, verify_reference
+        try:
+            if checked_digest(directory / 'input-project.json', control) != envelope.input_project.sha256:
+                raise PlannerError('JOB_INPUT_CHANGED', 'Исходная версия проекта изменилась')
+            for reference in [envelope.input_project, *envelope.input_artifacts]:
+                if control is None:
+                    self.store.artifact_path(job['project_id'], reference)
+                else:
+                    verify_reference(self.store.project_path(job['project_id']), reference, control=control)
+        except OSError as error:
+            raise PlannerError('JOB_INPUT_MISSING', 'Исходный файл задания недоступен') from error
         expected = {'operation': job['operation'], 'object_name': job['object_name'],
                     'attributes': job['attributes'], 'owner': job['owner'],
                     'project_fingerprint': job['fingerprint'], 'execution_kind': job['execution_kind']}
@@ -212,43 +198,9 @@ class JobManager:
             raise PlannerError('JOB_INPUT_CHANGED', 'Запрос не соответствует записи задания')
         return value
 
-    def get(self, job_id):
-        """Снимок статуса без чтения больших numerical outputs."""
-        return self.queue.get(job_id)
-
-    def list(self, project_id=None, *, limit=None, offset=0):
-        """Список для progress UI; credentials и исходные snapshots сюда не входят."""
-        return self.queue.list(project_id, limit=limit, offset=offset)
-
-    def claim(self, *, kind="worker", job_id=None, pool_id=None, executor='connected'):
-        """Atomic assignment uses the selected backend's transaction and row locks."""
-        return self.queue.claim(kind=kind, job_id=job_id, pool_id=pool_id, executor=executor)
-
-    def index_resources(self, *, apply=False):
-        """Backfill only verified portable requests; preserve the old request and project."""
-        from aps_app.jobs.queue.resources import request_resources
-        results = []
-        for job in self.list():
-            if job['status'] not in {'QUEUED', 'WAITING_RESOURCE', 'PAUSED'}:
-                continue
-            try:
-                request = self.read_request(job)
-                if request.get('format_id') != 'job-request-1.0':
-                    raise PlannerError('RESOURCE_REQUEST_LEGACY', 'Нужна новая подача legacy запроса с JobEnvelope')
-                bound = request_resources(request)
-                if apply:
-                    self.queue.record_resource_request(job['id'], request)
-                results.append({'job_id': job['id'], 'status': 'indexed' if apply else 'verified', **bound})
-            except (PlannerError, ValueError, KeyError, OSError) as error:
-                results.append({'job_id': job['id'], 'status': 'error', 'error': str(error)})
-        return results
-
     def update(self, job_id, token, **changes):
         """Только владелец claim изменяет worker поля; SQL имена имеют allowlist."""
         self.queue.update(job_id, token, changes)
-
-    def publication_guard(self, job_id, token, **options):
-        return self.queue.publication_guard(job_id, token, **options)
 
     def acknowledge_publication(self, job_id, token, *, result_name):
         """Only reconciliation of a verified durable RunManifest calls this method."""

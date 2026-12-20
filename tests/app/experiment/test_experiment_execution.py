@@ -92,7 +92,7 @@ def test_actual_worker_receipt_collects_schedule_and_rejects_changed_evidence(se
     assert record['metrics']['compute:wall_time_s']['value'] == receipt['resource_usage']['wall_time_s']
     assert record['input_hash'] == read_protocol(planner.materialize(planner.project.get_item(frozen.name))).to_dict()['inputs']['cases'][0]['input_hash']
     evaluated = planner.project.get_item(record['provenance']['evaluated_intent'])
-    assert evaluated.seed == evaluated.scenario.seed == evaluated.scenario.config['gds']['seed'] == 17
+    assert evaluated.seed == evaluated.snapshot.seed == evaluated.snapshot.config['gds']['seed'] == 17
     repeated = planner.run_task(planner.project.get_item(frozen.name), task='collect_experiment_run', job_id=job['id'])
     assert repeated.name == product.name
     changed = json.loads((directory / 'request.json').read_text()); changed['attributes']['seed'] = 1

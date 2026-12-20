@@ -53,18 +53,18 @@ def test_diagnostic_retention_does_not_change_six_by_six_covariance():
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources)
                for g in intent.goals.get_items()]
-    plan = ScheduleCandidate(name="six-row-input", scenario=intent.scenario, goals=intent.goals, actions=actions)
+    plan = ScheduleCandidate(name="six-row-input", snapshot=intent.snapshot, goals=intent.goals, actions=actions)
     execution = TwinRunResult(name="provided-mask", schedule=plan, success=True, executed_actions=actions,
                               feedback=DynamicConstraintFeedback(name="fixture"))
     engine = EopObservationEngine()
     compact = engine.generate(execution)
-    execution.schedule.scenario.config["science"]["retain_noise_components"] = True
+    execution.schedule.snapshot.config["science"]["retain_noise_components"] = True
     complete = engine.generate(execution)
     for field in ("covariance", "design", "residual"):
         np.testing.assert_array_equal(compact.arrays[field], complete.arrays[field])
     for key, component in compact.arrays["noise_components"].items():
         np.testing.assert_array_equal(component["clock_variance_s2"],
             np.diag(complete.arrays["noise_components"][key]["clock_covariance_s2"]))
-    execution.schedule.scenario.config["science"]["memory_budget_bytes"] = 1
+    execution.schedule.snapshot.config["science"]["memory_budget_bytes"] = 1
     with pytest.raises(PlannerError, match="SCIENCE_MEMORY_BUDGET"):
         engine.generate(execution)

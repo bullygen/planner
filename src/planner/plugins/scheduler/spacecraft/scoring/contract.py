@@ -28,14 +28,14 @@ def _finite(value, *, minimum=0., strict=False):
             and (value > minimum if strict else value >= minimum))
 
 
-def validate(scenario, goals):
+def validate(snapshot, goals):
     """Разобрать политику до сетки GDS/физических вызовов; без скрытых весов."""
-    raw = scenario.config.get('scheduling_preferences')
+    raw = snapshot.config.get('scheduling_preferences')
     if raw is None:
         return None
     def fail(message):
         raise PlannerError('SCHEDULING_PREFERENCES_INVALID', message)
-    if scenario.scenario not in {'spacecraft', 'svlbi'}:
+    if snapshot.domain not in {'spacecraft', 'svlbi'}:
         fail('Политика ресурсов КА требует spacecraft/svlbi')
     if (not isinstance(raw, dict) or set(raw) - {'rules', 'programs', 'class_targets', 'mode_paths',
                                                'max_evaluations', 'cache_entries'}):

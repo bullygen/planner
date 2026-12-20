@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import { requestId } from '../request-id.ts';
 import { useRef, useState } from 'react';
 import { ApiError, projectUrl, request } from '../api.ts';
@@ -47,7 +48,7 @@ export default function SourceParameters({ context, name, collection, editable =
   function edit(id: string, text: string) {
     const next = { ...latestTexts.current, [id]: text }; latestTexts.current = next; setTexts(next);
     try { sessionStorage.setItem(key(workspace), JSON.stringify({ version: state!.version, texts: next, pending: pending.current })); }
-    catch { setMessage('Не удалось сохранить черновик вкладки; оставьте окно открытым до сохранения кода.'); }
+    catch { setMessage(diagnosticText('2129_UI_PREPARATION_DRAFT_NOT_SAVED: Не удалось сохранить черновик вкладки; оставьте окно открытым до сохранения кода.')); }
   }
   async function save() {
     if (!state) return;

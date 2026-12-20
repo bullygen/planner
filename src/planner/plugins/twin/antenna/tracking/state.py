@@ -26,13 +26,13 @@ def antenna_state_at(schedule, at_s, *, trajectories=None):
 Старый rest-boundary результат требует перепроверки, а не скрытой миграции.
 """
     require_checked(schedule)
-    scenario = schedule.scenario
-    if (scenario.scenario != "antennaarray" or not finite_number(at_s) or not 0 <= at_s <= scenario.horizon_s):
+    model_state = schedule.snapshot
+    if (model_state.domain != "antennaarray" or not finite_number(at_s) or not 0 <= at_s <= model_state.horizon_s):
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Нужны antennaarray и SI-время внутри горизонта")
     if (schedule.diagnostics.get("check_level") != "dynamics"
             or schedule.diagnostics.get("antenna_trace_hash") != digest(schedule.state_trace)):
         raise PlannerError("EVENT_STATE_UNAVAILABLE", "Нужна неизменённая трасса физической проверки плана")
-    return _state_at(schedule, at_s, directions=_directions(schedule.scenario,trajectories))
+    return _state_at(schedule, at_s, directions=_directions(schedule.snapshot,trajectories))
 
 
 def forecast_state_reader(schedule, trace, *, trajectories=None):
@@ -41,25 +41,25 @@ def forecast_state_reader(schedule, trace, *, trajectories=None):
 Этот reader не объявляет исходный план проверенным и не создаёт checkpoint.
 Публичный путь событий antenna_state_at сохраняет require_checked выше.
 """
-    context = SimpleNamespace(scenario=schedule.scenario, state_trace=trace, checked_hash=None,
+    context = SimpleNamespace(snapshot=schedule.snapshot, state_trace=trace, checked_hash=None,
                               diagnostics={"antenna_trace_hash": digest(trace)})
-    directions=_directions(schedule.scenario,trajectories)
+    directions=_directions(schedule.snapshot,trajectories)
     return lambda at_s: _state_at(context, at_s, directions=directions)
 
 
-def _directions(scenario, trajectories):
+def _directions(model_state, trajectories):
     from planner.physics.astrometry.moving_target import TrajectoryDirection
-    eop=eop_values(scenario.config)
-    return {(name,station['station_id']):TrajectoryDirection(trajectory,station,scenario.epoch_utc,eop)
-            for name,trajectory in (trajectories or {}).items() for station in scenario.config['stations']}
+    eop=eop_values(model_state.config)
+    return {(name,station['station_id']):TrajectoryDirection(trajectory,station,model_state.epoch_utc,eop)
+            for name,trajectory in (trajectories or {}).items() for station in model_state.config['stations']}
 
 
 def _state_at(schedule, at_s, *, directions=None):
     """Общая кинематика отсечки по исходным профилям, без изменения их длительности."""
-    scenario = schedule.scenario
-    if not finite_number(at_s) or not 0 <= at_s <= scenario.horizon_s:
+    model_state = schedule.snapshot
+    if not finite_number(at_s) or not 0 <= at_s <= model_state.horizon_s:
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Отсечка должна быть внутри горизонта")
-    checkpoint = execution_checkpoint(scenario)
+    checkpoint = execution_checkpoint(model_state)
     if checkpoint and at_s < checkpoint["at_s"]:
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Прошлое предыдущего события смотрите в родительской версии плана")
     metadata = {"at_s": at_s, "parent_checked_hash": schedule.checked_hash,
@@ -90,7 +90,7 @@ def _state_at(schedule, at_s, *, directions=None):
         key = row["station_id"]
         if row["slew_start_s"] <= at_s and (key not in latest or latest[key]["slew_start_s"] <= row["slew_start_s"]):
             latest[key] = row
-    config, states = scenario.config, {}
+    config, states = model_state.config, {}
     sources = {source["source_id"]: source for source in config["sources"]}
     directions=directions or {}
     sources.update({name:{'source_id':name} for name,_ in directions})
@@ -103,7 +103,7 @@ def _state_at(schedule, at_s, *, directions=None):
                      initial_drive_state(station))
             for axis in ("az", "el"):
                 state.setdefault(axis + "_velocity_deg_s", 0.)
-            state = advance_drive_state(station, state, sources, scenario.epoch_utc, at_s, eop,
+            state = advance_drive_state(station, state, sources, model_state.epoch_utc, at_s, eop,
                                         direction_at=directions.get((state.get('tracking_source_id'),key)))
             state.update(phase="idle", time_s=at_s)
         else:
@@ -118,7 +118,7 @@ def _state_at(schedule, at_s, *, directions=None):
             if row.get('direction_identity') and (direction is None or direction.identity!=row['direction_identity']):
                 raise PlannerError('TRACKING_DIRECTION_REQUIRED', 'Для чтения состояния нужен исходный вход направления')
             movement["tracking"] = {"station": station, "source": sources[row["source_id"]],
-                                    "epoch": scenario.epoch_utc, "start_s": row["slew_start_s"],
+                                    "epoch": model_state.epoch_utc, "start_s": row["slew_start_s"],
                                     "eop": list(eop), "reference_az_deg": acquired_az,
                                     **({'requires_direction':True,'direction_identity':direction.identity} if direction is not None else {})}
             base_slew = row["entry_state"]["cumulative_slew_deg"]
@@ -136,7 +136,7 @@ def _state_at(schedule, at_s, *, directions=None):
                     base = transition_state(movement, movement["duration_s"], direction_at=direction)
                     base["ready_s"] = row["slew_start_s"] + movement["duration_s"]
                 base["tracking_source_id"] = row["source_id"]
-                state = advance_drive_state(station, base, sources, scenario.epoch_utc, at_s, eop,
+                state = advance_drive_state(station, base, sources, model_state.epoch_utc, at_s, eop,
                                             direction_at=direction)
                 state.update(phase="tracking", time_s=at_s, cumulative_slew_deg=base_slew + movement["angular_path_deg"])
             state["long_slew_count"] = completed_long_slew_count(station, row["entry_state"], movement, elapsed_s=elapsed)

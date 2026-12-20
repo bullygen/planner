@@ -7,33 +7,33 @@ from planner.domain import Action, ExperimentIntent, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.storage.local_project_store import digest
 
-SYSTEM_SCENARIO = "composed-system"
+SYSTEM_DOMAIN = "composed-system"
 
 
-def validate_system_goals(scenario, goals):
+def validate_system_goals(snapshot, goals):
     """Изменение участников или целей требует новой проекции в физические модели."""
-    if scenario.config.get("system_goals_hash") != digest(goals.to_dict()):
+    if snapshot.config.get("system_goals_hash") != digest(goals.to_dict()):
         raise PlannerError(
             "SYSTEM_GOALS_CHANGED",
             "Цели общей программы изменены; обновите состав и заново подготовьте программу",
         )
 
 
-def model_programs(scenario):
+def model_programs(snapshot):
     """Прочитать закреплённые программы; ручная правка вложенной физики требует пересборки."""
-    config = scenario.to_dict()["config"]
+    config = snapshot.to_dict()["config"]
     records = config.get("system_programs")
     if not isinstance(records, dict) or not records or config.get("system_programs_hash") != digest(records):
         raise PlannerError("SYSTEM_PROGRAMS_CHANGED", "Состав расчётных программ изменён или отсутствует")
     result = {}
     for name, record in records.items():
         native = ExperimentIntent.from_dict(record["intent"])
-        if native.scenario.scenario == SYSTEM_SCENARIO:
+        if native.snapshot.domain == SYSTEM_DOMAIN:
             raise PlannerError("SYSTEM_PROGRAM_RECURSION", "Вложенный координатор не объявлен этим маршрутом")
         if (
-            datetime.fromisoformat(native.scenario.epoch_utc) != datetime.fromisoformat(scenario.epoch_utc)
-            or native.scenario.horizon_s != scenario.horizon_s
-            or native.scenario.time_quantum_s != scenario.time_quantum_s
+            datetime.fromisoformat(native.snapshot.epoch_utc) != datetime.fromisoformat(snapshot.epoch_utc)
+            or native.snapshot.horizon_s != snapshot.horizon_s
+            or native.snapshot.time_quantum_s != snapshot.time_quantum_s
         ):
             raise PlannerError(
                 "SYSTEM_PROGRAM_CLOCK_MISMATCH", "Программы должны иметь общую эпоху, горизонт и сетку"
@@ -42,13 +42,13 @@ def model_programs(scenario):
     return result
 
 
-def transfer_program(scenario):
+def transfer_program(snapshot):
     """Прочитать неизменённые физические связи общей программы."""
-    links = scenario.config.get('system_transfers', {})
-    expected = {key for record in scenario.config.get('system_programs', {}).values()
+    links = snapshot.config.get('system_transfers', {})
+    expected = {key for record in snapshot.config.get('system_programs', {}).values()
                 for key in record.get('transfer_goals', {})}
     if (set(links) != expected or
-            'system_transfers' in scenario.config and scenario.config.get('system_transfers_hash') != digest(links)):
+            'system_transfers' in snapshot.config and snapshot.config.get('system_transfers_hash') != digest(links)):
         raise PlannerError('SYSTEM_TRANSFERS_CHANGED', 'Связи передачи изменились; подготовьте программу заново')
     return deepcopy(links)
 
@@ -84,7 +84,7 @@ def project_schedule(schedule, native, mapping):
         )
     return ScheduleCandidate(
         name="projected-" + native.name,
-        scenario=native.scenario.clone(),
+        snapshot=native.snapshot.clone(),
         goals=native.goals.clone(),
         actions=actions,
     ), reverse

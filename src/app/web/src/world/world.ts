@@ -1,10 +1,9 @@
 import {workflowNames} from '../forms/blocks/fields.ts';
-export {modelSections} from '../forms/blocks/fields.ts';
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import { dependencyDepths, projection } from '../workflow/graph.ts';
 import type { Pipeline, Positions } from '../workflow/graph.ts';
 import type { Entity } from '../api.ts';
-import { boardEdges, distinctTitles, projectLabels, stepLabel } from '../presentation.ts';
+import { diagnosticText, boardEdges, distinctTitles, projectLabels, stepLabel } from '../presentation.ts';
 import { catalogueTarget } from './goals.ts';
 import { formatLabel } from '../workflow/typed-graph.ts';
 
@@ -28,7 +27,7 @@ export function linkedWorld(items: Record<string, Entity>, before:Record<string,
 }
 
 export function soapSurfaces(input?:Entity){
-  const scene=input?.scenario as Record<string,any>|undefined;
+  const scene=input?.snapshot as Record<string,any>|undefined;
   if(scene?.profile?.twin!=='soap')return [];
   const geometry=scene.config?.soap_payload?.geometry;
   return [['polygons','Грань'],['solar_panels','Солнечная панель']].flatMap(([key,title])=>{
@@ -43,7 +42,7 @@ export function instrumentBinding(world: World, componentId: string, items: Reco
   if (!binding) return null;
   const input = items[binding.input_ref] as any;
   const id = String(binding.object_id).slice('instrument:'.length);
-  const definition = input?.scenario?.config?.system_instruments?.[id];
+  const definition = input?.snapshot?.config?.system_instruments?.[id];
   if (!definition || !Object.hasOwn(definition, 'measurement_model')) return null;
   return { input, id, definition, model: definition.measurement_model };
 }
@@ -65,16 +64,16 @@ export function receiverMode(world: World, component: string, bound: NonNullable
   const hasReference = !!fields.reference || typeof parameters.reference === 'string';
   function apply(mode: string, on: string[], reference: string) {
     if (!mode.trim() || modes.length && !modes.some(item => item.value === mode))
-      throw Error('Выберите режим работы прибора.');
+      throw Error(diagnosticText('2075_UI_INSTRUMENT_MODE_REQUIRED: Выберите режим работы прибора.'));
     const required = (key: string) => schema.required?.includes(key) ||
       schema.if?.properties?.mode?.const === mode && schema.then?.required?.includes(key);
     if (required('on') && !on.length || required('reference') && !reference)
-      throw Error('Выберите обязательные экспозиции.');
+      throw Error(diagnosticText('1981_UI_EXPOSURES_REQUIRED: Выберите обязательные экспозиции.'));
     const selected = reference ? [...on, reference] : on;
     if (new Set(selected).size !== selected.length || selected.some(id => !scans.some(scan => scan.value === id)))
-      throw Error('Выберите разные экспозиции этого прибора.');
+      throw Error(diagnosticText('1980_UI_EXPOSURES_NOT_DISTINCT: Выберите разные экспозиции этого прибора.'));
     const input = structuredClone(bound.input);
-    const next = input.scenario.config.system_instruments[bound.id].measurement_model.parameters;
+    const next = input.snapshot.config.system_instruments[bound.id].measurement_model.parameters;
     next.mode = mode;
     if (hasOn) {
       if (on.length) next.on = on;
@@ -97,7 +96,7 @@ export function worldScienceProfile(world: World, items: Record<string, Entity>,
   if(!joint && inputs.size!==1)return null;
   const [name]=inputs;
   const input=joint ? world : items[name];
-  const scene=joint ? {profile:joint,config:{science:joint.config}} : input?.scenario as
+  const scene=joint ? {profile:joint,config:{science:joint.config}} : input?.snapshot as
     {profile?:{observation?:string;science?:string};config?:Record<string,any>} | undefined;
   const observation=scene?.profile?.observation;
   if((!joint && input?.type!=='ExperimentIntent') || typeof observation!=='string' || !observation)return null;
@@ -139,8 +138,8 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const model = items[name] as any;
     const surfaces=soapSurfaces(model);
     nodes.push({ id: modelNode(name), type: 'world', position: positions[modelNode(name)] ?? { x: 10, y: 60 + index * 170 },
-      data: { kind: 'model', ref: name, label: labelFor(name), subtitle: model?.scenario?.profile?.twin ? 'L3. ' + model.scenario.profile.twin : 'Вход внешней модели',
-        description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.scenario?.scenario ?? (typeof model?.format_id==='string' ? formatLabel(model.format_id) : 'Вход недоступен') } });
+      data: { kind: 'model', ref: name, label: labelFor(name), subtitle: model?.snapshot?.profile?.twin ? 'L3. ' + model.snapshot.profile.twin : 'Вход внешней модели',
+        description: surfaces.length ? 'Поверхности SOAP, '+surfaces.length : model?.snapshot?.domain ?? (typeof model?.format_id==='string' ? formatLabel(model.format_id) : 'Вход недоступен') } });
   }
   const mounted = new Map(mounts.map(m => [m.instrument_id, m.carrier_id]));
   const carrierRows = new Map<string,number>(), instrumentRows = new Map<string,number>();
@@ -175,7 +174,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
   }
   const offsetX = lastColumn * 330;
   const groundNode=(name:string)=>'ground-drive:'+name;
-  const groundModels=new Set(modelNames.filter(name=>(items[name] as any)?.scenario?.config?.ground_drive?.engine==='antenna'));
+  const groundModels=new Set(modelNames.filter(name=>(items[name] as any)?.snapshot?.config?.ground_drive?.engine==='antenna'));
   for(const [index,name] of [...groundModels].entries()){
     const id=groundNode(name);
     nodes.push({id,type:'world',position:positions[id] ?? {x:10,y:60+(modelNames.length+index)*170},
@@ -186,7 +185,7 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const targets = new Set<string>((data.observations ?? []).filter((o:any)=>o.instrument_ids?.includes(component.id))
       .map((o:any)=>components.find(c=>c.id===o.target_id)?.title ?? o.target_id));
     const tx = modelBindings.find(b=>b.component_id===component.id && String(b.object_id).startsWith('transmitter:'));
-    const mount = tx && (items[tx.input_ref]?.scenario as any)?.config?.system_transmitters?.[tx.object_id.slice(12)]?.mount;
+    const mount = tx && (items[tx.input_ref]?.snapshot as any)?.config?.system_transmitters?.[tx.object_id.slice(12)]?.mount;
     const purpose = targets.size ? 'Экспозиция для '+[...targets].join(', ')
       : mount?.axis_drive ? 'Азимут и угол места относительно корпуса КА' : '';
 
@@ -295,16 +294,11 @@ export function worldProjection(world: World, pipeline: Pipeline, bindings: Reco
     const stages=new Map<string,string>(aliases.map(alias=>[alias,'world']));
     const selectedDetector=new Map<string, typeof detectors[number]>();
     if(scienceProfile || detectors.length){
-      let previous=Object.keys(bindings).at(-1);
-      const objectInputs=new Map<string,string|undefined>();
-      for(const [key,step] of Object.entries(pipeline.steps)){
-        objectInputs.set(key,step.obj===undefined ? previous : typeof step.obj==='string' && step.obj.startsWith('@') ? step.obj.slice(1) : undefined);
-        previous=key;
-      }
       for(const n of [...graph.nodes].sort((a,b)=>(depths.get(a.id)??0)-(depths.get(b.id)??0))){
         const step=pipeline.steps[n.id];
         if(!step)continue;
-        const object=objectInputs.get(n.id) ?? '';
+        const obj=n.data.obj;
+        const object=typeof obj==='string' && obj.startsWith('@') ? obj.slice(1) : '';
         const parent=stages.get(object);
         const op=step.operation==='run_task' ? step.attributes?.task ?? step.task : step.operation;
         if(parent==='world' && op==='prepare')stages.set(n.id,'intent');
@@ -421,10 +415,10 @@ export function mountComponent(world: World, instrumentId: string, carrierId: st
   const instrument = world.data.components.find(item => item.id === instrumentId);
   const carrier = world.data.components.find(item => item.id === carrierId);
   if (!instrument?.roles.some(role => ['instrument', 'transmitter', 'receiver'].includes(role)) || !carrier?.roles.includes('carrier') || instrumentId === carrierId) {
-    throw new Error('Размещение связывает прибор с отдельным носителем.');
+    throw new Error(diagnosticText('2120_UI_MOUNT_TARGET_INVALID: Размещение связывает прибор с отдельным носителем.'));
   }
   const result = structuredClone(world);
-  if (result.data.mounts.some(row => row.instrument_id === instrumentId)) throw new Error('Размещение этого прибора уже задано; измените существующую связь.');
+  if (result.data.mounts.some(row => row.instrument_id === instrumentId)) throw new Error(diagnosticText('2074_UI_INSTRUMENT_ALREADY_MOUNTED: Размещение этого прибора уже задано; измените существующую связь.'));
   result.data.mounts.push({ instrument_id: instrumentId, carrier_id: carrierId, position_m: [null, null, null], quaternion_wxyz: [null, null, null, null] });
   return result;
 }
@@ -449,7 +443,7 @@ export function removeComponent(world: World, id: string) {
       || (world.data.transfers ?? []).some((row: any) => row.instrument_ids?.includes(id) || connectionIds.has(row.connection_id))
       || (world.data.state_conditions ?? []).some((row: any) => row.component_id === id)
       || (world.data.optimization?.variables ?? []).some((row: any) => row.component_id === id)) {
-    throw new Error('Объект используется в программе или условиях. Сначала измените эти явные ссылки.');
+    throw new Error(diagnosticText('2194_UI_WORLD_REFERENCES_REMAIN: Объект используется в программе или условиях. Сначала измените эти явные ссылки.'));
   }
   const result = structuredClone(world);
   result.data.components = result.data.components.filter(row => row.id !== id);

@@ -26,17 +26,17 @@ MARGINS = {key: UNITS[key] for key in ("minimum_battery_reserve_margin_ah",
     "minimum_memory_free_bytes", "minimum_propellant_reserve_margin_kg")}
 
 
-def metric_units(scenario):
+def metric_units(snapshot):
     return UNITS | {f"minimum_wheel_{i+1}_margin_nms": "N m s"
-                    for i in range(len(scenario.config["wheel_momentum_limits_nms"]))}
+                    for i in range(len(snapshot.config["wheel_momentum_limits_nms"]))}
 
 
-def normalization(scenario):
+def normalization(snapshot):
     """Положительные масштабы задаёт проект; нет весов по умолчанию."""
-    specification = scenario.config.get("resource_margin_normalization")
+    specification = snapshot.config.get("resource_margin_normalization")
     if specification is None:
         return {}
-    allowed = MARGINS | {key: unit for key, unit in metric_units(scenario).items() if key.startswith("minimum_wheel_")}
+    allowed = MARGINS | {key: unit for key, unit in metric_units(snapshot).items() if key.startswith("minimum_wheel_")}
     if not isinstance(specification, dict) or not specification or set(specification) - allowed.keys():
         raise PlannerError("MARGIN_NORMALIZATION_INVALID", "Задайте непустое отображение измеряемых запасов в масштабы")
     result = {}
@@ -50,6 +50,43 @@ def normalization(scenario):
     return result
 
 
+def wheel_statistics(execution):
+    """Пиковый |h| каждого маховика и сумма положительных приращений |h|.
+
+    Начальное состояние и измерения приведены к Н·м·с. Пропущенный отсчёт
+    или разрыв временной сетки оставляют обе оценки неизвестными.
+    """
+    snapshot = execution.schedule.snapshot
+    payload = snapshot.config["soap_payload"]
+    groups = payload["control_systems"]["reaction_wheels"]["parameters"]
+    previous = [abs(group["inertia"][2] * speed) for group in groups for speed in group["initial_speed"]]
+    if len(previous) != len(snapshot.config["wheel_momentum_limits_nms"]):
+        raise PlannerError("PHYSICAL_INPUT_INVALID", "Начальные моменты и пределы маховиков не согласованы")
+    maxima = previous.copy()
+    converters = [metric_converter(execution.telemetry_units.get(f"rw_{i+1}"), "N m s", field=f"rw_{i+1}")
+                  for i in range(len(previous))]
+    step = payload["simulation"]["output_step"]
+    last, growth = None, 0.
+    for row in execution.telemetry:
+        if row.get("table") != "telemetry":
+            continue
+        time = row["time_s"]
+        if (not 0 <= time <= snapshot.horizon_s or last is not None and time <= last
+                or time - (last or 0.) > step + 1e-7):
+            return None, None
+        for i, convert in enumerate(converters):
+            if f"rw_{i+1}" not in row:
+                return None, None
+            value = abs(convert(row[f"rw_{i+1}"]))
+            maxima[i] = max(maxima[i], value)
+            growth += max(0., value - previous[i])
+            previous[i] = value
+        last = time
+    if last is None or not math.isclose(last, snapshot.horizon_s, rel_tol=0., abs_tol=1e-7):
+        return None, None
+    return maxima, growth
+
+
 def _duration(actions):
     """Мера объединения интервалов: одновременные команды не удваивают время."""
     total, end = 0., 0.
@@ -61,11 +98,11 @@ def _duration(actions):
 
 def summarize(execution):
     """O(число строк + сортировка действий), без копирования трассы L3."""
-    scenario = execution.schedule.scenario
-    if scenario.scenario not in {"spacecraft", "svlbi"}:
-        raise PlannerError("ENGINE_SCENARIO_MISMATCH", "Сводка ресурсов КА требует spacecraft/svlbi")
-    scales = normalization(scenario)
-    units = metric_units(scenario)
+    snapshot = execution.schedule.snapshot
+    if snapshot.domain not in {"spacecraft", "svlbi"}:
+        raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', "Сводка ресурсов КА требует spacecraft/svlbi")
+    scales = normalization(snapshot)
+    units = metric_units(snapshot)
     values = {key: None for key in units}
     report = {"metrics": values, "metric_units": units,
               "provenance": {"scope": "complete_successful_L3", "normalization_scales": scales,
@@ -87,10 +124,10 @@ def summarize(execution):
     incoming = [a for a in slews if a.parameters.get("transition_to") in calibration_ids]
     values.update(total_slew_time_s=math.fsum(a.duration_s for a in slews),
                   dump_count=sum(a.kind == "momentum_dump" for a in actions),
-                  idle_time_s=scenario.horizon_s - _duration(a for a in actions if not a.parameters.get("generated_idle_hold")),
+                  idle_time_s=snapshot.horizon_s - _duration(a for a in actions if not a.parameters.get("generated_idle_hold")),
                   calibration_time_s=_duration(calibration), calibration_transition_time_s=_duration(incoming),
                   calibration_overhead_s=_duration([*calibration, *incoming]))
-    resources = scenario.config["resources"]
+    resources = snapshot.config["resources"]
     battery, storage = resources["battery"], resources["storage"]
     charge = battery["initial_charge_ah"]
     free = math.fsum(c - used for c, used in zip(storage["capacity_bytes"], storage["initial_used_bytes"], strict=True))
@@ -104,7 +141,7 @@ def summarize(execution):
                                       ("storage_used_bytes", "byte"), ("sent_bytes", "byte"), ("propellant_kg", "kg"))}
     for row in execution.feedback.resource_profiles:
         if (not math.isclose(row["start_s"], previous, abs_tol=1e-7, rel_tol=0)
-                or not previous < row["time_s"] <= scenario.horizon_s):
+                or not previous < row["time_s"] <= snapshot.horizon_s):
             complete = False
         previous = row["time_s"]
         charge = min(charge, converters["battery_charge_ah"](row["battery_charge_ah"]))
@@ -112,7 +149,7 @@ def summarize(execution):
         terminal = math.fsum(converters["storage_used_bytes"](v) for v in row["storage_used_bytes"])
         sent += math.fsum(converters["sent_bytes"](v) for v in row["sent_bytes"])
         fuel = None if row.get("propellant_kg") is None else converters["propellant_kg"](row["propellant_kg"])
-        # Старый сохранённый след без этих счётчиков не выдаёт нули.
+        # Отсутствие измерения не подтверждает нулевой объём.
         for field in volumes:
             if row.get(field) is None:
                 volumes[field] = None
@@ -122,7 +159,7 @@ def summarize(execution):
                 delta = counters[field](row[field])
                 if volumes[field] is not None:
                     volumes[field] += delta
-    if complete and math.isclose(previous, scenario.horizon_s, abs_tol=1e-7, rel_tol=0) and terminal is not None:
+    if complete and math.isclose(previous, snapshot.horizon_s, abs_tol=1e-7, rel_tol=0) and terminal is not None:
         generated = volumes['generated_bytes']
         input_bytes = None if generated is None else math.fsum(storage['initial_used_bytes']) + generated
         values.update(minimum_battery_charge_ah=charge, minimum_battery_reserve_margin_ah=charge-battery["reserve_ah"],
@@ -133,30 +170,9 @@ def summarize(execution):
                       fuel_used_kg=None if fuel is None else resources["initial_propellant_kg"]-fuel,
                       minimum_propellant_reserve_margin_kg=None if fuel is None else fuel-resources["propellant_reserve_kg"])
         report['provenance']['downlink_denominator'] = 'initial_used_bytes + generated_bytes; duplicates counted once'
-    limits = scenario.config["wheel_momentum_limits_nms"]
-    groups = scenario.config["soap_payload"]["control_systems"]["reaction_wheels"]["parameters"]
-    maxima = [abs(group["inertia"][2] * speed) for group in groups for speed in group["initial_speed"]]
-    if len(maxima) != len(limits):
-        raise PlannerError("PHYSICAL_INPUT_INVALID", "Начальные моменты и пределы маховиков не согласованы")
-    converters = [metric_converter(execution.telemetry_units.get(f"rw_{i+1}"), "N m s", field=f"rw_{i+1}")
-                  for i in range(len(limits))]
-    previous, complete = None, True
-    step = scenario.config["soap_payload"]["simulation"]["output_step"]
-    for row in execution.telemetry:
-        if row.get("table") != "telemetry":
-            continue
-        time = row["time_s"]
-        if (not 0 <= time <= scenario.horizon_s
-                or previous is not None and time <= previous
-                or time - (previous or 0.) > step + 1e-7):
-            complete = False
-        previous = time
-        for i, convert in enumerate(converters):
-            if f"rw_{i+1}" not in row:
-                complete = False
-            else:
-                maxima[i] = max(maxima[i], abs(convert(row[f"rw_{i+1}"])))
-    if complete and previous is not None and math.isclose(previous, scenario.horizon_s, abs_tol=1e-7, rel_tol=0):
+    limits = snapshot.config["wheel_momentum_limits_nms"]
+    maxima, _ = wheel_statistics(execution)
+    if maxima is not None:
         values["maximum_wheel_momentum_fraction"] = max((h/limit for h, limit in zip(maxima, limits, strict=True)), default=None)
         values.update({f"minimum_wheel_{i+1}_margin_nms": limit-h for i, (h, limit) in enumerate(zip(maxima, limits, strict=True))})
     if scales and all(values[key] is not None for key in scales):

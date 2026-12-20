@@ -7,13 +7,13 @@ from planner.errors import PlannerError
 from planner.physics.units import convert_value
 
 
-def validate_optimization_result(result, scenario, mode):
+def validate_optimization_result(result, snapshot, mode):
     """Проверить JSON, счётчики, фронт и единицы; не доказывать глобальный оптимум.
 
     Значения должны уже иметь единицы критериев исходной задачи. Эта проверка
     не заменяет физический evaluator и происхождение отдельных оценок.
     """
-    units = objective_units(scenario)
+    units = objective_units(snapshot)
 
     def fail(message):
         raise PlannerError('OPTIMIZER_RESULT_INVALID', message)

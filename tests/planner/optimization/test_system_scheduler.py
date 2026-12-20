@@ -13,13 +13,13 @@ from planner.plugins.experiment.design.bindings import bind_system
 
 def scheduler_for(planner, system):
     intent = compile_system_program(planner, bind_system(planner, system))
-    twin = planner.registry.resolve("twin", intent.scenario)
-    return intent, planner.registry.resolve("scheduler", intent.scenario).with_twin(twin)
+    twin = planner.registry.resolve("twin", intent.snapshot)
+    return intent, planner.registry.resolve("scheduler", intent.snapshot).with_twin(twin)
 
 
 def movable_during_outage():
     planner, system = coordinated_system()
-    planner.project.get_item("network-b").scenario.config["stations"][0]["observation_unavailable"] = [
+    planner.project.get_item("network-b").snapshot.config["stations"][0]["observation_unavailable"] = [
         [0.0, 120.0]
     ]
     value = deepcopy(system.data)
@@ -65,7 +65,7 @@ def test_shared_resource_conflict_does_not_reach_physical_execution(monkeypatch)
 def test_invalid_search_settings_are_not_silently_ignored(settings):
     planner, system = coordinated_system()
     intent, scheduler = scheduler_for(planner, system)
-    intent.scenario.config["system_planning"] = settings
+    intent.snapshot.config["system_planning"] = settings
     with pytest.raises(PlannerError, match="SYSTEM_SEARCH_SETTINGS"):
         scheduler.plan(intent)
 
@@ -73,7 +73,7 @@ def test_invalid_search_settings_are_not_silently_ignored(settings):
 def test_grid_memory_limit_is_checked_before_native_search():
     planner, system = coordinated_system()
     intent, scheduler = scheduler_for(planner, system)
-    intent.scenario.config["system_planning"]["max_grid_cells"] = 1
+    intent.snapshot.config["system_planning"]["max_grid_cells"] = 1
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET_EXHAUSTED"):
         scheduler.plan(intent)
 
@@ -88,7 +88,7 @@ def test_changed_participants_cannot_reuse_old_model_projection():
 
 def test_physical_budget_stops_search_with_last_reason():
     planner, system = coordinated_system()
-    planner.project.get_item("network-b").scenario.config["stations"][0]["available"] = False
+    planner.project.get_item("network-b").snapshot.config["stations"][0]["available"] = False
     value = deepcopy(system.data)
     value["observations"][0]["window_s"] = [60.0, 140.0]
     value["planning"].update(max_checks=1)

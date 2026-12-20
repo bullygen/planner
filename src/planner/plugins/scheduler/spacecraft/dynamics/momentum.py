@@ -17,12 +17,12 @@ from planner.ports.schema import finite_number
 
 def configuration(intent, quantum, *, window=None):
     """Проверить конечную область поиска и физический контракт пары до native вызовов."""
-    config = intent.scenario.config["momentum_management"]
-    if intent.scenario.scenario not in ("spacecraft", "svlbi"):
-        raise PlannerError("MOMENTUM_SCENARIO_INVALID", "Разгрузка применима только к spacecraft/svlbi")
+    config = intent.snapshot.config["momentum_management"]
+    if intent.snapshot.domain not in ("spacecraft", "svlbi"):
+        raise PlannerError('2210_MOMENTUM_MODEL_INVALID', "Разгрузка применима только к spacecraft/svlbi")
     if not isinstance(config, dict) or config.get("selection_order") != "first_feasible_in_grid_order":
         raise PlannerError("MOMENTUM_CONFIG_INVALID", "Задайте selection_order=first_feasible_in_grid_order")
-    if intent.scenario.config.get("transition", {}).get("idle_hold_parameters") is None:
+    if intent.snapshot.config.get("transition", {}).get("idle_hold_parameters") is None:
         raise PlannerError("MOMENTUM_HOLD_REQUIRED", "Задайте transition.idle_hold_parameters для удержания перед разгрузкой")
     for key in ("max_dumps", "max_candidates", "max_duration_updates"):
         if type(config.get(key)) is not int or not 1 <= config[key] <= 10000:
@@ -32,10 +32,10 @@ def configuration(intent, quantum, *, window=None):
         if (not isinstance(values, list) or not values or len(values) > 10000 or
                 any(not finite_number(v) or v < 0 or
                     (not allow_zero and v == 0) or
-                    abs(v / intent.scenario.time_quantum_s - round(v / intent.scenario.time_quantum_s)) > 1e-8
+                    abs(v / intent.snapshot.time_quantum_s - round(v / intent.snapshot.time_quantum_s)) > 1e-8
                     for v in values) or len(set(values)) != len(values)):
-            raise PlannerError("MOMENTUM_CONFIG_INVALID", f"{key}: нужны разные конечные значения на сетке сценария")
-    horizon = intent.scenario.horizon_s
+            raise PlannerError("MOMENTUM_CONFIG_INVALID", f"{key}: нужны разные конечные значения на сетке варианта")
+    horizon = intent.snapshot.horizon_s
     scope = intent.decisions.get("refinement_scope")
     if scope is not None:
         if (not isinstance(scope, dict) or window is None
@@ -65,12 +65,12 @@ def configuration(intent, quantum, *, window=None):
 def mutable_intent(intent, window):
     """Удалить только свободные ранее созданные пары; frozen/past/outside сохраняются вместе."""
     result = intent.clone()
-    fixed = {a["goal_id"] for a in intent.scenario.config.get("locked_actions", [])}
+    fixed = {a["goal_id"] for a in intent.snapshot.config.get("locked_actions", [])}
     if window:
         fixed.update(a.goal_id for a in window.preserved)
     if intent.initial_schedule:
         fixed.update(a.goal_id for a in intent.initial_schedule.actions
-                     if a.locked or a.start_s < intent.scenario.config.get("past_until_s", 0.))
+                     if a.locked or a.start_s < intent.snapshot.config.get("past_until_s", 0.))
     removed = set()
     for goal in result.goals.get_all().values():
         if goal.kind != "momentum_dump" or not goal.parameters.get("generated_momentum_dump"):
@@ -80,7 +80,7 @@ def mutable_intent(intent, window):
             removed.update(pair)
     for name in removed.intersection(result.goals.get_all()):
         result.goals.remove(name)
-    result.scenario.config["constraints"] = [c for c in result.scenario.config.get("constraints", [])
+    result.snapshot.config["constraints"] = [c for c in result.snapshot.config.get("constraints", [])
         if not (c.get("generated_momentum_dump") and
                 {c.get("expression", {}).get("before"), c.get("expression", {}).get("after")} & removed)]
     if result.initial_schedule:
@@ -88,7 +88,7 @@ def mutable_intent(intent, window):
     return result, removed
 
 
-def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configuration=False, calibration_choices_bound=False):
+def plan_momentum(scheduler, intent, *, window, revalidate_block_configuration):
     """Первый полностью подтверждённый вариант: число разгрузок, затем порядок входных сеток.
 
     max_candidates ограничивает все вызовы GDS, включая начальный план и
@@ -97,7 +97,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
     """
     if not scheduler.physical_checks:
         raise PlannerError("MOMENTUM_PHYSICS_REQUIRED", "Автоматическая разгрузка требует L3")
-    quantum = window.quantum_s if window else intent.scenario.time_quantum_s
+    quantum = window.quantum_s if window else intent.snapshot.time_quantum_s
     config, forced, initial = configuration(intent, quantum, window=window)
     base, removed = mutable_intent(intent, window)
     fixed_goals = {g.name for g in base.goals.get_all().values()
@@ -106,16 +106,16 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
     if window:
         known_actions.extend(window.preserved)
     fixed_starts = {a.start_s for a in known_actions if a.goal_id in fixed_goals}
-    fixed_starts.update(a["start_s"] for a in base.scenario.config.get("locked_actions", []) if a["goal_id"] in fixed_goals)
+    fixed_starts.update(a["start_s"] for a in base.snapshot.config.get("locked_actions", []) if a["goal_id"] in fixed_goals)
     # Индекс списка не является физическим временем: после перестановки сетки
     # прошлый dump исполняет запрос только при совпадении настоящего start_s.
     fixed_indices = {i for i, start in enumerate(config["start_grid_s"]) if start in fixed_starts}
     available = [i for i, t in enumerate(config["start_grid_s"]) if i not in fixed_indices and
-        (window.start_s if window else base.scenario.config.get("past_until_s", 0.)) <= t <
-        (window.end_s if window else base.scenario.horizon_s) and abs(t / quantum - round(t / quantum)) <= 1e-8]
+        (window.start_s if window else base.snapshot.config.get("past_until_s", 0.)) <= t <
+        (window.end_s if window else base.snapshot.horizon_s) and abs(t / quantum - round(t / quantum)) <= 1e-8]
     # Будущие решения L1 остаются в исходной нумерации. Префикс не должен
     # ни исполнять их досрочно, ни объявлять ошибкой ещё не наступившее окно.
-    pending = {i for i in forced if config["start_grid_s"][i] >= intent.scenario.horizon_s}
+    pending = {i for i in forced if config["start_grid_s"][i] >= intent.snapshot.horizon_s}
     requested = forced - fixed_indices - pending
     if len(requested) > config["max_dumps"]:
         raise PlannerError("MOMENTUM_DECISION_INVALID", "Запрошено больше новых разгрузок, чем max_dumps")
@@ -133,9 +133,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
         attempts.append(entry)
         try:
             local = window.for_candidate(bound, removed=removed, added=added) if window else None
-            result = scheduler.plan(bound, window=local,
-                revalidate_block_configuration=revalidate_block_configuration,
-                _calibration_choices_bound=calibration_choices_bound, _momentum_choices_bound=True)
+            result = scheduler._solve(bound, local, revalidate_block_configuration)
         except PlannerError as error:
             if error.code != "0478_GOAL_WINDOW_EMPTY":
                 raise
@@ -182,7 +180,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                 bound, added = base.clone(), []
                 for index, duration in zip(indices, candidate_durations):
                     start = config["start_grid_s"][index]
-                    end = window.end_s if window else intent.scenario.horizon_s
+                    end = window.end_s if window else intent.snapshot.horizon_s
                     name = f"auto-dump-at-{float(start)}s"
                     goals, constraints = dump_and_stabilize(name=name,
                         window=TimeWindow(name="recovery", start_s=start, end_s=end), dump_duration_s=duration,
@@ -198,7 +196,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
                         bound.goals.add(goal); added.append(goal.name)
                     for constraint in constraints:
                         constraint.update(generated_momentum_dump=True, approval_state=config.get("approval_state", "draft"))
-                    bound.scenario.config.setdefault("constraints", []).extend(constraints)
+                    bound.snapshot.config.setdefault("constraints", []).extend(constraints)
                 for update in range(config["max_duration_updates"] + 1):
                     result = run(bound, added, indices, candidate_durations, update)
                     if result is None:
@@ -227,7 +225,7 @@ def plan_momentum(scheduler, intent, *, window=None, revalidate_block_configurat
         if len(attempts) >= config["max_candidates"]:
             break
     if last is None:
-        last = ScheduleCandidate(name=f"plan-{intent.name}", scenario=base.scenario.clone(), goals=base.goals.clone())
+        last = ScheduleCandidate(name=f"plan-{intent.name}", snapshot=base.snapshot.clone(), goals=base.goals.clone())
     last.status, last.checked_hash = "TIMEOUT", None
     last.violations.append(Violation(name="momentum-search", code="0735_MOMENTUM_SEARCH_EXHAUSTED",
         message="Не найден подтверждённый вариант в заданной сетке и бюджете разгрузок"))

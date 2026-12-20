@@ -16,7 +16,6 @@ from planner.domain import (
     PipelineDefinition,
     PlanEvaluation,
     PlanNode,
-    ScenarioSnapshot,
     ScheduleCandidate,
     ScienceEvaluation,
     SyntheticDataset,
@@ -64,16 +63,16 @@ def _engines(*kinds):
     def validate(subject, attributes, context):
         if context is None:
             raise PlannerError('OPERATION_CONTEXT_REQUIRED', 'Для проверки вычислителей нужен реестр')
-        scenario = subject.schedule.scenario if isinstance(subject, TwinRunResult) else subject.scenario
+        snapshot = subject.schedule.snapshot if isinstance(subject, TwinRunResult) else subject.snapshot
         for kind in kinds:
-            engine = context.registry.resolve(kind, scenario)
+            engine = context.registry.resolve(kind, snapshot)
             if kind == 'scheduler' and attributes.get('solver_method') not in (None, 'auto'):
                 if attributes['solver_method'] not in engine.spec.capabilities.get('solver_methods', ()):
                     raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Выбранный L2 не поддерживает этот алгоритм')
             schema = engine.spec.capabilities.get('parameters_schema')
             if schema is not None:
                 from planner.runtime.engines.function_context import _parameters, module_settings
-                _parameters(schema, module_settings(scenario, engine.spec.plugin_id, {}))
+                _parameters(schema, module_settings(snapshot, engine.spec.plugin_id, {}))
     return validate
 
 
@@ -84,26 +83,26 @@ def _evaluate(subject, attributes, context):
         raise PlannerError('REPAIR_LIMIT_INVALID', 'Для оценки готового плана отключите автоматический ремонт')
     _engines('scheduler', 'twin')(subject, attributes, context)
     from planner.operations.workflow import configured_science
-    configured_science(context.registry, subject.scenario)
+    configured_science(context.registry, subject.snapshot)
     _robustness(subject, context)
 
 
 def _robustness(subject, context):
-    if subject.scenario.config.get('robustness'):
+    if subject.snapshot.config.get('robustness'):
         from planner.runtime.fidelity import validate_assessment
-        validate_assessment(subject.scenario, context.registry, subject.scenario.config['robustness'])
+        validate_assessment(subject.snapshot, context.registry, subject.snapshot.config['robustness'])
 
 
 def _assessment(subject, attributes, context):
     """Reuse the existing units, sampling and capability checks without evaluating samples."""
     from planner.runtime.fidelity import validate_assessment
-    validate_assessment(subject.scenario, context.registry, attributes)
+    validate_assessment(subject.snapshot, context.registry, attributes)
 
 
 def _optimize(subject, attributes, context):
     """Reuse the optimizer's request checker before the first candidate is evaluated."""
     from planner.runtime.engines.optimization import validate_optimizer_request
-    engine = context.registry.resolve('outer', subject.scenario)
+    engine = context.registry.resolve('outer', subject.snapshot)
     validate_optimizer_request(engine, attributes)
     _robustness(subject, context)
 
@@ -140,7 +139,6 @@ def planning_contracts():
                 {'bindings': {'type': 'object', 'additionalProperties': TEXT}}, role='workflow',
                 execution_kind='trainer', request_validator=validate_trainer,
                 result_formats=('pipeline-run-1.0',)),
-        declare('snapshot', MissionProject, ScenarioSnapshot, {'scenario': OBJECT}, required=('scenario',)),
         declare('configure', MissionProject, tuple(configurable_types().values()),
                 {'entity': OBJECT, 'input_form': TEXT, 'workflow_revision': BOOLEAN}, required=('entity',), side_effect_class='edit'),
         declare('constraint_coverage', MissionProject, ConstraintCoverageReport,

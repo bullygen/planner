@@ -19,7 +19,7 @@ def monitor_spacecraft(schedule, result):
     """Проверить условия на реальных отсчётах и исключить всё после отсечки из L4."""
     if not has_runtime_conditions(schedule):
         return result
-    config = schedule.scenario.config["resources"]
+    config = schedule.snapshot.config["resources"]
     battery, storage = config["battery"], config["storage"]
     initial = {"time_s": 0., "battery_charge_ah": battery["initial_charge_ah"],
             "battery_reserve_margin_ah": battery["initial_charge_ah"] - battery["reserve_ah"],
@@ -63,7 +63,7 @@ def monitor_spacecraft(schedule, result):
     if (snapshots["spacecraft_resources"].get("time_s") != at_s or has_lineage) and at_s > 0:
         from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
         prefix = schedule.clone()
-        prefix.scenario.horizon_s = at_s
+        prefix.snapshot.horizon_s = at_s
         prefix.actions = [a for a in prefix.actions if a.start_s < at_s]
         native = [row for row in result.telemetry if row.get("table") in ("telemetry", "ephemeris") and row["time_s"] <= at_s]
         _, _, state = spacecraft_resource_trace(prefix, native_telemetry=native,
@@ -77,7 +77,7 @@ def monitor_spacecraft(schedule, result):
     if native.get("time_s") == at_s:
         if all(f"omega_{axis}" in native for axis in "xyz"):
             final["angular_velocity_body_rad_s"] = [native[f"omega_{axis}"] for axis in "xyz"]
-        wheels = schedule.scenario.config["wheel_momentum_limits_nms"]
+        wheels = schedule.snapshot.config["wheel_momentum_limits_nms"]
         if all(f"rw_{index+1}" in native for index in range(len(wheels))):
             final["wheel_momenta_nms"] = [native[f"rw_{index+1}"] for index in range(len(wheels))]
     if ephemeris.get("time_s") == at_s and all(f"quat_{axis}" in ephemeris for axis in "wxyz"):

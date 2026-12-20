@@ -29,15 +29,15 @@ class ScanVisit:
     start_s: float
 
 
-def compile_visit_rules(scenario, *, selected_source_ids=None):
+def compile_visit_rules(snapshot, *, selected_source_ids=None):
     """Проверить политику до компиляции матрицы GDS; классифицировать источники."""
-    records = [r for r in scenario.config.get('constraints', []) if r.get('expression', {}).get('kind') == 'antenna_visit']
+    records = [r for r in snapshot.config.get('constraints', []) if r.get('expression', {}).get('kind') == 'antenna_visit']
     if not records:
         return ()
-    if scenario.scenario != 'antennaarray':
-        raise PlannerError('CONSTRAINT_SCENARIO_MISMATCH', 'antenna_visit относится только к наземной антенной сети')
+    if snapshot.domain != 'antennaarray':
+        raise PlannerError('2205_CONSTRAINT_DOMAIN_MISMATCH', 'antenna_visit относится только к наземной антенной сети')
     from planner.physics.units import convert_value
-    sources = {s['source_id']: s for s in scenario.config['sources']}
+    sources = {s['source_id']: s for s in snapshot.config['sources']}
     selected = set(sources) if selected_source_ids is None else set(selected_source_ids)
     if selected - sources.keys():
         raise PlannerError('ANTENNA_VISIT_INVALID', 'Посещение ссылается на неизвестный источник')
@@ -47,7 +47,7 @@ def compile_visit_rules(scenario, *, selected_source_ids=None):
         expression = record['expression']
         if not isinstance(name, str) or not name or name in names or record.get('kind') != 'hard':
             raise PlannerError('ANTENNA_VISIT_INVALID', 'Нужны уникальное имя и kind=hard для правила посещений')
-        if not scenario.sandbox and record.get('approval_state') != 'released':
+        if not snapshot.sandbox and record.get('approval_state') != 'released':
             raise PlannerError('CONSTRAINT_UNRELEASED', 'Production допускает только утверждённые правила посещений')
         names.add(name)
         allowed = {'kind', 'source_ids', 'sky_pixels', 'min_revisit_s', 'max_revisit_s', 'max_consecutive', 'include_horizon_edges'}
@@ -166,11 +166,11 @@ def schedule_visit_violations(schedule):
     from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
     from planner.domain.models import Violation
     actions = schedule.actions
-    if schedule.scenario.scenario == 'antennaarray':
-        actions = [*completed_history_actions(schedule.scenario), *actions]
+    if schedule.snapshot.domain == 'antennaarray':
+        actions = [*completed_history_actions(schedule.snapshot), *actions]
     visits = visits_from_actions(actions)
-    rules = compile_visit_rules(schedule.scenario, selected_source_ids={v.source_id for v in visits})
+    rules = compile_visit_rules(schedule.snapshot, selected_source_ids={v.source_id for v in visits})
     return [Violation(name=f'antenna-visit-{index}', code=issue['code'], message=issue['message'],
         activity_ids=issue['activity_ids'], time_range=issue['time_range'], observed=issue['observed'], limit=issue['limit'],
         causal_tags=['constraint:'+issue['rule']])
-        for index, issue in enumerate(sequence_issues(rules, visits, schedule.scenario.horizon_s))]
+        for index, issue in enumerate(sequence_issues(rules, visits, schedule.snapshot.horizon_s))]

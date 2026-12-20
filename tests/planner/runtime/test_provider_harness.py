@@ -4,7 +4,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.domain import DataProduct, EngineSpec, MissionProject
-from planner.integration import ApplicationPlugin, EngineFactory, ScenarioTask, object_schema
+from planner.integration import ApplicationPlugin, EngineFactory, ProjectTask, object_schema
 from planner.testing import (
     assert_factory_isolated,
     assert_operation_contract,
@@ -12,7 +12,7 @@ from planner.testing import (
 )
 
 
-class CalibrateFlux(ScenarioTask):
+class CalibrateFlux(ProjectTask):
     TASK = 'calibrate_flux'
     RESULT_TYPES = (DataProduct,)
     PARAMETERS_SCHEMA = object_schema({'factor': {'type': 'number'}, 'unit': {'const': 'Jy'}},
@@ -73,7 +73,7 @@ class IsolatedAdapter:
     def __init__(self, context):
         self.context = context
         self.spec = EngineSpec(name='isolated', kind='twin', plugin_id='isolated',
-                               plugin_version='1.0', implementation_digest='a' * 64, scenarios=['laboratory'])
+                               plugin_version='1.0', implementation_digest='a' * 64, domains=['laboratory'])
 
 
 def test_factory_harness_and_singleton_rejection():

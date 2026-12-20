@@ -20,7 +20,7 @@ from tests.fixtures.spacecraft import observation_intent as intent
 
 def schedule(value=None, starts=(0.,)):
     value = value or intent()
-    return ScheduleCandidate(name='schedule',scenario=value.scenario.clone(),goals=value.goals.clone(),blocks=value.blocks,
+    return ScheduleCandidate(name='schedule',snapshot=value.snapshot.clone(),goals=value.goals.clone(),blocks=value.blocks,
         actions=[Action(name=g.name,goal_id=g.name,kind=g.kind,target_id=g.target_id,resources=g.resources,
                         parameters=g.parameters,start_s=float(start),duration_s=g.duration_s)
                  for g,start in zip(value.goals.get_items(),starts)])
@@ -89,7 +89,7 @@ def test_partial_execution_preserves_completed_goals_without_claiming_overall_su
 def test_science_status_requires_matching_dataset_schedule_and_reports_stage():
     from planner.plugins.science.spacecraft.spacecraft import SingleDishScienceEngine
     checked=check_schedule(schedule())
-    dataset=SyntheticDataset(name='synthetic',scenario=checked.scenario,schedule_hash=schedule_hash(checked),
+    dataset=SyntheticDataset(name='synthetic',snapshot=checked.snapshot,schedule_hash=schedule_hash(checked),
         arrays={'goals':[{'goal_id':'g0','priority':1.,'mode':'point','scheduled':True,
                           'optional':False, 'high_priority':False}]},
         records=[{'goal_id':'g0','science_completion':.5,'exposure_s':1.}])
@@ -109,7 +109,7 @@ def test_mismatched_twin_is_never_used_as_evidence():
 
 def test_observation_factory_preserves_full_contract_without_inventing_missing_values():
     from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
-    value=intent();source=value.scenario.config['sources'][0]|{'mode':'point','scientific_value':3.,'urgency':.2,'priority':1.}
+    value=intent();source=value.snapshot.config['sources'][0]|{'mode':'point','scientific_value':3.,'urgency':.2,'priority':1.}
     contract={'roll_rad':0.,'pointing_tolerance_rad':1e-4,'partial_science_allowed':False,
         'instrument':{'name':'receiver','provenance':{'synthetic':True},'exclusive_resources':['receiver'],
                       'additional_power_w':0.,'bands':[],'recording_streams':[],'frequency':1.e9},
@@ -131,7 +131,7 @@ def test_observation_factory_preserves_full_contract_without_inventing_missing_v
 def test_predicate_references_reuse_native_hard_filter_and_soft_cost():
     value=intent();goal=value.goals.get('g0')
     goal.parameters['predicates']={'env':['allowed'],'science':['prefer']}
-    value.scenario.config['constraints']=[formula(),{'name':'prefer','kind':'soft','approval_state':'released',
+    value.snapshot.config['constraints']=[formula(),{'name':'prefer','kind':'soft','approval_state':'released',
         'expression':{'kind':'suitability','goal_ids':['g0'],'source':'1 / (1 + abs(start - 5))'},'units':{'suitability':'1'}}]
     compiled=GdsScheduler(physical_checks=False).compile(value)[0].compile()
     assert {p.start for p in compiled.domains[0]}=={4,5,6,7,8}
@@ -144,12 +144,12 @@ def test_predicate_references_reuse_native_hard_filter_and_soft_cost():
     (lambda v:v.goals.get('g0').parameters.update(predicates={'unknown':['allowed']}),'0761_OBSERVATION_PREDICATES_INVALID'),
     (lambda v:v.goals.get('g0').parameters.update(predicates={'env':[{}]}),'0761_OBSERVATION_PREDICATES_INVALID'),
     (lambda v:v.goals.get('g0').parameters.update(predicates={'env':['missing']}),'0764_OBSERVATION_PREDICATE_UNBOUND'),
-    (lambda v:v.scenario.config['constraints'][0]['expression'].update(goal_ids=['g1']),'0764_OBSERVATION_PREDICATE_UNBOUND'),
-    (lambda v:v.scenario.config['constraints'].append(deepcopy(v.scenario.config['constraints'][0])),'0762_OBSERVATION_PREDICATE_AMBIGUOUS'),
-    (lambda v:v.scenario.config['constraints'][0]['expression'].update(kind='unknown'),'0765_OBSERVATION_PREDICATE_UNSUPPORTED')])
+    (lambda v:v.snapshot.config['constraints'][0]['expression'].update(goal_ids=['g1']),'0764_OBSERVATION_PREDICATE_UNBOUND'),
+    (lambda v:v.snapshot.config['constraints'].append(deepcopy(v.snapshot.config['constraints'][0])),'0762_OBSERVATION_PREDICATE_AMBIGUOUS'),
+    (lambda v:v.snapshot.config['constraints'][0]['expression'].update(kind='unknown'),'0765_OBSERVATION_PREDICATE_UNSUPPORTED')])
 def test_invalid_group_or_binding_fails_before_native_allocation_and_in_checker(mutation,code):
     value=intent(2);value.goals.get('g0').parameters['predicates']={'env':['allowed']}
-    value.scenario.config['constraints']=[formula()];mutation(value)
+    value.snapshot.config['constraints']=[formula()];mutation(value)
     with pytest.raises(PlannerError,match=code):
         GdsScheduler(physical_checks=False).compile(value)
     checked=check_schedule(schedule(value,(0.,4.)))
@@ -164,10 +164,10 @@ def test_repeated_block_templates_resolve_predicates_in_local_goal_scope():
         node=PlanNode(name='template',level='block',actions=[local],constraints=[ConstraintSpec(**formula(goal_ids=['local']))])
         value.blocks.append(BlockPlacement(name=f'block{index}',node=node,start_s=float(index*4),
             action_map={'a':f'g{index}'},goal_map={'local':f'g{index}'}))
-    validate_predicate_bindings(value.scenario,value.goals.get_items(),value.blocks)
+    validate_predicate_bindings(value.snapshot,value.goals.get_items(),value.blocks)
     value.blocks[1].goal_map={'local':'g0'}
     with pytest.raises(PlannerError,match='OBSERVATION_PREDICATE_AMBIGUOUS'):
-        validate_predicate_bindings(value.scenario,value.goals.get_items(),value.blocks)
+        validate_predicate_bindings(value.snapshot,value.goals.get_items(),value.blocks)
 
 
 @pytest.mark.parametrize('kwargs',[{'offset':-1},{'limit':101},{'limit':True},{'limit':0},{'offset':1.5}])
@@ -206,11 +206,11 @@ def test_calibration_coordinates_are_read_from_their_catalogue_and_conflicts_rej
     from planner.plugins.science.data_products import calibration_catalogue
     value=intent();goal=value.goals.get('g0');goal.kind='calibration';goal.target_id='cal'
     source={'source_id':'cal','frame':'ICRF','ra_rad':2.,'dec_rad':.1,'priority':1.,'roles':['flux'],
-        'measurements':{'band':{'epoch_utc':value.scenario.epoch_utc,'evidence_ref':'synthetic-fixture',
+        'measurements':{'band':{'epoch_utc':value.snapshot.epoch_utc,'evidence_ref':'synthetic-fixture',
             'flux_jy':1.,'compact_fraction':.9,'fractional_variability':.01}}}
-    value.scenario.config['calibration']={'catalogue':calibration_catalogue(name='cal',sources=[source]).to_dict()}
+    value.snapshot.config['calibration']={'catalogue':calibration_catalogue(name='cal',sources=[source]).to_dict()}
     result=row(value)
     assert result['coords']['ra']==2. and result['coords']['dec']==.1 and result['coords']['frame']=='ICRF'
-    value.scenario.config['sources'].append(source|{'ra_rad':3.})
+    value.snapshot.config['sources'].append(source|{'ra_rad':3.})
     with pytest.raises(PlannerError,match='OBSERVATION_CONTEXT_MISMATCH'):
         observations_report(value)

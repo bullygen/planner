@@ -10,7 +10,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.runs.results import USAGE_UNITS, run_key, run_product, run_record
 from planner.plugins.experiment.experiments import PROTOCOL_FORMAT, _cell, read_protocol
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask, project_task
 from planner.storage.local_project_store import digest, file_digest
 
 OUTCOME_FORMAT = 'experiment-case-outcome-1.0'
@@ -38,7 +38,7 @@ def family_for(registry, protocol):
     return found[0]
 
 
-class RunExperimentCase(ScenarioTask):
+class RunExperimentCase(ProjectTask):
     """Выполнить одну ячейку протокола с прежними MSB движками и очередью worker."""
 
     TASK = 'run_experiment_case'
@@ -118,106 +118,97 @@ class RunTrainingExperimentCase(RunExperimentCase):
     EXECUTION_KIND = 'trainer'
 
 
-class ExperimentMatrix(ScenarioTask):
+@project_task('experiment_matrix', ('dataproduct',), (dict,), read_only=True,
+    parameters_schema=object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID'),
+    input_formats={'dataproduct': (PROTOCOL_FORMAT,)})
+def ExperimentMatrix(context, obj, attributes):
     """Показать обычные enqueue-запросы матрицы, без автоматического запуска при чтении."""
-
-    TASK = 'experiment_matrix'
-    PARAMETERS_SCHEMA = object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID')
-    RESULT_TYPES = (dict,)
-    READ_ONLY = True
-    INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
-
-    def run_dataproduct(self, obj, attributes):
-        protocol = read_protocol(self.planner.materialize(obj))
-        family = family_for(self.planner.registry, protocol)
-        family.validate(protocol)
-        definition = protocol.to_dict()
-        task = RunTrainingExperimentCase.TASK if family.execution_kind == 'trainer' else RunExperimentCase.TASK
-        return {'protocol_hash': definition['protocol_hash'], 'execution_kind': family.execution_kind,
-            'requests': [{'operation': 'run_task', 'object_name': obj.name,
-                          'attributes': {'task': task, 'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': seed},
-                          'run_key': run_key(definition['protocol_hash'], case['case_id'], method['method_id'], seed)}
-                         for case in definition['inputs']['cases'] for method in definition['methods']
-                         for seed in definition['uncertainty']['seeds']]}
+    protocol = read_protocol(context.planner.materialize(obj))
+    family = family_for(context.planner.registry, protocol)
+    family.validate(protocol)
+    definition = protocol.to_dict()
+    task = RunTrainingExperimentCase.TASK if family.execution_kind == 'trainer' else RunExperimentCase.TASK
+    return {'protocol_hash': definition['protocol_hash'], 'execution_kind': family.execution_kind,
+        'requests': [{'operation': 'run_task', 'object_name': obj.name,
+                      'attributes': {'task': task, 'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': seed},
+                      'run_key': run_key(definition['protocol_hash'], case['case_id'], method['method_id'], seed)}
+                     for case in definition['inputs']['cases'] for method in definition['methods']
+                     for seed in definition['uncertainty']['seeds']]}
 
 
-class CollectExperimentRun(ScenarioTask):
+@project_task('collect_experiment_run', ('dataproduct',), (DataProduct,),
+    parameters_schema=object_schema({'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}},
+        required=('job_id',), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
+    input_formats={'dataproduct': (PROTOCOL_FORMAT,)})
+def CollectExperimentRun(context, obj, attributes):
     """Связать завершённый worker, его RunManifest и ресурсный receipt с записью сравнения."""
-
-    TASK = 'collect_experiment_run'
-    PARAMETERS_SCHEMA = object_schema({'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}},
-        required=('job_id',), error_code='0419_EXPERIMENT_REQUEST_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
-
-    def run_dataproduct(self, obj, attributes):
-        job_id = attributes.get('job_id')
-        if set(attributes) != {'job_id'} or not isinstance(job_id, str) or not re.fullmatch('[0-9a-f]{32}', job_id):
-            raise PlannerError('EXPERIMENT_REQUEST_INVALID', 'Нужен ID завершённого job')
-        store = self.planner.artifact_store
-        if store is None:
-            raise PlannerError('RUN_CONTEXT_REQUIRED', 'Для сбора результата нужен ProjectStore')
-        job = self.planner.read_job(job_id)
-        if job['project_id'] != self.planner.project.name:
-            raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск относится к другому проекту')
-        if job['status'] not in {'COMPLETE', 'FAILED', 'CANCELLED'}:
-            raise PlannerError('EXPERIMENT_RUN_PENDING', 'Запуск ещё не завершён; PAUSED не считается отказом')
-        directory = store.project_path(job['project_id']) / 'runs' / job_id
-        receipt_path = directory / 'execution-receipt.json'
-        if not receipt_path.is_file():
-            raise PlannerError('EXPERIMENT_RUN_PENDING', 'Supervisor ещё не закрепил конечный ресурсный receipt')
-        receipt = json.loads(receipt_path.read_text())
-        receipt_hash = receipt.pop('receipt_hash', None)
-        if receipt_hash != digest(receipt) or not receipt.get('process_finished') or receipt.get('job_status') != job['status']:
-            raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Ресурсный receipt не соответствует завершённому job')
-        for key, name in (('request_sha256', 'request.json'), ('input_project_sha256', 'input-project.json'), ('manifest_sha256', 'manifest.json')):
-            if receipt.get(key) != (file_digest(directory / name) if (directory / name).is_file() else None):
-                raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Исходные файлы receipt изменились', file=name)
-        request = json.loads((directory / 'request.json').read_text())
-        if request['operation'] != 'run_task' or request['attributes'].get('task') not in (RunExperimentCase.TASK, RunTrainingExperimentCase.TASK):
-            raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск не является ячейкой протокола')
-        source = MissionProject.from_dict(json.loads((directory / 'input-project.json').read_text()))
-        original = self.planner.materialize(source.get_item(request['object_name']))
-        protocol, case, method = select_cell(original, request['attributes'])
-        cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=request['attributes']['seed'])
-        if protocol.content_hash != read_protocol(self.planner.materialize(obj)).content_hash:
-            raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск выполнен по другой версии протокола')
-        manifest = json.loads((directory / 'manifest.json').read_text()) if (directory / 'manifest.json').is_file() else None
-        outcome = {'status': 'UNKNOWN', 'metrics': {}, 'verified_scopes': [], 'checks': {},
-                   'provenance': {'execution_failure': job['error'], 'job_status': job['status']}}
-        if job['status'] == 'COMPLETE':
-            product = self.planner.materialize(self.planner.project.get_item(job['result_name']))
-            if (not manifest or manifest['state'] != 'COMPLETE' or product.format_id != OUTCOME_FORMAT
-                    or not any(row['name'] == product.name and row['fingerprint'] == self.planner.project.get_item(product.name).fingerprint()
-                               for row in manifest.get('provenance', {}).get('outputs', []))):
-                raise PlannerError('EXPERIMENT_RESULT_CHANGED', 'Результат не подтверждён RunManifest')
-            raw = deepcopy(product.data)
-            expected = raw.pop('outcome_hash', None)
-            if expected != digest(raw) or expected != product.provenance.get('outcome_hash') or raw['job_id'] != job_id:
-                raise PlannerError('EXPERIMENT_RESULT_CHANGED', 'Содержимое результата изменилось')
-            identity = dict(cell, protocol_hash=protocol.content_hash, input_hash=case['input_hash'])
-            if any(raw[key] != expected for key, expected in identity.items()):
-                raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Результат относится к другой ячейке')
-            outcome = raw['outcome']
-        environment = receipt.get('environment')
-        outcome['provenance'].update(job_id=job_id, execution_receipt_hash=receipt_hash,
-            manifest_sha256=receipt['manifest_sha256'], accounting=receipt['accounting'],
-            versions=manifest.get('versions') if manifest else None)
-        if environment is not None:
-            outcome['provenance']['hardware_identity'] = environment['hardware_identity']
-        for metric in protocol.metrics:
-            key = metric.metric_id.removeprefix('compute:')
-            if metric.metric_id.startswith('compute:') and key in USAGE_UNITS:
-                outcome['metrics'][metric.metric_id] = {'value': receipt['resource_usage'][key], 'unit': USAGE_UNITS[key],
-                                                        'source_ref': 'execution-receipt:' + receipt_hash}
-        record = run_record(protocol, **cell, observed_input_hash=case['input_hash'], resource_usage=receipt['resource_usage'], **outcome)
-        result = run_product(protocol, record)
-        result.artifacts = {'execution_receipt': store.put_artifact_file(job['project_id'], receipt_path,
-            role='execution-receipt', media_type='application/json')}
-        if manifest is not None:
-            result.artifacts['run_manifest'] = store.put_artifact_file(job['project_id'], directory / 'manifest.json',
-                role='run-manifest', media_type='application/json')
-        return self.keep(result)
+    job_id = attributes.get('job_id')
+    if set(attributes) != {'job_id'} or not isinstance(job_id, str) or not re.fullmatch('[0-9a-f]{32}', job_id):
+        raise PlannerError('EXPERIMENT_REQUEST_INVALID', 'Нужен ID завершённого job')
+    store = context.planner.artifact_store
+    if store is None:
+        raise PlannerError('RUN_CONTEXT_REQUIRED', 'Для сбора результата нужен ProjectStore')
+    job = context.planner.read_job(job_id)
+    if job['project_id'] != context.planner.project.name:
+        raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск относится к другому проекту')
+    if job['status'] not in {'COMPLETE', 'FAILED', 'CANCELLED'}:
+        raise PlannerError('EXPERIMENT_RUN_PENDING', 'Запуск ещё не завершён; PAUSED не считается отказом')
+    directory = store.project_path(job['project_id']) / 'runs' / job_id
+    receipt_path = directory / 'execution-receipt.json'
+    if not receipt_path.is_file():
+        raise PlannerError('EXPERIMENT_RUN_PENDING', 'Supervisor ещё не закрепил конечный ресурсный receipt')
+    receipt = json.loads(receipt_path.read_text())
+    receipt_hash = receipt.pop('receipt_hash', None)
+    if receipt_hash != digest(receipt) or not receipt.get('process_finished') or receipt.get('job_status') != job['status']:
+        raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Ресурсный receipt не соответствует завершённому job')
+    for key, name in (('request_sha256', 'request.json'), ('input_project_sha256', 'input-project.json'), ('manifest_sha256', 'manifest.json')):
+        if receipt.get(key) != (file_digest(directory / name) if (directory / name).is_file() else None):
+            raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Исходные файлы receipt изменились', file=name)
+    request = json.loads((directory / 'request.json').read_text())
+    if request['operation'] != 'run_task' or request['attributes'].get('task') not in (RunExperimentCase.TASK, RunTrainingExperimentCase.TASK):
+        raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск не является ячейкой протокола')
+    source = MissionProject.from_dict(json.loads((directory / 'input-project.json').read_text()))
+    original = context.planner.materialize(source.get_item(request['object_name']))
+    protocol, case, method = select_cell(original, request['attributes'])
+    cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=request['attributes']['seed'])
+    if protocol.content_hash != read_protocol(context.planner.materialize(obj)).content_hash:
+        raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск выполнен по другой версии протокола')
+    manifest = json.loads((directory / 'manifest.json').read_text()) if (directory / 'manifest.json').is_file() else None
+    outcome = {'status': 'UNKNOWN', 'metrics': {}, 'verified_scopes': [], 'checks': {},
+               'provenance': {'execution_failure': job['error'], 'job_status': job['status']}}
+    if job['status'] == 'COMPLETE':
+        product = context.planner.materialize(context.planner.project.get_item(job['result_name']))
+        if (not manifest or manifest['state'] != 'COMPLETE' or product.format_id != OUTCOME_FORMAT
+                or not any(row['name'] == product.name and row['fingerprint'] == context.planner.project.get_item(product.name).fingerprint()
+                           for row in manifest.get('provenance', {}).get('outputs', []))):
+            raise PlannerError('EXPERIMENT_RESULT_CHANGED', 'Результат не подтверждён RunManifest')
+        raw = deepcopy(product.data)
+        expected = raw.pop('outcome_hash', None)
+        if expected != digest(raw) or expected != product.provenance.get('outcome_hash') or raw['job_id'] != job_id:
+            raise PlannerError('EXPERIMENT_RESULT_CHANGED', 'Содержимое результата изменилось')
+        identity = dict(cell, protocol_hash=protocol.content_hash, input_hash=case['input_hash'])
+        if any(raw[key] != expected for key, expected in identity.items()):
+            raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Результат относится к другой ячейке')
+        outcome = raw['outcome']
+    environment = receipt.get('environment')
+    outcome['provenance'].update(job_id=job_id, execution_receipt_hash=receipt_hash,
+        manifest_sha256=receipt['manifest_sha256'], accounting=receipt['accounting'],
+        versions=manifest.get('versions') if manifest else None)
+    if environment is not None:
+        outcome['provenance']['hardware_identity'] = environment['hardware_identity']
+    for metric in protocol.metrics:
+        key = metric.metric_id.removeprefix('compute:')
+        if metric.metric_id.startswith('compute:') and key in USAGE_UNITS:
+            outcome['metrics'][metric.metric_id] = {'value': receipt['resource_usage'][key], 'unit': USAGE_UNITS[key],
+                                                    'source_ref': 'execution-receipt:' + receipt_hash}
+    record = run_record(protocol, **cell, observed_input_hash=case['input_hash'], resource_usage=receipt['resource_usage'], **outcome)
+    result = run_product(protocol, record)
+    result.artifacts = {'execution_receipt': store.put_artifact_file(job['project_id'], receipt_path,
+        role='execution-receipt', media_type='application/json')}
+    if manifest is not None:
+        result.artifacts['run_manifest'] = store.put_artifact_file(job['project_id'], directory / 'manifest.json',
+            role='run-manifest', media_type='application/json')
+    return context.keep(result)
 
 
 TASKS = (RunExperimentCase, RunTrainingExperimentCase, ExperimentMatrix, CollectExperimentRun)

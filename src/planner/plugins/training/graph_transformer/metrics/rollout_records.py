@@ -1,6 +1,6 @@
 """Training §44: streaming CAS журнал каждого вложенного L3/L4 исполнения.
 
-Здесь нет сценарных ветвей: native артефакты сохраняет учебный адаптер прибора.
+Артефакты расчёта сохраняет адаптер обучения для прибора.
 В памяти остаются паспорт текущего вызова и ссылки, не массивы всех реализаций.
 """
 
@@ -30,11 +30,11 @@ class RolloutRecord:
     """Одно номинальное, возмущённое или эталонное исполнение; L4 необязателен."""
 
     def __init__(self, owner, schedule, seed, context):
-        self.owner, self.scenario, self.seed = owner, schedule.scenario, seed
+        self.owner, self.snapshot, self.seed = owner, schedule.snapshot, seed
         self.reference = None
-        self.adapter = training_domain(self.scenario.scenario, plugins=owner.planner.registry.application_plugins())
+        self.adapter = training_domain(self.snapshot.domain, plugins=owner.planner.registry.application_plugins())
         if owner.version_gate is not None:
-            owner.version_gate.adapter(self.scenario.scenario, self.adapter)
+            owner.version_gate.adapter(self.snapshot.domain, self.adapter)
         plan_ref = owner.publish('assessment-plan', schedule)
         self.value = {'schema': 'training-assessment-rollout-1.0', 'rollout_id': uuid4().hex,
             'source': deepcopy(owner.source), 'context': deepcopy(context),
@@ -67,12 +67,12 @@ class RolloutRecord:
             if source_kind not in self.value['outputs']:
                 raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Нет предшествующего результата данного rollout')
             self.value['inputs'][kind] = self.owner.publish('assessment-' + source_kind, args[0])
-        engines[kind] = prepared(engine, self.scenario)
+        engines[kind] = prepared(engine, self.snapshot)
         engines[kind]['options'] = deepcopy(kwargs)
         self.value['status'] = 'running'
         self.owner.control.check()
         try:
-            result = invoke(engine, engines[kind], method, *args, scenario=self.scenario, **kwargs)
+            result = invoke(engine, engines[kind], method, *args, snapshot=self.snapshot, **kwargs)
             self.owner.control.check()
         except BaseException:
             retain = getattr(self.adapter, 'retain_rollout_failure', None)
@@ -101,7 +101,7 @@ class RolloutRecord:
                 validate_dataset(result, args[0].schedule)
             elif kind == 'science':
                 if (args[0].schedule_hash != self.value['provenance']['plan_hash']
-                        or digest(args[0].scenario.to_dict()) != digest(self.scenario.to_dict())):
+                        or digest(args[0].snapshot.to_dict()) != digest(self.snapshot.to_dict())):
                     raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Inference изменил идентичность входных наблюдений')
                 _, self.value['science_summary'] = summarize(self.owner.planner, args[0], result,
                     dataset_reference=self.value['inputs']['science'])
@@ -171,14 +171,14 @@ def reusable_rollouts(planner, registry, index_ref, *, version_gate=None):
         saved = read_json(planner, row['reference'])
         metadata = saved['provenance']
         plan = ScheduleCandidate.from_dict(read_json(planner, metadata['plan_ref']))
-        adapter = training_domain(plan.scenario.scenario, plugins=planner.registry.application_plugins())
+        adapter = training_domain(plan.snapshot.domain, plugins=planner.registry.application_plugins())
         if version_gate is not None:
-            version_gate.adapter(plan.scenario.scenario, adapter)
+            version_gate.adapter(plan.snapshot.domain, adapter)
         if passport(adapter) != metadata['training_adapter']:
             return False
         for kind, call in metadata['runtime_engines'].items():
             if version_gate is not None:
-                version_gate.engine(registry.resolve(kind, plan.scenario))
-            if passport(registry.resolve(kind, plan.scenario), plan.scenario) != call['passport']:
+                version_gate.engine(registry.resolve(kind, plan.snapshot))
+            if passport(registry.resolve(kind, plan.snapshot), plan.snapshot) != call['passport']:
                 return False
     return True

@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import {useEffect,useRef,useState} from 'react';
 import {branchUrl,projectUrl,request} from '../api.ts';
 import {requestId} from '../request-id.ts';
@@ -15,14 +16,14 @@ async function advance(code:string,rows:Row[],signal:AbortSignal):Promise<Point[
     'output_path("report").write_text(json.dumps(next_population(rows), allow_nan=False))'].join('\n');
   return new Promise<Point[]>((resolve,reject)=>{
     const stop=()=>{worker.terminate();clearTimeout(timer);signal.removeEventListener('abort',cancel);};
-    const cancel=()=>{stop();reject(Error('Поиск остановлен.'));};
-    const timer=setTimeout(()=>{stop();reject(Error('Алгоритм не ответил за 60 секунд.'));},60000);
+    const cancel=()=>{stop();reject(signal.reason);};
+    const timer=setTimeout(()=>{stop();reject(Error(diagnosticText('2079_UI_L1_ALGORITHM_TIMEOUT: Алгоритм не ответил за 60 секунд.')));},60000);
     signal.addEventListener('abort',cancel);
-    worker.onerror=()=>{stop();reject(Error('Ошибка запуска Python в браузере.'));};
+    worker.onerror=()=>{stop();reject(Error(diagnosticText('2105_UI_LOCAL_PYTHON_FAILED: Ошибка запуска Python в браузере.')));};
     worker.onmessage=({data})=>{
       stop();
-      if(data?.error)return reject(Error(String(data.error)));
-      try{resolve(JSON.parse(data.report));}catch{reject(Error('Проверьте ответ next_population.'));}
+      if(data?.error)return reject(Error(diagnosticText(String(data.error))));
+      try{resolve(JSON.parse(data.report));}catch{reject(Error(diagnosticText('2089_UI_L1_RESPONSE_INVALID: Проверьте ответ next_population.')));}
     };
     worker.postMessage({runtime,source,path:'next_population.py',inputs:{}});
   });
@@ -44,7 +45,7 @@ export function PopulationRun({project,branch,revision,name,disabled,text,settin
       const source=await request<Workflow>(branchUrl(project,branch)+'/workflow?'+new URLSearchParams({object_name:name,revision}));
       const search=acceptedSearch(source,text);
       if(source.revision!==revision||source.entity.name!==name||!search)
-        throw Error('Примените вычисления и откройте принятый variants.py.');
+        throw Error(diagnosticText('2093_UI_L1_VARIANTS_REQUIRED: Примените вычисления и откройте принятый variants.py.'));
       change(Math.max(10,search.initial.length*(search.generations??1)));
       show('Вариантов в первом поколении — '+search.initial.length+'. Поколений — до '+(search.generations??1)+'.');
       read(source);

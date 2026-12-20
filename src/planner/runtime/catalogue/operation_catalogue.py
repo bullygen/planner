@@ -50,7 +50,7 @@ class OperationCatalogue:
             raise PlannerError('OPERATION_REQUEST_INVALID', 'Нужны имя операции и объект параметров')
         task = attributes.get('task') if operation == 'run_task' else None
         if operation == 'run_task' and (not isinstance(task, str) or not task):
-            raise PlannerError('TASK_REQUIRED', 'Выберите зарегистрированный шаг сценария')
+            raise PlannerError('TASK_REQUIRED', 'Выберите зарегистрированный шаг расчёта')
         key = self._routes.get((operation, task))
         if key is None:
             raise PlannerError('1491_TASK_UNAVAILABLE' if operation == 'run_task' else '0802_OPERATION_UNAVAILABLE',
@@ -114,7 +114,7 @@ def assemble_operations(plugins, implementations, *, operation_guard=None):
     existing verbs. This function registers no callable dispatcher.
     """
     standards = {item.operation: item for item in standard_operations()}
-    selected = {implementation.OPERATION: implementation for implementation in implementations}
+    selected = dict(implementations)
     declarations, owners = dict(standards), set()
     for plugin in plugins:
         for implementation, descriptor in plugin.operations:
@@ -144,7 +144,7 @@ def assemble_operations(plugins, implementations, *, operation_guard=None):
             descriptor = replace(descriptor, input_types=inputs,
                 parameter_variants={key: value for key, value in descriptor.parameter_variants.items()
                                     if key in {kind.__name__ for kind in inputs}},
-                description=implementation.__doc__ or descriptor.description)
+                description=getattr(implementation, 'VERBS', {}).get(name, implementation.__doc__) or descriptor.description)
         descriptors.append(descriptor)
     catalogue = OperationCatalogue(descriptors, operation_guard=operation_guard)
     if owners:
@@ -157,7 +157,7 @@ def assemble_operations(plugins, implementations, *, operation_guard=None):
     for plugin in plugins:
         for task in plugin.tasks:
             catalogue.register(task.operation_descriptor(plugin.name, plugin.version))
-    return tuple(selected.values()), catalogue
+    return selected, catalogue
 
 
 class OperationBoundary:

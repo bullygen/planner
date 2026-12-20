@@ -62,7 +62,7 @@ def draw_schedule_rows(figure, axis, entity, *, actions=None, history=(), interr
     if planner is not None:
         from planner.domain import DataProduct
         from planner.storage.local_project_store import digest
-        stamp = plan.scenario.provenance.get('system_program', {})
+        stamp = plan.snapshot.provenance.get('system_program', {})
         if stamp.get('system_name'):
             obj = next((item for item in planner.project.get_items() if item.name == stamp['system_name']), None)
             if isinstance(obj, DataProduct) and digest(obj.data) == stamp.get('system_hash'):
@@ -74,10 +74,10 @@ def draw_schedule_rows(figure, axis, entity, *, actions=None, history=(), interr
     projection = ActivityProjection(plan, world, getattr(twin, 'executed_actions', ()))
     by_id = {action.name: action for action in actions}
     visible = set(by_id)
-    moves = drive_intervals(plan.state_trace, 0, plan.scenario.horizon_s, projection, by_id, visible, 0, len(actions))
+    moves = drive_intervals(plan.state_trace, 0, plan.snapshot.horizon_s, projection, by_id, visible, 0, len(actions))
     if twin is not None and projection.domain in ('spacecraft', 'svlbi'):
         participants = [(None, twin.telemetry)]
-    moves.extend(participant_intervals(plan, world, participants, 0, plan.scenario.horizon_s, visible, 0,
+    moves.extend(participant_intervals(plan, world, participants, 0, plan.snapshot.horizon_s, visible, 0,
                                        len(actions), projection=projection))
     by_actor = defaultdict(list)
     by_action = defaultdict(list)

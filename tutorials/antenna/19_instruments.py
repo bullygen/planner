@@ -17,7 +17,7 @@ import numpy as np
 
 from planner.client.project_inputs import preparation_context, write_prepared_inputs
 from planner import MissionPlanner
-from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ScenarioSnapshot
+from planner.domain import EngineProfile, ExperimentIntent, Goals, MissionProject, ModelSnapshot
 from planner.errors import PlannerError
 from planner.integration import Module, notebook_plugins, plugin
 from planner.physics.astrometry.geometry import times
@@ -129,7 +129,7 @@ def build_world():
     epoch = '2026-10-09T00:00:00Z'
     instant = times(epoch, 0., 0.)  # Учебный dut1=0, не подмена реальной таблицы EOP.
     meridian = float(erfa.era00(instant.ut1.jd1, instant.ut1.jd2))
-    scene = ScenarioSnapshot(name='mechanical-conditions', scenario='antennaarray', frame='ICRF',
+    scene = ModelSnapshot(name='mechanical-conditions', domain='antennaarray', frame='ICRF',
         epoch_utc=epoch, horizon_s=180., time_quantum_s=5., seed=42, sandbox=True,
         profile=EngineProfile(name='carrier-dynamics', scheduler='gds', twin='antenna'), config={
             'stations': [{'station_id': 'dish', 'name': 'Учебная антенна',
@@ -147,7 +147,7 @@ def build_world():
             'planning_metrics': {'action_kinds': ['science_scan']},
             'objectives': [{'name': 'observing_time', 'source': 'planning', 'metric': 'scheduled_time_s', 'unit': 's', 'direction': 'max'}],
         })
-    source = ExperimentIntent(name='carrier-and-instruments', scenario=scene, goals=Goals(name='no-old-program'), seed=42)
+    source = ExperimentIntent(name='carrier-and-instruments', snapshot=scene, goals=Goals(name='no-old-program'), seed=42)
     for identity, sefd in [('receiver_a', 1000.), ('receiver_b', 2000.)]:
         source = attach_observing_instrument(source, instrument_id=identity, title=identity, carrier_id='dish',
             # Обоим приёмникам задана одна опорная точка и общая ось наблюдения.
@@ -184,8 +184,8 @@ def build_inputs(*, count=1):
     """Собрать явный мир и коллекцию целей; совместимая точка подготовки входов."""
     source, system = build_world()
     rows = build_goals(count=count)
-    horizon_s = max(source.scenario.horizon_s, sum(row['duration_s'] for row in rows))
-    source.scenario.horizon_s = horizon_s
+    horizon_s = max(source.snapshot.horizon_s, sum(row['duration_s'] for row in rows))
+    source.snapshot.horizon_s = horizon_s
     system.data['horizon_s'] = horizon_s
     system.data['observations'] = rows
     return source, system

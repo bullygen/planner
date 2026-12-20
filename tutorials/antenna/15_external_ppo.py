@@ -21,9 +21,9 @@ from planner.presets.antenna import build_antenna_input
 def observation(intent):
     """Два безразмерных признака: горизонт и требуемая длительность скана."""
     goals = intent.goals.get_items()
-    if intent.scenario.scenario != 'antennaarray' or len(goals) != 1 or goals[0].kind != 'science_scan':
+    if intent.snapshot.domain != 'antennaarray' or len(goals) != 1 or goals[0].kind != 'science_scan':
         raise PlannerError('PPO_EXAMPLE_SCOPE', 'Учебная среда принимает один антенный скан')
-    return np.asarray([intent.scenario.horizon_s / 600., goals[0].duration_s / 30.], dtype=np.float32)
+    return np.asarray([intent.snapshot.horizon_s / 600., goals[0].duration_s / 30.], dtype=np.float32)
 
 
 def candidate(intent, action, durations):
@@ -55,7 +55,7 @@ class ExposureEnv(gym.Env):
             # Именно исполненные научные действия, а не обещанная длительность.
             exposure = sum(item.duration_s for item in evaluation.twin.executed_actions
                            if item.kind == 'science_scan')
-            reward = exposure / self.intent.scenario.horizon_s
+            reward = exposure / self.intent.snapshot.horizon_s
         else:
             reward = -1.  # Явная учебная штрафная функция, не физическое измерение.
         self.values.append(float(reward))
@@ -162,7 +162,7 @@ def run_example(directory, *, steps=4):
     contract = read_json(planner, by_role(model, 'external-contract'))
     rewards = contract['metadata']['rewards']
     assert len(rewards) == steps
-    assert set(rewards) <= {20. / intent.scenario.horizon_s, 25. / intent.scenario.horizon_s}
+    assert set(rewards) <= {20. / intent.snapshot.horizon_s, 25. / intent.snapshot.horizon_s}
     result = planner.propose(intent, model_entry=model, sandbox=True)
     assert result.feasible and result.science is None
     assert planner.train(intent, resume=True).to_dict() == model.to_dict()

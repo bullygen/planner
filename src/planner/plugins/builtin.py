@@ -1,4 +1,4 @@
-"""Композиция штатных плагинов APS; сценарные зависимости принадлежат этому пакету.
+"""Состав штатных вычислительных плагинов.
 
 Ядро приложения не знает классов SOAP, антенн, L4 или learned engines.
 Независимый пакет прибора подключает собственный ApplicationPlugin.
@@ -11,7 +11,7 @@ from planner.plugins.outer import decision_handlers as decision_handlers
 
 def register_engines(registry, *, artifact_store=None, project_id=None, missing=()):
     """Установленные реализации, доступные стандартному профилю без dynamic imports."""
-    from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
+    from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN
     from planner.plugins.science.astrometry.flux.array_flux import ArrayFluxEngine
     from planner.plugins.science.astrometry.flux.array_visibility import ArrayVisibilityEngine
     from planner.plugins.science.data_transport.delivery_metrics import DataFreshnessScienceEngine
@@ -61,11 +61,11 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         from planner.plugins.scheduler.optimization.system_scheduler import SystemScheduler
         from planner.plugins.scheduler.windows import WindowScheduler
         from planner.plugins.scheduler.optimization.learned import LearnedScheduler
-        add(lambda ctx: GdsScheduler(spacecraft_twin=ctx.registry.engines.get(('twin', 'soap'))))
-        add(lambda ctx: WindowScheduler(ctx.registry.engines.get(('twin', 'soap'))))
-    domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_SCENARIO)
+        add(lambda ctx: GdsScheduler())
+        add(lambda ctx: WindowScheduler())
+    domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_DOMAIN)
     for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
-        add(lambda ctx, cls=cls: cls(scenarios=domains))
+        add(lambda ctx, cls=cls: cls(domains=domains))
     if 'gds' not in missing:
         add(lambda ctx: SystemScheduler())
         add(lambda ctx: AntennaWindowScheduler())
@@ -88,7 +88,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
 
 
 def application_plugin():
-    """Штатная поставка: классы сценарных операций зарегистрированы внутри плагина."""
+    """Регистрация операций встроенных моделей."""
     from planner.runtime import __version__
     from planner.ports import ApplicationPlugin, AssessmentMode, SystemInputAdapter
     from planner.runtime.engines.dependencies import builtin_availability
@@ -143,16 +143,11 @@ def application_plugin():
     from planner.plugins.science.spacecraft.spacecraft_observations import SpacecraftObservations
     from planner.plugins.science.views.visibility import provide_visibility_plot
     from planner.plugins.science_channels import TASKS as SCIENCE_CHANNELS
-    from planner.plugins.training.core.contracts import operation_contracts
     from planner.plugins.training.graph_transformer.environment.adapters import (
         AntennaTrainingDomain,
         SpacecraftTrainingDomain,
     )
-    from planner.plugins.training.graph_transformer.workflow.operations import (
-        OPERATIONS as TRAINING_OPERATIONS,
-    )
-    from planner.plugins.training.graph_transformer.workflow.project import SaveTrainingProject
-    from planner.plugins.training.graph_transformer.workflow.project_files import SaveTrainingFiles
+    from planner.plugins.training.graph_transformer.workflow.operations import training_operations
     from planner.plugins.training.graph_transformer.workflow.results import TrainingResult
     from planner.plugins.twin.antenna.antenna_recovery import (
         assess_antenna_recovery,
@@ -168,22 +163,20 @@ def application_plugin():
         from planner.plugins.twin.spacecraft.telemetry.transition_tasks import TASKS as TRANSITION_TASKS
         scopes['gds'] = lambda: measure_gds('instrumented_GDS_calls_inside_evaluate')
     from planner.plugins.twin.telemetry_views import provide_telemetry
-    tasks = (*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, SynthesizeInstrument, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult, SaveTrainingProject, SaveTrainingFiles)
+    tasks = (*ANTENNA, AntennaQuality, EvaluationMeasurements, FailureComparison, *SPACECRAFT, GenerateScienceCatalogue, ExportScienceCatalogue, CreateCatalogueIntent, SpacecraftObservations, *MISSION, *CALIBRATION, *ORBIT, *PARAMETER_PASSPORTS, *TRANSITION_TASKS, EvaluateResourceLedger, *EXPERIMENT_TASKS, *SYSTEM_TASKS, *EXPERIMENT_EXECUTION, *ASSET_STUDIES, *SCIENCE_CHANNELS, SynthesizeInstrument, *RECEIVER_COLLECTION, RecoverSchedule, TrainingResult)
     return ApplicationPlugin(name='aps.builtin', version=__version__, availability=availability,
         register_engines=partial(register_engines, missing=missing),
-        operations=tuple(zip(TRAINING_OPERATIONS, operation_contracts(provider_id='aps.builtin'), strict=True)),
+        operations=training_operations(provider_id='aps.builtin'),
         input_forms={'experiment_system': system_input_form(), 'spacecraft_model': spacecraft_input_form(),
                      'antenna_model': antenna_input_form(program=False), 'antennaarray': antenna_input_form(),
                      'analysis_workflow': processing_input_form()},
         system_inputs=(SystemInputAdapter('antenna_input', ExperimentIntent, describe_antenna_input,
-                                         scenarios=('antennaarray',), prepare=prepare_antenna_program),
+                                         domains=('antennaarray',), prepare=prepare_antenna_program),
                        SystemInputAdapter('spacecraft_input', ExperimentIntent, describe_spacecraft_input,
-                                          scenarios=('spacecraft', 'svlbi'), prepare=prepare_spacecraft_program)),
+                                          domains=('spacecraft', 'svlbi'), prepare=prepare_spacecraft_program)),
         planning_metric_providers=(schedule_metrics,),
         configuration_files=CONFIGURATION_FILES, configuration_file_keys=CONFIGURATION_FILE_KEYS,
         training_domains={'antennaarray': AntennaTrainingDomain(), 'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()},
-        scenario_labels={'antennaarray': 'Антенная сеть', 'spacecraft': 'Космический аппарат',
-                         'svlbi': 'Интерферометрия', 'training': 'Обучение планировщика'},
         assessment_annotations=(attach_network_availability,),
         routine_compilers=(AntennaScanRoutine, SoapActionRoutine), configuration_entries=partial(configuration_entries, tasks),
         provenance_inputs=partial(provenance_inputs, missing=missing), evaluation_inputs=evaluation_inputs,
@@ -197,11 +190,11 @@ def application_plugin():
 
 
 def configuration_entries(tasks=None):
-    """Описания сценарных аргументов относятся к шагам, а не к новым MSB операциям."""
+    """Аргументы отдельных шагов run_task."""
     from planner.plugins.experiment.antenna import configuration_help as antenna
     from planner.plugins.science.astrometry.metadata import calibration_help as calibration, delay_help
     from planner.plugins.experiment.configuration_help import (
-        common, models, operations, scenario_operations, svlbi, training,
+        common, models, operations, model_operations, svlbi, training,
     )
     from planner.plugins.experiment.configuration_help.risks import failures, recovery, uncertainty
     from planner.plugins.experiment.spacecraft import configuration_help as spacecraft, propulsion_help as propulsion
@@ -209,9 +202,9 @@ def configuration_entries(tasks=None):
     entries = [row for module in (common, antenna, spacecraft, svlbi, training, uncertainty, models,
                                   calibration, delay_help, propulsion, recovery, failures, operations)
                for row in module.entries()]
-    entries.extend(scenario_operations.spacecraft_entries())
-    entries.extend(scenario_operations.antenna_entries())
-    entries.extend(scenario_operations.orbit_entries())
+    entries.extend(model_operations.spacecraft_entries())
+    entries.extend(model_operations.antenna_entries())
+    entries.extend(model_operations.orbit_entries())
     entries += operations.argument_aliases(entries)
     for row in entries:
         if row['owner'].startswith('operation:') and row['owner'][10:] in tasks:

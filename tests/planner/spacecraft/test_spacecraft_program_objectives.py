@@ -37,17 +37,17 @@ def test_locked_critical_use_commands_not_science_and_union_does_not_double_coun
     assert report['provenance']['groups']['locked_critical']['goal_ids'] == ['g0', 'g1', 'g2', 'g3']
     assert report['provenance']['groups']['locked_critical']['missed_goal_ids'] == ['g1', 'g2', 'g3']
     # Нулевые научные данные при исполненной команде не меняют пользовательский критерий L3.
-    twin.schedule.scenario.config['observation_failures'] = [{'type': 'scan_failed', 'goal_ids': ['g0']}]
+    twin.schedule.snapshot.config['observation_failures'] = [{'type': 'scan_failed', 'goal_ids': ['g0']}]
     science = SingleDishScienceEngine().infer(SingleDishObservationEngine().generate(twin))
     assert science.metrics['observation_completion']['g0'] == 0
     assert commands(twin)['metrics'] == report['metrics']
-    twin.schedule.scenario.config.pop('observation_failures')
+    twin.schedule.snapshot.config.pop('observation_failures')
     assert twin.to_dict() == original
 
 
 def test_missing_saved_locked_command_stays_in_denominator_and_non_science_critical_is_supported():
     twin = marked()
-    twin.schedule.scenario.config['locked_actions'] = [twin.schedule.actions.pop(0).to_dict()]
+    twin.schedule.snapshot.config['locked_actions'] = [twin.schedule.actions.pop(0).to_dict()]
     twin.executed_actions.pop(0)
     goal = twin.schedule.goals.get('g3')
     goal.parameters = {'critical': True}
@@ -79,7 +79,7 @@ def test_high_priority_is_explicit_full_denominator_and_mandatory_union_reaches_
     assert result.metrics['missed_mandatory_high_priority_goals'] == 3
     assert result.provenance['program_completion']['groups']['high_priority']['goal_ids'] == ['g0','g1','g3']
     twin.metrics, twin.metric_units = commands(twin)['metrics'], commands(twin)['metric_units']
-    twin.schedule.scenario.config['objectives'] = [
+    twin.schedule.snapshot.config['objectives'] = [
         dict(name='program', source='science', metric='mandatory_high_priority_completion_fraction', direction='max', unit='%'),
         dict(name='missed', source='execution', metric='missed_locked_critical_goals', direction='min', unit='1')]
     assert objective_values(twin.schedule, result, twin) == {'program': 37.5, 'missed': 3}
@@ -101,15 +101,15 @@ def test_no_priority_threshold_and_no_success_fraction_for_empty_high_priority_p
 def test_category_validation_is_strict_and_scoped_to_spacecraft(field,value):
     twin = execution(); twin.schedule.goals.get('g0').parameters[field] = value
     with pytest.raises(PlannerError, match='PROGRAM_CATEGORY_INVALID'):
-        validate(twin.schedule.scenario, twin.schedule.goals.get_items())
-    twin.schedule.scenario.scenario = 'new_instrument'
-    validate(twin.schedule.scenario, twin.schedule.goals.get_items())
+        validate(twin.schedule.snapshot, twin.schedule.goals.get_items())
+    twin.schedule.snapshot.domain = 'new_instrument'
+    validate(twin.schedule.snapshot, twin.schedule.goals.get_items())
 
 
 def test_service_cannot_accidentally_enter_high_priority_science_program():
     twin = marked(); twin.schedule.goals.get('g0').parameters.pop('produces_observations')
     with pytest.raises(PlannerError, match='PROGRAM_CATEGORY_INVALID'):
-        validate(twin.schedule.scenario, twin.schedule.goals.get_items())
+        validate(twin.schedule.snapshot, twin.schedule.goals.get_items())
 
 
 def test_visibility_program_uses_existing_all_band_intervals_and_keeps_missing_goals():
@@ -137,9 +137,9 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
     if outside_model: twin.schedule.goals.get('g3').target_id = 'other-source'
     for action in twin.schedule.actions: action.kind = 'science_scan'
-    twin.schedule.scenario.scenario = 'svlbi'
-    twin.schedule.scenario.config.update(science={'sky_model': {'source_id': 'source'}}, stations=[], array_id='fixture')
-    monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda scenario: None)
+    twin.schedule.snapshot.domain = 'svlbi'
+    twin.schedule.snapshot.config.update(science={'sky_model': {'source_id': 'source'}}, stations=[], array_id='fixture')
+    monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda snapshot: None)
     monkeypatch.setattr(svlbi,'validate_spectral_configuration',lambda config: None)
     monkeypatch.setattr(svlbi,'image_grid',lambda model: (np.zeros((1,1)),np.zeros((1,2))))
     def empty_geometry(execution, model, *, artifact_store, project_id):
@@ -167,11 +167,11 @@ def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(
     for goal in twin.schedule.goals.get_items(): goal.kind = 'science_scan'
     for action in twin.schedule.actions:
         action.kind = 'science_scan'; action.parameters['bands'] = ['A','B']
-    twin.schedule.scenario.scenario = 'svlbi'
-    twin.schedule.scenario.config.update(science={'sky_model': {'source_id':'source'},'calibration_covariance_jy2':None}, stations=[],array_id='fixture')
+    twin.schedule.snapshot.domain = 'svlbi'
+    twin.schedule.snapshot.config.update(science={'sky_model': {'source_id':'source'},'calibration_covariance_jy2':None}, stations=[],array_id='fixture')
     rows = [dict(scan_id=scan,band=band,start_s=begin,end_s=end) for scan,band,begin,end in
             [('g0','A',0.,4.),('g0','B',0.,2.),('g1','A',4.,8.),('g1','A',4.,8.),('g1','B',4.,6.)]]
-    monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda scenario:None)
+    monkeypatch.setattr(svlbi_ground,'validate_ground_array',lambda snapshot:None)
     monkeypatch.setattr(svlbi,'validate_spectral_configuration',lambda config:None)
     monkeypatch.setattr(svlbi,'image_grid',lambda model:(np.ones((1,1)),np.zeros((1,2))))
     def fixed_geometry(execution, model, *, artifact_store, project_id):
@@ -188,7 +188,7 @@ def test_gui_categories_document_scope():
     from planner.plugins.experiment.spacecraft.configuration_help import entries
     selected = [row for row in entries() if row['path'] in (['parameters','high_priority'], ['parameters','critical'])]
     assert len(selected) == 2
-    assert all(set(row['scenarios']) == {'spacecraft','svlbi'} for row in selected)
+    assert all(set(row['domains']) == {'spacecraft','svlbi'} for row in selected)
 
 
 def test_invalid_category_stops_soap_before_native():
@@ -210,7 +210,7 @@ def test_spacecraft_robust_science_loss_keeps_completed_critical_command():
     from planner.plugins.twin.uncertainty import assess_ensemble
 
     class LiteralTwin:
-        SCENARIOS = ('spacecraft',)
+        DOMAINS = ('spacecraft',)
         def __init__(self):
             self.spec = engine_spec(type(self), 'twin', 'literal', fault_models=['scan_failed'])
         def failure_model(self): return spacecraft_failures
@@ -219,9 +219,9 @@ def test_spacecraft_robust_science_loss_keeps_completed_critical_command():
                 executed_actions=[a.clone() for a in schedule.actions], feedback=DynamicConstraintFeedback(name='literal'))
 
     twin = marked(); plan = twin.schedule
-    plan.scenario.profile.twin = 'literal'
-    plan.scenario.profile.observation = 'single_dish'
-    plan.scenario.profile.science = 'single_dish_completion'
+    plan.snapshot.profile.twin = 'literal'
+    plan.snapshot.profile.observation = 'single_dish'
+    plan.snapshot.profile.science = 'single_dish_completion'
     plan = check_schedule(plan)
     assert plan.status == 'FEASIBLE'
     registry = EngineRegistry(plugins=())
@@ -235,6 +235,6 @@ def test_spacecraft_robust_science_loss_keeps_completed_critical_command():
     assert report['science_loss.program.cvar'] == .25
     assert report['success_probability'] == .75
     assert all(row['execution_success'] for row in report['samples'])
-    plan.scenario.config['objectives'] = [dict(name='robust',source='robustness',
+    plan.snapshot.config['objectives'] = [dict(name='robust',source='robustness',
         metric='science_loss.program.cvar',direction='min',unit='%')]
     assert objective_values(plan,None,None,report) == {'robust': 25.}

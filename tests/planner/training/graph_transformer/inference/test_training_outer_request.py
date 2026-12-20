@@ -30,7 +30,7 @@ def outer_protocol(runtime_fixture, monkeypatch):
     data.variables = [{'kind': 'preferred_start', 'goal_id': 'z', 'bounds': [0., 4.]}]
     data.bundle.contract['weights_sha256'] = 'a'*64
     data.bundle.contract['head_label_sources']['objective:score']['label_source'] = {
-        'definition': objective_definitions(data.intent.scenario)['score']}
+        'definition': objective_definitions(data.intent.snapshot)['score']}
     data.entry.contract = deepcopy(data.bundle.contract)
     data.planner.project.set_item(data.entry.name, data.entry)
     data.loads = []
@@ -141,7 +141,7 @@ def test_only_successful_matching_saved_evaluations_enter_archive(outer_protocol
         evaluation.twin.schedule = evaluation.schedule.clone()
         evaluation.twin.schedule.actions[0].start_s += 1.
     elif damage == 'different_snapshot':
-        evaluation.schedule.scenario.config['initial_temperature_k'] = 500.
+        evaluation.schedule.snapshot.config['initial_temperature_k'] = 500.
         evaluation.schedule.checked_hash = schedule_hash(evaluation.schedule)
     elif damage == 'different_goal':
         evaluation.schedule.goals.get('z').target_id = 'other'
@@ -244,7 +244,7 @@ def test_history_context_contains_only_feasible_true_nondominated_vectors():
 def test_optimizer_and_benchmark_share_requested_archive_preferences(outer_fixture, monkeypatch):
     from planner.plugins.outer.optimization import learned_selection
     data = outer_fixture
-    data.intent.scenario.config['learned_outer'].update(use_pareto_archive=True, objective_preferences={'score': 1.})
+    data.intent.snapshot.config['learned_outer'].update(use_pareto_archive=True, objective_preferences={'score': 1.})
     seen = []
     original = learned_selection.screen_candidates
     def screen(*args, **kwargs):
@@ -265,9 +265,9 @@ def test_public_archive_preferences_require_matching_production_benchmark(outer_
     from planner.plugins.training.graph_transformer.evaluation import approval
     from tests.fixtures.benchmark import DEFINITIONS, admission_evidence, save_benchmark
     data = outer_protocol
-    data.intent.scenario.config['objectives'] = [dict(name=name, source='science', metric=name, **spec)
+    data.intent.snapshot.config['objectives'] = [dict(name=name, source='science', metric=name, **spec)
                                                 for name, spec in DEFINITIONS.items()]
-    definitions = objective_definitions(data.intent.scenario)
+    definitions = objective_definitions(data.intent.snapshot)
     data.bundle.contract['regression_heads'] = ['objective:' + name for name in definitions]
     data.bundle.contract['head_label_sources'] = {'objective:' + name: {
         'trained': True, 'label_source': {'definition': spec}} for name, spec in definitions.items()}
@@ -284,7 +284,7 @@ def test_public_archive_preferences_require_matching_production_benchmark(outer_
     request['objective_preferences'] = {'science': 1.}
     monkeypatch.setattr(approval, 'software_manifest', lambda **kw: {'code': 'fixture'})
     evidence = admission_evidence('l1', model_hash='a'*64)
-    evidence['objective_definitions'] = objective_definitions(data.intent.scenario)
+    evidence['objective_definitions'] = objective_definitions(data.intent.snapshot)
     options = dict(request['instance']['configuration'])
     if matching: options.update(use_pareto_archive=True, objective_preferences={'science': 1.})
     evidence['configuration']['learned_outer'] = options
@@ -292,7 +292,7 @@ def test_public_archive_preferences_require_matching_production_benchmark(outer_
         {'generations': 2, 'population': 4})
     data.entry.contract['training_dataset_id'] = 'dataset'
     benchmark = save_benchmark(data.planner, evidence)
-    record = approval.checked_evidence(data.planner, data.entry, benchmark)
+    record = approval.checked_benchmarks(data.planner, data.entry, {'benchmark': benchmark})['roles']['l1']
     data.entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     data.planner.project.set_item(data.entry.name, data.entry)
     result = infer_request(data.planner, request)

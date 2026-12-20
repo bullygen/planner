@@ -23,7 +23,7 @@ def setup(tmp_path, *, run=train, inference=predict, control=None):
     store = ProjectStore(tmp_path / 'data')
     project = store.create('external-training')
     intent = demo_intent(scan_count=1)
-    intent.scenario.config['training_module'] = module.name
+    intent.snapshot.config['training_module'] = module.name
     project.add_item(intent)
     store.save(project.name, project)
     planner = MissionPlanner(project, artifact_store=store, run_directory=tmp_path / 'run',
@@ -215,8 +215,8 @@ def test_external_transfer_pins_dataset_parent_and_independent_resume(tmp_path):
 def test_external_training_preflight_selects_engine_and_validates_without_running(tmp_path):
     planner, intent, module = setup(tmp_path)
     world = intent.clone()
-    world.scenario.config['training_module'] = 'missing'
-    world.scenario.config['module_parameters'] = {module.name: {'steps': 0}}
+    world.snapshot.config['training_module'] = 'missing'
+    world.snapshot.config['module_parameters'] = {module.name: {'steps': 0}}
     before = world.to_dict()
     with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
         planner.validate_request('train', world)
@@ -228,15 +228,15 @@ def test_external_training_preflight_selects_engine_and_validates_without_runnin
     assert planner.validate_request('train', world, chosen) == chosen
     assert world.to_dict() == before
     assert not (planner.artifact_store.project_path(planner.project.name) / 'external-training').exists()
-    world.scenario.scenario = 'unsupported'
-    with pytest.raises(PlannerError, match='ENGINE_SCENARIO_MISMATCH'):
+    world.snapshot.domain = 'unsupported'
+    with pytest.raises(PlannerError, match='ENGINE_DOMAIN_MISMATCH'):
         planner.validate_request('train', world, chosen)
 
 
 def test_external_training_preflight_rejects_non_string_world_selection(tmp_path):
     planner, intent, module = setup(tmp_path)
     world = intent.clone()
-    world.scenario.config['training_module'] = [module.name]
+    world.snapshot.config['training_module'] = [module.name]
     with pytest.raises(PlannerError, match='MODULE_INVALID'):
         planner.validate_request('train', world)
     assert planner.validate_request('train', world, {'module': module.name})['module'] == module.name

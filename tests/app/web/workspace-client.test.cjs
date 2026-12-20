@@ -6,7 +6,7 @@ const fixed = { origin: 'https://aps.example', project: 'aps_' + 'a'.repeat(32),
 
 test('only explicitly configured origins receive the credential and redirects are refused', async () => {
   for (const origin of ['https://user:secret@aps.example', 'http://outside.example', 'https://aps.example/path', 'file:///tmp/x'])
-    assert.throws(() => connection({ ...fixed, origin }));
+    assert.throws(() => connection({ ...fixed, origin }), /2034_UI_IDE_ORIGIN_INSECURE: .*HTTPS/);
   assert.equal(connection({ ...fixed, origin: 'http://localhost:1234' }).origin, 'http://localhost:1234');
   assert.equal(connection({ ...fixed, origin: 'http://aps.localhost:8080' }).origin, 'http://aps.localhost:8080');
   const requests = [];
@@ -29,7 +29,7 @@ test('job retry pins version and key, and HTTP errors retain the server status a
   assert.equal(JSON.parse(observed.options.body).version, 7);
   assert.equal(observed.options.headers['Idempotency-Key'], 'job-key');
   const unavailable = new WorkspaceClient(fixed, async () => Response.json({}, { status: 503 }));
-  await assert.rejects(unavailable.read(), { status: 503, message: 'Сервер APS отклонил запрос без пояснения (HTTP 503).' });
+  await assert.rejects(unavailable.read(), { status: 503, message: /^2018_UI_IDE_HTTP_NO_DETAILS: Сервер APS отклонил запрос без пояснения \(HTTP 503\)\.$/ });
 });
 
 test('whole-program commands use their own accepted receipt and pinned environment', async () => {
@@ -51,6 +51,8 @@ test('whole-program commands use their own accepted receipt and pinned environme
 test('one copied connection uses the same validated origin and hides invalid input', () => {
   const { connectionFromText } = require('../../../src/app/ide_extension/client.cjs');
   assert.deepEqual(connectionFromText(JSON.stringify(fixed)), fixed);
+  assert.throws(() => connectionFromText(JSON.stringify({ ...fixed, origin: 'http://outside.example' })), /2034_UI_IDE_ORIGIN_INSECURE/);
+  assert.throws(() => connectionFromText(JSON.stringify({ ...fixed, project: '' })), /2000_UI_IDE_CONNECTION_FIELDS/);
   for (const text of ['{"token":"aps_secret"', 'null', JSON.stringify({ ...fixed, origin: 'aps_secret' })]) {
     assert.throws(() => connectionFromText(text), error => !error.message.includes('aps_secret'));
   }

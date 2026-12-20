@@ -27,14 +27,14 @@ def physical_components(value, path=""):
 
 def execution_summary(plan, execution, *, requested_goal_ids=None):
     """Один проход по L3; разнородные единицы/станции не складываются в score."""
-    scenario = plan.scenario.scenario
-    fields = dict(ANTENNA_FIELDS if scenario == "antennaarray" else SPACECRAFT_FIELDS if scenario in ("spacecraft", "svlbi") else {})
-    if scenario in ("spacecraft", "svlbi"):
-        for constraint in plan.scenario.config.get("orientation", {}).get("shield_face_constraints", []):
+    snapshot = plan.snapshot.domain
+    fields = dict(ANTENNA_FIELDS if snapshot == "antennaarray" else SPACECRAFT_FIELDS if snapshot in ("spacecraft", "svlbi") else {})
+    if snapshot in ("spacecraft", "svlbi"):
+        for constraint in plan.snapshot.config.get("orientation", {}).get("shield_face_constraints", []):
             fields[f"shield_{constraint['name']}_margin_deg"] = ("Запас угла грани экрана", "°")
     goals = set(requested_goal_ids) if requested_goal_ids is not None else {
         goal.name for goal in plan.goals.get_items() if not goal.parameters.get("generated_transition")}
-    result = {"scenario": scenario, "requested_goals": len(goals), "completed_goals": 0,
+    result = {'domain': snapshot, "requested_goals": len(goals), "completed_goals": 0,
               "completed_goal_fraction": None if not goals else 0.,
               "fully_feasible": False, "final_soap_success": None,
               "trajectory": {}, "minimum_margins": {}, "final_state": {},
@@ -48,10 +48,10 @@ def execution_summary(plan, execution, *, requested_goal_ids=None):
     engine = execution.provenance.get("engine", {})
     if hasattr(engine, "to_dict"):
         engine = engine.to_dict()
-    if scenario in ("spacecraft", "svlbi") and engine.get("plugin_id") == "soap":
+    if snapshot in ("spacecraft", "svlbi") and engine.get("plugin_id") == "soap":
         result["final_soap_success"] = execution.success
     def field(key):
-        if key not in fields and scenario in ("spacecraft", "svlbi"):
+        if key not in fields and snapshot in ("spacecraft", "svlbi"):
             fields[key] = spacecraft_field(key)
         return fields.get(key)
 
@@ -88,7 +88,7 @@ def evaluate_plan(planner, plan, seed, twin=None, *, requested_goal_ids=None):
     execution = None
     if output["structural_feasible"]:
         if twin is None:
-            twin = planner.registry.resolve("twin", plan.scenario)
+            twin = planner.registry.resolve("twin", plan.snapshot)
         try:
             execution = twin.simulate_nominal(plan, seed)
         except Exception as error:
@@ -105,7 +105,7 @@ def evaluate_plan(planner, plan, seed, twin=None, *, requested_goal_ids=None):
         return output
     from planner.runtime.engines.science import run_science
     try:
-        observation, scientific = configured_science(planner.registry, plan.scenario)
+        observation, scientific = configured_science(planner.registry, plan.snapshot)
         science = (run_science(scientific, 'infer', run_science(observation, 'generate', execution, seed=seed))
                    if scientific is not None else None)
     except Exception as error:
@@ -115,18 +115,18 @@ def evaluate_plan(planner, plan, seed, twin=None, *, requested_goal_ids=None):
     if science is not None:
         output["science_metrics"] = science.metrics
         output['science_ref'] = publish_json(planner, 'benchmark-science', science.to_dict()).to_dict()
-        status = getattr(scientific, 'evaluation_status', lambda scenario, result: {})(plan.scenario, science)
+        status = getattr(scientific, 'evaluation_status', lambda snapshot, result: {})(plan.snapshot, science)
         if status.get('feasibility_reason'):
             output['science_status'] = status
             return output
     robustness = {}
-    if plan.scenario.config.get("robustness"):
+    if plan.snapshot.config.get("robustness"):
         from planner.runtime.fidelity import assess_configuration
         registry = copy(planner.registry)
         registry.engines = registry.engines | {("twin", twin.spec.plugin_id): twin}
-        robustness = assess_configuration(plan, registry, plan.scenario.config["robustness"], control=planner.control)
+        robustness = assess_configuration(plan, registry, plan.snapshot.config["robustness"], control=planner.control)
         output["robustness_ref"] = publish_json(planner, "benchmark-robustness", robustness).to_dict()
     output["objectives"] = objective_values(plan, science, execution, robustness,
                                              observation=observation, plugins=planner.registry.application_plugins())
-    output["objective_units"] = objective_units(plan.scenario)
+    output["objective_units"] = objective_units(plan.snapshot)
     return output

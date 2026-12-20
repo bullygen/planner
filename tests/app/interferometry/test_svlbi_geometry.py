@@ -3,7 +3,7 @@
 from tests.fixtures.svlbi_cases import geometry_execution
 
 
-def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_path):
+def test_public_msb_roundtrip_and_plots_need_no_snapshot_specific_operation(tmp_path):
     import runpy
     from planner import MissionPlanner
     from planner.storage.local_project_store import ProjectStore
@@ -14,7 +14,7 @@ def test_public_msb_roundtrip_and_plots_need_no_scenario_specific_operation(tmp_
     source = geometry_execution()
     before = source.to_dict()
     example = runpy.run_path('tutorials/workflows/08_svlbi_geometry.py')['geometry_from_execution']
-    dataset, result = example(planner, source, geometry=source.schedule.scenario.config['science']['geometry'])
+    dataset, result = example(planner, source, geometry=source.schedule.snapshot.config['science']['geometry'])
     assert source.to_dict() == before
     assert result.fidelity == dataset.fidelity == 'geometry_only'
     assert provide_visibility_plot(result, 'image') is None

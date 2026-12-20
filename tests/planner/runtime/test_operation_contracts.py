@@ -268,7 +268,7 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     assert not invalid.ok and '0797_OPERATION_PARAMETERS_INVALID' in invalid.error
     assert project.to_dict() == before
     wrong_profile = intent.clone()
-    wrong_profile.scenario.profile.scheduler = 'uninstalled'
+    wrong_profile.snapshot.profile.scheduler = 'uninstalled'
     with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):
         catalogue.normalize('evaluate', wrong_profile, {}, context=planner)
     assert project.to_dict() == before
@@ -311,14 +311,14 @@ def test_msb_rejects_integral_float_before_dispatch():
         planner.validate_request('evaluate', demo_intent(scan_count=1), {'repair_limit': 2.0})
 
 
-def test_scenario_handler_receives_the_checked_json_before_and_after_transport(tmp_path):
+def test_snapshot_handler_receives_the_checked_json_before_and_after_transport(tmp_path):
     from planner import MissionPlanner
     from planner.ports import ApplicationPlugin
-    from planner.ports.tasks import ScenarioTask
+    from planner.ports.tasks import ProjectTask
 
     seen = []
 
-    class Sample(ScenarioTask):
+    class Sample(ProjectTask):
         TASK = 'sample'
         READ_ONLY = True
         PARAMETERS_SCHEMA = object_schema({'inputs': {'type': 'array', 'items': {'type': 'string'}},
@@ -338,3 +338,26 @@ def test_scenario_handler_receives_the_checked_json_before_and_after_transport(t
     for obj, values in [(DataProduct(name='other', format_id='not-a-sensor'), []), (source(), [3])]:
         assert not planner.run_task(obj, task='sample', inputs=values, raise_on_error=False).ok
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize('kind, field, value', [
+    ('BlockContract', 'min_margin_summary', {'margin': 3}),
+    ('ConstraintCoverageReport', 'evidence_scope', 'other'),
+    ('TrainingInstances', 'instances', [{'instance_id': 'hidden'}]),
+])
+def test_unrecognized_fields_cannot_shadow_the_saved_contract(kind, field, value):
+    from planner import domain
+    model = getattr(domain, kind)
+    record = model(name='check').to_dict()
+    assert field not in record
+    with pytest.raises((TypeError, ValueError)):
+        model.from_dict({**record, field: value})
+
+
+def test_operation_metadata_uses_declared_schemas_only():
+    from planner.ports import ApplicationPlugin
+    with pytest.raises(TypeError):
+        ApplicationPlugin(name='lab', operation_defaults=lambda: {})
+    with pytest.raises(TypeError):
+        descriptor(failure_codes=('INVENTED',))
+    assert 'failure_codes' not in descriptor().describe()

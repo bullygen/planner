@@ -16,19 +16,19 @@ from planner.plugins.twin.spacecraft.radio.link_views import window_records
 from tests.fixtures.spacecraft import link_geometry as geometry
 
 
-def fixture(scenario='spacecraft'):
+def fixture(domain='spacecraft'):
     return NS(state_trace=[{'time_s': 1., 'table': 'ephemeris', 'downlink_geometry': [geometry(), geometry('send-b', 1)]},
                           {'start_s': 0., 'time_s': 1., 'downlink_states': [
                               {'action_id': 'send-a', 'status': 'degraded', 'channels': [
                                   {'channel_id': 'a', 'status': 'active'}, {'channel_id': 'b', 'status': 'unavailable'}]}]},
                           {'time_s': 3., 'downlink_geometry': [geometry(ground_elevation_deg=20.,
                               mount_solutions_deg=[], minimum_mean_direction_rate_deg_s=None, direction_rate_status='insufficient_samples')]}],
-              scenario=NS(scenario=scenario, epoch_utc='2026-01-01T00:00:00Z', config={}), violations=[])
+              snapshot=NS(domain=domain, epoch_utc='2026-01-01T00:00:00Z', config={}), violations=[])
 
 
-@pytest.mark.parametrize('scenario', ['spacecraft', 'svlbi'])
-def test_nested_geometry_keeps_identity_units_unknown_and_input(scenario):
-    item = fixture(scenario); before=deepcopy(item.state_trace)
+@pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
+def test_nested_geometry_keeps_identity_units_unknown_and_input(snapshot):
+    item = fixture(snapshot); before=deepcopy(item.state_trace)
     report=telemetry_summary(item)
     fields={f['field']: f for f in report['fields']}
     assert set(fields)=={'virk_ground_elevation_deg','virk_azimuth_deg','virk_elevation_deg',
@@ -80,14 +80,14 @@ def test_unknown_instrument_has_no_virk_interpretation():
 
 
 def test_another_instrument_projects_its_nested_signals_without_core_edits():
-    def nested(rows,scenario):
+    def nested(rows,snapshot):
         for row in rows:
             for sensor,value in row['measurements'].items():
                 yield {'time_s':row['time_s'],'sensor':sensor,'voltage':value}
     provider=lambda scene:TelemetryView(describe=lambda key,scene:{'unit':'V'},
         group=lambda row,component:((row['sensor'],component),{'label':row['sensor']}),project_rows=nested)
     plugin=ApplicationPlugin(name='custom',telemetry_providers=(provider,))
-    item=NS(state_trace=[{'time_s':0.,'measurements':{'one':0.,'two':2.}}],violations=[],scenario=NS(scenario='lab'))
+    item=NS(state_trace=[{'time_s':0.,'measurements':{'one':0.,'two':2.}}],violations=[],snapshot=NS(domain='lab'))
     summary=telemetry_summary(item,plugins=(plugin,))
     assert len(summary['fields'])==1 and summary['fields'][0]['unit']=='V'
     assert telemetry_series(item,'voltage',plugins=(plugin,))[1]==[

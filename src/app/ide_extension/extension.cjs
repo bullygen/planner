@@ -2,7 +2,7 @@
 
 const vscode = require('vscode');
 const { randomUUID } = require('node:crypto');
-const { readableName, shownJson } = require('./presentation.cjs');
+const { diagnosticText, readableName, shownJson } = require('./presentation.cjs');
 const { WorkspaceClient, connectionFromText } = require('./client.cjs');
 const { gitBlob, installPreview, replacement } = require('./live-preview.cjs');
 
@@ -29,7 +29,7 @@ function activate(context) {
   const retain = (name, value) => context.workspaceState.update(name + ':' + client.base, value);
   const documentPath = document => {
     const base = folder();
-    if (!base || document.uri.scheme !== 'file' || !document.uri.fsPath.startsWith(base.uri.fsPath + '/')) throw new Error('Откройте файл этой рабочей области.');
+    if (!base || document.uri.scheme !== 'file' || !document.uri.fsPath.startsWith(base.uri.fsPath + '/')) throw new Error('1656_WORKSPACE_PATH_INVALID: Откройте файл этой рабочей области.');
     return vscode.workspace.asRelativePath(document.uri, false);
   };
   let refreshScm, shownHead;
@@ -43,10 +43,10 @@ function activate(context) {
     if (shownHead !== state?.head_commit) { shownHead = state?.head_commit; refreshScm?.(); }
     status.text = (state ? 'APS: ' + readableName(state.branch_id,'Рабочая ветвь') : 'APS: подключить') + (busy ? ', команда…' : ''); };
   async function connected() {
-    if (!folder()) throw new Error('Сначала откройте папку проекта.');
+    if (!folder()) throw new Error('2045_UI_IDE_PROJECT_FOLDER_REQUIRED: Сначала откройте папку проекта.');
     if (!client) {
       const saved = await context.secrets.get(key());
-      if (!saved) throw new Error('Подключите APS с помощью scoped token.');
+      if (!saved) throw new Error('2001_UI_IDE_CONNECTION_REQUIRED: Подключите APS с помощью scoped token.');
       client = createClient(JSON.parse(saved)); state = await client.read(); setStatus();
     }
     return client;
@@ -55,7 +55,7 @@ function activate(context) {
     if (state?.project_manifest) return {};
     const path = vscode.Uri.joinPath(folder().uri, 'bindings.json');
     try { return JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(path)).toString('utf8')); }
-    catch (error) { if (error.code === 'FileNotFound') return {}; throw new Error('Проверьте bindings.json: нужен JSON словарь входов.'); }
+    catch (error) { if (error.code === 'FileNotFound') return {}; throw new Error('1993_UI_IDE_BINDINGS_INVALID: Проверьте bindings.json: нужен JSON словарь входов.'); }
   }
   async function configuration(name, optional = false) {
     const uri = vscode.Uri.joinPath(folder().uri, name);
@@ -65,7 +65,7 @@ function activate(context) {
     }
     try {
       const document = await vscode.workspace.openTextDocument(uri);
-      if (document.isDirty) throw new Error('Сначала сохраните ' + name);
+      if (document.isDirty) throw new Error('2015_UI_IDE_FILE_UNSAVED: Сначала сохраните ' + name);
       return JSON.parse(document.getText());
     } catch (error) { throw new Error(name + ': ' + error.message); }
   }
@@ -74,18 +74,18 @@ function activate(context) {
     const root = await fs.realpath(folder().uri.fsPath);
     const uri = vscode.Uri.joinPath(folder().uri, name), resolved = await fs.realpath(uri.fsPath);
     const relative = paths.relative(root, resolved);
-    if (relative === '..' || relative.startsWith('..' + paths.sep) || paths.isAbsolute(relative)) throw new Error('Файл выходит из папки проекта: ' + name);
+    if (relative === '..' || relative.startsWith('..' + paths.sep) || paths.isAbsolute(relative)) throw new Error('1656_WORKSPACE_PATH_INVALID: Файл выходит из папки проекта: ' + name);
     return vscode.workspace.openTextDocument(uri);
   }
   async function filesMatch(selected) {
     const current = await client.read();
-    if (!Array.isArray(selected) || !selected.length) throw new Error('Укажите явный список файлов программы.');
+    if (!Array.isArray(selected) || !selected.length) throw new Error('2043_UI_IDE_PROGRAM_FILES_REQUIRED: Укажите явный список файлов программы.');
     for (const name of selected) {
-      if (!Object.hasOwn(current.files, name)) throw new Error('Сначала сохраните ' + name + ' командой APS.');
+      if (!Object.hasOwn(current.files, name)) throw new Error('2013_UI_IDE_FILE_NOT_PUBLISHED: Сначала сохраните ' + name + ' командой APS.');
       const metadata = current.files[name];
       const document = await projectDocument(name);
       const blob = gitBlob(document.getText());
-      if (document.isDirty || blob !== metadata.git_blob) throw new Error('Файл ' + name + ' отличается от принятой серверной копии. Сохраните его командой APS.');
+      if (document.isDirty || blob !== metadata.git_blob) throw new Error('2011_UI_IDE_FILE_COPY_MISMATCH: Файл ' + name + ' отличается от принятой серверной копии. Сохраните его командой APS.');
     }
     return current;
   }
@@ -121,18 +121,18 @@ function activate(context) {
     const documents = [];
     for (const [name, text] of Object.entries(pending.changes)) {
       const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder().uri, name));
-      if (document.getText() !== text) throw new Error('Восстановлена предыдущая правка проекта; сохраните текущий текст отдельной командой.');
+      if (document.getText() !== text) throw new Error('2042_UI_IDE_PREVIOUS_EDIT_RECOVERED: Восстановлена предыдущая правка проекта; сохраните текущий текст отдельной командой.');
       documents.push(document);
     }
     for (const document of documents)
-      if (document.isDirty && !(await document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
+      if (document.isDirty && !(await document.save())) throw new Error('2023_UI_IDE_LOCAL_SAVE_FAILED: Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, pending.changes);
     output.appendLine('Файлы проекта сохранены');
   }
   async function saveDocument() {
     await connected();
     const editor = vscode.window.activeTextEditor;
-    if (!editor) throw new Error('Выберите документ для сохранения.');
+    if (!editor) throw new Error('2006_UI_IDE_DOCUMENT_REQUIRED: Выберите документ для сохранения.');
     const path = documentPath(editor.document), text = editor.document.getText();
     // Retry information remains local and private; the remote draft keeps
     // rejected edits. Never refresh the CAS version silently after a conflict.
@@ -142,15 +142,15 @@ function activate(context) {
     state = savedState(result);
     validation = undefined; setStatus(); await retain('aps.pendingEdit', undefined);
     output.appendLine('Сохранён файл ' + pending.path);
-    if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
-    if (editor.document.isDirty && !(await editor.document.save())) throw new Error('Сервер сохранил черновик, но локальный файл не записан.');
+    if (pending.path !== path || pending.text !== editor.document.getText()) throw new Error('2042_UI_IDE_PREVIOUS_EDIT_RECOVERED: Восстановлена предыдущая правка; сохраните текущий текст отдельной командой.');
+    if (editor.document.isDirty && !(await editor.document.save())) throw new Error('2023_UI_IDE_LOCAL_SAVE_FAILED: Сервер сохранил черновик, но локальный файл не записан.');
     await syncSavedFiles(result, { [pending.path]: pending.text });
   }
   async function syncSavedFiles(receipt, changes) {
     if (!receipt.synchronized_files?.length) return;
     const revision = await client.revision(receipt.code_commit);
     const drafts = await syncGitFiles(revision, receipt.synchronized_files, changes);
-    if (drafts.length) throw new Error('Файлы сохранены в Git. Сравните локальные правки с принятым содержимым: ' + drafts.join(', '));
+    if (drafts.length) throw new Error('2010_UI_IDE_DRAFT_DIVERGED: Файлы сохранены в Git. Сравните локальные правки с принятым содержимым: ' + drafts.join(', '));
   }
   async function syncGitFiles(revision, paths, submitted = {}) {
     const edits = new vscode.WorkspaceEdit(), updates = [], drafts = [];
@@ -214,12 +214,12 @@ function activate(context) {
           : error.status === 409 ? 'Конфликт APS: текст сохранён. Используйте «Обновить базу и показать различия».'
           : readableName(error.message, 'Ошибка APS');
         output.appendLine(readableName(error.receipt?.code || message, 'Ошибка APS')); output.show(true);
-        void vscode.window.showErrorMessage(message);
+        void vscode.window.showErrorMessage(diagnosticText(message, error.receipt?.code));
       } finally { busy = false; setStatus(); }
     }));
   }
   register('aps.connect', async () => {
-    if (!folder()) throw new Error('Сначала откройте папку проекта.');
+    if (!folder()) throw new Error('2045_UI_IDE_PROJECT_FOLDER_REQUIRED: Сначала откройте папку проекта.');
     const text = await vscode.window.showInputBox({
       prompt: 'Вставьте подключение редактора из APS', password: true, ignoreFocusOut: true,
     });
@@ -242,14 +242,14 @@ function activate(context) {
   register('aps.openSelection', async () => {
     await connected();
     const { selection, current } = await client.request('/selection');
-    if (!selection) throw new Error('Выберите блок в проекции исходника и передайте его участок в IDE.');
-    if (!current) throw new Error('После передачи выделения изменился файл или проект. Передайте выделение повторно.');
+    if (!selection) throw new Error('2060_UI_IDE_SELECTION_REQUIRED: Выберите блок в проекции исходника и передайте его участок в IDE.');
+    if (!current) throw new Error('2061_UI_IDE_SELECTION_STALE: После передачи выделения изменился файл или проект. Передайте выделение повторно.');
     const checked = await filesMatch([selection.file]);
     if (checked.head_commit !== selection.code_commit || checked.current_project_revision !== selection.revision)
-      throw new Error('Рабочая область изменилась.');
+      throw new Error('2062_UI_IDE_SELECTION_WORKSPACE_CHANGED: Рабочая область изменилась.');
     const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder().uri, selection.file));
     if (document.isDirty || require('node:crypto').createHash('sha256').update(document.getText()).digest('hex') !== selection.sha256)
-      throw new Error('Текст в редакторе отличается от переданного текста.');
+      throw new Error('1189_SELECTION_STALE: Текст в редакторе отличается от переданного текста.');
     const point = value => new vscode.Position(value.line, value.character);
     await vscode.window.showTextDocument(document, { selection: new vscode.Selection(point(selection.range.start), point(selection.range.end)) });
   });
@@ -258,7 +258,7 @@ function activate(context) {
     let pending = retained('aps.pendingSelection');
     if (!pending) {
       const editor = vscode.window.activeTextEditor;
-      if (!editor) throw new Error('Выберите файл в рабочей области.');
+      if (!editor) throw new Error('2066_UI_IDE_WORKSPACE_FILE_REQUIRED: Выберите файл в рабочей области.');
       const path = documentPath(editor.document), selection = editor.selection;
       const point = value => ({ line: value.line, character: value.character });
       const range = { start: point(selection.start), end: point(selection.end) };
@@ -284,7 +284,7 @@ function activate(context) {
   register('aps.refresh', async () => {
     await connected();
     if (retained('aps.pendingRun') || retained('aps.pendingApply') || retained('aps.pendingEdit') || retained('aps.pendingProjection') || retained('aps.pendingScriptApply') || retained('aps.pendingScriptRun') || retained('aps.pendingMergePreview') || retained('aps.pendingMergeApply') || retained('aps.pendingPreparationPreview') || retained('aps.pendingPreparationApply'))
-      throw new Error('Сначала повторите неподтверждённую команду с сохранённым ключом.');
+      throw new Error('2035_UI_IDE_PENDING_COMMAND: Сначала повторите неподтверждённую команду с сохранённым ключом.');
     const current = await client.read();
     const { files: selected } = require('./project.cjs').workspaceFiles(current);
     for (const path of selected) {
@@ -307,7 +307,7 @@ function activate(context) {
       await saveProjection(); validation = await client.validate(state, await bindings());
       const current = await client.read();
       if (current.active_workflow && current.active_workflow !== validation.entity.name)
-        throw new Error('Ветка уже содержит схему вычислений. Сравните с принятым кодом и сохраните прежнее имя программы.');
+        throw new Error('2016_UI_IDE_GRAPH_NAME_CONFLICT: Ветка уже содержит схему вычислений. Сравните с принятым кодом и сохраните прежнее имя программы.');
       pending = { state, graphName: validation.entity.name, bindings: validation.bindings ?? await bindings(), scope: validation.scope,
         source_hash: validation.projection_hash ?? validation.source_hash, key: randomUUID() };
       await retain('aps.pendingApply', pending);
@@ -316,19 +316,19 @@ function activate(context) {
     const current = await client.read();
     if (current.version !== result.workspace_version || current.applied_revision !== result.revision) {
       await retain('aps.pendingApply', undefined);
-      throw new Error('После применения рабочая область изменилась. Откройте сравнение с сервером перед следующей правкой.');
+      throw new Error('1992_UI_IDE_APPLIED_WORKSPACE_CHANGED: После применения рабочая область изменилась. Откройте сравнение с сервером перед следующей правкой.');
     }
     let drafts = [];
     if (current.head_commit !== pending.state.head_commit) {
       const revision = await client.revision(current.head_commit);
-      if (revision.parent !== pending.state.head_commit) throw new Error('История файлов изменилась. Сравните личную копию с серверной.');
+      if (revision.parent !== pending.state.head_commit) throw new Error('2012_UI_IDE_FILE_HISTORY_CHANGED: История файлов изменилась. Сравните личную копию с серверной.');
       drafts = await syncGitFiles(revision, revision.changes.map(row => row.path));
     }
     state = current;
     validation = undefined;
     await retain('aps.pendingApply', undefined);
     setStatus(); output.appendLine('Изменения сохранены'); output.show(true);
-    if (drafts.length) throw new Error('Вычисления приняты. Сравните локальные правки в файлах ' + drafts.join(', ') + ' с принятыми файлами.');
+    if (drafts.length) throw new Error('1991_UI_IDE_APPLIED_FILES_DIVERGED: Вычисления приняты. Сравните локальные правки в файлах ' + drafts.join(', ') + ' с принятыми файлами.');
     if (pending.scope === 'selected_function_region') output.appendLine('Запуск выполнит только выбранный участок. Функции подготовки мира, целей и анализа остаются в исходнике.');
   });
   register('aps.runGraph', async () => {
@@ -339,11 +339,11 @@ function activate(context) {
       const current = await filesMatch(validation.source_files ?? ['workflow.py']);
       if (current.version !== state.version || current.head_commit !== validation.code_commit ||
           (validation.projection_hash ?? validation.source_hash) !== current.applied_source_hash)
-        throw new Error('Сначала сохраните файл и примените вычисления.');
+        throw new Error('2053_UI_IDE_SAVED_GRAPH_REQUIRED: Сначала сохраните файл и примените вычисления.');
       const { graph = {} } = await configuration('run.json', true);
       if (!graph || typeof graph !== 'object' || Array.isArray(graph) ||
           Object.keys(graph).some(key => !['budget', 'environment'].includes(key)))
-        throw new Error('В поле graph файла run.json укажите budget или environment.');
+        throw new Error('2017_UI_IDE_GRAPH_RUN_SETTINGS: В поле graph файла run.json укажите budget или environment.');
       pending = { version: state.version, bindings: validation.bindings ?? await bindings(),
         budget: graph.budget ?? null, environment: graph.environment ?? null, key: randomUUID() };
     }
@@ -369,7 +369,7 @@ function activate(context) {
   register('aps.publishInput', async () => {
     await connected();
     const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder(), '{inputs,outputs}/**/*'), null);
-    if (!files.length) throw Error('Поместите файл в папку inputs или outputs проекта.');
+    if (!files.length) throw Error('2002_UI_IDE_DATA_FILES_REQUIRED: Поместите файл в папку inputs или outputs проекта.');
     const choices = files.map(document => vscode.workspace.asRelativePath(document, false));
     const item = await vscode.window.showQuickPick(choices.map(local => ({ label: require('./project.cjs').inputTitle(local), local })),
       { placeHolder: 'Файл для публикации', ignoreFocusOut: true });
@@ -408,14 +408,14 @@ function activate(context) {
       }
       const current = await filesMatch(config.files);
       if (current.version !== expected.version || ((generatorObject || analysis) && expected.base_revision !== current.current_project_revision))
-        throw new Error('Файлы или ветвь изменились во время выбора. Повторите команду.');
+        throw new Error('2044_UI_IDE_PROGRAM_SELECTION_CHANGED: Файлы или ветвь изменились во время выбора. Повторите команду.');
       if (!name) name = await vscode.window.showInputBox({ prompt: 'Название программы', value: 'program_' + Date.now(), ignoreFocusOut: true });
       if (!name) return;
       pending = { state: { version: current.version, base_revision: expected.base_revision },
         generatorObject, analysis, name, configuration: config, key: randomUUID() };
       await retain('aps.pendingScriptApply', pending);
     } else if (Boolean(pending.generatorObject) !== (mode === 'generator') || Boolean(pending.analysis) !== analysis) {
-      throw new Error('Сначала повторите прежнюю команду закрепления программы.');
+      throw new Error('2038_UI_IDE_PENDING_SCRIPT_PIN: Сначала повторите прежнюю команду закрепления программы.');
     }
     const result = await client.applyScript(pending.state, pending.name, pending.configuration, pending.key);
     await retain('aps.acceptedScript', { ...result, configuration: pending.configuration, generatorObject: pending.generatorObject, analysis });
@@ -429,7 +429,7 @@ function activate(context) {
   register('aps.runAnalysis', async () => {
     await connected();
     const pending = retained('aps.pendingScriptRun');
-    if (pending && !pending.analysis) throw new Error('Повторите команду «APS: Запустить принятую программу».');
+    if (pending && !pending.analysis) throw new Error('2037_UI_IDE_PENDING_PROGRAM_RUN: Повторите команду «APS: Запустить принятую программу».');
     if (pending || await applyProgram('analysis')) await runProgram();
   });
   register('aps.runScript', runProgram);
@@ -438,14 +438,14 @@ function activate(context) {
     let pending = retained('aps.pendingScriptRun');
     if (!pending) {
       const accepted = retained('aps.acceptedScript');
-      if (!accepted) throw new Error('Сначала примените программу.');
+      if (!accepted) throw new Error('2058_UI_IDE_SCRIPT_APPLY_REQUIRED: Сначала примените программу.');
       if (!accepted.generatorObject && !accepted.analysis) {
         const manifest = await configuration('script.json');
-        if (JSON.stringify(manifest) !== JSON.stringify(accepted.configuration)) throw new Error('Примените изменения script.json перед новым запуском.');
+        if (JSON.stringify(manifest) !== JSON.stringify(accepted.configuration)) throw new Error('2059_UI_IDE_SCRIPT_CONFIG_CHANGED: Примените изменения script.json перед новым запуском.');
       }
       const current = await filesMatch(Object.keys(accepted.code_files)), options = await configuration('run.json', accepted.analysis);
       if ((!accepted.analysis || options.environment != null) && (!options.environment?.id || !Number.isInteger(options.environment.revision)))
-        throw new Error('В run.json выберите утверждённое окружение с образом.');
+        throw new Error('0585_LAUNCH_ENVIRONMENT_REQUIRED: В run.json выберите утверждённое окружение с образом.');
       pending = { version: current.version, script: accepted.script_request, budget: options.budget ?? null,
         environment: options.environment ?? null, analysis: accepted.analysis, key: randomUUID() };
       await retain('aps.pendingScriptRun', pending);
@@ -475,7 +475,7 @@ function activate(context) {
     let pending = retained('aps.pendingPreparationPreview');
     if (!pending) {
       const jobs = (await client.jobs()).jobs.filter(row => row.status === 'COMPLETE');
-      if (!jobs.length) throw new Error('В этой рабочей области пока нет завершённых заданий.');
+      if (!jobs.length) throw new Error('1998_UI_IDE_COMPLETED_JOB_REQUIRED: В этой рабочей области пока нет завершённых заданий.');
       const choices = jobs.map((row, i) => ({
         label: row.id === retained('aps.lastJob') ? 'Последний запуск' : 'Запуск ' + (i + 1),
         description: row.created_at ? new Date(row.created_at).toLocaleString() : row.operation,
@@ -486,7 +486,7 @@ function activate(context) {
       const result = await client.job(job, true);
       const declared = result.result?.data?.outputs;
       const outputs = (Array.isArray(declared) ? declared : []).filter(name => result.result.artifacts?.[name]?.media_type === 'application/json');
-      if (!outputs.length) throw new Error('У задания нет объявленного JSON-выхода.');
+      if (!outputs.length) throw new Error('2022_UI_IDE_JOB_JSON_OUTPUT_REQUIRED: У задания нет объявленного JSON-выхода.');
       const outputName = outputs.length === 1 ? outputs[0] : (await vscode.window.showQuickPick(outputs.map((name,i)=>({label:readableName(name,'Выход '+(i+1)),name})), { placeHolder: 'Выход со снимком конфигураций' }))?.name;
       if (!outputName) return;
       pending = { state: await client.read(), job, outputName, key: randomUUID() };
@@ -497,7 +497,7 @@ function activate(context) {
     const current = await filesMatch(Object.keys(snapshot.files));
     if (current.version !== preview.version) {
       await retain('aps.pendingPreparationPreview', undefined);
-      throw new Error('Рабочая область изменилась; повторите проверку снимка.');
+      throw new Error('2041_UI_IDE_PREVIEW_WORKSPACE_CHANGED: Рабочая область изменилась; повторите проверку снимка.');
     }
     await retain('aps.preparedSnapshot', { preview, files: Object.keys(snapshot.files) });
     await retain('aps.pendingPreparationPreview', undefined);
@@ -505,7 +505,7 @@ function activate(context) {
       producer: preview.producer, changes: preview.entities, configurations: snapshot.entities,
     }) });
     await vscode.window.showTextDocument(document);
-    output.appendLine(preview.status === 'conflicted' ? 'Есть конфликт имён. Задайте новые имена в генераторе и подготовьте новый снимок.'
+    output.appendLine(preview.status === 'conflicted' ? diagnosticText('2039_UI_IDE_PREPARATION_NAMES_CONFLICT: Есть конфликт имён. Задайте новые имена в генераторе и подготовьте новый снимок.')
       : 'Снимок открыт для просмотра. Команда «Принять подготовленные мир и цели» проверит все конфигурации и сохранит их вместе.');
     output.show(true);
   });
@@ -514,10 +514,10 @@ function activate(context) {
     let pending = retained('aps.pendingPreparationApply');
     if (!pending) {
       const selected = retained('aps.preparedSnapshot');
-      if (!selected) throw new Error('Сначала проверьте подготовленный снимок.');
-      if (selected.preview.status === 'conflicted') throw new Error('Исправьте конфликты имён в генераторе и подготовьте новый снимок.');
+      if (!selected) throw new Error('2040_UI_IDE_PREVIEW_REQUIRED: Сначала проверьте подготовленный снимок.');
+      if (selected.preview.status === 'conflicted') throw new Error('2039_UI_IDE_PREPARATION_NAMES_CONFLICT: Исправьте конфликты имён в генераторе и подготовьте новый снимок.');
       const current = await filesMatch(selected.files);
-      if (current.version !== selected.preview.version) throw new Error('Рабочая область изменилась; повторите проверку снимка.');
+      if (current.version !== selected.preview.version) throw new Error('2041_UI_IDE_PREVIEW_WORKSPACE_CHANGED: Рабочая область изменилась; повторите проверку снимка.');
       pending = { preview: selected.preview.request_id, version: selected.preview.version, key: randomUUID() };
       await retain('aps.pendingPreparationApply', pending);
     }
@@ -536,7 +536,7 @@ function activate(context) {
     const uri = vscode.Uri.joinPath(folder().uri, validation.source_map[id].path ?? validation.source_path ?? 'workflow.py');
     const document = await vscode.workspace.openTextDocument(uri);
     const text = document.getText(), hash = require('node:crypto').createHash('sha256').update(text).digest('hex');
-    if (hash !== validation.source_hash) throw new Error('Исходник блока изменился. Повторите проверку вычислений.');
+    if (hash !== validation.source_hash) throw new Error('1994_UI_IDE_BLOCK_SOURCE_CHANGED: Исходник блока изменился. Повторите проверку вычислений.');
     const span = validation.source_map[id], lines = text.split('\n');
     const position = ([line, column]) => new vscode.Position(line - 1, Array.from(lines[line - 1]).slice(0, column).join('').length);
     const selection = new vscode.Selection(position(span.start), position(span.end));

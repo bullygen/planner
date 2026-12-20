@@ -14,7 +14,7 @@ from planner.plugins.experiment.spacecraft.forms.resources import resource_field
 
 def prepare_spacecraft_input(data):
     """Вывести только повторные часы, количества элементов и служебное имя прибора."""
-    scene = data["scenario"]
+    scene = data['snapshot']
     payload = scene["config"]["soap_payload"]
     payload["simulation"].update(start_time=scene["epoch_utc"].removesuffix("Z"), interval=scene["horizon_s"])
     for section, names in (("geometry", ("polygons", "solar_panels")),
@@ -44,21 +44,21 @@ def validate_spacecraft_input(data):
     from planner.plugins.experiment.spacecraft.system_transfers import transmitter_definitions
 
     try:
-        epoch = datetime.fromisoformat(data["scenario"]["epoch_utc"])
+        epoch = datetime.fromisoformat(data['snapshot']["epoch_utc"])
         if epoch.utcoffset() is None or epoch.utcoffset().total_seconds() != 0:
             raise ValueError("UTC")
     except ValueError as error:
         raise PlannerError(
-            "INPUT_FORM_VALUE_INVALID", "Укажите полную эпоху с явным UTC.", field=["scenario", "epoch_utc"]
+            "INPUT_FORM_VALUE_INVALID", "Укажите полную эпоху с явным UTC.", field=['snapshot', "epoch_utc"]
         ) from error
     intent = ExperimentIntent.from_dict(data)
-    scene = intent.scenario
+    scene = intent.snapshot
     issues = validate_payload(scene.config["soap_payload"])
     if issues:
         raise PlannerError(
             "INPUT_FORM_VALUE_INVALID",
             "Проверьте параметры модели движения SoapAdapter: " + issues[0].message,
-            field=["scenario", "config", "soap_payload"],
+            field=['snapshot', "config", "soap_payload"],
             issue_code=issues[0].code,
         )
     validated_wheel_limits(scene.config)
@@ -76,7 +76,7 @@ def validate_spacecraft_input(data):
         raise PlannerError(
             "INPUT_FORM_VALUE_INVALID",
             "Выберите одну модель питания: панели или готовый профиль мощности.",
-            field=["scenario", "config", "resources"],
+            field=['snapshot', "config", "resources"],
         )
     storage = resources["storage"]
     if len(storage["capacity_bytes"]) != len(storage["initial_used_bytes"]) or any(
@@ -85,7 +85,7 @@ def validate_spacecraft_input(data):
         raise PlannerError(
             "INPUT_FORM_VALUE_INVALID",
             "Начальное заполнение должно соответствовать ёмкостям тех же групп.",
-            field=["scenario", "config", "resources", "storage"],
+            field=['snapshot', "config", "resources", "storage"],
         )
     if storage.get("readout_policy") not in (None, "proportional"):
         raise PlannerError("STORAGE_READOUT_POLICY_INVALID", "Неизвестное правило распределения потоков")
@@ -133,7 +133,7 @@ def spacecraft_input_form():
     )
     return physical_input_form(
         title="Физическая модель аппарата и его приборы",
-        scenario="spacecraft",
+        domain="spacecraft",
         frame="ICRF",
         config_schema=config,
         twin="soap",

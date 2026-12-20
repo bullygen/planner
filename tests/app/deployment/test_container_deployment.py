@@ -603,8 +603,8 @@ def test_docker_and_podman_share_image_context():
     assert 'code-server' not in runtime and 'AS workspace' not in runtime
 
 
-def test_ppwms_verifies_each_scenario_and_deduplicates_shared_inputs(tmp_path, monkeypatch):
-    from aps_app.projects.inputs import scenarios
+def test_ppwms_verifies_each_snapshot_and_deduplicates_shared_inputs(tmp_path, monkeypatch):
+    from aps_app.projects.inputs import examples
     from soap_adapter import payload
     from types import SimpleNamespace
     inputs = load('container_inputs')
@@ -622,8 +622,8 @@ def test_ppwms_verifies_each_scenario_and_deduplicates_shared_inputs(tmp_path, m
             rows.append((data / 'extra.cat', SimpleNamespace(to_dict=lambda: expected)))
         return rows
 
-    monkeypatch.setattr(scenarios, 'load', snapshot)
-    monkeypatch.setattr(scenarios, 'input_files', files)
+    monkeypatch.setattr(examples, 'load', snapshot)
+    monkeypatch.setattr(examples, 'input_files', files)
     monkeypatch.setattr(payload, 'DEFAULT_INPUT_FILES', {})
     monkeypatch.setattr(inputs, 'ensure', lambda path, *_: calls.append(path.name))
     verify = inputs.verify
@@ -635,7 +635,7 @@ def test_ppwms_verifies_each_scenario_and_deduplicates_shared_inputs(tmp_path, m
     (tmp_path / 'table.cat').write_bytes(b'abc')
     with pytest.raises((RuntimeError, FileNotFoundError), match='extra.cat'):
         inputs.install_inputs(tmp_path)
-    assert set(seen) == set(scenarios.SCENARIOS)
+    assert set(seen) == set(examples.EXAMPLES)
     assert calls == [inputs.EPHEMERIS, 'table.cat', 'extra.cat']
     (tmp_path / 'extra.cat').write_bytes(b'abc')
     calls.clear()

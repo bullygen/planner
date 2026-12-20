@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from planner.domain import ScenarioSnapshot
+from planner.domain import ModelSnapshot
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import eop_values
 from planner.plugins.twin.spacecraft.radio.delivery_clock import (
@@ -38,7 +38,7 @@ def transfer_links(bound):
         return {
             **deepcopy(assignment),
             "identity": deepcopy(description["identity"]),
-            "scenario": record["snapshot"].get("scenario", {}).get("scenario"),
+            'domain': record["snapshot"].get('snapshot', {}).get('domain'),
         }
 
     for request in system["transfers"]:
@@ -50,8 +50,8 @@ def transfer_links(bound):
             )
         tx, rx = endpoint(line["transmitter_id"], "transmitter"), endpoint(line["receiver_id"], "receiver")
         if (
-            tx["scenario"] != "spacecraft"
-            or rx["scenario"] != "antennaarray"
+            tx['domain'] != "spacecraft"
+            or rx['domain'] != "antennaarray"
             or not tx["object_id"].startswith("transmitter:")
             or not rx["object_id"].startswith("station:")
             or tx["input_ref"] == rx["input_ref"]
@@ -72,8 +72,8 @@ def transfer_links(bound):
         receiver = rx["identity"].get("receiver")
         if receiver is None:
             raise PlannerError("SYSTEM_RECEIVER_INVALID", "Нужна объявленная ёмкость приёмника")
-        sender_config = bound["inputs"][tx["input_ref"]]["snapshot"]["scenario"]["config"]
-        receiver_config = bound["inputs"][rx["input_ref"]]["snapshot"]["scenario"]["config"]
+        sender_config = bound["inputs"][tx["input_ref"]]["snapshot"]['snapshot']["config"]
+        receiver_config = bound["inputs"][rx["input_ref"]]["snapshot"]['snapshot']["config"]
         if eop_values(sender_config) != eop_values(receiver_config):
             raise PlannerError(
                 "SYSTEM_EARTH_ORIENTATION_MISMATCH",
@@ -82,7 +82,7 @@ def transfer_links(bound):
         sender = tx["input_ref"]
         if sender not in clocks:
             clocks[sender] = delivery_clock(
-                ScenarioSnapshot.from_dict(bound["inputs"][sender]["snapshot"]["scenario"])
+                ModelSnapshot.from_dict(bound["inputs"][sender]["snapshot"]['snapshot'])
             )
         clock = clocks[sender]
         station = rx["object_id"][8:]

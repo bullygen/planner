@@ -1,5 +1,5 @@
+import { startServer } from './browser-server.mjs';
 // Read actual packaged manuals/tutorials and verify a downloaded program byte-for-byte.
-import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -9,18 +9,11 @@ import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/
 const [python, destination] = process.argv.slice(2);
 const output = path.resolve(destination);
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let log = '', browser, report;
-child.stdout.on('data', value => { log += value; }); child.stderr.on('data', value => { log += value; });
+const fixtureServer = startServer(python, output);
+let browser, report;
 const errors = [];
 try {
-  let url;
-  for (let index = 0; index < 100; index++) {
-    if (child.exitCode !== null) throw new Error(log);
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break; } catch { /* startup */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage(); page.setDefaultTimeout(8000);
@@ -107,7 +100,7 @@ try {
     assert.equal(context.pages().length, 1);
     await page.getByRole('button', { name: 'Руководство planner', exact: true }).click();
     await expect(page.locator('.reference-reader h1')).toHaveText('Библиотека planner');
-    await page.getByRole('link', { name: 'примера Python API', exact: true }).click();
+    await page.getByRole('link', { name: 'двух функций', exact: true }).click();
     await expect(page.locator('.reference-reader > .subtle')).toContainText('docs/planner/architecture/API.md');
     await expect(page.locator('.reference-reader pre').first()).toBeVisible();
     await page.screenshot({ path: path.join(output, 'api-manual.png'), fullPage: true });
@@ -167,10 +160,10 @@ try {
     const opened = page.waitForResponse(response => response.url().endsWith('/api/v1/projects') &&
       response.request().method() === 'POST');
     await reader.getByRole('button', {name:'Открыть как проект'}).click();
-    const scenario = await (await opened).json();
-    assert.equal(scenario.world, 'radiometer-world');
-    assert.equal(scenario.graph, 'spectral-line');
-    assert.equal(scenario.branch_id, 'work');
+    const example = await (await opened).json();
+    assert.equal(example.world, 'radiometer-world');
+    assert.equal(example.graph, 'spectral-line');
+    assert.equal(example.branch_id, 'work');
     await expect(page.getByRole('button', {name:'Вычисления',exact:true})).toBeVisible();
     await page.getByRole('button', {name:'Документация',exact:true}).click();
     await search.fill('S02/main.py');
@@ -179,7 +172,7 @@ try {
     await page.getByLabel('Поиск по справке').fill('MissionPlanner');
     await expect(page.getByText(/В руководствах и исходниках:/)).toBeVisible();
     const projects = await (await context.request.get(url + '/api/v1/projects')).json();
-    const project = scenario.project_id;
+    const project = example.project_id;
     assert.ok(projects.some(value => value.id === project && value.title.startsWith('S02. ')));
     const index = await (await context.request.get(url + '/api/v1/projects/' + project + '/reference?book_name=tutorials&limit=200')).json();
     const expected = await Array.fromAsync(glob('tutorials/**/*.py'));
@@ -224,10 +217,6 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 7000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server.log'), log);
+  await fixtureServer.stop();
 }
 await writeFile(path.join(output, 'report.json'), JSON.stringify(report, null, 2));

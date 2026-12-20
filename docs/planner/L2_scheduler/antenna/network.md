@@ -42,7 +42,7 @@ $$
 
 ## Как GDS получает физическое состояние
 
-`install_callbacks(problem, scenario, goals, sources, stations, origin_s=0, ...)`
+`install_callbacks(problem, snapshot, goals, sources, stations, origin_s=0, ...)`
 подключает функции длительности скана и перехода к публичному GDS API.
 Длительность перехода сети равна времени самой медленной участвующей
 станции. Более быстрая станция продолжает слежение; её скорость на границе
@@ -105,7 +105,7 @@ $$
 
 ## `AntennaWindowScheduler.plan(intent)`
 
-Настройки разбиения читаются из `scenario.config['antenna_windows']`.
+Настройки разбиения читаются из `snapshot.config['antenna_windows']`.
 Метод вызывает уточнение окон до завершения или неподтверждённой попытки.
 При успехе возвращается полное проверенное расписание.
 
@@ -122,7 +122,7 @@ $$
 При неудаче остаётся последний подтверждённый фрагмент, а новая попытка
 сохраняется отдельно как `last_attempt`.
 
-`AntennaWindowScheduler.repair` требует явное `window_s`.
+`AntennaWindowScheduler.repair` требует явное `window_s`. Без окна возвращается `1014_REPAIR_WINDOW_REQUIRED`.
 Остальные параметры — обратная связь, выбранные цели и локальный квант —
 соответствуют [общему исправлению L2](../optimization/gds.md).
 
@@ -143,7 +143,7 @@ $$
 В рабочем режиме требуется `approval_state='released'`.
 Пределы — политика программы, а не приближение информации Фишера.
 
-`compile_visit_rules(scenario, selected_source_ids=None)` проверяет
+`compile_visit_rules(snapshot, selected_source_ids=None)` проверяет
 правила и определяет принадлежность источников сектору.
 `visits_from_actions(actions)` создаёт по одному посещению на сетевой
 `science_scan`. `sequence_issues(rules, visits, horizon_s)` выдаёт причины
@@ -166,7 +166,7 @@ $$
 
 ## Именованные отказы фиксированного прогноза
 
-`failure_catalogue()` перечисляет воздействия. `compile_failures(scenario, failures, schedule=None, registry=None)` проверяет параметры и возвращает операции изменения. Для отдельного опыта скопируйте расписание. `apply_failures(schedule, failures)` меняет переданный объект. После применения снова проверьте допустимость.
+`failure_catalogue()` перечисляет воздействия. `compile_failures(snapshot, failures, schedule=None, registry=None)` проверяет параметры и возвращает операции изменения. Для отдельного опыта скопируйте расписание. `apply_failures(schedule, failures)` меняет переданный объект. После применения снова проверьте допустимость.
 
 | Тип | Основные поля | Смысл |
 | --- | --- | --- |
@@ -207,9 +207,9 @@ $$
 | `source_disable` | `at_utc`, `end_utc`, `source_ids` |
 | `slew_performance_change` | `at_utc`, `station_id`, новые положительные пределы скорости/ускорения |
 
-`antenna_event_offset(scenario, timestamp)` переводит UTC в SI-секунды
+`antenna_event_offset(snapshot, timestamp)` переводит UTC в SI-секунды
 от эпохи, без округления произвольного события на сетку GDS.
-`validate_antenna_event(scenario, event)` возвращает `(at_s, updated_scenario)`
+`validate_antenna_event(snapshot, event)` возвращает `(at_s, updated_snapshot)`
 после проверки полей; физическое торможение ещё не вычисляется.
 
 ### `prepare_antenna_event(schedule, event, release_future_locks=False)`
@@ -255,7 +255,9 @@ planner.run_task(plan, task='apply_antenna_event', event=event,
 `window_s` и `goal_ids` необязательны. По умолчанию планировщик округляет
 `resume_s` вверх, а конец горизонта вниз до узлов сетки.
 
-Для поиска Парето задайте `pareto`. Для подсчёта выполненных действий
+Для поиска Парето задайте в `pareto.variables` непустой список переменных будущих сканов с `goal_id` и возрастающими `bounds`. Можно менять `preferred_start`, `duration`, `source_choice` и `station_subset_choice`. В режиме `trigger="infeasible"` поиск запускается при неудаче локального исправления. Для сравнения после успешного исправления задайте `trigger="always"`. Если у запрошенного поиска нет переменных, вы получите `0051_ANTENNA_EVENT_PARETO_INVALID`.
+
+Для подсчёта выполненных действий
 достаточно L3. Научные цели требуют обоих модулей L4. Если цель опыта
 состоит в том, чтобы быстрее достичь заданной точности оценки параметров
 вращения Земли, поиск исключает варианты, где точность не достигнута.

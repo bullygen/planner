@@ -22,7 +22,7 @@ from planner.plugins.science_channels import channel_engines, read_channel_resul
 from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
 from planner.ports.operation import object_schema
 from planner.ports.runtime_budget import memory_budget_bytes
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask, project_task
 from planner.storage.local_project_store import digest
 
 FORMAT = 'asset-study-1.0'
@@ -43,8 +43,8 @@ def validate_study(value):
     limit = memory_budget_bytes() or 256 * 1024**2
     if size * 12 > limit:
         raise PlannerError('SCIENCE_MEMORY_BUDGET', 'Снимки аппаратов превышают бюджет подготовки', estimated_bytes=size * 12, limit_bytes=limit)
-    required = {'schema_version', 'study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'}
-    if (not isinstance(value, dict) or not required <= set(value) or set(value) - required - {'planning'}
+    required = {'schema_version', 'study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions', 'planning'}
+    if (not isinstance(value, dict) or set(value) != required
             or value['schema_version'] != FORMAT or not _text(value['study_id'])
             or not isinstance(value['assets'], list) or len(value['assets']) < 2
             or not isinstance(value['shared_resources'], dict)
@@ -53,7 +53,7 @@ def validate_study(value):
             or len(value['required_scopes']) != len(set(value['required_scopes']))
             or not isinstance(value['assumptions'], list) or not value['assumptions']
             or any(not _text(row) for row in value['assumptions'])):
-        raise PlannerError('ASSET_STUDY_INVALID', 'Нужны study_id, минимум два assets, общие ресурсы, scopes и допущения')
+        raise PlannerError('ASSET_STUDY_INVALID', 'Нужны study_id, минимум два assets, общие ресурсы, scopes, planning и допущения')
     ConcurrentResources({'concurrent_actions': {'resource_limits': value['shared_resources'], 'compatible_pairs': []}})
     for limit in value['shared_resources'].values():
         physical_unit(limit['unit'])
@@ -69,17 +69,17 @@ def validate_study(value):
         seen.add(asset['asset_id'])
         intent = ExperimentIntent.from_dict(asset['intent'])
         if 'analysis_channels' in asset:
-            validate_channels(asset['analysis_channels'], primary=intent.scenario.profile)
-        when = (datetime.fromisoformat(intent.scenario.epoch_utc), intent.scenario.horizon_s)
+            validate_channels(asset['analysis_channels'], primary=intent.snapshot.profile)
+        when = (datetime.fromisoformat(intent.snapshot.epoch_utc), intent.snapshot.horizon_s)
         if clock is not None and when != clock:
             raise PlannerError('ASSET_CLOCK_MISMATCH', 'Общее исследование требует одной эпохи и одного горизонта')
         clock = when
         declared = {name for goal in intent.goals.get_items() for name in goal.resources}
-        declared.update(intent.scenario.config.get('concurrent_actions', {}).get('resource_limits', {}))
+        declared.update(intent.snapshot.config.get('concurrent_actions', {}).get('resource_limits', {}))
         if set(asset['shared_bindings']) - declared:
             raise PlannerError('ASSET_RESOURCE_MISSING', 'Привязка ссылается на необъявленный локальный ресурс', asset_id=asset['asset_id'])
         intents.append(intent)
-    validate_planning(value.get('planning', {'method': 'independent'}), value['assets'], intents)
+    validate_planning(value['planning'], value['assets'], intents)
     return intents
 
 
@@ -120,7 +120,7 @@ def shared_bookings(value, schedules, *, control_check=None):
     """Project actual bookings to common resources, preserving half-open intervals."""
     bookings, references = [], {}
     for asset, plan in zip(value['assets'], schedules, strict=True):
-        local = ConcurrentResources(plan.scenario.config)
+        local = ConcurrentResources(plan.snapshot.config)
         for action in plan.actions:
             if control_check is not None:
                 control_check()
@@ -151,32 +151,28 @@ def shared_resource_check(value, schedules, *, control_check=None):
             'scope': 'declared bindings and resource capacities/availability; no automatic identity inference or joint optimization'}
 
 
-class CreateAssetStudy(ScenarioTask):
-    """Зафиксировать независимые задачи объектов и совместно используемые ресурсы."""
-
-    TASK = 'create_asset_study'
-    PARAMETERS_SCHEMA = object_schema({'study_id': {'type': 'string'}, 'assets': {'type': 'array'},
+@project_task('create_asset_study', ('missionproject',), (DataProduct,),
+    parameters_schema=object_schema({'study_id': {'type': 'string'}, 'assets': {'type': 'array'},
         'shared_resources': {'type': 'object'}, 'required_scopes': {'type': 'array'},
         'assumptions': {'type': 'array'}, 'planning': {'type': 'object'}},
-        required=('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'), error_code='0095_ASSET_STUDY_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = (FORMAT,)
+        required=('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions'), error_code='0095_ASSET_STUDY_INVALID'),
+    result_formats=(FORMAT,))
+def CreateAssetStudy(context, obj, attributes):
+    """Зафиксировать независимые задачи объектов и совместно используемые ресурсы."""
+    assets = []
+    for row in attributes['assets']:
+        context.planner.engine_context.check()
+        fields = {'asset_id', 'role', 'intent_name', 'shared_bindings'}
+        if not isinstance(row, dict) or not fields <= set(row) or set(row) - fields - {'analysis_channels'} or not _text(row['intent_name']):
+            raise PlannerError('ASSET_STUDY_INVALID', 'Каждый объект требует intent_name и общие привязки')
+        intent = context.planner.materialize(context.planner.project.get_item(row['intent_name']))
+        if not isinstance(intent, ExperimentIntent):
+            raise PlannerError('ASSET_STUDY_INVALID', 'intent_name должен ссылаться на ExperimentIntent')
+        assets.append({key: item for key, item in row.items() if key != 'intent_name'} | {'intent': intent.to_dict()})
+    return context.keep(study_product(**(attributes | {'assets': assets})))
 
-    def run_missionproject(self, obj, attributes):
-        assets = []
-        for row in attributes['assets']:
-            self.planner.engine_context.check()
-            fields = {'asset_id', 'role', 'intent_name', 'shared_bindings'}
-            if not isinstance(row, dict) or not fields <= set(row) or set(row) - fields - {'analysis_channels'} or not _text(row['intent_name']):
-                raise PlannerError('ASSET_STUDY_INVALID', 'Каждый объект требует intent_name и общие привязки')
-            intent = self.planner.materialize(self.planner.project.get_item(row['intent_name']))
-            if not isinstance(intent, ExperimentIntent):
-                raise PlannerError('ASSET_STUDY_INVALID', 'intent_name должен ссылаться на ExperimentIntent')
-            assets.append({key: item for key, item in row.items() if key != 'intent_name'} | {'intent': intent.to_dict()})
-        return self.keep(study_product(**(attributes | {'assets': assets})))
 
-
-class EvaluateAssetStudy(ScenarioTask):
+class EvaluateAssetStudy(ProjectTask):
     """Планы, совместный допуск, отдельные L3/L4; результаты не усредняются."""
 
     TASK = 'evaluate_asset_study'
@@ -199,10 +195,10 @@ class EvaluateAssetStudy(ScenarioTask):
         science_enabled = set()
         for asset, intent in zip(value['assets'], intents, strict=True):
             if 'analysis_channels' in asset:
-                channel_engines(self.planner.registry, intent.scenario, asset['analysis_channels'])
+                channel_engines(self.planner.registry, intent.snapshot, asset['analysis_channels'])
                 science_enabled.add(asset['asset_id'])
             else:
-                _, estimator = configured_science(self.planner.registry, intent.scenario)
+                _, estimator = configured_science(self.planner.registry, intent.snapshot)
                 if estimator is not None:
                     science_enabled.add(asset['asset_id'])
         schedules, rows = [], []
@@ -226,7 +222,7 @@ class EvaluateAssetStudy(ScenarioTask):
                 'status': structural, 'checks': {'structural': {'status': structural, 'source_ref': 'schedule:' + plan.name}},
                 'verified_scopes': ['structural'] if structural == 'VALID' else [],
                 'execution_name': None, 'dataset_name': None, 'science_name': None, 'metrics': {}, 'metric_units': {}})
-        policy = value.get('planning', {'method': 'independent'})
+        policy = value['planning']
         planning = {'method': policy['method'], 'status': 'VALID', 'placements': [], 'candidate_checks': 0,
                     'scope': 'independent local planning; shared resource admission follows'}
         if policy['method'] == 'shared_contact_greedy':
@@ -296,8 +292,8 @@ class EvaluateAssetStudy(ScenarioTask):
                     else:
                         data = self.planner.materialize(self.planner.synthesize(execution, seed=intent.seed))
                         science = self.planner.materialize(self.planner.infer(data))
-                        estimator = self.engine('science', data.scenario)
-                        eligibility = getattr(estimator, 'evaluation_status', lambda scenario, result: {})(data.scenario, science)
+                        estimator = self.engine('science', data.snapshot)
+                        eligibility = getattr(estimator, 'evaluation_status', lambda snapshot, result: {})(data.snapshot, science)
                         row.update(dataset_name=data.name, science_name=science.name,
                                    metrics=deepcopy(science.metrics), metric_units=deepcopy(science.metric_units))
                     if science.fidelity not in ('proxy', 'workflow_placeholder'):

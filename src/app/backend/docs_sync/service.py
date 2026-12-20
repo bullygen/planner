@@ -9,6 +9,7 @@ from contextlib import contextmanager
 
 from sqlalchemy import insert, select, update
 
+from aps_app.projects.events import append_event
 from aps_app.db.schema import doc_remotes, doc_requests
 from aps_app.docs_sync.git import MAX_TEXT, GitBook, article_path, commit_id
 from aps_app.projects.access import contains, require
@@ -20,7 +21,6 @@ class Documentation:
     def __init__(self, projects):
         self.projects = projects
         self.database = projects.database
-        self.root = projects.store.root / 'services' / 'docs'
 
     def _access(self, connection, project, actor, *, edit=False):
         _, access = self.projects._access(connection, project, actor, lock=edit)
@@ -33,8 +33,8 @@ class Documentation:
         # Call only after looking up the server-generated project ID.
         if not re.fullmatch('aps_[a-f0-9]{32}', project):
             raise PlannerError('PROJECT_NOT_FOUND', 'Проект недоступен')
-        from aps_app.projects.git_storage import git_path
-        return GitBook(git_path(self.projects.store, project, 'docs.git', self.root / (project + '.git')))
+        from planner.storage.local_project_store import safe_path
+        return GitBook(safe_path(self.projects.store.project_path(project), '.aps/git/docs.git'))
 
     @contextmanager
     def _lock(self, project, actor, *, edit=False):
@@ -53,7 +53,7 @@ class Documentation:
             if book.contains(row['commit_sha'], head):
                 connection.execute(update(doc_requests).where(doc_requests.c.id == row['id']).values(
                     status='SAVED', sync_status='PENDING', error_code=None))
-                self.projects._event(connection, project, 'docs.saved')
+                append_event(connection, project, 'docs.saved')
         return head
 
     def list(self, project, actor, *, query=''):
@@ -154,8 +154,10 @@ class Documentation:
                 return self._receipt(row, book)
             if book.head() != base_commit:
                 with self.database.transaction(write=True) as connection:
-                    connection.execute(update(doc_requests).where(doc_requests.c.id == row['id']).values(status='CONFLICT'))
-                return self._receipt(row | {'status': 'CONFLICT'}, book)
+                    row.update(status='CONFLICT', error_code='0316_DOC_REVISION_CHANGED')
+                    connection.execute(update(doc_requests).where(doc_requests.c.id == row['id']).values(
+                        status=row['status'], error_code=row['error_code']))
+                return self._receipt(row, book)
             if row['commit_sha'] is None:
                 # The draft transaction already committed; any Git failure keeps it.
                 try:
@@ -175,7 +177,7 @@ class Documentation:
                 book.publish(row['commit_sha'], base_commit)
                 connection.execute(update(doc_requests).where(doc_requests.c.id == row['id']).values(
                     status='SAVED', sync_status='PENDING', error_code=None))
-                self.projects._event(connection, project, 'docs.saved')
+                append_event(connection, project, 'docs.saved')
             return self._receipt(row | {'status': 'SAVED', 'sync_status': 'PENDING'}, book)
 
     @staticmethod

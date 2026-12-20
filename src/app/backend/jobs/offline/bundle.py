@@ -116,8 +116,6 @@ def prepare_bundle(store, jobs, job, destination, *, control=None):
     if control:
         control()
     request = jobs.read_request(job, control=control)
-    if request.get('format_id') != 'job-request-1.0':
-        raise PlannerError('JOB_BUNDLE_UNSUPPORTED', 'Для изолированного запуска нужен JobEnvelope')
     destination = Path(destination).absolute()
     if destination.exists():
         raise PlannerError('JOB_BUNDLE_EXISTS', 'Рабочий вход попытки уже существует')

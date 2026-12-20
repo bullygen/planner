@@ -57,7 +57,7 @@ def test_joint_ground_drive_rejects_unreachable_scan_and_records_signed_rates(tm
     action=Action(name=goal.name,goal_id=goal.name,target_id=goal.target_id,kind=goal.kind,
                   start_s=150.,duration_s=goal.duration_s,
                   resources=goal.resources,parameters=goal.parameters)
-    plan=ScheduleCandidate(name='fixed',scenario=intent.scenario,goals=intent.goals,actions=[action])
+    plan=ScheduleCandidate(name='fixed',snapshot=intent.snapshot,goals=intent.goals,actions=[action])
     errors,rows,states,done=ground_drive_trace(plan,driver)
     assert not errors and done=={action.name} and set(states)=={'HART15M'}
     rates=rows[0]['axis_samples']

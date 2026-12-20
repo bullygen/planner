@@ -1,6 +1,6 @@
 """Ресурсы КА: документированные режимы форматтера и причинные C++ балансы.
 
-Уровень L3. Сценарии spacecraft/svlbi; для antennaarray этот модуль не нужен.
+Уровень L3. Варианты spacecraft/svlbi; для antennaarray этот модуль не нужен.
 АКБ/тепловой баланс описывают КА. Таблица форматтера GP2–5 и групповые SSD
 относятся к аппаратуре svlbi; обычный spacecraft задаёт свой inventory явно.
 
@@ -106,21 +106,6 @@ def recording_rates(streams, groups, *, parameter_registry=None):
     return rates
 
 
-def unique_downlink_rate(channels_bps, mode):
-    """Ёмкость независимых каналов или одного синхронно дублируемого потока.
-
-    Для duplicate каждый канал несёт полный одинаковый поток: предел задаёт
-    медленнейший. Это не объединение произвольных частично пересекающихся данных.
-    """
-    if not channels_bps or any(not finite_number(x) or x <= 0 for x in channels_bps):
-        raise PlannerError("DOWNLINK_INVALID", "Нужны положительные пропускные способности")
-    if mode == "independent":
-        return nonnegative(sum(channels_bps) / 8, "downlink_rate")
-    if mode == "duplicate":
-        return min(channels_bps) / 8
-    raise PlannerError("DOWNLINK_INVALID", "Укажите independent или duplicate")
-
-
 def resource_intervals(horizon_s, quantum_s, event_edges):
     """Слить регулярную сетку с событиями без массива/списка всех её узлов.
 
@@ -171,13 +156,13 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             or max_violation_records is not None and (type(max_violation_records) is not int or max_violation_records < 1)):
         raise PlannerError("RESOURCE_LEDGER_INVALID", "Неверные sinks или предел сохраняемых нарушений")
     from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-    registry, _ = checked_passport(schedule.scenario)
+    registry, _ = checked_passport(schedule.snapshot)
     from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval, validate_thermal
-    thermal = validate_thermal(schedule.scenario)
-    cryo_available = cryocooler_available(schedule.scenario.config)
-    config = schedule.scenario.config["resources"]
+    thermal = validate_thermal(schedule.snapshot)
+    cryo_available = cryocooler_available(schedule.snapshot.config)
+    config = schedule.snapshot.config["resources"]
     from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-    battery, storage = validate_battery(schedule.scenario, registry=registry), config["storage"]
+    battery, storage = validate_battery(schedule.snapshot, registry=registry), config["storage"]
     readout_policy = storage.get('readout_policy')
     if readout_policy not in (None, 'proportional'):
         raise PlannerError('STORAGE_READOUT_POLICY_INVALID', 'Поддержано явное proportional или отсутствие правила распределения')
@@ -193,24 +178,24 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
     fuel = float(config["initial_propellant_kg"])
     if not math.isfinite(fuel) or not 0 <= config["propellant_reserve_kg"] < math.inf or fuel < 0:
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Топливо и его резерв должны быть конечными и неотрицательными")
-    end = schedule.scenario.horizon_s
+    end = schedule.snapshot.horizon_s
     quantum = float(config["integration_step_s"])
     if not math.isfinite(quantum) or quantum <= 0:
         raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
     from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
     reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
     from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage, stream_band
-    hardware, edges = hardware_timeline(schedule.scenario, schedule.scenario.config.get('hardware_failures', []),
+    hardware, edges = hardware_timeline(schedule.snapshot, schedule.snapshot.config.get('hardware_failures', []),
                                         schedule=schedule, prefix=True)
     if reception is not None:
         edges.update(reception.edges)
     from planner.plugins.twin.spacecraft.radio.links import compile_station_events, channel_states
-    stations = compile_station_events(schedule.scenario, schedule.scenario.config.get('ground_station_unavailability', []),
+    stations = compile_station_events(schedule.snapshot, schedule.snapshot.config.get('ground_station_unavailability', []),
                                       schedule=schedule, prefix=True)
     for event in stations:
         edges.update((event['start_s'], event['end_s']))
     from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK, delivery_clock
-    clock = delivery_clock(schedule.scenario, registry=registry)
+    clock = delivery_clock(schedule.snapshot, registry=registry)
     lineage = StorageLineage(used, delivery_clock=clock) if hardware or storage.get('fifo_tracking', False) or clock['configured'] or readout_policy is not None else None
     from planner.plugins.twin.spacecraft.equipment.propulsion import native_propellant_history
     propulsion = native_propellant_history(schedule, native_telemetry)
@@ -326,7 +311,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         downlink = np.zeros(count)
         unavailable = set(failed_downlinks)
         downlinks = [action for action in active if action.kind.startswith('downlink')]
-        states = {action.name: channel_states(action, schedule.scenario.config, middle,
+        states = {action.name: channel_states(action, schedule.snapshot.config, middle,
                                               geometry_failed=action.name in unavailable)
                   for action in downlinks}
         # A native orbit pass without ground tracking cannot certify readout from storage.

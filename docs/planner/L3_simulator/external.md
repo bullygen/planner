@@ -52,7 +52,7 @@ $$
 взаимодействия отключены, привод идеальный: команда момента меняется
 на границе заданного интервала, а угол и скорость определяются динамикой.
 
-## Входы `scenario.config['mechanism']`
+## Входы `snapshot.config['mechanism']`
 
 | Поле | Единицы | Содержание |
 | --- | --- | --- |
@@ -71,7 +71,7 @@ $$
 
 Все физические числа конечны. Горизонт, начала и концы команд должны
 лежать на сетке интегратора. Сетка L2 также задаётся явно через
-`scenario.time_quantum_s`; в учебном входе она равна 0.05 с,
+`snapshot.time_quantum_s`; в учебном входе она равна 0.05 с,
 а шаг MuJoCo — 0.01 с.
 
 `example_intent(seed=42)` создаёт вход с горизонтом 1 с и двумя командами
@@ -184,11 +184,11 @@ $$
 <!-- example: fixture dynamics -->
 ```python
 GdsScheduler(dynamics_adapter=MechanismPlanningAdapter(),
-             scenarios=('example-mujoco-mechanism',),
+             domains=('example-mujoco-mechanism',),
              plugin_id='example-mujoco-gds')
 ```
 
-Для `schedule`, `check` и `repair` APS берёт модель из `scenario.profile.twin`.
+Для `schedule`, `check` и `repair` APS берёт модель из `snapshot.profile.twin`.
 Метод `with_twin` связывает с ней отдельный экземпляр L2. Реестр проекта
 сохраняет исходные настройки. При уточнении окна и после события на станции
 APS сохраняет выбор проекта.
@@ -264,7 +264,7 @@ from planner.domain import MissionProject
 intent = example_intent()
 first = intent.goals.get_items()[0]
 first.parameters['torque_nm'] = 20
-intent.scenario.config['mechanism']['max_prefix_evaluations'] = 5
+intent.snapshot.config['mechanism']['max_prefix_evaluations'] = 5
 project = MissionProject(name='excessive-torque')
 project.add_item(intent)
 planner = MissionPlanner(project)
@@ -283,7 +283,7 @@ from mujoco_planner_example import MujocoTwin, example_intent
 from planner.domain import ScheduleCandidate
 
 intent = example_intent()
-draft = ScheduleCandidate(name='free-prefix', scenario=intent.scenario,
+draft = ScheduleCandidate(name='free-prefix', snapshot=intent.snapshot,
                           goals=intent.goals, actions=[])
 forecast = MujocoTwin().forecast_prefix(draft)
 assert forecast.success

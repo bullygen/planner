@@ -1,6 +1,6 @@
 import type { Entity } from '../api.ts';
 import type { Pipeline, Step } from './graph.ts';
-import {readableName} from '../presentation.ts';
+import {diagnosticText,readableName} from '../presentation.ts';
 
 export type Port = { types: string[]; formats?: string[]; format_variants?: Record<string,string[]>; cardinality?: string; unit?: string | null;
   frame?: string | null; time_scale?: string | null };
@@ -46,7 +46,7 @@ export function portLabel(port: Port | undefined) {
 }
 
 export function connectObject(pipeline: Pipeline, source: string, target: string): Pipeline {
-  if (!pipeline.steps[target] || source === target) throw new Error('Выберите разные источник и операцию назначения');
+  if (!pipeline.steps[target] || source === target) throw new Error(diagnosticText('2180_UI_STEP_TARGET_INVALID: Выберите разные источник и операцию назначения'));
   return { ...pipeline, steps: { ...pipeline.steps, [target]: { ...pipeline.steps[target], obj: '@' + source } } };
 }
 

@@ -5,7 +5,7 @@ from copy import deepcopy
 import gds
 import pytest
 
-from planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ScenarioSnapshot, ScheduleCandidate, TimeWindow
+from planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, EngineProfile, Goals, ObservationGoal, ModelSnapshot, ScheduleCandidate, TimeWindow
 from planner.plugins.scheduler.antenna.antenna_visit_rules import compile_visit_rules
 from planner.plugins.scheduler.antenna.antenna_visit_rules import sequence_issues
 from planner.plugins.scheduler.antenna.antenna_visit_rules import ScanVisit
@@ -20,7 +20,7 @@ def rule(**expression):
 
 
 def fixture(constraint=None, *, starts=(0., 2., 4.), targets=('A', 'A', 'B'), horizon=8.):
-    scenario = ScenarioSnapshot(frame="ICRF", name='visits-fixture', scenario='antennaarray', epoch_utc='2026-10-10T00:00:00Z',
+    snapshot = ModelSnapshot(frame="ICRF", name='visits-fixture', domain='antennaarray', epoch_utc='2026-10-10T00:00:00Z',
         horizon_s=horizon, time_quantum_s=1., profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name='fixture'), config={
             'sources': [{'source_id': key, 'frame': 'ICRF', 'ra_rad': ra, 'dec_rad': 0.} for key, ra in [('A', 0.), ('B', 3.)]],
             'stations': [{'station_id': key, 'initial_state': {'az_deg': 0., 'el_deg': 0.}} for key in ('a', 'b', 'c')],
@@ -31,12 +31,12 @@ def fixture(constraint=None, *, starts=(0., 2., 4.), targets=('A', 'A', 'B'), ho
         name = 'scan-'+str(i)
         goals.add(ObservationGoal(name=name, kind='science_scan', target_id=target, duration_s=1., resources=['a', 'b', 'c']))
         actions.append(Action(name=name, goal_id=name, kind='science_scan', target_id=target, start_s=start, duration_s=1., resources=['a', 'b', 'c']))
-    return ScheduleCandidate(name='visits', scenario=scenario, goals=goals, actions=actions)
+    return ScheduleCandidate(name='visits', snapshot=snapshot, goals=goals, actions=actions)
 
 
 def issues(constraint, *, times=(0., 2., 4.), targets=('A', 'A', 'A'), horizon=8.):
     plan = fixture(constraint, starts=times, targets=targets, horizon=horizon)
-    rules = compile_visit_rules(plan.scenario)
+    rules = compile_visit_rules(plan.snapshot)
     visits = [ScanVisit(a.name, a.target_id, a.start_s) for a in plan.actions]
     return list(sequence_issues(rules, visits, horizon))
 
@@ -82,19 +82,19 @@ def test_units_and_subsecond_boundaries_are_not_rounded_to_a_time_grid():
 ])
 def test_invalid_policy_rejected_before_solver(expression):
     with pytest.raises(PlannerError):
-        compile_visit_rules(fixture(rule(**expression)).scenario)
+        compile_visit_rules(fixture(rule(**expression)).snapshot)
 
 
-def test_unreleased_soft_wrong_scenario_and_missing_units_fail_explicitly():
+def test_unreleased_soft_wrong_snapshot_and_missing_units_fail_explicitly():
     for field, value in [('kind', 'soft'), ('units', {}), ('units', {'max_revisit_s': 'deg'})]:
         configured = rule(max_revisit_s=2.)
         configured[field] = value
-        with pytest.raises(PlannerError): compile_visit_rules(fixture(configured).scenario)
+        with pytest.raises(PlannerError): compile_visit_rules(fixture(configured).snapshot)
     plan = fixture(rule(max_revisit_s=2.))
-    plan.scenario.sandbox = False
-    with pytest.raises(PlannerError, match='CONSTRAINT_UNRELEASED'): compile_visit_rules(plan.scenario)
-    plan.scenario.scenario = 'spacecraft'
-    with pytest.raises(PlannerError, match='CONSTRAINT_SCENARIO_MISMATCH'): compile_visit_rules(plan.scenario)
+    plan.snapshot.sandbox = False
+    with pytest.raises(PlannerError, match='CONSTRAINT_UNRELEASED'): compile_visit_rules(plan.snapshot)
+    plan.snapshot.domain = 'spacecraft'
+    with pytest.raises(PlannerError, match='CONSTRAINT_DOMAIN_MISMATCH'): compile_visit_rules(plan.snapshot)
 
 
 def test_sparse_healpix_sector_uses_same_icrf_cells_as_quality_maps():
@@ -105,9 +105,9 @@ def test_sparse_healpix_sector_uses_same_icrf_cells_as_quality_maps():
     configured = rule(max_consecutive=1)
     del configured['expression']['source_ids']
     configured['expression']['sky_pixels'] = {'nside': nside, 'pixel_ids': [pixel]}
-    rules = compile_visit_rules(fixture(configured).scenario)
+    rules = compile_visit_rules(fixture(configured).snapshot)
     assert rules[0].members == frozenset({'A'})
-    assert compile_visit_rules(fixture(configured).scenario, selected_source_ids={'B'})[0].members == frozenset()
+    assert compile_visit_rules(fixture(configured).snapshot, selected_source_ids={'B'})[0].members == frozenset()
 
 
 def test_manual_check_and_native_repair_use_the_same_rule_without_fixed_order():
@@ -140,7 +140,7 @@ def test_optional_visit_can_be_inserted_to_fill_maximum_gap():
     plan = fixture(rule(max_revisit_s=4.), starts=(0., 4., 8.), targets=('A', 'A', 'A'), horizon=10.)
     for i in (0, 2):
         plan.actions[i].locked = True
-    plan.scenario.config['locked_actions'] = [a.to_dict() for a in plan.actions if a.locked]
+    plan.snapshot.config['locked_actions'] = [a.to_dict() for a in plan.actions if a.locked]
     plan.goals.get('scan-1').optional = True
     plan.actions = [a for a in plan.actions if a.goal_id != 'scan-1']
     repaired = GdsScheduler(physical_checks=False).repair(plan, DynamicConstraintFeedback(name='feedback'))
@@ -184,7 +184,7 @@ def test_event_history_participates_in_future_visit_rules(monkeypatch):
     parent = checked_plan(monkeypatch)
     draft, _ = prepare_antenna_event(parent, outage(at=15, end=18))
     configured = rule(source_ids=['fixed'], min_revisit_s=8.)
-    draft.scenario.config['constraints'] = [configured]
+    draft.snapshot.config['constraints'] = [configured]
     future = parent.actions[0].clone()
     future.name = future.goal_id = 'future'
     future.start_s = 16.
@@ -199,11 +199,11 @@ def test_l3_accepts_only_schedule_passing_visit_policy(monkeypatch):
     from tests.fixtures.antenna import checked_plan
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     parent = checked_plan(monkeypatch)
-    parent.scenario.config['constraints'] = [rule(source_ids=['fixed'], max_revisit_s=10., include_horizon_edges=True)]
+    parent.snapshot.config['constraints'] = [rule(source_ids=['fixed'], max_revisit_s=10., include_horizon_edges=True)]
     confirmed = check_schedule(parent, dynamics=True)
     assert confirmed.status == 'FEASIBLE'
     assert AntennaTwin().simulate_nominal(confirmed).success
-    parent.scenario.config['constraints'][0]['expression']['max_revisit_s'] = 9.
+    parent.snapshot.config['constraints'][0]['expression']['max_revisit_s'] = 9.
     invalid = check_schedule(parent, dynamics=True)
     assert invalid.status == 'INFEASIBLE'
     with pytest.raises(PlannerError): AntennaTwin().simulate_nominal(invalid)

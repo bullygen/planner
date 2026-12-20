@@ -43,9 +43,9 @@ def exposure_seconds(schedule, observation, executed_actions=None):
         raise PlannerError("EXPOSURE_CONTRACT_MISSING", "Выбранный L4 или L3 должен объявить exposure_actions")
     ids = observation.exposure_actions(schedule)
     history = []
-    if schedule.scenario.scenario == 'antennaarray':
+    if schedule.snapshot.domain == 'antennaarray':
         from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-        history = completed_history_actions(schedule.scenario)
+        history = completed_history_actions(schedule.snapshot)
     planned = {a.name: a for a in [*history, *schedule.actions]}
     if len(ids) != len(set(ids)) or not set(ids) <= planned.keys():
         raise PlannerError("EXPOSURE_CONTRACT_INVALID", "L4 вернул повторные или неизвестные ID экспозиций")
@@ -59,18 +59,18 @@ def exposure_seconds(schedule, observation, executed_actions=None):
     return sum(actual[key].duration_s for key in set(ids) & actual.keys())
 
 
-def assessment_engines(scenario, registry, configuration):
+def assessment_engines(snapshot, registry, configuration):
     """Разрешить только выбранные уровни; научные условия требуют полного L4.
 
     Без L4 оцениваются исполнение и потеря длительности наблюдений, выбранных
     методом exposure_actions двойника. Научная пригодность остаётся неизвестной.
     """
-    selected = {kind: bool(getattr(scenario.profile, kind)) for kind in ('observation', 'science')}
+    selected = {kind: bool(getattr(snapshot.profile, kind)) for kind in ('observation', 'science')}
     if selected['observation'] != selected['science']:
         raise PlannerError('SCIENCE_PROFILE_INCOMPLETE', 'Для L4 выберите генератор и обработчик вместе')
     if not selected['science'] and (configuration.get('science_requirements') or configuration.get('science_degradation')):
         raise PlannerError('SCIENCE_REQUIRED', 'Научные критерии ансамбля требуют включённого L4')
-    return {kind: registry.resolve(kind, scenario) for kind in ('twin', 'observation', 'science')
+    return {kind: registry.resolve(kind, snapshot) for kind in ('twin', 'observation', 'science')
             if kind == 'twin' or selected[kind]}
 
 
@@ -157,17 +157,17 @@ def fault_variant(schedule, changes, *, remove_failed_stations=False, failures=N
         from planner.plugins.twin.failures.dispatch import selected_model
         from planner.runtime.registry import registry_scope
         with registry_scope(registry) as active:
-            model = selected_model(variant.scenario, active)
-            model.validate_named_failures(variant.scenario, active,
+            model = selected_model(variant.snapshot, active)
+            model.validate_named_failures(variant.snapshot, active,
                 {'fault_strata': [{'failures': failures, 'changes': changes}]}, schedule=variant)
             model.apply_failures(variant, failures)
     for change in changes:
-        assign_path(variant.scenario.config, change["path"], deepcopy(change["value"]))
-    if remove_failed_stations and variant.scenario.scenario == "antennaarray":
+        assign_path(variant.snapshot.config, change["path"], deepcopy(change["value"]))
+    if remove_failed_stations and variant.snapshot.domain == "antennaarray":
         from planner.physics.antenna.antenna import available
         from planner.physics.antenna.antenna import observing_available
-        stations = {s['station_id']: s for s in variant.scenario.config['stations']}
-        failed = {s["station_id"] for s in variant.scenario.config["stations"] if not s.get("available", True)}
+        stations = {s['station_id']: s for s in variant.snapshot.config['stations']}
+        failed = {s["station_id"] for s in variant.snapshot.config["stations"] if not s.get("available", True)}
         for goal in variant.goals.get_items():
             goal.resources = [s for s in goal.resources if s not in failed]
         for action in variant.actions:
@@ -206,12 +206,12 @@ def _science_reference(schedule, registry, seed, specs, row, *, unchanged, rollo
             with rollout_scope(rollout_recorder, schedule, seed,
                     {'phase': 'reference', 'stratum': row['stratum'], 'sample': row['sample'], 'changes': []},
                     evidence=row, key='reference_rollout_ref') as run:
-                nominal = run.call(registry.resolve('twin', schedule.scenario), 'simulate_nominal', schedule.clone(), seed=seed)
+                nominal = run.call(registry.resolve('twin', schedule.snapshot), 'simulate_nominal', schedule.clone(), seed=seed)
                 row['reference_execution_success'] = nominal.success
                 if not nominal.success:
                     raise PlannerError('SCIENCE_REFERENCE_UNCONFIRMED', 'Номинальный L3 не подтвердил исполнение исходного плана')
-                data = run.call(registry.resolve('observation', schedule.scenario), 'generate', nominal, seed=seed)
-                science = infer_sample(run, registry.resolve('science', schedule.scenario), data)
+                data = run.call(registry.resolve('observation', schedule.snapshot), 'generate', nominal, seed=seed)
+                science = infer_sample(run, registry.resolve('science', schedule.snapshot), data)
                 reference = metric_snapshot({'metrics': science.metrics, 'metric_units': science.metric_units}, specs)
         except (PlannerError, ValueError) as error:
             if _invalid_sample(error):
@@ -224,9 +224,9 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
     """MC/rare-strata: execution probability, CIs, exposure CVaR и EOP bias/std/RMSE/coverage."""
     require_checked(schedule)
     _validate_configuration(configuration)
-    engines = assessment_engines(schedule.scenario, registry, configuration)
+    engines = assessment_engines(schedule.snapshot, registry, configuration)
     from planner.plugins.twin.failures.parameter_sampling import prepare_sampling
-    base, sampling = prepare_sampling(configuration, schedule.scenario, registry, schedule=schedule)
+    base, sampling = prepare_sampling(configuration, schedule.snapshot, registry, schedule=schedule)
     count = configuration["samples_per_stratum"]
     comparisons = configuration.get('science_degradation', [])
     seed, confidence = int(configuration["seed"]), float(configuration.get("confidence", .95))
@@ -299,9 +299,9 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                 try:
                     variant = fault_variant(schedule, changes, remove_failed_stations=configuration.get("remove_failed_stations", False),
                                             failures=sampling_plan['failures'], registry=registry)
-                    if schedule.scenario.scenario == 'antennaarray':
+                    if schedule.snapshot.domain == 'antennaarray':
                         from planner.physics.antenna.antenna_network import network_availability
-                        row['network_availability'] = network_availability(variant.scenario, include_intervals=False)
+                        row['network_availability'] = network_availability(variant.snapshot, include_intervals=False)
                     if variant.status != "FEASIBLE":
                         row["violations"] = [v.to_dict() for v in variant.violations]
                         row["failure_modes"] = sorted({v.code for v in variant.violations})
@@ -311,7 +311,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                 {'phase': 'sample', 'stratum': stratum['name'], 'sample': index,
                                  'protocol_seed': seed, 'parameter_sampling': parameter_sampling,
                                  'changes': changes, 'failures': sampling_plan['failures']}, evidence=row) as run:
-                            execution = run.call(registry.resolve('twin', variant.scenario), 'simulate_nominal', variant, seed=run_seed)
+                            execution = run.call(registry.resolve('twin', variant.snapshot), 'simulate_nominal', variant, seed=run_seed)
                             row["success"] = row["execution_success"] = execution.success
                             row["loss_exposure_fraction"] = max(0., 1 - exposure_seconds(schedule, exposure_model, execution.executed_actions) / total_exposure)
                             row["violations"] = [v.to_dict() for v in execution.feedback.violations]
@@ -352,7 +352,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                     if row['observation_success'] is False:
                                         row['success'] = False
                                         row['failure_modes'].append('1121_SCAN_OBSERVATION_FAILURE')
-                                science = infer_sample(run, registry.resolve("science", variant.scenario), data)
+                                science = infer_sample(run, registry.resolve("science", variant.snapshot), data)
                                 row["science"] = science.to_dict()
                                 for requirement in configuration.get("science_requirements", []):
                                     value = science.metrics.get(requirement["metric"])
@@ -403,13 +403,13 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                    "samples": count, "conditional_success_interval": interval}
         from planner.plugins.twin.failures.comparison import group as comparison_group
         comparisons_by_stratum.append(comparison_group(stratum['name'], probability, local, comparisons, interval=interval))
-        if schedule.scenario.scenario == 'antennaarray':
+        if schedule.snapshot.domain == 'antennaarray':
             from planner.physics.antenna.antenna_network import summarize_network_samples
             summary.update(summarize_network_samples(local))
         summaries.append(summary)
     # Только ПВЗ-контракт имеет estimate/truth/covariance параметров xp/yp/UT1.
     inference = {}
-    if schedule.scenario.scenario == "antennaarray":
+    if schedule.snapshot.domain == "antennaarray":
         from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
         inference = summarize_eop_errors(rows, confidence)
     result = {"success_probability": success_probability, "success_interval": [interval_low, interval_high],
@@ -422,7 +422,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                                     "parameter_transform": transforms, "covariance_transform": "D C D^T"},
               "science_enabled": observation is not None,
               "exposure_scope": "L4_selected_observations" if observation is not None else "L3_observation_execution",
-              "data_latency": schedule.scenario.config.get("data_latency", {"status": "not_modeled"})}
+              "data_latency": schedule.snapshot.config.get("data_latency", {"status": "not_modeled"})}
     from planner.plugins.twin.failures.comparison import report as comparison_report
     result['failure_comparison'] = comparison_report(schedule_key, 'stratified_monte_carlo', comparisons, comparisons_by_stratum)
     if any(plan['conditional'] for plan in sampling):
@@ -431,7 +431,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                 'parameter_transform': plan['prepared'][2]} for stratum, plan in zip(strata, sampling, strict=True)])
     if any(stratum.get('failures') for stratum in strata):
         from planner.plugins.twin.failures.dispatch import selected_model
-        result['failure_model_registry'] = selected_model(schedule.scenario, registry).failure_catalogue()
+        result['failure_model_registry'] = selected_model(schedule.snapshot, registry).failure_catalogue()
     failures = Counter(code for row in rows for code in set(row["failure_modes"]))
     reference_calls = sum(r['reference_twin_called'] for r in rows)
     result.update(n_runs=len(rows), new_runs=new_runs, twin_calls=sum(r["twin_called"] for r in rows) + reference_calls,
@@ -462,4 +462,4 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         result["cvar_margin"][key] = {"unit": spec["unit"], "value": -weighted_cvar(-np.asarray(values), weights, configuration.get("cvar_alpha", .95)) if usable else None,
                                     "available_probability_mass": sum(weights)}
     from planner.physics.antenna.antenna_network import attach_network_availability
-    return attach_network_availability(result, schedule.scenario)
+    return attach_network_availability(result, schedule.snapshot)

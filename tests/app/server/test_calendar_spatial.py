@@ -15,7 +15,7 @@ def plan():
     scene=SimpleNamespace(epoch_utc='2014-08-23T08:29:43Z',time_scale='UTC',config={
         'stations':[{'station_id':'A','name':'Antenna','ecef_m':xyz},{'station_id':'unknown','ecef_m':[0,0,0]}],
         'eop':{'xp_rad':1.1e-6,'yp_rad':-2.e-6,'dut1_s':.14}})
-    return SimpleNamespace(scenario=scene,actions=[SimpleNamespace(name='first',start_s=3.,duration_s=2.,resources=['A'])])
+    return SimpleNamespace(snapshot=scene,actions=[SimpleNamespace(name='first',start_s=3.,duration_s=2.,resources=['A'])])
 
 
 def test_station_roundtrip_and_end_boundary():
@@ -36,7 +36,7 @@ def test_orbit_raw_samples_gcrf_to_itrs_keep_epoch_and_gaps():
     assert [s['t'] for s in samples]==[0.,4.,5.]
     assert samples[0]['segment']!=samples[1]['segment'] and samples[1]['segment']==samples[2]['segment']
     for s in samples:
-        t=times(p.scenario.epoch_utc,s['t'],.14)
+        t=times(p.snapshot.epoch_utc,s['t'],.14)
         rc2i=erfa.c2i06a(t.tt.jd1,t.tt.jd2)
         polar=erfa.pom00(1.1e-6,-2e-6,erfa.sp00(t.tt.jd1,t.tt.jd2))
         reference=erfa.c2tcio(rc2i,erfa.era00(t.ut1.jd1,t.ut1.jd2),polar) @ (np.array([7200+s['t'],1.,-3.])*1000)
@@ -47,19 +47,19 @@ def test_orbit_raw_samples_gcrf_to_itrs_keep_epoch_and_gaps():
 def test_incompatible_providers_have_no_guessed_orbit():
     p=plan()
     twin=SimpleNamespace(provenance={},telemetry_units={'x':'m','y':'m','z':'m'})
-    assert position_series(twin,p.scenario) is None
-    spec={'fields':['x','y','z'],'object_id':'instrument','center':'Earth','frame':'ITRS','epoch_utc':p.scenario.epoch_utc}
+    assert position_series(twin,p.snapshot) is None
+    spec={'fields':['x','y','z'],'object_id':'instrument','center':'Earth','frame':'ITRS','epoch_utc':p.snapshot.epoch_utc}
     twin.provenance['position_series']=spec
-    assert position_series(twin,p.scenario)['unit']=='m'
+    assert position_series(twin,p.snapshot)['unit']=='m'
     for field,bad in [('center','Sun'),('frame','ICRF'),('epoch_utc','2000-01-01T00:00:00Z')]:
         twin.provenance['position_series']={**spec,field:bad}
-        assert position_series(twin,p.scenario) is None
+        assert position_series(twin,p.snapshot) is None
     twin.provenance['position_series']=spec;twin.telemetry_units['z']='km'
-    assert position_series(twin,p.scenario) is None
+    assert position_series(twin,p.snapshot) is None
 
 
 @pytest.mark.parametrize('release', ['v0.2.0', 'v0.2.3'])
 def test_soap_orbit_keeps_release_provenance(release):
     provenance = {'soap_result': {'simulator': 'soap', 'release': release, 'format_id': 'simulator-result-1.0'}}
     twin = SimpleNamespace(provenance=provenance, telemetry_units={f'coord_{axis}': 'km' for axis in 'xyz'})
-    assert position_series(twin, plan().scenario)['provider'] == f'SOAP {release}'
+    assert position_series(twin, plan().snapshot)['provider'] == f'SOAP {release}'

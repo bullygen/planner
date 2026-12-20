@@ -48,7 +48,7 @@ try{
   await page.getByLabel('Имя пользователя').fill('blocks-'+randomBytes(6).toString('hex'));
   await page.getByLabel('Пароль',{exact:true}).fill(randomBytes(24).toString('hex'));
   await button('Зарегистрироваться').click();
-  await button('Загрузить готовый сценарий').click();
+  await button('Открыть учебный пример').click();
   const created=posted('/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+code+'[.]')}).click();
   const project=await accepted(created);
@@ -114,7 +114,7 @@ try{
     const data=await readJson(page,base);
     const world=data.project.items[current.bindings.world];
     const model=data.project.items[world.data.model_bindings[0].input_ref];
-    const config=model.scenario.config;
+    const config=model.snapshot.config;
     if(code==='S02')expect(config.soap_payload.geometry.polygons.parameters[0].reflectivity).toBe(0.317);
     else{
       expect(config.stations[1].max_az_speed_deg_s).toBe(8.75);

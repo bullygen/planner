@@ -35,24 +35,20 @@
 
 <!-- example: signature planner.plugins.scheduler.optimization.gds_adapter:GdsScheduler -->
 ```python
-GdsScheduler(spacecraft_twin=None, *, physical_checks=True, twin=None,
-             dynamics_adapter=None, scenarios=None, plugin_id=None)
+GdsScheduler(twin=None, *, physical_checks=True,
+             dynamics_adapter=None, plugin_id=None, domains=None)
 ```
 
-Штатные сценарии — `antennaarray`, `spacecraft`, `svlbi`.
+Планировщик работает с моделями `antennaarray`, `spacecraft` и `svlbi`.
 Для наземной сети подключаются модели движения и видимости антенн.
 Для аппарата и КРСДБ — исполнение через SOAP и ресурсные модели.
 При оценке разворота SOAP использует интервал от конца предыдущего действия до начала экспозиции, которое проверяет GDS.
-`spacecraft_twin` позволяет передать соответствующий объект L3 явно.
-При обычной работе его подключает приложение.
-
-Для нового физического объекта используются `twin`, `dynamics_adapter`,
-список `scenarios` и отдельный `plugin_id`. Параметр `twin` является общей
-формой передачи L3; `spacecraft_twin` сохраняет прежнее назначение для
-аппарата. Разные объекты в обоих аргументах дают `1595_TWIN_BINDING_CONFLICT`.
+При прямом вызове передайте исполнителя L3 через `twin`. При запуске через MSB
+его выбирает профиль конкретного проекта. Для новой модели укажите также
+`dynamics_adapter`, список `domains` и отдельный `plugin_id`.
 `with_twin(twin)` возвращает отдельный связанный экземпляр L2, не меняя реестр.
 
-Адаптер реализует `prepare(scenario, goals, twin=..., origin_s=...,
+Адаптер реализует `prepare(snapshot, goals, twin=..., origin_s=...,
 planning_quantum_s=..., prefix=..., forecast_end_s=..., constraint_goals=...)`.
 Его контекст задаёт конечное `initial_state`, `resource_name` и
 `install(problem, operation_wrapper=...)`. Для ненулевых переходов требуется
@@ -98,7 +94,7 @@ H=\left\lfloor\frac{e-o}{q}\right\rfloor,\qquad
 $$
 
 Без локального окна o равно нулю, e — горизонту сценария,
-q — `scenario.time_quantum_s`. Для цели длительностью d в разрешённом
+q — `snapshot.time_quantum_s`. Для цели длительностью d в разрешённом
 окне от a до b предварительные границы стартов имеют вид
 
 $$
@@ -111,7 +107,7 @@ $$
 действия в итоговом расписании остаётся в секундах. Для переходов
 диагностика различает `physical_duration_s` и `reserved_duration_s`.
 
-`scenario.config['max_gds_grid_cells']` ограничивает произведение числа
+`snapshot.config['max_gds_grid_cells']` ограничивает произведение числа
 слотов и числа рассматриваемых целей. Значение по умолчанию — два миллиона.
 Превышение даёт `0210_COMPUTE_BUDGET`. Это предел размера постановки, а не обещание
 конкретного потребления памяти или времени поиска.
@@ -174,7 +170,7 @@ $$
 записи остаются целыми. Затем `check_schedule` проверяет полный план
 в выбранном режиме. Диагностика содержит причины отказа и затраты на поиск.
 
-Передайте параметры `SolverOptions` через `scenario.config['gds']`.
+Передайте параметры `SolverOptions` через `snapshot.config['gds']`.
 Неизвестное имя даёт `0372_ENGINE_OPTION_UNKNOWN`. Начальное значение генератора
 задаёт `intent.seed`. Отдельно действуют ограничения процесса и бюджета симулятора.
 По умолчанию `detailed_traces=False` отключает запись плотных рядов ресурсов.
@@ -246,8 +242,8 @@ repair(
 
 `local_goals()` возвращает выбранные и закреплённые цели внутри окна.
 `prefix()` сохраняет время предшествующих действий относительно исходной эпохи.
-`boundary_limits(goal_id)` даёт самую раннюю границу начала и самую позднюю
-границу окончания в секундах. Для нескольких целей `boundary_limits_for(goal_ids)`
+Для каждой выбранной цели `boundary_limits_for(goal_ids)` возвращает самую раннюю
+границу начала и самую позднюю границу окончания в секундах. Планировщик
 вычисляет эти границы за один проход по ограничениям порядка действий.
 
 При ошибке `1636_WINDOW_FEEDBACK_OUTSIDE` расширьте окно до цели, у которой

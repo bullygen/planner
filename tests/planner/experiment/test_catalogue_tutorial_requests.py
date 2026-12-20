@@ -28,7 +28,7 @@ def test_two_receiver_reference_noise_is_shared_between_the_selected_exposures()
     example = runpy.run_path(str(TUTORIALS / 'antenna/19_instruments.py'))
     project = example['build_project'](count=3)
     source = project.get_item('carrier-and-instruments')
-    inputs = source.scenario.config['system_instruments']['receiver_a']['measurement_model']['parameters']
+    inputs = source.snapshot.config['system_instruments']['receiver_a']['measurement_model']['parameters']
     inputs.update(mode='difference', on=['common-exposure', 'exposure-00001'], reference='exposure-00002')
     with MissionPlanner(project, plugins=notebook_plugins(example['OBSERVER'], example['ESTIMATOR'])) as planner:
         execution, (first, second) = example['run_experiment'](planner, project)

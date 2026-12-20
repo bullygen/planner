@@ -55,11 +55,11 @@ def validate_solar_data(context, measurements):
     return ParameterRegistry.from_dict(context['parameter_registry'])
 
 
-def solar_dataset(scenario, *, context, measurements, schedule_hash, source_ref, source_kind):
+def solar_dataset(snapshot, *, context, measurements, schedule_hash, source_ref, source_kind):
     validate_solar_data(context, measurements)
     if not isinstance(source_ref, str) or not source_ref.strip() or source_kind not in get_args(SourceKind):
         raise PlannerError('SOLAR_SOURCE_INVALID', 'Нужны источник и его вид')
-    return SyntheticDataset(name='solar-event-observations', scenario=scenario.clone(), schedule_hash=schedule_hash,
+    return SyntheticDataset(name='solar-event-observations', snapshot=snapshot.clone(), schedule_hash=schedule_hash,
         records=deepcopy(measurements), arrays=deepcopy(context), fidelity='calibrated_scalar_threshold_model',
         provenance={'data_hash': digest({'context': context, 'measurements': measurements}),
                     'source_ref': source_ref, 'source_kind': source_kind, 'hardware_certified': False,
@@ -277,15 +277,15 @@ def solar_summary(context, measurements, *, control_check=None):
 class SolarEventScienceEngine:
     """Временное покрытие и обнаружимость событий по измерениям и явному отклику."""
 
-    SCENARIOS = ('spacecraft',)
+    DOMAINS = ('spacecraft',)
     IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
                             'schema': 'schemas/solar-event-observations-1.0.json',
         'intervals': 'coverage/masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py', 'interval_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')
 
-    def __init__(self, *, scenarios=None):
+    def __init__(self, **selection):
         self.control_check = None
-        self.spec = engine_spec(type(self), 'science', 'solar_events', scenarios=scenarios,
+        self.spec = engine_spec(type(self), 'science', 'solar_events', **selection,
                                 instrument_response_required=True, delivered_detection=True, event_catalog=True)
 
     def bind_run_control(self, control):

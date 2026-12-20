@@ -1,0 +1,246 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "outer-planner-inference-1.0"
+    },
+    "model_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "instance": {
+      "type": "object",
+      "properties": {
+        "intent": {
+          "type": "object",
+          "required": [
+            "type",
+            "snapshot",
+            "goals"
+          ],
+          "properties": {
+            "type": {
+              "const": "ExperimentIntent"
+            },
+            "snapshot": {"type": "object"},
+            "goals": {"type": "object"}
+          }
+        },
+        "goal_order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "variables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "bounds"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "bounds": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "type": {
+                "enum": [
+                  "float",
+                  "int"
+                ]
+              },
+              "goal_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "minItems": 1
+        },
+        "configuration": {
+          "type": "object",
+          "properties": {
+            "offspring_multiplier": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            },
+            "exploration_fraction": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "ood_range_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "use_pareto_archive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "offspring_multiplier",
+            "exploration_fraction",
+            "ood_range_tolerance"
+          ],
+          "additionalProperties": false
+        },
+        "budgets": {
+          "type": "object",
+          "properties": {
+            "max_candidates": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_archive_points": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_nodes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_parameters": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_weight_bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "max_candidates",
+            "max_archive_points",
+            "max_nodes",
+            "max_parameters",
+            "max_weight_bytes"
+          ],
+          "additionalProperties": false
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "generation_budget": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "intent",
+        "goal_order",
+        "variables",
+        "configuration",
+        "budgets",
+        "generation",
+        "generation_budget"
+      ],
+      "additionalProperties": false
+    },
+    "population": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "decision_vector": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "decision_vector"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "pareto_archive": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "decision_vector": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number"
+            }
+          },
+          "evaluation_ref": {
+            "type": "object",
+            "required": [
+              "sha256",
+              "relative_path",
+              "size_bytes",
+              "role"
+            ],
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "relative_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "required": [
+          "decision_vector",
+          "evaluation_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "objective_preferences": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      }
+    },
+    "n_proposals": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "schema_version",
+    "model_id",
+    "instance",
+    "population",
+    "pareto_archive",
+    "objective_preferences",
+    "n_proposals"
+  ],
+  "additionalProperties": false
+}

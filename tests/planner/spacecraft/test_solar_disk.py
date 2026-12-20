@@ -24,7 +24,7 @@ def view(*, sunward=True, tilt=0., times=(0.,1.,2.)):
            **dict(zip(('quat_w','quat_x','quat_y','quat_z'),attitude))} for v in times]
     scene=NS(epoch_utc=epoch,config={'eop':{'dut1_s':0.},'soap_payload':{'simulation':{'output_step':1.}},
         'system_instruments':{'off-axis':{'mount':{'quaternion_wxyz':mount.as_quat(scalar_first=True)}}}})
-    return SolarDiskTrace(NS(schedule=NS(scenario=scene),telemetry=rows,telemetry_units={
+    return SolarDiskTrace(NS(schedule=NS(snapshot=scene),telemetry=rows,telemetry_units={
         'time_s':'s','coord_x':'km','coord_y':'km','coord_z':'km'}),{'instrument_id':'off-axis','half_field_rad':math.radians(1.)})
 
 

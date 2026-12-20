@@ -9,9 +9,9 @@ from planner.physics.telemetry.telemetry_fields import spacecraft_field
 from planner.plugins.twin.antenna.antenna_units import DRIVE_UNITS
 
 
-def describe(field, scenario):
+def describe(field, snapshot):
     """Метаданные величины и её собственного момента отсчёта."""
-    kind = getattr(scenario, "scenario", None)
+    kind = getattr(snapshot, 'domain', None)
     if kind in {"spacecraft", "svlbi"}:
         from planner.plugins.twin.spacecraft.radio.link_views import description
         link = description(field)
@@ -26,7 +26,7 @@ def describe(field, scenario):
         })
     )
     if kind in {"spacecraft", "svlbi"}:
-        for constraint in scenario.config.get("orientation", {}).get("shield_face_constraints", []):
+        for constraint in snapshot.config.get("orientation", {}).get("shield_face_constraints", []):
             if field == f"shield_{constraint['name']}_margin_deg":
                 label, unit, zero_limit = "Запас угла грани экрана: " + constraint["name"], "°", True
     time_field, time_note = "time_s", ""
@@ -60,16 +60,16 @@ def group_metadata(row, component):
     return (table, station, component), {"label": label, "component": component, "table": table, "station_id": station}
 
 
-def include_antenna_history(rows, scenario):
+def include_antenna_history(rows, snapshot):
     """Итератор не копирует массив истории ради визуализации."""
     from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
-    checkpoint = execution_checkpoint(scenario, require_history=True)
+    checkpoint = execution_checkpoint(snapshot, require_history=True)
     return chain(checkpoint["history"]["telemetry"], rows) if checkpoint else rows
 
 
-def provide_telemetry(scenario):
+def provide_telemetry(snapshot):
     """Выбрать только формат штатной модели."""
-    kind = getattr(scenario, "scenario", None)
+    kind = getattr(snapshot, 'domain', None)
     if kind not in ("antennaarray", "spacecraft", "svlbi"):
         return None
     from planner.plugins.twin.spacecraft.radio.link_views import project_rows

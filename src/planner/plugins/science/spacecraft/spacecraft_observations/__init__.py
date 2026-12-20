@@ -9,7 +9,7 @@ from copy import deepcopy
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import project_task
 from planner.plugins.scheduler.spacecraft.program.predicates import GROUPS, predicate_groups, validate_predicate_bindings
 
 OBSERVATION_KINDS = {'point', 'scan_bkna', 'scan_spacecraft', 'spectral_survey',
@@ -23,9 +23,9 @@ def observation_context(entity):
     intent = entity if kind == 'ExperimentIntent' else None
     if schedule is None and intent is None:
         raise PlannerError('OBSERVATION_CONTEXT_INVALID', 'Нужны задача, расписание или результат исполнения')
-    scene = (schedule or intent).scenario
-    if scene.scenario != 'spacecraft':
-        raise PlannerError('SCENARIO_UNSUPPORTED', 'Представление относится к программе spacecraft')
+    scene = (schedule or intent).snapshot
+    if scene.domain != 'spacecraft':
+        raise PlannerError('2206_DOMAIN_UNSUPPORTED', 'Представление относится к программе spacecraft')
     goals = (schedule or intent).goals.get_items()
     sources = {source['source_id']: source for source in scene.config.get('sources', [])}
     if any(goal.kind == 'calibration' for goal in goals):
@@ -162,24 +162,15 @@ def observations_report(entity, *, offset=0, limit=100):
             'observations': [observation_record(goal, context) for goal in goals[offset:offset+limit]]}
 
 
-class SpacecraftObservations(ScenarioTask):
+@project_task('spacecraft_observations',
+    ('experimentintent', 'schedulecandidate', 'twinrunresult', 'planevaluation'), (dict,), read_only=True,
+    parameters_schema=object_schema({key: {'anyOf': [{'type': 'integer'}, {'type': 'string', 'pattern': '^[+-]?[0-9]+$'}]}
+                                 for key in ('offset', 'limit')}, error_code='0760_OBSERVATION_PAGE_INVALID'))
+def SpacecraftObservations(context, obj, attributes):
     """Показать статусы и контракты наблюдений КА по сохранённым результатам."""
-
-    TASK = 'spacecraft_observations'
-    PARAMETERS_SCHEMA = object_schema({key: {'anyOf': [{'type': 'integer'}, {'type': 'string', 'pattern': '^[+-]?[0-9]+$'}]}
-                                 for key in ('offset', 'limit')}, error_code='0760_OBSERVATION_PAGE_INVALID')
-    RESULT_TYPES = (dict,)
-    READ_ONLY = True
-
-    def _report(self, obj, attributes):
-        """Параметры HTTP query приводятся явно; чужие параметры не игнорируются."""
-        try:
-            values = {key: int(value) if isinstance(value, str) else value for key,value in attributes.items()}
-        except ValueError as error:
-            raise PlannerError('OBSERVATION_PAGE_INVALID', 'Параметры страницы должны быть целыми') from error
-        return observations_report(obj, **values)
-
-    run_experimentintent = _report
-    run_schedulecandidate = _report
-    run_twinrunresult = _report
-    run_planevaluation = _report
+    # Параметры HTTP query приводятся явно; чужие параметры не игнорируются.
+    try:
+        values = {key: int(value) if isinstance(value, str) else value for key,value in attributes.items()}
+    except ValueError as error:
+        raise PlannerError('OBSERVATION_PAGE_INVALID', 'Параметры страницы должны быть целыми') from error
+    return observations_report(obj, **values)

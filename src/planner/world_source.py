@@ -8,11 +8,12 @@ from pathlib import Path
 import re
 
 from planner.errors import PlannerError
+from planner.domain.content import json_bytes
 from planner.domain import MissionProject
 from planner.authoring import WorldSketch
 from planner.plugins.experiment.experiment_system import rename_references, system_product
 from planner.plugins.experiment.world import measurements, program, templates as world_templates
-from planner.plugins.experiment.world.files import file_roles, select_file, selected_files
+from planner.plugins.experiment.world.files import file_roles, select_file, selected_files, world_headers
 from planner.plugins.experiment.world.measurements import apply_screen_dimensions
 from planner.plugins.experiment.world.program import edited_models, goal_model, observations
 
@@ -148,8 +149,8 @@ def _model_fields(item):
         _entity_defaults(fields)
         fields['goals'] = {**groups, 'items':{}}
         return fields, goals, {}
-    scenario = fields.pop('scenario')
-    profile = scenario.pop('profile')
+    snapshot = fields.pop('snapshot')
+    profile = snapshot.pop('profile')
     headers = {}
 
     def metadata(role, row, keys):
@@ -160,13 +161,13 @@ def _model_fields(item):
             headers[role] = moved
 
     metadata('model',fields,('provenance','payload_refs'))
-    metadata('scenario',scenario,('name','provenance','payload_refs','isactive','goal_reference_fields'))
+    metadata('snapshot',snapshot,('name','provenance','payload_refs','isactive','goal_reference_fields'))
     metadata('profile',profile,('name','provenance','payload_refs','isactive'))
     metadata('collection',groups,('name','isactive'))
     if profile.get('config')=={}:
         del profile['config']
-    kind = scenario.pop('scenario')
-    configuration = scenario.pop('config')
+    kind = snapshot.pop('domain')
+    configuration = snapshot.pop('config')
     records = {name: row.pop(key) for name, row, key in measurements.configuration_records(configuration) if key in row}
     if records:
         headers['configuration'] = records
@@ -176,9 +177,9 @@ def _model_fields(item):
         fields['sunshade']=screen
         for key in screen:
             original_screen.pop(key)
-    seed = scenario.pop('seed')
+    seed = snapshot.pop('seed')
     if fields.get('seed',42)!=seed:
-        fields['scenario_seed'] = seed
+        fields['model_seed'] = seed
     for key, goal in goals.items():
         _entity_defaults(goal)
         if goal.get('type')=='ObservationGoal':
@@ -186,7 +187,7 @@ def _model_fields(item):
         notes = {name:goal.pop(name) for name in ('provenance','payload_refs') if name in goal}
         if notes:
             headers.setdefault('goals',{})[key] = notes
-    return {'name':fields.pop('name'), 'kind':kind, **scenario, 'engines':profile,
+    return {'name':fields.pop('name'), 'kind':kind, **snapshot, 'engines':profile,
             **fields, 'config':configuration}, goals, headers
 
 
@@ -351,7 +352,7 @@ def render_world(entity, models, *, explicit_models=False, partial=False, input_
         declared = {name:_model_fields(model) for name,model in models.items()}
         configs = {name: fields.get('config') for name, (fields, _, _) in declared.items()}
     else:
-        configs = {name: model.get('scenario', {}).get('config') for name, model in models.items()}
+        configs = {name: model.get('snapshot', {}).get('config') for name, model in models.items()}
     modes = measurements.receiver_modes(data, configs, extract=explicit_models)
     if explicit_models:
         calls = []
@@ -512,7 +513,7 @@ def _defaults(name):
 
 def _compact_inputs(inputs, name):
     defaults = _defaults(name)
-    return {k: v for k, v in inputs.items() if k not in defaults or v != defaults[k]}
+    return world_headers({k: v for k, v in inputs.items() if k not in defaults or v != defaults[k]}, compact=True)
 
 
 def _input_declaration(call):
@@ -546,6 +547,14 @@ def _additional(function):
 
 
 def _literal(node, names=None):
+    if names and 'world' in names and isinstance(node, ast.Call) and ast.unparse(node.func) == 'world.session':
+        args = {k.arg:_literal(k.value) for k in node.keywords}
+        if not node.args and len(args) == len(node.keywords) and None not in args:
+            try:
+                return names['world'].session(**args)
+            except TypeError as error:
+                raise PlannerError('WORLD_SESSION_CALL_INVALID', 'Проверьте имена аргументов world.session') from error
+        raise PlannerError('WORLD_SESSION_CALL_INVALID', 'Укажите каждый аргумент world.session по имени один раз')
     if isinstance(node, ast.Dict):
         result, explicit = {}, set()
         for index, (key, child) in enumerate(zip(node.keys, node.values)):
@@ -566,7 +575,7 @@ def _literal(node, names=None):
         return [_literal(child, names) for child in node.elts]
     if (names and isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'deepcopy'
             and not node.keywords and len(node.args) == 1 and isinstance(node.args[0], ast.Name)
-            and node.args[0].id in names):
+            and node.args[0].id != 'world' and node.args[0].id in names):
         return deepcopy(names[node.args[0].id])
     if isinstance(node, ast.Constant) or isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant):
         value = ast.literal_eval(node)
@@ -575,21 +584,31 @@ def _literal(node, names=None):
     raise PlannerError('WORLD_SOURCE_INVALID', 'Во входах мира укажите значения Python или копии общих данных')
 
 
-def _world_inputs(function):
+def _headers(function):
     call = _draft(function)
     declaration = _input_declaration(call)
     inputs = _defaults(_world_name(call))
     if declaration is not None:
-        inputs.update(_literal(declaration))
-    start, additional, names = _additional(function)
-    if additional is not None:
-        inputs['project_inputs'] = _literal(additional, names)
-    return inputs, start
+        inputs.update(world_headers(_literal(declaration)))
+    return inputs
+
+
+def _uses_sessions(node):
+    return node is not None and any(isinstance(n, ast.Call) and ast.unparse(n.func) == 'world.session'
+                                    for n in ast.walk(node))
 
 
 def world_inputs_from_source(text):
-    """Read the explicit input dictionaries without importing the module."""
-    return _world_inputs(_world_function(ast.parse(text)))[0]
+    """Read explicit inputs without importing the module or running user functions."""
+    tree = ast.parse(text)
+    function = _world_function(tree)
+    _, additional, names = _additional(function)
+    if _uses_sessions(additional):
+        return _read_sketch(tree)[1]
+    inputs = _headers(function)
+    if additional is not None:
+        inputs['project_inputs'] = _literal(additional, names)
+    return inputs
 
 
 def _python_value(value, indent, shared=None):
@@ -599,6 +618,8 @@ def _python_value(value, indent, shared=None):
             return repr(value)
         raise PlannerError('WORLD_SOURCE_INVALID', 'Проверьте тип и конечность значения входных данных')
     parts = []
+    if shared and id(value) in shared:
+        return _session_source(shared[id(value)], indent)
     if shared is not None:
         template = shared.get(repr(value))
         if template:
@@ -645,7 +666,7 @@ def _python_value(value, indent, shared=None):
     return left + '\n' + ''.join(' ' * (indent + 4) + part + ',\n' for part in parts) + ' ' * indent + right
 
 
-def _additional_source(data):
+def _additional_source(data, sketch):
     """Factor shared settings and exact copies without coupling individual training records."""
     import keyword
 
@@ -653,6 +674,9 @@ def _additional_source(data):
         children = item.items() if isinstance(item, dict) else enumerate(item)
         for key, child in children:
             if isinstance(child, (dict, list)):
+                if args := _session_args(child, sketch):
+                    shared[id(child)] = args
+                    continue
                 label = key if isinstance(key, str) else field
                 yield label, child
                 yield from groups(child, label)
@@ -786,16 +810,23 @@ def _update_literals(text, node, value, names):
             for child, item in zip(part.elts, desired):
                 visit(child, item, indent + 4)
             return
+        session = isinstance(part, ast.Call) and ast.unparse(part.func) == 'world.session'
+        if session:
+            args = _session_args(desired, names.get('world'))
+            if args and args.keys() == {kw.arg for kw in part.keywords}:
+                for kw in part.keywords:
+                    visit(kw.value, args[kw.arg], indent + 4)
+                return
         start = offsets[part.lineno - 1] + part.col_offset
         end = offsets[part.end_lineno - 1] + part.end_col_offset
-        if isinstance(part, (ast.List, ast.Dict)):
+        if session or isinstance(part, (ast.List, ast.Dict)):
             notes = _notes(raw[start:end].decode())
         else:
             if matches(_literal(part, names), desired):
                 return
             notes = []
         shared = {repr(v): (k, None) for k, v in names.items()} if names is not None else None
-        rendered = _python_value(desired, indent, shared)
+        rendered = _session_source(args, indent) if session and args else _python_value(desired, indent, shared)
         if notes:
             rendered = '(\n' + ''.join(' ' * indent + s + '\n' for s in notes) + ' ' * indent + rendered + ')'
         edits.append((start, end, rendered.encode()))
@@ -833,6 +864,30 @@ def shared_telescope(files, worlds, *, previous=None):
     return result
 
 
+def _session_source(args, indent):
+    fields = [f'{key}={_python_value(value, indent + 4)}' for key, value in args.items()]
+    return 'world.session(\n' + ''.join(' '*(indent+4) + f + ',\n' for f in fields) + ' '*indent + ')'
+
+
+def _session_args(value, sketch):
+    """Factor an intent only if every field including provenance survives the round trip."""
+    if sketch is None or not isinstance(value, dict) or value.get('type') != 'ExperimentIntent':
+        return
+    for model in sketch.project.get_all():
+        try:
+            scene = value['snapshot']
+            goals = list(value['goals']['items'].values())
+            args = dict(model=model, horizon_s=scene['horizon_s'], exposure_s=goals[0]['duration_s'],
+                        settle_s=scene['config']['stations'][0]['settle_s'], seed=value['seed'],
+                        targets=[g['target_id'] for g in goals])
+            if value['name'] != model:
+                args['name'] = value['name']
+            if json_bytes(sketch.session(**args)) == json_bytes(value):
+                return dict(args, basis=sketch._session_basis(model)[2])
+        except (KeyError, IndexError, AttributeError, TypeError, PlannerError):
+            continue
+
+
 def with_world_inputs(text, inputs):
     """Update the literal data in make_world without reformatting the physical program."""
     function = _world_function(ast.parse(text))
@@ -840,29 +895,37 @@ def with_world_inputs(text, inputs):
     declaration = _input_declaration(call)
     data = _compact_inputs(inputs, _world_name(call))
     records = data.pop('project_inputs', None)
+    if declaration is not None:
+        text = _update_literals(text, declaration, data, None)
+    elif data:
+        text = _append_keyword(text, call, 'inputs=' + _python_value(data, 4))
+    tree = ast.parse(text)
+    function = _world_function(tree)
     start, additional, names = _additional(function)
+    sketch = None
+    if records and (additional is None or _uses_sessions(additional)):
+        if not any(isinstance(n, ast.Call) and ast.unparse(n.func) == 'world.use' for n in ast.walk(function)):
+            model = deepcopy(tree)
+            del _world_function(model).body[start:-1]
+            sketch = _read_sketch(model)[0]
+            names['world'] = sketch
     if additional is not None and records is not None:
         text = _update_literals(text, additional, records, names)
     elif additional is not None or records is not None:
         lines = text.splitlines(keepends=True)
         section = slice(function.body[start].lineno - 1, function.body[-1].lineno - 1)
-        lines[section] = [_additional_source(records)] if records is not None else [
+        lines[section] = [_additional_source(records, sketch)] if records is not None else [
             '    ' + note + '\n' for note in _notes(''.join(lines[section]))]
         text = ''.join(lines)
-    if declaration is not None:
-        text = _update_literals(text, declaration, data, None)
-    elif data:
-        text = _append_keyword(text, call, 'inputs=' + _python_value(data, 4))
     if 'deepcopy(' in text and 'from copy import deepcopy' not in text:
         text = text.replace('def make_world(', 'from copy import deepcopy\n\ndef make_world(', 1)
     return text
 
 
-def read_world_source(text, entity, models, *, partial=False, templates=None, registered_files=None, include_inputs=False):
-    """Read declarations inside make_world without importing or calling a user's functions."""
-    tree = ast.parse(text)
+def _read_sketch(tree, name=None, templates=None, registered_files=None):
     function = _world_function(tree)
-    inputs, start = _world_inputs(function)
+    inputs = _headers(function)
+    start, additional, local = _additional(function)
     del function.body[start:-1]
     if registered_files:
         inputs['registered_files'] = registered_files
@@ -870,7 +933,7 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
     explicit = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                    and isinstance(n.func.value, ast.Name) and n.func.value.id == 'world'
                    and n.func.attr == 'model' for n in ast.walk(tree))
-    sketch = WorldSketch(entity['name'], inputs=inputs)
+    sketch = WorldSketch(name, inputs=inputs)
     function, = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'make_world']
     first, *statements, last = function.body
     if not (isinstance(first, ast.Assign) and [ast.unparse(x) for x in first.targets] == ['world']
@@ -917,6 +980,15 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
                 sketch.receiver(_value(name, sketch)).sefd = _value(stmt.value, sketch, names)
                 continue
         raise PlannerError('WORLD_SOURCE_INVALID', 'Для вычисляемого Python используйте подготовку входов в IDE')
+    if additional is not None:
+        local['world'] = sketch
+        sketch.additional = inputs['project_inputs'] = _literal(additional, local)
+    return sketch, inputs, explicit
+
+
+def read_world_source(text, entity, models, *, partial=False, templates=None, registered_files=None, include_inputs=False):
+    """Read declarations inside make_world without importing or calling a user's functions."""
+    sketch, inputs, explicit = _read_sketch(ast.parse(text), entity['name'], templates, registered_files)
     for name in _ROWS.values():
         rows = sketch.definition.get(name, [])
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):

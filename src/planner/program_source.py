@@ -1,5 +1,8 @@
 """Describe a Python experiment from its executable input bindings."""
 
+from planner.errors import PlannerError
+
+
 def program_section(name, inputs, *, region=None, profile=None, graph_metadata=None):
     """Describe the executable function independently of project preparation."""
     names = {'world': inputs} if isinstance(inputs, str) else inputs
@@ -42,7 +45,7 @@ def project_program(name, *, inputs, region=None, world=False, observations=None
     if worlds:
         modules = {'world': 'world'} if worlds is True else worlds
         if not isinstance(modules, dict):
-            raise ValueError('Укажите имена модулей мира')
+            raise PlannerError('PROJECT_WORLD_MODULES_INVALID', 'Укажите имена модулей мира')
         manifest['physical_worlds'] = modules
         sections['project'].pop('versions')
     if dependencies:
@@ -63,7 +66,6 @@ def project_program(name, *, inputs, region=None, world=False, observations=None
 
 
 def _invalid(message):
-    from planner.errors import PlannerError
     raise PlannerError('PROJECT_MANIFEST_CONFLICT', message)
 
 
@@ -105,8 +107,6 @@ def valid_parameter_path_part(part):
 
 def resolve_parameter_target(entity, path):
     """Resolve a named record in this exact snapshot, for both reading and access control."""
-    from planner.errors import PlannerError
-
     value, resolved = entity, []
     try:
         for step in path:
@@ -136,7 +136,7 @@ def object_name(source, binding, *, title):
 def instrument_title(source, instrument, *, model='physical', world='world'):
     """Edit the same installed instrument in the physical model and on the board."""
     return {'symbol': 'main.py:' + source, 'title': 'Название прибора', 'targets': [
-        {'binding': model, 'path': ['scenario', 'config', 'system_instruments', instrument, 'title']},
+        {'binding': model, 'path': ['snapshot', 'config', 'system_instruments', instrument, 'title']},
         {'binding': world, 'path': ['data', 'components', {'id': instrument}, 'title']},
     ]}
 
@@ -145,7 +145,7 @@ def radiometer_sefd(source, *, model='physical', parameter='sefd'):
     """Expose a radiometer's flux density in Jy by its calibration parameter ID."""
     return {'symbol': 'main.py:' + source, 'title': 'Эквивалентная плотность потока системы',
             'unit': 'Jy', 'targets': [{'binding': model, 'path': [
-                'scenario', 'config', 'science', 'radiometer', 'parameter_registry',
+                'snapshot', 'config', 'science', 'radiometer', 'parameter_registry',
                 'parameters', {'parameter_id': parameter}, 'value',
             ]}]}
 
@@ -159,9 +159,9 @@ def observation_times(source, *, world='world'):
 def surface_coordinate(source, *, model, polygon, axis, title):
     """Expose one body-frame coordinate of a polygon in the native SOAP geometry."""
     if type(polygon) is not int or polygon < 0 or axis not in ('x', 'y', 'z'):
-        raise ValueError('Укажите номер грани и ось x, y или z')
+        raise PlannerError('SURFACE_COORDINATE_INVALID', 'Укажите номер грани и ось x, y или z')
     return {'symbol': 'main.py:' + source, 'title': title, 'unit': 'm', 'targets': [
-        {'binding': model, 'path': ['scenario', 'config', 'soap_payload', 'geometry',
+        {'binding': model, 'path': ['snapshot', 'config', 'soap_payload', 'geometry',
                                     'polygons', 'parameters', polygon, 'position', 'xyz'.index(axis)]},
     ]}
 

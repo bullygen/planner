@@ -6,18 +6,19 @@ function connection(value) {
   const url = new URL(value.origin);
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
       !(url.protocol === 'https:' || url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]', 'aps.localhost'].includes(url.hostname))) {
-    throw new Error('Нужен HTTPS origin APS; HTTP разрешён только для локального APS.');
+    throw new Error('2034_UI_IDE_ORIGIN_INSECURE: Нужен HTTPS origin APS; HTTP разрешён только для локального APS.');
   }
   if (!/^aps_[a-f0-9]{32}$/.test(value.project) || !/^[a-f0-9]{32}$/.test(value.workspace) ||
-      typeof value.token !== 'string' || !value.token.startsWith('aps_')) throw new Error('Нужны project_id, workspace_id и scoped token.');
+      typeof value.token !== 'string' || !value.token.startsWith('aps_')) throw new Error('2000_UI_IDE_CONNECTION_FIELDS: Нужны project_id, workspace_id и scoped token.');
   return { origin: url.origin, project: value.project, workspace: value.workspace, token: value.token };
 }
 
 function connectionFromText(text) {
   try {
     return connection(JSON.parse(text));
-  } catch {
-    throw new Error('Вставьте подключение, скопированное в рабочей области APS.');
+  } catch (error) {
+    if (/^\d{4}_UI_/.test(error.message)) throw error;
+    throw new Error('1999_UI_IDE_CONNECTION_DOCUMENT: Вставьте подключение, скопированное в рабочей области APS.');
   }
 }
 
@@ -43,11 +44,11 @@ class WorkspaceClient {
     if (download && response.ok) return response.body;
     const result = await response.json();
     if (!response.ok) {
-      const error = new Error(result.message || result.code || `Сервер APS отклонил запрос без пояснения (HTTP ${response.status}).`);
+      const error = new Error(result.message || result.code || '2018_UI_IDE_HTTP_NO_DETAILS: Сервер APS отклонил запрос без пояснения (HTTP ' + response.status + ').');
       error.status = response.status; error.receipt = result; throw error;
     }
     if (filename && decodeURIComponent(response.headers.get('X-APS-Input-Name')) !== filename)
-      throw Error('Эти данные уже сохранены в проекте под другим именем. Выберите его во входных файлах.');
+      throw Error('2021_UI_IDE_INPUT_ALREADY_NAMED: Эти данные уже сохранены в проекте под другим именем. Выберите его во входных файлах.');
     return result;
   }
 

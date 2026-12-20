@@ -9,9 +9,9 @@ import pytest
 from planner.domain import EngineSpec
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, publish_records, read_json
+from planner.plugins.training.graph_transformer.data.instance_contract import selected_engine_profiles
 from planner.plugins.training.graph_transformer.data.manifests import (
     finalize_manifest,
-    selected_engine_profiles,
     source_metadata,
     validate_dataset_manifest,
 )
@@ -24,7 +24,7 @@ from planner.storage.local_project_store import digest
 
 def engine_profiles(version='1.0'):
     return {kind: EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
-                implementation_digest=digest([kind, version]), scenarios=['laboratory']).to_dict()
+                implementation_digest=digest([kind, version]), domains=['laboratory']).to_dict()
             for kind in ('twin', 'observation', 'science')}
 
 
@@ -37,9 +37,9 @@ def test_complete_manifest_counts_all_inputs_and_uses_saved_engine_versions(mani
     assert manifest['splits'] == {'train': 2, 'test': 1}
     assert manifest['statistics']['normalization']['node']['count'] == 1
     assert manifest['statistics']['normalization']['node']['mean'] == [0.]*len(NODE_FEATURES)
-    assert manifest['domain_versions']['scenario_schema'] == ['1.0']
+    assert manifest['domain_versions']['model_schema'] == ['1.0']
     assert manifest['domain_versions']['graph_schema'] == [FEATURE_SCHEMA]
-    assert set(manifest['domain_versions']) == {'scenario_schema', 'graph_schema', 'constraint_model', 'resource_model'}
+    assert set(manifest['domain_versions']) == {'model_schema', 'graph_schema', 'constraint_model', 'resource_model'}
     assert datetime.fromisoformat(manifest['created_at']).utcoffset().total_seconds() == 0
     assert len(manifest['simulators']) == 1 and len(manifest['l4_generators']) == 2
     assert manifest['simulators'][0]['selection'] == 'configured'
@@ -109,7 +109,7 @@ def test_manifest_rejects_corruption_and_inconsistent_statistics(manifest_factor
         validate_dataset_manifest(manifest)
 
 
-@pytest.mark.parametrize('damage', ['missing', 'profile', 'incomplete', 'scenarios', 'versions'])
+@pytest.mark.parametrize('damage', ['missing', 'profile', 'incomplete', 'domains', 'versions'])
 def test_missing_source_metadata_is_not_replaced_with_current_installation(manifest_factory, damage):
     planner, make = manifest_factory
     _, teachers = make()
@@ -118,7 +118,7 @@ def test_missing_source_metadata_is_not_replaced_with_current_installation(manif
     instance = read_json(planner, row['reference'])
     if damage == 'missing': del instance['engine_profiles']
     elif damage == 'incomplete': del instance['engine_profiles']['twin']['plugin_version']
-    elif damage == 'scenarios': instance['engine_profiles']['twin']['scenarios'] = None
+    elif damage == 'domains': instance['engine_profiles']['twin']['domains'] = None
     elif damage == 'versions': instance['domain_versions'] = ['wrong']
     else: instance['engine_profiles']['twin']['plugin_id'] = 'another'
     ref = publish_json(planner, 'training-instance', instance)
@@ -189,9 +189,6 @@ def test_changed_episode_changes_manifest_identity_and_keeps_original(manifest_f
     episode = read_json(planner, rows[0]['reference'])
     episode['metrics']['duration_s'] += .25
     episode['plan'][0]['duration_s'] += .25
-    episode['objective_vector_fast']['duration_s'] += .25
-    from planner.plugins.training.graph_transformer.metrics.label_sources import label_groups
-    episode.update(label_groups(episode))
     rows[0]['reference'] = publish_json(planner, 'fixture-episode', episode).to_dict()
     reference, _ = publish_records(planner, 'plans-index', rows)
     changed = teacher.clone(); changed.artifacts = [reference]

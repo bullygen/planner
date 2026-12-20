@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from planner.domain import ScenarioGeneratorConfig
+from planner.domain import GenerationConfig
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
@@ -118,7 +118,7 @@ def test_nested_rollout_gate_stops_unpinned_engine_before_invocation(ready_evalu
         split='train', version_gate=VersionGate(policy))
     data.engine_inputs['twin'] = 'changed-after-preflight'
     with evaluation._registry(data.planner) as registry, recorder:
-        twin = registry.resolve('twin', schedule.scenario)
+        twin = registry.resolve('twin', schedule.snapshot)
         with pytest.raises(PlannerError, match='PROVENANCE_INPUT_CHANGED'):
             with recorder.open(schedule, 42, {'phase': 'fixture'}) as call:
                 call.call(twin, 'simulate_nominal', schedule, 42)
@@ -158,7 +158,7 @@ def test_generator_policy_saved_transferred_and_enforced_before_graph(input_fact
     policy = capture_policy(planner, [intent])
     config = {'max_instances': 1, 'version_policy': policy, 'families': [{
         'family_id': 'literal', 'instances': 1, 'split': 'train', 'seed': 7, 'intent': intent.to_dict()}]}
-    source = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name='pinned-inputs', config={'generation': config}).to_dict())
+    source = planner.configure(planner.project, entity=GenerationConfig(name='pinned-inputs', config={'generation': config}).to_dict())
     result = planner.generate_training_instances(source)
     assert result.configuration['version_policy'] == policy
     planner.artifact_store.save(planner.project.name, planner.project)

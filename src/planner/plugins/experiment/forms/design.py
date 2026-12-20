@@ -6,7 +6,7 @@ from planner.runtime.engines.optimization import optimizer_contract, optimizer_p
 from planner.errors import PlannerError
 from planner.ports.schema import checked_repair_limit
 from planner.plugins.experiment.design.variables import (
-    DESIGN_SCENARIO,
+    DESIGN_DOMAIN,
     PARAMETER_POLICY,
 )
 from planner.plugins.experiment.forms.inputs import enum_field, kind_variants, number
@@ -112,7 +112,7 @@ def design_schema():
         "required": ["variables"],
         "x-module-settings": {
             "kind": "outer",
-            "scenario": DESIGN_SCENARIO,
+            'domain': DESIGN_DOMAIN,
             "engine": "engine",
             "parameters": "parameters",
             "mode": "mode",
@@ -153,7 +153,7 @@ def validate_design_settings(planner, settings):
     engine = planner.registry.get("outer", settings.get("engine", "nsga"))
     mode = settings.get("mode", "pareto")
     modes = optimizer_contract(engine)
-    if DESIGN_SCENARIO not in engine.spec.scenarios or mode not in ("pareto", "extrema") or mode not in modes:
+    if DESIGN_DOMAIN not in engine.spec.domains or mode not in ("pareto", "extrema") or mode not in modes:
         raise PlannerError("SYSTEM_DESIGN_INVALID", "Модуль не поддерживает выбранный поиск по составу")
     optimizer_parameters({"parameters": settings.get("parameters", {})}, modes[mode])
     checked_repair_limit(settings.get("repair_limit", 3))
@@ -175,7 +175,7 @@ def design_descriptions(planner, snapshots, variables, system_schema):
             schema = form.schema if form else {}
             if "module_parameters" in path:
                 index = path.index("module_parameters")
-                profile = source.get("scenario", {}).get("profile", {})
+                profile = source.get('snapshot', {}).get("profile", {})
                 roles = [
                     role
                     for role in ("twin", "observation", "science")

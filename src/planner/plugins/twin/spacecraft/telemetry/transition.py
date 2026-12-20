@@ -30,7 +30,7 @@ def action_duration_feedback(schedule, native):
         document = json.loads(Path(path).read_text(encoding="utf-8"))
         if document["schema_version"] != "soap-action-outcomes-1.0":
             raise ValueError("Unknown outcome schema")
-        epoch = utc_time(schedule.scenario.epoch_utc)
+        epoch = utc_time(schedule.snapshot.epoch_utc)
         errors, hints, measurements = [], {}, []
         seen = set()
         for row in document["records"]:
@@ -55,7 +55,7 @@ def action_duration_feedback(schedule, native):
                                  "measurement_source": "SOAP.OutputInfo.ACTUAL_DURATION"})
             if reported > action.duration_s + duration_roundoff_s(row['start_time_utc'], reported):
                 # Repair резервирует ближайшее целое число базовых квантов.
-                hints[action.goal_id] = repair_duration(reported, schedule.scenario.time_quantum_s)
+                hints[action.goal_id] = repair_duration(reported, schedule.snapshot.time_quantum_s)
                 errors.append(Violation(name="native-duration-" + action.name, code="1211_SLEW_DURATION_TOO_SHORT",
                     message="SOAP сообщил срок перенаведения больше выделенного интервала",
                     activity_ids=[action.name], observed=reported, limit=action.duration_s,
@@ -112,7 +112,7 @@ def sampled_margins(result, *, start_s=0.):
         moment = row.get("time_s")
         if not finite_number(moment):
             raise PlannerError("TRANSITION_OUTPUT_INVALID", "Нет конечной временной метки телеметрии")
-        if moment < start_s - 1e-6 or moment > result.schedule.scenario.horizon_s + 1e-6:
+        if moment < start_s - 1e-6 or moment > result.schedule.snapshot.horizon_s + 1e-6:
             continue
         for key, unit in fields.items():
             value = row.get(key)
@@ -129,5 +129,5 @@ def sampled_margins(result, *, start_s=0.):
                 values[field] = min(values.get(field, number), number)
                 samples[field] = samples.get(field, 0) + 1
     return {key: {"value": values.get(key), "unit": unit, "scope": "sampled",
-                  "samples": samples.get(key, 0), "start_s": start_s, "end_s": result.schedule.scenario.horizon_s}
+                  "samples": samples.get(key, 0), "start_s": start_s, "end_s": result.schedule.snapshot.horizon_s}
             for key, unit in units.items()}

@@ -74,15 +74,15 @@ def _prepare(request):
         raise PlannerError("TRANSITION_REQUEST_INVALID", "Нужны intent, цель и префикс поддерживаемых типов") from error
     if goal is None:
         raise PlannerError("TRANSITION_REQUEST_INVALID", "Цель отсутствует в intent")
-    if not isinstance(intent, ExperimentIntent) or intent.scenario.scenario not in {"spacecraft", "svlbi"}:
+    if not isinstance(intent, ExperimentIntent) or intent.snapshot.domain not in {"spacecraft", "svlbi"}:
         raise PlannerError("TRANSITION_REQUEST_INVALID", "Проверка относится к spacecraft/svlbi")
-    start = float((utc_time(request["state"]["time"]) - utc_time(intent.scenario.epoch_utc)).to_value("sec"))
+    start = float((utc_time(request["state"]["time"]) - utc_time(intent.snapshot.epoch_utc)).to_value("sec"))
     duration = request["action"]["requested_duration_s"]
-    quantum = intent.scenario.time_quantum_s
+    quantum = intent.snapshot.time_quantum_s
     if not finite_number(duration) or not finite_number(request["options"]["timeout_seconds"]) or not finite_number(start):
         raise PlannerError("TRANSITION_TIME_INVALID", "Нужны конечные сроки")
     start_slots, duration_slots = start / quantum, duration / quantum
-    if (start < -1e-6 or start + duration > intent.scenario.horizon_s + 1e-6
+    if (start < -1e-6 or start + duration > intent.snapshot.horizon_s + 1e-6
             or not finite_number(start_slots) or not finite_number(duration_slots)
             or abs(start_slots - round(start_slots)) > 1e-6
             or abs(duration_slots - round(duration_slots)) > 1e-6):
@@ -103,11 +103,11 @@ def _prepare(request):
     else:
         if not isinstance(prefix, ScheduleCandidate) or schedule_hash(prefix) != request["prefix_ref"]:
             raise PlannerError("TRANSITION_PREFIX_CHANGED", "Hash префикса не совпадает")
-        if (abs(float((utc_time(prefix.scenario.epoch_utc) - utc_time(intent.scenario.epoch_utc)).to_value("sec"))) > 1e-9
-                or prefix.scenario.frame != intent.scenario.frame
-                or prefix.scenario.time_quantum_s != quantum
-                or prefix.scenario.config != intent.scenario.config
-                or prefix.scenario.profile.to_dict() != intent.scenario.profile.to_dict()):
+        if (abs(float((utc_time(prefix.snapshot.epoch_utc) - utc_time(intent.snapshot.epoch_utc)).to_value("sec"))) > 1e-9
+                or prefix.snapshot.frame != intent.snapshot.frame
+                or prefix.snapshot.time_quantum_s != quantum
+                or prefix.snapshot.config != intent.snapshot.config
+                or prefix.snapshot.profile.to_dict() != intent.snapshot.profile.to_dict()):
             raise PlannerError("TRANSITION_PREFIX_CHANGED", "Префикс и запрос должны иметь одинаковую исходную модель")
         if any(action.get_end_s() > start + 1e-6 for action in prefix.actions):
             raise PlannerError("TRANSITION_PREFIX_INVALID", "Префикс содержит будущие или незавершённые действия")
@@ -134,9 +134,9 @@ def _prepare(request):
     return intent, prefix, goal, start, duration, margin
 
 
-def _initial_state(scenario):
+def _initial_state(model_state):
     """Только объявленные начальные значения; отсутствующие компоненты остаются null."""
-    payload = scenario.config.get("soap_payload", {})
+    payload = model_state.config.get("soap_payload", {})
     body = payload.get("spacecraft", {})
     vector = body.get("state_vector")
     state = {"position_km": vector[:3] if isinstance(vector, list) and len(vector) == 6 else None,
@@ -151,7 +151,7 @@ def _initial_state(scenario):
                                            for speed in group["initial_speed"]]
         except (KeyError, TypeError, IndexError):
             state["wheel_momenta_nms"] = None
-    resources = scenario.config.get("resources", {})
+    resources = model_state.config.get("resources", {})
     for key, group, field in (("battery_charge_ah", "battery", "initial_charge_ah"),
                               ("temperature_k", "thermal", "initial_temperature_k"),
                               ("storage_used_bytes", "storage", "initial_used_bytes")):
@@ -174,11 +174,11 @@ def _matches(expected, actual):
     return expected == actual
 
 
-def _momentum_margin(constraint, before, after, margins, scenario):
+def _momentum_margin(constraint, before, after, margins, model_state):
     """Покомпонентный запас на native сетке с отдельным включением начального состояния."""
     if constraint is None:
         return None
-    limits = scenario.config.get("wheel_momentum_limits_nms", [])
+    limits = model_state.config.get("wheel_momentum_limits_nms", [])
     initial = before.get("wheel_momenta_nms")
     final = after.get("wheel_momenta_nms")
     available = (limits and isinstance(initial, (list, tuple)) and isinstance(final, (list, tuple))
@@ -202,11 +202,11 @@ def _momentum_margin(constraint, before, after, margins, scenario):
 def check_transition(request, *, twin=None):
     """Исполнить один bounded candidate через тот же replay, который вызывает GDS."""
     intent, prefix, goal, start, duration, constraint = _prepare(request)
-    scenario = intent.scenario.clone()
-    scenario.config = dict(scenario.config, soap_timeout_s=request["options"]["timeout_seconds"])
+    model_state = intent.snapshot.clone()
+    model_state.config = dict(model_state.config, soap_timeout_s=request["options"]["timeout_seconds"])
     goals = intent.goals.get_items()
     index = next(i for i, item in enumerate(goals) if item.name == goal.name)
-    callbacks = SpacecraftCallbacks(scenario, goals, twin=twin, prefix=prefix,
+    callbacks = SpacecraftCallbacks(model_state, goals, twin=twin, prefix=prefix,
                                     constraint_goals=goals)
     report = {"schema_version": RESULT_FORMAT, "request_id": request["request_id"],
               "request_hash": digest(request), "status": "UNKNOWN", "feasible": False,
@@ -218,7 +218,7 @@ def check_transition(request, *, twin=None):
               "issues": [], "binary_hash": None, "model_identity": None, "native_run_ids": [],
               "measurement_source": {"method": "prefix_replay", "stateful_restore": False},
               "twin_evaluations": 0, "recheck_full_plan_required": True}
-    before = _initial_state(scenario) if start == 0 else None
+    before = _initial_state(model_state) if start == 0 else None
     try:
         if start:
             prior = callbacks.replay([], start, evidence=True, measurement_start_s=start)
@@ -261,7 +261,7 @@ def check_transition(request, *, twin=None):
             if measured["is_observed"] and outcome["success"]:
                 report["realized_duration"] = measured["native_reported_duration_s"]
         report["margin"] = _momentum_margin(constraint, before, outcome["final_state"],
-                                             report["dynamic_margins"], scenario)
+                                             report["dynamic_margins"], model_state)
         if outcome["computation_status"] == "STRUCTURAL_INVALID":
             report["status"] = "INVALID"
         elif outcome["computation_status"] not in ("SUCCESS", "INFEASIBLE"):

@@ -16,7 +16,7 @@ from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 
-def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, cadence_s,
+def propose_scan_intents(snapshot, *, source_ids, station_ids, start_s, end_s, cadence_s,
                          duration_s, flexibility_s=None, seed, max_candidates=2000):
     """Равномерные независимые предложения из явного пула, без ранжирования науки.
 
@@ -31,7 +31,7 @@ def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, c
             or any(not isinstance(s, str) or not s for s in source_ids) or len(set(source_ids)) != len(source_ids)
             or not isinstance(station_ids, list) or any(not isinstance(s, str) or not s for s in station_ids)
             or any(not finite_number(x) for x in numbers)
-            or not 0 <= start_s < end_s <= scenario.horizon_s or cadence_s <= 0 or duration_s <= 0
+            or not 0 <= start_s < end_s <= snapshot.horizon_s or cadence_s <= 0 or duration_s <= 0
             or flexibility_s is not None and flexibility_s < 0
             or type(seed) is not int or not 0 <= seed < 2**64 or type(max_candidates) is not int or max_candidates < 1):
         raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Нужны пул источников, конечные окна/шаги, seed и бюджет")
@@ -49,25 +49,25 @@ def propose_scan_intents(scenario, *, source_ids, station_ids, start_s, end_s, c
 def candidate_intent(template, catalogue, requests, *, proposal=None):
     """Новая задача с ограниченным списком кандидатов; данные станций берутся из шаблона.
 
-    Требуются реальные параметры/начальные состояния для рабочего сценария.
+    Требуются реальные параметры/начальные состояния для рабочего варианта.
     Старые свободные цели заменяются новой версией; fixed blocks добавляют после
     генерации. Здесь нельзя автоматически переносить прежние сертификаты.
     """
     from planner.plugins.science.data_products import require_product, ICRF3
 
     catalogue = require_product(catalogue, ICRF3)
-    if template.scenario.scenario != "antennaarray":
-        raise PlannerError("ANTENNA_SCENARIO_INVALID", "Нужны антенный шаблон и каталог ICRF3")
+    if template.snapshot.domain != "antennaarray":
+        raise PlannerError('2203_ANTENNA_MODEL_INVALID', "Нужны антенный шаблон и каталог ICRF3")
     if template.blocks:
         raise PlannerError("ANTENNA_FIXED_BLOCKS", "Сначала подготовьте кандидатов, затем вставьте фиксированные блоки")
     if not isinstance(requests, list) or not requests:
         raise PlannerError("ANTENNA_CANDIDATES_INVALID", "Задайте непустой список scan_intents")
     sources = {s["source_id"]: s for s in catalogue.data["sources"]}
-    station_ids = {s["station_id"] for s in template.scenario.config["stations"]}
-    config = deepcopy(template.scenario.config)
+    station_ids = {s["station_id"] for s in template.snapshot.config["stations"]}
+    config = deepcopy(template.snapshot.config)
     minimum = minimum_stations(config)
     low, high = config["scan_duration_range_s"]
-    quantum, horizon = template.scenario.time_quantum_s, template.scenario.horizon_s
+    quantum, horizon = template.snapshot.time_quantum_s, template.snapshot.horizon_s
     goals, seen = Goals(name="antenna-candidates"), set()
     catalogue_hash = digest(catalogue.to_dict())
     try:
@@ -109,7 +109,7 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
         expression = constraint.get("expression", {})
         if expression.get("kind") == "precedence" and any(expression.get(key) not in seen for key in ("before", "after")):
             raise PlannerError("ANTENNA_CONSTRAINT_TARGET_INVALID", "Ограничение шаблона ссылается на цель вне нового списка кандидатов")
-    result.scenario.config = config
+    result.snapshot.config = config
     result.provenance = deepcopy(template.provenance) | {
         "parent_hash": digest(template.to_dict()), "source_catalogue_name": catalogue.name,
         "source_catalogue_hash": catalogue_hash, "candidate_proposal": deepcopy(proposal),
@@ -121,8 +121,8 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
 
 def apply_candidate_choice(intent, spec, value):
     """L1 меняет источник/состав сети; GDS и L3 заново проверяют кинематику и число станций."""
-    if intent.scenario.scenario != "antennaarray" or spec.get("type") != "int":
-        raise PlannerError("DECISION_INVALID", "source/station choice требует антенный сценарий и type=int")
+    if intent.snapshot.domain != "antennaarray" or spec.get("type") != "int":
+        raise PlannerError("DECISION_INVALID", "source/station choice требует антенный вариант и type=int")
     choices = spec.get("choices")
     if not isinstance(choices, list) or type(value) is not int or not 0 <= value < len(choices):
         raise PlannerError("DECISION_INVALID", "Значение отсутствует в choices")
@@ -131,11 +131,11 @@ def apply_candidate_choice(intent, spec, value):
         raise PlannerError("DECISION_INVALID", "Выбор источника/станций применим к science_scan")
     choice = choices[value]
     if spec["kind"] == "source_choice":
-        if choice not in {s["source_id"] for s in intent.scenario.config["sources"]}:
+        if choice not in {s["source_id"] for s in intent.snapshot.config["sources"]}:
             raise PlannerError("DECISION_INVALID", "Источник choices отсутствует в каталоге")
         goal.target_id = choice
     else:
-        config = intent.scenario.config
+        config = intent.snapshot.config
         minimum = minimum_stations(config)
         if (not isinstance(choice, list) or any(not isinstance(s, str) for s in choice)
                 or len(set(choice)) != len(choice) or len(choice) < minimum

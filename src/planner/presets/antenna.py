@@ -3,7 +3,7 @@ import math
 from copy import deepcopy
 
 import erfa
-from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ScenarioSnapshot
+from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ModelSnapshot
 from planner.physics.astrometry.geometry import times
 
 
@@ -67,10 +67,10 @@ def network_scan_program(*, seed, scan_count, epoch_utc, horizon_s, time_quantum
             },
         ],
     }
-    scenario = ScenarioSnapshot(
+    snapshot = ModelSnapshot(
         frame="ICRF",
         name="antenna-demo",
-        scenario="antennaarray",
+        domain="antennaarray",
         epoch_utc=epoch_utc,
         horizon_s=horizon_s,
         time_quantum_s=time_quantum_s,
@@ -90,7 +90,7 @@ def network_scan_program(*, seed, scan_count, epoch_utc, horizon_s, time_quantum
                 resources=[s["station_id"] for s in stations],
             )
         )
-    return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
+    return ExperimentIntent(name="antenna-demo", snapshot=snapshot, goals=goals, seed=seed)
 
 
 def build_antenna_input(*, seed=42, scan_count=8):

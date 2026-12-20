@@ -16,15 +16,15 @@ def verify(directory):
     project = directory / 'data/projects' / report['project_id']
     run = project / 'runs' / response['manifest']['name']
     items = json.loads((run / 'output-project.json').read_text())['items']
-    assert items['carrier-and-instruments']['scenario']['config']['stations'][0]['settle_s'] == 2
-    assert items['carrier-and-instruments-v2']['scenario']['config']['stations'][0]['settle_s'] == 3
-    assert items[product]['scenario']['config']['stations'][0]['settle_s'] == expected_settle
+    assert items['carrier-and-instruments']['snapshot']['config']['stations'][0]['settle_s'] == 2
+    assert items['carrier-and-instruments-v2']['snapshot']['config']['stations'][0]['settle_s'] == 3
+    assert items[product]['snapshot']['config']['stations'][0]['settle_s'] == expected_settle
     assert all(step['status'] == 'COMPLETE' for step in response['result']['data']['steps'].values())
     steps = response['result']['data']['steps']
     compiled = items[steps['compile']['output']['name']]
     plan = items[steps['plan']['output']['name']]
     execution = items[steps['execute']['output']['name']]
-    assert compiled['scenario']['config']['stations'][0]['settle_s'] == expected_settle
+    assert compiled['snapshot']['config']['stations'][0]['settle_s'] == expected_settle
     assert plan['state_trace'][0]['movement']['settle_s'] == expected_settle
     assert execution['telemetry'][0]['movement']['settle_s'] == expected_settle
     preparation = json.loads((project / 'runs' / report['preparationJob'] / 'request.json').read_text())

@@ -269,7 +269,7 @@ def _selected(rows, prefix, field):
 
 def project_series(project_id, streams, plan, field, start, end, *, store, world=None, group_offset=0, group_limit=8, line_context=False, constraint_goal=None, constraint_action=None):
     start = 0. if start is None else start
-    end = plan.scenario.horizon_s if end is None else end
+    end = plan.snapshot.horizon_s if end is None else end
     if not math.isfinite(start) or not math.isfinite(end) or start >= end:
         raise PlannerError('PAGE_INVALID','Нужен конечный положительный диапазон времени')
     if type(group_offset) is not int or group_offset < 0 or type(group_limit) is not int or not 1 <= group_limit <= 16:
@@ -290,7 +290,7 @@ def project_series(project_id, streams, plan, field, start, end, *, store, world
         if field is not None and not (field.startswith(source+':') or field.startswith(prefix)):
             continue
         if field is None and trace_field=='telemetry':
-            if 'orbit' not in spatial and position_series(entity, plan.scenario):
+            if 'orbit' not in spatial and position_series(entity, plan.snapshot):
                 spatial.append('orbit')
             if 'map' not in spatial and world and next(station_rows(entity.schedule),None) is not None:
                 spatial.append('map')
@@ -315,7 +315,7 @@ def project_series(project_id, streams, plan, field, start, end, *, store, world
                     extra.pop(((key,None),'number'),None)
             fields.extend(extra.values())
             if isinstance(entity, TwinRunResult):
-                model = entity.schedule.scenario.provenance.get('system_program', {}).get('input_ref')
+                model = entity.schedule.snapshot.provenance.get('system_program', {}).get('input_ref')
                 if model:
                     for entry in fields[first_field:]:
                         entry.update(input_ref=model, participant_title=titles.get(model, model))
@@ -353,7 +353,7 @@ def project_series(project_id, streams, plan, field, start, end, *, store, world
         label = resource['name']
         desc = {'id': key, 'label': label, 'unit': 'ед. ресурса', 'source': 'Предел ресурса GDS', 'role': 'Вход поиска'}
         if field is not None:
-            bounds = plan.diagnostics.get('search_window_s', [0., plan.scenario.horizon_s])
+            bounds = plan.diagnostics.get('search_window_s', [0., plan.snapshot.horizon_s])
             return {**desc, **curve(label, desc['unit'], ((t, resource['capacity']) for t in bounds))}
         fields.append(desc)
 

@@ -24,8 +24,8 @@ def thermal(**changes):
 
 def plan_with_thermal(**changes):
     plan = schedule()
-    plan.scenario.config["resources"]["thermal"] = thermal(**changes)
-    plan.scenario.config["resources"]["storage"]["fifo_tracking"] = True
+    plan.snapshot.config["resources"]["thermal"] = thermal(**changes)
+    plan.snapshot.config["resources"]["storage"]["fifo_tracking"] = True
     return plan
 
 
@@ -81,7 +81,7 @@ def test_crossing_on_shared_step_boundary_is_published_once():
 @pytest.mark.parametrize("surplus,initial", [(True, 60.), (True, 70.), (False, 60.)])
 def test_full_energy_ledger_includes_efficiencies_and_curtailment(surplus, initial):
     plan = plan_with_thermal()
-    resources = plan.scenario.config["resources"]
+    resources = plan.snapshot.config["resources"]
     resources["battery"].update(initial_charge_ah=initial, charge_efficiency=.9, discharge_efficiency=.8)
     resources["solar_generation_w"][0]["value"] = 56. if surplus else 0.
     resources["base_power_w"][0]["value"] = 28.
@@ -117,8 +117,8 @@ def test_unknown_thermal_and_fifo_coverage_do_not_become_valid():
 
 def test_missing_native_fuel_trace_is_unknown_not_physical_failure():
     plan = plan_with_thermal()
-    initial = plan.scenario.config["resources"]["initial_propellant_kg"]
-    plan.scenario.config["soap_payload"]["control_systems"] = {
+    initial = plan.snapshot.config["resources"]["initial_propellant_kg"]
+    plan.snapshot.config["soap_payload"]["control_systems"] = {
         "pulse_engines": {"count": 1, "parameters": [{"propellant_mass_kg": initial}]}}
     result = SpacecraftResourceLedger().evaluate(plan)
     assert result.status == "UNKNOWN" and result.final_state["propellant_kg"] is None
@@ -130,7 +130,7 @@ def test_missing_native_fuel_trace_is_unknown_not_physical_failure():
 
 def test_violation_output_is_bounded_but_count_and_sink_are_complete():
     plan = plan_with_thermal()
-    resources = plan.scenario.config["resources"]
+    resources = plan.snapshot.config["resources"]
     resources["battery"].update(initial_charge_ah=5., critical_ah=1., reserve_ah=10.)
     resources["solar_generation_w"][0]["value"] = 280.
     resources["integration_step_s"] = .01
@@ -145,7 +145,7 @@ def test_violation_output_is_bounded_but_count_and_sink_are_complete():
 
 def test_battery_limits_use_actual_crossing_and_preserve_negative_proposal():
     plan = plan_with_thermal()
-    resources = plan.scenario.config["resources"]
+    resources = plan.snapshot.config["resources"]
     resources["battery"].update(initial_charge_ah=.5, critical_ah=0., reserve_ah=.25)
     resources["solar_generation_w"][0]["value"] = 0.
     resources["base_power_w"][0]["value"] = 28. * 3600.
@@ -160,7 +160,7 @@ def test_battery_limits_use_actual_crossing_and_preserve_negative_proposal():
 
 def test_capacity_above_legacy_bound_requires_explicit_configuration_passport():
     plan = plan_with_thermal()
-    plan.scenario.config["resources"]["battery"]["capacity_ah"] = 100.
+    plan.snapshot.config["resources"]["battery"]["capacity_ah"] = 100.
     with pytest.raises(PlannerError, match="BATTERY_INVALID"):
         spacecraft_resource_trace(plan)
     record = ParameterRecord(parameter_id="battery.capacity", label="Заданный модельный заряд", quantity="charge",
@@ -168,11 +168,11 @@ def test_capacity_above_legacy_bound_requires_explicit_configuration_passport():
         coverage=("large-model",), model_assumptions=("Модельная ёмкость для проверки масштабирования",),
         source_url_or_ref='tests/planner/runtime/test_resource_ledger.py', retrieval_date="2026-10-27")
     product = registry_product(ParameterRegistry("large-model", "large-model", 1, (record,)))
-    intent = ExperimentIntent(name="source", scenario=plan.scenario.clone(), goals=plan.goals.clone())
-    plan.scenario = attach_passport(intent, product).scenario
+    intent = ExperimentIntent(name="source", snapshot=plan.snapshot.clone(), goals=plan.goals.clone())
+    plan.snapshot = attach_passport(intent, product).snapshot
     result = SpacecraftResourceLedger().evaluate(plan)
     assert result.status == "VALID" and result.final_state["battery_charge_ah"] > 60.
-    assert plan.scenario.config["resources"]["battery"]["capacity_ah"] == 100.
+    assert plan.snapshot.config["resources"]["battery"]["capacity_ah"] == 100.
 
 
 def test_sink_cannot_modify_integrator_state_and_cancellation_propagates():
@@ -196,7 +196,7 @@ def test_sink_cannot_modify_integrator_state_and_cancellation_propagates():
 @pytest.mark.parametrize("mode,unique_rate", [("independent", 150e6), ("duplicate", 75e6)])
 def test_unique_data_balance_at_two_600_mbit_links(mode, unique_rate):
     plan = plan_with_thermal()
-    config = plan.scenario.config["resources"]
+    config = plan.snapshot.config["resources"]
     config["storage"]["initial_used_bytes"][0] = 2e9
     routing = [1., 0., 0., 0., 0., 0., 0.]
     plan.actions = [Action(name="send", goal_id="send", kind="downlink", target_id="ground", start_s=0., duration_s=6.,
@@ -219,8 +219,8 @@ def test_unknown_action_power_does_not_become_zero_consumption():
 
 def test_long_horizon_does_not_allocate_regular_grid_before_cancellation():
     plan = schedule()
-    plan.scenario.horizon_s = 1e9
-    resources = plan.scenario.config["resources"]
+    plan.snapshot.horizon_s = 1e9
+    resources = plan.snapshot.config["resources"]
     resources["integration_step_s"] = 1.
     for key in ("solar_generation_w", "base_power_w"):
         resources[key][0]["end_s"] = 1e9
@@ -243,7 +243,7 @@ def test_registered_task_publishes_streams_and_keeps_input_without_soap(tmp_path
     store = ProjectStore(tmp_path)
     planner = MissionPlanner(store.create("ledger"), artifact_store=store)
     plan = plan_with_thermal(max_temperature_k=300.25)
-    plan.scenario.profile.twin = "soap"
+    plan.snapshot.profile.twin = "soap"
     planner.project.add_item(plan)
     before = plan.to_dict()
     result = planner.run_task(plan, task="evaluate_resource_ledger", configuration={"max_violation_records": 1})
@@ -261,13 +261,13 @@ def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_res
     from planner.runtime.extensions import ApplicationPlugin
     from planner import MissionPlanner
     from planner.runtime.registry import engine_spec
-    from planner.domain import EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+    from planner.domain import EngineProfile, Goals, ModelSnapshot, ScheduleCandidate
     from planner.plugins.twin.ledger_task import EvaluateResourceLedger
     from planner.plugins.twin.resource_ledger import ResourceLedgerReport
     from planner.storage.local_project_store import ProjectStore
 
     class Laboratory:
-        SCENARIOS = ("laboratory",)
+        DOMAINS = ("laboratory",)
         def __init__(self):
             self.spec = engine_spec(type(self), "twin", "laboratory")
         def resource_ledger(self, **options):
@@ -284,9 +284,9 @@ def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_res
     checks = []
     planner = MissionPlanner(store.create("laboratory"), artifact_store=store, plugins=(plugin,),
                              control=lambda: checks.append("checked"))
-    scene = ScenarioSnapshot(name="lab", scenario="laboratory", epoch_utc="2026-01-01T00:00:00Z",
+    scene = ModelSnapshot(name="lab", domain="laboratory", epoch_utc="2026-01-01T00:00:00Z",
         horizon_s=1., time_quantum_s=1., profile=EngineProfile(name="lab", twin="laboratory"))
-    plan = ScheduleCandidate(name="lab", scenario=scene, goals=Goals(name="empty"))
+    plan = ScheduleCandidate(name="lab", snapshot=scene, goals=Goals(name="empty"))
     result = planner.run_task(plan, task="evaluate_resource_ledger")
     assert result.data["final_state"] == {"dose": .5} and result.data["units"] == {"dose": "Gy"}
     assert len(checks) >= 2  # During the model step and before CAS publication.

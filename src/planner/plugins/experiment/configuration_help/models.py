@@ -1,7 +1,7 @@
-"""Применение/допуск learned L1/L2 и дополнение датасета во всех сценариях.
+"""Применение/допуск learned L1/L2 и дополнение датасета во всех вариантах.
 
 Здесь нет физических моделей и общих оценок качества: справка объясняет
-аргументы inference, benchmark и aggregation. Научные единицы задаёт сценарий.
+аргументы inference, benchmark и aggregation. Научные единицы задаёт вариант.
 """
 
 from planner.domain.data.documentation import section
@@ -49,7 +49,7 @@ BENCHMARK = {
     "minimum_ranking_gain": ("Требуемое превышение точности парного ранжирования над 0.5, строго между 0 и 0.5.", "1"),
     "objective_absolute_tolerance": ("Неотрицательные абсолютные допуски по всем objectives. Ключи должны точно совпадать с метриками test задач; допуски фиксируются до расчёта.", None),
     "objective_absolute_tolerance.*": ("Допустимое ухудшение этой компоненты в её исходных физических единицах; ноль означает отсутствие разрешённого ухудшения.", "единица метрики"),
-    "previous_model_entry": ("Имя прежней PRODUCTION записи для той же роли и сценария. Единственная подходящая запись выбирается автоматически; при нескольких выбор обязателен.", None),
+    "previous_model_entry": ("Имя прежней PRODUCTION записи для той же роли и варианта. Единственная подходящая запись выбирается автоматически; при нескольких выбор обязателен.", None),
     "diagnostics": ("Квоты сохранённых measured episodes и интервалы вероятностей для Brier/Spearman; эта стадия не запускает L3/L4 повторно.", None),
     "diagnostics.max_episodes_per_split.test": ("Квота test episodes для диагностики прогноза, от 1 до 100000.", "эпизоды"),
     "diagnostics.max_episodes_per_split.ood_test": ("Квота ood_test episodes для диагностики прогноза и отказа от модели, от 1 до 100000.", "эпизоды"),
@@ -115,11 +115,11 @@ def entries():
     """Совпадающие контракты описываются один раз с точными путями их вызовов."""
     rows = []
     for owner, prefix in (("operation:propose", "configuration"),
-                          ("ScenarioSnapshot", "config.learned_scheduler.search"),
+                          ('ModelSnapshot', "config.learned_scheduler.search"),
                           ("operation:benchmark", "configuration.inference"),
                           ("BenchmarkRun", "configuration.inference")):
         rows += section(owner, prefix, layer="L2", guide="L5_training/README.md", fields=INFERENCE)
-    rows += section("ScenarioSnapshot", "config", layer="L1/L2", guide="L5_training/README.md", fields={
+    rows += section('ModelSnapshot', "config", layer="L1/L2", guide="L5_training/README.md", fields={
         "learned_scheduler": ("Настройки L2 при выборе profile.scheduler=learned: запись модели и её search контракт.", None),
         "learned_scheduler.model_entry": ("Имя ModelRegistryEntry в текущем проекте. Рабочий режим требует PRODUCTION допуска L2; экспериментальная модель разрешена в sandbox/benchmark.", None),
         "learned_scheduler.search": ("Режим, бюджеты и явно заданные предпочтения learned L2; repair и fallback выполняет GDS.", None),
@@ -137,7 +137,7 @@ def entries():
         "model_id": ("ModelContract.model_id ровно одного сохранённого checkpoint. Автоматического выбора latest нет.", None),
     })
     rows += section("operation:propose", "request", layer="L2", guide="L5_training/INFERENCE.md", fields={
-        "scenario": ("Полный сериализованный ExperimentIntent, включая ScenarioSnapshot, цели, decisions и blocks. При MSB вызове должен совпасть с объектом propose.", None),
+        'snapshot': ("Полный сериализованный ExperimentIntent, включая ModelSnapshot, цели, decisions и blocks. При MSB вызове должен совпасть с объектом propose.", None),
         "partial_plan": ("Упорядоченный prefix полных Action. Его действия фиксируются, не повторяются декодером и сохраняются после repair/fallback.", None),
         "current_state": ("Текущие признаки decoder, полученные make_context или заданные явно в его схеме. Не заменяют физический checkpoint/начальные условия intent и обязательную L3 проверку.", None),
         "current_state.schema_version": ("planning-graph-1.2: фиксированный порядок и единицы decoder features.", None),
@@ -185,7 +185,7 @@ def entries():
     })
     rows += section('operation:propose', 'request.instance.configuration', layer='L1', guide='L5_training/INFERENCE.md',
                     fields={key: value for key, value in OUTER.items() if not key.startswith('objective_preferences')})
-    for owner, prefix in (("ScenarioSnapshot", "config.learned_outer"),
+    for owner, prefix in (('ModelSnapshot', "config.learned_outer"),
                           ("operation:benchmark", "configuration.learned_outer"),
                           ("BenchmarkRun", "configuration.learned_outer")):
         rows += section(owner, prefix, layer="L1", guide="L5_training/README.md", fields=OUTER)

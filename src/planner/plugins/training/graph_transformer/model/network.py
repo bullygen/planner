@@ -1,6 +1,6 @@
 """Training §§24–26: sparse graph attention, hierarchical pointer, vector heads.
 
-Сценарная физика живёт в features и hard masks. Ни один neural output не
+Физические ограничения учитываются в признаках и масках допустимых действий. Ни один neural output не
 заменяет GDS/checker/SOAP. Encoder O(E), без скрытой N×N attention матрицы.
 PyTorch импортируется только при явном использовании training/inference.
 """

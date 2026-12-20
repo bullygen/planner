@@ -1,6 +1,6 @@
 """Dataset stages L1/L2: instance families, подключаемый teacher и локальные perturbations.
 
-Сценарий берётся из явного template или соответствующего scenario factory.
+Вариант берётся из явного template или соответствующего snapshot factory.
 Структурный teacher не создаёт SOAP/L4 labels. Дорогая оценка идёт отдельной
 стадией через зарегистрированные L3/L4 engines.
 """
@@ -62,15 +62,15 @@ def generate_instances(planner, configuration):
                 seed = int(rng.integers(0, 2**31 - 1))
                 draws = draw_parameters(family, rng)
                 intent = ExperimentIntent.from_dict(deepcopy(family["intent"]))
-                intent.seed = intent.scenario.seed = seed
+                intent.seed = intent.snapshot.seed = seed
                 if "objective_names" in family:
                     names = family["objective_names"]
-                    available = {item["name"]: item for item in intent.scenario.config.get("objectives", [])}
+                    available = {item["name"]: item for item in intent.snapshot.config.get("objectives", [])}
                     if not names or len(names) != len(set(names)) or set(names) - available.keys():
                         raise PlannerError("TRAINING_GENERATOR_INVALID", "Выбраны неизвестные или повторяющиеся objectives")
-                    intent.scenario.config["objectives"] = [available[name] for name in names]
+                    intent.snapshot.config["objectives"] = [available[name] for name in names]
                 # Вход восстановлен из явного прототипа пользователя.
-                apply_parameters(intent.scenario.config, draws, 'config', copy_inputs=False)
+                apply_parameters(intent.snapshot.config, draws, 'config', copy_inputs=False)
                 # Проверяем семантические дубликаты через splits без служебных seed/name.
                 semantic_hash = physical_identity(intent)
                 previous = physical_splits.setdefault(semantic_hash, family["split"])
@@ -81,11 +81,11 @@ def generate_instances(planner, configuration):
                     raise PlannerError("TRAINING_INSTANCE_DUPLICATE", "Повтор instance_id")
                 seen.add(instance_id)
                 intent.name = "instance-" + instance_id[:20]
-                gate.domain(planner, intent.scenario.scenario)
+                gate.domain(planner, intent.snapshot.domain)
                 if gate.policy['mode'] == 'pinned':
                     for kind in ('scheduler', 'twin', 'observation', 'science'):
-                        if getattr(intent.scenario.profile, kind):
-                            gate.engine(planner.registry.resolve(kind, intent.scenario))
+                        if getattr(intent.snapshot.profile, kind):
+                            gate.engine(planner.registry.resolve(kind, intent.snapshot))
                 instance = build_instance(planner, intent, instance_id=instance_id, family_id=family['family_id'],
                                           split=family['split'], sampled_parameters=draws, passports=passports)
                 reference = publish_json(planner, "training-instance", instance)
@@ -103,7 +103,7 @@ def save_plan(planner, role, row, plan_id, result, source_ids, seed, teacher, *,
     index = {'plan_id': plan_id, 'instance_id': row['instance_id'], 'family_id': row['family_id'], 'split': row['split']}
     plan = {**index, 'instance_ref': row['reference'], 'seed': seed,
             'generator_id': teacher['generator_id'], 'generator': teacher['engine'],
-            'generator_version': teacher['engine']['plugin_version'], 'generator_parameters': teacher['parameters'],
+            'generator_parameters': teacher['parameters'],
             'teacher_provenance': teacher, 'status': result.status,
             'actions': [a.to_dict() for a in result.actions],
             'extra_goals': [g.to_dict() for g in result.goals.get_items() if g.name not in source_ids],
@@ -131,9 +131,9 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
         nonlocal count
         for row in iter_records(planner, reference):
             original = restore_intent(read_json(planner, row['reference']))
-            gate.domain(planner, original.scenario.scenario)
+            gate.domain(planner, original.snapshot.domain)
             if physical_checks:
-                gate.engine(planner.registry.resolve('twin', original.scenario))
+                gate.engine(planner.registry.resolve('twin', original.snapshot))
             for restart in range(restarts):
                 seed = original.seed + restart
                 prepared, teacher = prepare_teacher(planner, original, seed=seed, restart=restart, physical_checks=physical_checks)
@@ -175,7 +175,7 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
             yield row
             base = read_json(planner, row["reference"])
             _, intent, plan = restore_plan(planner, base)
-            free = [i for i, a in enumerate(plan.actions) if not a.locked and a.start_s >= plan.scenario.config.get("past_until_s", 0)]
+            free = [i for i, a in enumerate(plan.actions) if not a.locked and a.start_s >= plan.snapshot.config.get("past_until_s", 0)]
             if not free:
                 continue
             scope = base.get("label_scope", "structural_only")
@@ -184,13 +184,13 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
                 prepared, _ = prepare_teacher(planner, intent, seed=base["seed"],
                                               restart=base["teacher_provenance"]["restart"], physical_checks=True)
                 physical_checker = prepared.engine
-                twin = planner.registry.resolve("twin", intent.scenario)
+                twin = planner.registry.resolve("twin", intent.snapshot)
             for repeat in range(per_plan):
                 changed = plan.clone()
                 index = int(rng.choice(free))
                 kind = ("move", "drop", "swap")[repeat % 3]
                 if kind == "move":
-                    offset = int(rng.integers(-move_slots, move_slots + 1)) * plan.scenario.time_quantum_s
+                    offset = int(rng.integers(-move_slots, move_slots + 1)) * plan.snapshot.time_quantum_s
                     changed.actions[index].start_s = max(0., changed.actions[index].start_s + offset)
                 elif kind == "drop":
                     changed.actions = [a for i, a in enumerate(changed.actions) if i != index]
@@ -206,7 +206,7 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
                     changed = run_scheduler(physical_checker, "check", changed, twin=twin)
                 data = deepcopy(base)
                 data.update(actions=[a.to_dict() for a in changed.actions], status=changed.status,
-                            violations=[v.to_dict() for v in changed.violations], generator_id=perturbation_generator(planner, changed.scenario),
+                            violations=[v.to_dict() for v in changed.violations], generator_id=perturbation_generator(planner, changed.snapshot),
                             parent_plan_id=base["plan_id"], perturbation={"kind": kind, "seed": seed, "repeat": repeat},
                             label_scope=scope, planning_wall_s=0.)
                 data["plan_id"] = digest({"parent": base["plan_id"], "actions": data["actions"], "seed": seed, "repeat": repeat})

@@ -1,4 +1,4 @@
-import {distinctTitles,readableName} from '../presentation.ts';
+import {diagnosticText,distinctTitles,readableName} from '../presentation.ts';
 import {useEffect,useRef,useState} from 'react';
 import {Map as GeoMap,Marker,MercatorCoordinate,setWorkerCount,setWorkerUrl,type StyleSpecification} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -63,7 +63,7 @@ export default function StationMap({data,selected,pending,onStation,onScan}:Prop
     setReady(false);setError('');
     async function init(){
       setWorkerUrl(workerUrl);setWorkerCount(1);
-      const resp=await fetch(landUrl,{signal:abort.signal});if(!resp.ok)throw Error('Не удалось прочитать контуры суши');
+      const resp=await fetch(landUrl,{signal:abort.signal});if(!resp.ok)throw Error(diagnosticText('2094_UI_LAND_OUTLINES_UNAVAILABLE: Не удалось прочитать контуры суши'));
       const atlas=await resp.json() as Topology<{land:GeometryCollection}>;
       if(!alive)return;
       const land=feature(atlas,atlas.objects.land) as FeatureCollection<MultiPolygon>;

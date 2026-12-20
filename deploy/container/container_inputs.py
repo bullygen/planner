@@ -77,7 +77,7 @@ def ensure(target, expected, checkout):
 
 
 def install_inputs(data):
-    from aps_app.projects.inputs.scenarios import SCENARIOS, input_files, load
+    from aps_app.projects.inputs.examples import EXAMPLES, input_files, load
     from soap_adapter.paths import soap_data_root
     from soap_adapter.payload import DEFAULT_INPUT_FILES
 
@@ -86,9 +86,9 @@ def install_inputs(data):
     checkout = external / 'spacecraft/soap/Files'
     ephemeris = data / 'projects/model-inputs/models/ariadna' / EPHEMERIS
     checked = {}
-    for key in SCENARIOS:
+    for key in EXAMPLES:
         snapshot = load(key)[1]
-        # Resolve paths only after the ephemeris required by this scenario is present.
+        # Resolve paths only after the ephemeris required by this snapshot is present.
         expected = snapshot['files'].get('ephemeris')
         if expected and ephemeris not in checked:
             ensure(ephemeris, expected, checkout)

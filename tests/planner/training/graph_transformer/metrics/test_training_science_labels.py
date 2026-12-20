@@ -67,7 +67,7 @@ def test_absent_l4_preserves_null_science_and_disables_science_heads(ready_evalu
     assert all(entry['source']['stage'] != 'L4' for entry in dataset.manifest['head_label_sources'].values())
     for row in rows(data, evaluated):
         assert read_json(data.planner, row['evaluation_ref'])['science'] is None
-        assert build_episode(data.planner, row)['expensive_labels']['l4_science'] is None
+        assert build_episode(data.planner, row)['science_evaluation'] is None
 
 
 @pytest.mark.parametrize('ready_evaluation', [
@@ -97,7 +97,7 @@ def test_missing_configured_l4_engine_is_not_treated_as_absent(ready_evaluation,
     assert data.calls == [('twin', 42), ('twin', 43)]
 
 
-@pytest.mark.parametrize('damage', ['dataset_type', 'dataset_plan', 'dataset_scenario', 'science_type',
+@pytest.mark.parametrize('damage', ['dataset_type', 'dataset_plan', 'dataset_snapshot', 'science_type',
                                     'science_plan', 'science_changes_input', 'no_sources', 'missing_metric', 'unit',
                                     'unit_unknown', 'unit_missing', 'nonfinite', 'kind', 'path'])
 def test_wrong_l4_result_cannot_become_negative_training_label(ready_evaluation, monkeypatch, damage):
@@ -110,7 +110,7 @@ def test_wrong_l4_result_cannot_become_negative_training_label(ready_evaluation,
         if method == 'generate':
             if damage == 'dataset_type': return {}
             if damage == 'dataset_plan': result.schedule_hash = 'other'
-            if damage == 'dataset_scenario': result.scenario.config['changed'] = True
+            if damage == 'dataset_snapshot': result.snapshot.config['changed'] = True
         if method == 'infer':
             if damage == 'science_type': return {}
             if damage == 'science_plan': result.provenance['schedule_hash'] = 'other'
@@ -140,7 +140,7 @@ def test_wrong_l4_result_cannot_become_negative_training_label(ready_evaluation,
 def test_summary_references_large_fields_and_does_not_alias_input(input_factory):
     planner, make = input_factory
     intent, _ = make()
-    data = SyntheticDataset(name='literal', scenario=intent.scenario, schedule_hash='plan', records=[{'observation': 'done'}])
+    data = SyntheticDataset(name='literal', snapshot=intent.snapshot, schedule_hash='plan', records=[{'observation': 'done'}])
     science = literal(data)
     before = science.to_dict()
     saved, summary = summarize(planner, data, science)
@@ -161,7 +161,7 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
     from planner.plugins.science.svlbi import VisibilityScienceEngine
     _, make = input_factory
     intent, _ = make()
-    data = SyntheticDataset(name='literal', scenario=intent.scenario, schedule_hash='plan')
+    data = SyntheticDataset(name='literal', snapshot=intent.snapshot, schedule_hash='plan')
     engine = {'antenna': FisherScienceEngine, 'single_dish': SingleDishScienceEngine, 'svlbi': VisibilityScienceEngine}[engine_name]()
     result = ScienceEvaluation(name='literal', fidelity='declared_model', metric_units={'observations': '1', 'fisher_rank': '1', 'image_ssim': '1'},
         metrics={'observations': 2, 'fisher_rank': 1, 'image_ssim': .8}, inference={'estimate': [.5], 'fisher_image': [[1.]]})
@@ -170,7 +170,7 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
         data.arrays['goals'] = []
         result.metrics['observation_completion'] = {}
         result.metric_units['observation_completion'] = '1'
-    data.scenario.config.setdefault('science', {})
+    data.snapshot.config.setdefault('science', {})
     monkeypatch.setattr(type(engine).__module__ + '.ScienceEvaluation', lambda **kwargs: result)
     checked = engine.infer(data)
     sources = metadata(checked, data)
@@ -180,16 +180,11 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
     if engine_name == 'antenna': assert checked.provenance['training_labels']['quality']['estimate']['label_kind'] == 'validated_science_outcome'
 
 
-
-
 @pytest.mark.parametrize('ready_evaluation', [{'config': {'objectives': [
     {'name': 'count', 'source': 'science', 'metric': 'count', 'unit': '1', 'direction': 'max'}]}}], indirect=True)
 def test_science_origin_survives_public_dataset_and_model_contract(ready_evaluation, monkeypatch):
     from planner.plugins.training.graph_transformer.data import episodes
-    from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
-    from planner.plugins.training.graph_transformer.model.contracts import build_model_contract
-    from planner.storage.local_project_store import digest
-    from tests.fixtures.training import contract_inputs
+    from tests.fixtures.training import check_model_label
     data = ready_evaluation
     monkeypatch.setattr(episodes, 'episode_record', build_episode)
     evaluated = data.planner.run_science_generator(data.planner.simulate_training(data.selected))
@@ -198,16 +193,7 @@ def test_science_origin_survives_public_dataset_and_model_contract(ready_evaluat
     source = manifest['head_label_sources'][head]['source']
     assert source['origin']['producer'] == 'laboratory.ready_science'
     assert source['label_kind'] == 'validated_science_outcome' and source['fidelity'] == 'fixture'
-    _, _, args = contract_inputs()
-    args.update(heads=[head], head_usage={head: 2},
-        stages=[{'name': name, 'epochs': 1} for name in ('gds_imitation_pretrain', 'simulator_value_training')],
-        selected={'stage': 'simulator_value_training', 'epoch': 2})
-    assert build_model_contract(manifest, **args)['head_label_sources'][head]['label_source'] == source
-    bad = deepcopy(manifest)
-    del bad['head_label_sources'][head]['source']['label_kind']
-    bad['dataset_id'] = digest({key: value for key, value in bad.items() if key != 'dataset_id'})
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
-        validate_dataset_manifest(bad)
+    check_model_label(manifest, head, missing='label_kind', code='LABEL_SOURCE_INVALID')
 
 
 def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(ready_episode):
@@ -218,7 +204,7 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
         merge_sources,
     )
     data = ready_episode
-    data.plan.scenario.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': 's', 'direction': 'min'}]
+    data.plan.snapshot.config['objectives'] = [{'name': 'measured', 'source': 'science', 'metric': 'measured', 'unit': 's', 'direction': 'min'}]
     labels = deepcopy(data.labels)
     labels.update(simulation_success=True, science={'fidelity': 'fixture', 'metrics': {'measured': 2000.},
         'provenance': {'training_labels': {'metrics': {'measured': {'producer': 'laboratory.literal',

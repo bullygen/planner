@@ -13,13 +13,23 @@ from planner.domain import (
     ExperimentIntent,
     Goals,
     ObservationGoal,
-    ScenarioSnapshot,
+    ModelSnapshot,
     ScheduleCandidate,
     SyntheticDataset,
     TimeWindow,
 )
 
 from planner.physics.astrometry.geometry import times
+
+
+class Providers:
+    """Capture the two GDS callbacks without starting the solver."""
+
+    def set_duration_provider(self, callback, *args):
+        self.operation = callback
+
+    def set_transition_provider(self, callback, *args):
+        self.transition = callback
 
 
 def scan_pair(experiment):
@@ -69,7 +79,7 @@ def demo_intent(*, seed=42, scan_count=8):
             {"name": "targets", "source": "planning", "metric": "target_count", "direction": "max", "unit": "1"},
         ],
     }
-    scenario = ScenarioSnapshot(frame="ICRF", name="antenna-demo", scenario="antennaarray", epoch_utc=epoch,
+    snapshot = ModelSnapshot(frame="ICRF", name="antenna-demo", domain="antennaarray", epoch_utc=epoch,
                                 horizon_s=horizon, time_quantum_s=5., seed=seed, config=config,
                                 profile=EngineProfile(twin="antenna", name="scheduling"), sandbox=True)
     goals = Goals(name="goals")
@@ -78,7 +88,7 @@ def demo_intent(*, seed=42, scan_count=8):
                                   kind="science_scan", duration_s=25., resources=[s["station_id"] for s in stations],
                                   windows=[TimeWindow(name="window", start_s=60. + index * 120,
                                                       end_s=100. + index * 120)]))
-    return ExperimentIntent(name="antenna-demo", scenario=scenario, goals=goals, seed=seed)
+    return ExperimentIntent(name="antenna-demo", snapshot=snapshot, goals=goals, seed=seed)
 
 
 def checked_plan(monkeypatch, *, cumulative_slew_deg=0., long_slew_threshold_deg=None, long_slew_count=0):
@@ -99,14 +109,14 @@ def checked_plan(monkeypatch, *, cumulative_slew_deg=0., long_slew_threshold_deg
             station['initial_state']['long_slew_count'] = long_slew_count
     config = {'stations': stations, 'sources': [{'source_id': 'fixed', 'frame': 'ICRF', 'ra_rad': 0., 'dec_rad': 0.}], 'minimum_stations_per_science_scan': 3,
               'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.}, 'scan_duration_range_s': [1., 30.]}
-    scenario = ScenarioSnapshot(frame="ICRF", name='analytic', scenario='antennaarray', epoch_utc='2026-10-09T00:00:00Z',
+    snapshot = ModelSnapshot(frame="ICRF", name='analytic', domain='antennaarray', epoch_utc='2026-10-09T00:00:00Z',
         horizon_s=20., time_quantum_s=1., config=config, profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name='test'))
     goal = ObservationGoal(name='scan', kind='science_scan', target_id='fixed', duration_s=2., resources=['A', 'B', 'C'])
     goals = Goals(name='goals')
     goals.add(goal)
     action = Action(name='scan', goal_id='scan', kind='science_scan', target_id='fixed', resources=goal.resources,
                     start_s=10., duration_s=2.)
-    checked = check_schedule(ScheduleCandidate(name='plan', scenario=scenario, goals=goals, actions=[action]), dynamics=True)
+    checked = check_schedule(ScheduleCandidate(name='plan', snapshot=snapshot, goals=goals, actions=[action]), dynamics=True)
     assert checked.status == 'FEASIBLE'
     return checked
 
@@ -117,15 +127,15 @@ def outage(at=11, end=13, **extra):
 
 
 def correlated_data():
-    scenario = demo_intent(scan_count=2).scenario
-    scenario.profile.observation, scenario.profile.science = "eop", "fisher"
-    scenario.config["science"] = {}
-    scenario.config["objectives"] = [{"name":"sigma_ut1", "source":"science", "metric":"sigma_ut1_s", "direction":"min", "unit":"s"}]
-    scenario.config["science"]["prior_covariance_scaled"] = (np.eye(3)*100).tolist()
-    scenario.config["science"]["eop_sigma_thresholds"] = {"sigma_xp_rad": .85, "sigma_yp_rad": .85, "sigma_ut1_s": .85}
+    snapshot = demo_intent(scan_count=2).snapshot
+    snapshot.profile.observation, snapshot.profile.science = "eop", "fisher"
+    snapshot.config["science"] = {}
+    snapshot.config["objectives"] = [{"name":"sigma_ut1", "source":"science", "metric":"sigma_ut1_s", "direction":"min", "unit":"s"}]
+    snapshot.config["science"]["prior_covariance_scaled"] = (np.eye(3)*100).tolist()
+    snapshot.config["science"]["eop_sigma_thresholds"] = {"sigma_xp_rad": .85, "sigma_yp_rad": .85, "sigma_ut1_s": .85}
     covariance = np.eye(6) * .8 + .2
     design = np.vstack((np.eye(3), np.eye(3)))
-    return SyntheticDataset(name="linear-fixture", scenario=scenario, schedule_hash="fixture",
+    return SyntheticDataset(name="linear-fixture", snapshot=snapshot, schedule_hash="fixture",
         records=[{"scan_end_s": 10. if i < 3 else 20.} for i in range(6)],
         arrays={"design": design.tolist(), "covariance": covariance.tolist(), "parameter_scales": [1., 1., 1.]})
 
@@ -141,7 +151,7 @@ def error_row(weight, error, *, identifiable=True):
 
 def linear_data(*, thresholds=False):
     data=correlated_data()
-    if not thresholds:data.scenario.config['science'].pop('eop_sigma_thresholds')
+    if not thresholds:data.snapshot.config['science'].pop('eop_sigma_thresholds')
     data.arrays.update(residual=[0.]*6,truth_scaled=[0.]*3,parameter_names=['xp_rad','yp_rad','ut1_s'])
     return data
 
@@ -149,10 +159,10 @@ def linear_data(*, thresholds=False):
 def progress_fixture():
     from planner.plugins.science.antenna.antenna_progress import observation_progress
 
-    scenario=correlated_data().scenario
+    snapshot=correlated_data().snapshot
     actions=[Action(name=str(i),goal_id=str(i),target_id='source-'+str(i),kind='science_scan',
         resources=['A','B','C'],start_s=10.*i,duration_s=5.) for i in range(3)]
-    execution=NS(schedule=NS(scenario=scenario,actions=actions),executed_actions=actions[:2])
+    execution=NS(schedule=NS(snapshot=snapshot,actions=actions),executed_actions=actions[:2])
     return observation_progress(execution,[{'scan_id':'0'}]*3)
 
 
@@ -173,12 +183,12 @@ def quality_fixture(monkeypatch, *, nside=1):
     sources = [dict(source_id=str(i), ra_rad=float(lon[i].to_value(u.rad)), dec_rad=float(lat[i].to_value(u.rad)),
                     frame='ICRF', quality={'custom_weight': float(2 + 2*i)}) for i in range(2)]
     stations = [dict(station_id=key) for key in ['A', 'B', 'C', 'unused']]
-    scenario = NS(scenario='antennaarray', horizon_s=120., epoch_utc='2026-10-10T00:00:00Z', config={
+    snapshot = NS(domain='antennaarray', horizon_s=120., epoch_utc='2026-10-10T00:00:00Z', config={
         'sources': sources, 'stations': stations, 'eop': {'xp_rad': 0., 'yp_rad': 0., 'dut1_s': 0.},
         'science': {'sky_coverage': {'nside': nside, 'window_s': 30.}}})
     actions = [Action(name=f'scan-{i}', goal_id=f'g-{i}', kind='science_scan', target_id=str(i // 2),
                       start_s=40.*i, duration_s=20., resources=['A', 'B', 'C']) for i in range(3)]
-    execution = NS(schedule=NS(scenario=scenario), executed_actions=actions)
+    execution = NS(schedule=NS(snapshot=snapshot), executed_actions=actions)
     records = [{'scan_id': action.name} for action in actions for _ in range(3)]
     calls = []
     def geometry(source, station, epoch, t, eop):

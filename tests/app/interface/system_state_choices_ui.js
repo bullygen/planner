@@ -1,11 +1,9 @@
 (async () => {
-const {inputModel:InputFormEditor}=await import('../../../src/app/web/src/forms/input-model.js');
-const {moduleModel:ModuleSelector}=await import('../../../src/app/web/src/forms/module-model.js');
-const context={InputFormEditor,ModuleSelector};
+const {inputModel:editor}=await import('../../../src/app/web/src/forms/input-model.js');
 'use strict';
 const fs=require('fs'),assert=require('assert');
 const {value,project,description,schema}=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
-const editor=context.InputFormEditor, root=['data','state_conditions',0];
+const root=['data','state_conditions',0];
 const read=()=>({result:description});
 let offered=editor.stateChoices(value,[...root,'component_id'],schema.properties.component_id,project,read);
 assert.strictEqual(offered.options.length,3);

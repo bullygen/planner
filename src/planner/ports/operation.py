@@ -1,4 +1,4 @@
-"""Declared contracts for public MSB operations and installed scenario steps.
+"""Declared contracts for public MSB operations and installed snapshot steps.
 
 These are trusted Python declarations, not experiment-specific data models or
 another dispatcher. MSB owns execution; a contract describes and checks the
@@ -136,7 +136,6 @@ class OperationDescriptor:
     permissions: tuple[str, ...] = ()
     interfaces: tuple[str, ...] = ('python', 'cli', 'http')
     capabilities: dict = field(default_factory=dict)
-    failure_codes: tuple[str, ...] = ()
     description: str = ''
     request_validator: Callable | None = field(default=None, repr=False, compare=False)
     result_validator: Callable | None = field(default=None, repr=False, compare=False)
@@ -168,7 +167,7 @@ class OperationDescriptor:
                 any(not isinstance(key, str) or not callable(value) for key, value in self.runtime_parameters.items())
                 or self.runtime_parameters and self.execution_kind != 'interactive'):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Runtime-аргументы разрешены только интерактивным операциям')
-        for name in ('input_formats', 'result_formats', 'permissions', 'interfaces', 'failure_codes'):
+        for name in ('input_formats', 'result_formats', 'permissions', 'interfaces'):
             values = getattr(self, name)
             if (not isinstance(values, tuple) or any(not isinstance(value, str) or not value for value in values)
                     or len(values) != len(set(values))):
@@ -211,7 +210,7 @@ class OperationDescriptor:
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Некорректная JSON Schema') from error
         object.__setattr__(self, 'operation', self.operation or ('run_task' if self.task is not None else self.id))
         if self.task is not None and self.operation != 'run_task':
-            raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Сценарный шаг использует маршрут run_task')
+            raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Шаг расчёта использует маршрут run_task')
         object.__setattr__(self, 'schema_id', self.schema_id or f'{self.provider_id}/{self.id}/{self.contract_version}')
 
     def parameters_for(self, subject):
@@ -305,7 +304,7 @@ class OperationDescriptor:
             'id', 'provider_id', 'provider_version', 'role', 'parameters_schema', 'result_schema',
             'parameter_variants', 'input_formats', 'input_format_variants', 'result_formats', 'contract_version', 'schema_id',
             'operation', 'task', 'side_effect_class', 'execution_kind', 'resource_requirements',
-            'permissions', 'interfaces', 'capabilities', 'failure_codes', 'description')} | {
+            'permissions', 'interfaces', 'capabilities', 'description')} | {
                 'input_types': [item.__name__ for item in self.input_types],
                 'result_types': [item.__name__ for item in self.result_types],
                 'publication_types': [item.__name__ for item in self.publication_types],

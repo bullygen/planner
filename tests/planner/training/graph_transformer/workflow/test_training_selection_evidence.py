@@ -21,7 +21,6 @@ from planner.plugins.training.graph_transformer.data.instance_contract import re
 from planner.plugins.training.graph_transformer.inference import engine as inference
 from planner.plugins.training.graph_transformer.metrics.label_sources import (
     episode_sources,
-    label_groups,
 )
 from planner.plugins.training.graph_transformer.workflow import aggregation
 from planner.plugins.training.graph_transformer.workflow.selection import evidence as active_evidence
@@ -41,9 +40,7 @@ def history(ready_evaluation, monkeypatch):
         episode['metrics']['objective:time'] = 2.
         episode['objective_definitions']['objective:time'] = {'source': 'planning', 'metric': 'duration_s',
             'direction': 'min', 'unit': 's', 'reduction': None, 'bound': None}
-        episode['objective_directions']['objective:time'] = 'min'
         episode['label_sources'] = episode_sources(episode)
-        episode.update(label_groups(episode))
         plan = read_json(planner, episode['plan_ref'])
         plan['active_learning'] = {'models': ['a'*64, 'b'*64],
             'prediction_sources': deepcopy(episode['label_sources']),
@@ -85,7 +82,7 @@ def test_exact_archive_history_and_explicit_scope(history):
         assert head['maximum_absolute_error'] == 4. and head['example_model'] == 'a'*64
         assert head['example_episode_ref']['sha256']
         changed = history.intent.clone()
-        changed.scenario.config['initial_temperature_k'] = 14.
+        changed.snapshot.config['initial_temperature_k'] = 14.
         front, errors = item.instance(changed, 'family')
         assert front.base is None and not errors['available'] and not errors['selected']
         item.config['prediction_error']['scope'] = 'family'
@@ -216,7 +213,6 @@ def test_archive_limit_precedes_numpy_and_never_truncates(history, monkeypatch):
     def change(index, episode):
         # Two literal declared objective values for one input, not a physics calculation.
         episode['metrics']['objective:time'] = float(2 + index)
-        episode.update(label_groups(episode))
     config = replace_history(history, change)
     monkeypatch.setattr(active_evidence, 'HypervolumeImprovement', lambda *a: pytest.fail('Oversized archive reached arrays'))
     with sqlite3.connect(':memory:') as database, pytest.raises(PlannerError, match='AGGREGATION_EVIDENCE_BUDGET'):

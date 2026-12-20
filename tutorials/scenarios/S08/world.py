@@ -107,21 +107,7 @@ def make_world():
                         'screen': {},
                     },
                 },
-                'scenario': {
-                    'name': 'spacecraft-demo',
-                    'goal_reference_fields': {
-                        'batch_anchor_goal_id': 'one',
-                        'calibrates_goal_id': 'one',
-                        'calibrates_goal_ids': 'many',
-                        'calibration_goal_id': 'one',
-                        'dump_goal_id': 'one',
-                        'hold_for': 'one',
-                        'service_goal_id': 'one',
-                        'services_goal_id': 'one',
-                        'stabilization_goal_id': 'one',
-                        'transition_to': 'one',
-                    },
-                },
+                'snapshot': {'name': 'spacecraft-demo', 'goal_reference_fields': 'spacecraft'},
                 'profile': {'name': 'spacecraft'},
                 'collection': {'name': 'spacecraft-demo-goals'},
                 'configuration': {'radiometer': 'single-dish-radiometry-1.0'},
@@ -238,7 +224,7 @@ def make_world():
                     'capacity_unit': 'decimal_TB',
                     'initial_used_bytes': [0.0] * 7,
                     'mapping': {'GP2': [0], 'GP3': [1, 2], 'GP4': [3, 4], 'GP5': [5, 6]},
-                    'mapping_status': 'unconfirmed_scenario_input',
+                    'mapping_status': 'unconfirmed_model_input',
                 },
                 'thermal': {
                     'electrical_heat_fraction': 1.0,
@@ -562,7 +548,7 @@ def make_world():
                         {
                             'input_ref': 'telescope-trial',
                             'path': [
-                                'scenario',
+                                'snapshot',
                                 'config',
                                 'soap_payload',
                                 'geometry',

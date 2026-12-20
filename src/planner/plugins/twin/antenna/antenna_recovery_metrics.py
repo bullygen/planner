@@ -35,7 +35,7 @@ def science_summary(execution, data, science, requirements, *, at_s=None):
     for begin, end in intervals:
         gap = max(gap, begin-previous)
         previous = max(previous, end)
-    gap = max(gap, execution.schedule.scenario.horizon_s-previous)
+    gap = max(gap, execution.schedule.snapshot.horizon_s-previous)
     passed = None if not requirements or any(metrics[r['metric']] is None for r in requirements) else all(
         (convert_value(metrics[r['metric']], units[r['metric']], r['unit'], field=r['metric']) >= r['threshold']
          if r['relation'] == 'min' else convert_value(metrics[r['metric']], units[r['metric']], r['unit'], field=r['metric']) <= r['threshold'])

@@ -1,3 +1,5 @@
+"""Наземная РСДБ и ПВЗ"""
+
 from planner import experiment
 
 

@@ -21,19 +21,19 @@ from tests.planner.spacecraft.test_spacecraft_events import context
 
 class LabRecovery:
     @staticmethod
-    def validate_event(scenario, registry, event, **options):
+    def validate_event(snapshot, registry, event, **options):
         if set(event) != {'offset_s'} or event['offset_s'] not in (0., 2.):
             raise PlannerError('LAB_EVENT_INVALID', 'Нужен явный offset_s')
 
     @staticmethod
     def prepare(schedule, event, **options):
         draft = schedule.clone()
-        draft.scenario.config['offset_s'] = event['offset_s']
+        draft.snapshot.config['offset_s'] = event['offset_s']
         return draft, {'event': deepcopy(event)}
 
 
 class LabScheduler:
-    SCENARIOS = ('laboratory',)
+    DOMAINS = ('laboratory',)
 
     def __init__(self):
         self.twin = None
@@ -58,7 +58,7 @@ class LabScheduler:
 def laboratory():
     plan, registry = lab_fixture()
     plan.diagnostics['check_level'] = 'dynamics'
-    registry.resolve('twin', plan.scenario).recovery_model = lambda: LabRecovery
+    registry.resolve('twin', plan.snapshot).recovery_model = lambda: LabRecovery
     registry.register(LabScheduler())
     config = {'mode': 'recovery', 'seed': 53, 'cvar_alpha': .75,
         'science_degradation': [{'name': 'delay', 'metric': 'duration', 'direction': 'min', 'unit': 'ms'}],
@@ -78,7 +78,7 @@ def test_recovery_unknown_instrument_uses_paired_science_without_domain_extensio
     assert result['metric_units']['science_loss.delay.mean'] == 'ms'
     assert plan.to_dict() == before
     # Физическая проверка repair (seed snapshot) предшествует научной паре (seed опыта).
-    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 42), (0., 53), (2., 42), (2., 53)]
+    assert registry.resolve('twin', plan.snapshot).calls == [(0., 53), (0., 42), (0., 53), (2., 42), (2., 53)]
     assert all(row['decision_changes'] == [] for row in result['samples'])
 
 
@@ -87,7 +87,7 @@ def test_recovery_invalid_common_contract_precedes_simulation(change):
     plan, registry, config = laboratory()
     with pytest.raises(PlannerError):
         assess_recovery(plan, registry, config | change)
-    assert not registry.resolve('twin', plan.scenario).calls
+    assert not registry.resolve('twin', plan.snapshot).calls
 
 
 def test_unknown_metric_stays_null_and_contract_error_is_not_a_physical_failure():
@@ -107,7 +107,7 @@ def test_protected_repair_keeps_unknown_science_probability_mass(code):
 
     class ProtectedScheduler(LabScheduler):
         def repair(self, draft, feedback, **options):
-            if draft.scenario.config['offset_s']:
+            if draft.snapshot.config['offset_s']:
                 raise PlannerError(code, 'Изменение затрагивает защищённую часть')
             return super().repair(draft, feedback, **options)
 
@@ -119,7 +119,7 @@ def test_protected_repair_keeps_unknown_science_probability_mass(code):
     row = result['samples'][1]
     assert row['error']['code'] == code and row['error_phase'] == 'repair'
     assert not row['repair_success'] and row['decision_changes'] is None
-    assert registry.resolve('twin', plan.scenario).calls == [(0., 53), (0., 42), (0., 53)]
+    assert registry.resolve('twin', plan.snapshot).calls == [(0., 53), (0., 42), (0., 53)]
 
 
 def test_invalid_recovery_plugin_feedback_is_not_hidden_as_repair_failure():
@@ -130,7 +130,7 @@ def test_invalid_recovery_plugin_feedback_is_not_hidden_as_repair_failure():
         def repair_feedback(draft):
             return {'duration': 2.}
 
-    registry.resolve('twin', plan.scenario).recovery_model = lambda: InvalidFeedback
+    registry.resolve('twin', plan.snapshot).recovery_model = lambda: InvalidFeedback
     with pytest.raises(PlannerError, match='RECOVERY_MODEL_INVALID'):
         assess_recovery(plan, registry, config)
 
@@ -141,7 +141,7 @@ def craft_registry(twin):
     twin.spec.capabilities['hardware_data_masks'] = True
     twin.recovery_model = lambda: spacecraft_recovery
     registry.engines[('twin', 'soap')] = twin
-    registry.engines[('scheduler', 'gds')] = GdsScheduler(spacecraft_twin=twin)
+    registry.engines[('scheduler', 'gds')] = GdsScheduler(twin=twin)
     return registry
 
 
@@ -155,7 +155,7 @@ def test_native_gds_moves_future_scan_after_outage_and_preserves_frozen_prefix(c
     parent, _, twin = context
     parent.goals.get('fixed-future').windows[0].start_s = 1260.
     parent.actions[-1].start_s = 1800.
-    parent = check_schedule(parent, dynamics=True, spacecraft_twin=twin)
+    parent = check_schedule(parent, dynamics=True, twin=twin)
     before = parent.to_dict()
     result = repair_case(parent, craft_registry(twin), case(parent))
     require_checked(result)
@@ -198,7 +198,7 @@ def test_fifo_loss_before_failure_is_not_recreated_by_full_prefix_replay():
     plan = schedule()
     plan.actions = [recording('past', 0., 2.), recording('future', 2., 6.)]
     apply_failures(plan, [fault(at=4., group_indices=[0])])
-    plan.scenario.config['recovery_data_requirements'] = {'at_s': 2., 'goal_ids': ['future']}
+    plan.snapshot.config['recovery_data_requirements'] = {'at_s': 2., 'goal_ids': ['future']}
     _, _, final = spacecraft_resource_trace(plan)
     run = TwinRunResult(name='fixture', schedule=plan, success=True,
         final_state={'resources': final}, feedback=DynamicConstraintFeedback(name='feedback'))
@@ -206,7 +206,7 @@ def test_fifo_loss_before_failure_is_not_recreated_by_full_prefix_replay():
     assert [v.activity_ids for v in errors] == [['future']]
     assert any(loss['action_id'] == 'past' for loss in final['data_loss_intervals'])
     assert run.success  # Научная потеря не подменяет физическое исполнение команд.
-    del plan.scenario.config['recovery_data_requirements']
+    del plan.snapshot.config['recovery_data_requirements']
     assert not spacecraft_recovery.data_violations(run)
 
 
@@ -251,10 +251,10 @@ def test_later_hardware_fault_retains_prior_failure_and_fifo_history():
     from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     plan = schedule(); plan.actions = [recording('scan', 0., 6., ('GP4',))]
     apply_failures(plan, [fault('one_receiver_group_failure', at=2., band='GP4')])
-    plan.scenario.config['past_until_s'] = 4.
+    plan.snapshot.config['past_until_s'] = 4.
     apply_failures(plan, [fault(at=4., group_indices=[0])])
     _, _, final = spacecraft_resource_trace(plan)
-    assert len(plan.scenario.config['hardware_failures']) == 2
+    assert len(plan.snapshot.config['hardware_failures']) == 2
     assert final['storage_lost_buffered_bytes'][0] == 4.
     assert final['storage_lost_unwritten_bytes'][0] == 0.  # Приёмник уже отключён.
     assert any(row['reason'] == 'receiver_powered_off' for row in final['data_loss_intervals'])
@@ -269,12 +269,12 @@ def test_native_repair_after_receiver_failure_uses_actual_short_resource_balance
     from planner.domain import Goals
     from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
     source = intent()
-    source.scenario.profile.observation = 'single_dish'
-    source.scenario.profile.science = 'single_dish_completion'
-    resources = resource_plan().scenario.config['resources']
+    source.snapshot.profile.observation = 'single_dish'
+    source.snapshot.profile.science = 'single_dish_completion'
+    resources = resource_plan().snapshot.config['resources']
     for key in ('base_power_w', 'solar_generation_w'):
         resources[key][0]['end_s'] = 20.
-    source.scenario.config['resources'] = resources
+    source.snapshot.config['resources'] = resources
     goal = source.goals.get('obs-0').clone()
     source.goals = Goals(name='goals'); source.goals.add(goal)
     goal = source.goals.get('obs-0')
@@ -283,7 +283,7 @@ def test_native_repair_after_receiver_failure_uses_actual_short_resource_balance
         'bits_per_sample': 2, 'streams': 1, 'representation': 'real', 'group_fractions': [1., 0., 0., 0., 0., 0., 0.]}])
 
     class ResourceTwin(ReplayFixture):
-        SCENARIOS = ('spacecraft',)
+        DOMAINS = ('spacecraft',)
         def __init__(self):
             super().__init__()
             self.spec = engine_spec(type(self), 'twin', 'soap')
@@ -297,7 +297,7 @@ def test_native_repair_after_receiver_failure_uses_actual_short_resource_balance
             return result
 
     twin = ResourceTwin()
-    parent = GdsScheduler(spacecraft_twin=twin).plan(source)
+    parent = GdsScheduler(twin=twin).plan(source)
     require_checked(parent)
     # При optional исходное наблюдение явно присутствует, иначе нечего терять.
     assert any(a.goal_id == goal.name for a in parent.actions)

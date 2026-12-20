@@ -18,7 +18,7 @@ from planner.plugins.scheduler.spacecraft.program import labels as program
 class SingleDishObservationEngine:
     """Только подтверждённые L3 экспозиции попадают в observation records."""
 
-    SCENARIOS = ("spacecraft",)
+    DOMAINS = ("spacecraft",)
     IMPLEMENTATION_FILES = {'observation_masks': 'coverage/masks.py', 'program_completion': 'spacecraft_observations/programs.py',
                             'calibration_catalogue': '../../../physics/astrometry/calibration.py',
                             'interval_coverage': '../../../physics/data_transport/coverage.py',
@@ -33,7 +33,7 @@ class SingleDishObservationEngine:
 
     def generate(self, twin, seed=42):
         """Экспозиция не эквивалентна научной точности; predicted_snr остаётся null."""
-        program.validate(twin.schedule.scenario, twin.schedule.goals.get_items())
+        program.validate(twin.schedule.snapshot, twin.schedule.goals.get_items())
         from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_violations
         calibration_errors = calibration_violations(twin.schedule)
         invalid_calibration = {name for error in calibration_errors for name in error.activity_ids}
@@ -82,7 +82,7 @@ class SingleDishObservationEngine:
                             "calibration_executed": calibration is not None if goal.parameters.get("flag_is_calibration_needed") else None,
                             "calibration_usable": calibration_ok if goal.parameters.get("flag_is_calibration_needed") else None,
                             "quality_flags": flags})
-        return SyntheticDataset(name=f"single-dish-{twin.name}", scenario=twin.schedule.scenario.clone(),
+        return SyntheticDataset(name=f"single-dish-{twin.name}", snapshot=twin.schedule.snapshot.clone(),
                                 schedule_hash=schedule_hash(twin.schedule), records=records, fidelity="proxy",
                                 arrays={"goals": [{"goal_id": g.name, "priority": g.priority, "mode": g.kind,
                                                   "scientific_value": g.parameters.get("scientific_value"),
@@ -99,7 +99,7 @@ class SingleDishObservationEngine:
 class SingleDishScienceEngine:
     """Прозрачная completion оценка без суррогатного SNR или информации Фишера."""
 
-    SCENARIOS = ("spacecraft",)
+    DOMAINS = ("spacecraft",)
 
     def __init__(self):
         self.spec = engine_spec(type(self), "science", "single_dish_completion", physical_information=False)

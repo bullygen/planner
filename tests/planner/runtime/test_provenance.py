@@ -27,7 +27,7 @@ def custom_registry(tmp_path, monkeypatch):
     class CustomScience:
         """Тест регистрации; модель наблюдений не запускается."""
 
-        SCENARIOS = ("antennaarray",)
+        DOMAINS = ("antennaarray",)
         PLUGIN_VERSION = "2.3"
         IMPLEMENTATION_FILES = {"helper": helper}
         IMPLEMENTATION_PACKAGES = ("fixture-dependency",)
@@ -45,7 +45,7 @@ def custom_registry(tmp_path, monkeypatch):
 
 def fake_evaluation(intent):
     """Произвольная тестовая величина, не заявленная физическая/science метрика."""
-    schedule = ScheduleCandidate(name="fixture-plan", scenario=intent.scenario, goals=intent.goals)
+    schedule = ScheduleCandidate(name="fixture-plan", snapshot=intent.snapshot, goals=intent.goals)
     return PlanEvaluation(name="fixture-evaluation", schedule=schedule, feasible=False)
 
 

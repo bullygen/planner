@@ -59,12 +59,12 @@ def test_invalid_rollout_budget_is_rejected_before_reading_plans(value, field):
 def test_neural_proposal_cannot_certify_itself_or_bypass_external_repair(input_factory, monkeypatch, mode, accepted):
     planner, make = input_factory
     intent, record = make()
-    intent.scenario.sandbox = True
+    intent.snapshot.sandbox = True
     entry = NS(state='EXPERIMENTAL')
     bundle = NS(contract={'model_id': 'literal'}, ood=lambda *args, **kwargs: {'detected': False})
     monkeypatch.setattr(inference, 'build_graph', lambda *args, **kwargs: record['graph'])
     monkeypatch.setattr(inference, 'decode_proposals', lambda *args: ([{'actions': [], 'log_probability': 0.}], {}))
-    checked = ScheduleCandidate(name='external', scenario=intent.scenario.clone(), goals=intent.goals.clone(),
+    checked = ScheduleCandidate(name='external', snapshot=intent.snapshot.clone(), goals=intent.goals.clone(),
                                 status='FEASIBLE' if accepted else 'INFEASIBLE')
     baseline, repairs, fallbacks = NS(diagnostics={}), [], []
     def repair(proposal, feedback):

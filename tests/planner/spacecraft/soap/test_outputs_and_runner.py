@@ -103,67 +103,46 @@ class OutputTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def launch(self, script='', *, payload=None, cancelled=None):
+        executable = self.root / "fake-soap"
+        executable.write_text(f"#!/usr/bin/env python3\nimport time\n{script}\ntime.sleep(30)\n")
+        executable.chmod(0o755)
+        input_path = self.root / "input.json"
+        input_path.write_text(json.dumps(payload or {}))
+        return SoapRunner(executable).run(input_path, {}, timeout_seconds=10, cancelled=cancelled)
+
     def test_raising_callback_does_not_leave_native_process(self) -> None:
         """BaseException контроллера обходит MSB, но native child всё равно прекращается."""
         import os
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            executable = root / "fake-soap"
-            executable.write_text("#!/usr/bin/env python3\nimport os,time\nfrom pathlib import Path\nPath('pid').write_text(str(os.getpid()))\ntime.sleep(30)\n")
-            executable.chmod(0o755)
-            input_path = root / "input.json"
-            input_path.write_text("{}")
-            class Interrupted(BaseException):
-                pass
-            def cancel():
-                if (root / "pid").exists():
-                    raise Interrupted()
-                return False
-            with self.assertRaises(Interrupted):
-                SoapRunner(executable).run(input_path, {}, timeout_seconds=10, cancelled=cancel)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int((root / "pid").read_text()), 0)
+        pid = self.root / "pid"
+
+        class Interrupted(BaseException):
+            pass
+
+        def cancel():
+            if pid.exists():
+                raise Interrupted()
+            return False
+
+        with self.assertRaises(Interrupted):
+            self.launch("import os\nfrom pathlib import Path\nPath('pid').write_text(str(os.getpid()))", cancelled=cancel)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
 
     def test_wheel_marker_terminates_process_group_early(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            executable = root / "fake-soap"
-            executable.write_text(
-                "#!/usr/bin/env python3\n"
-                "import time\n"
-                "print('NO PLAN FOR COMBINING 3 REACTION WHEELS', flush=True)\n"
-                "time.sleep(30)\n",
-                encoding="utf-8",
-            )
-            executable.chmod(0o755)
-            input_path = root / "input.json"
-            input_path.write_text(json.dumps({"simulation": {"interval": 1}}), encoding="utf-8")
-            started = time.monotonic()
-            outcome = SoapRunner(executable).run(input_path, {}, timeout_seconds=10)
-            self.assertEqual(outcome.reason, "wheel_momentum_no_plan")
-            self.assertLess(time.monotonic() - started, 3)
+        started = time.monotonic()
+        outcome = self.launch("print('NO PLAN FOR COMBINING 3 REACTION WHEELS', flush=True)",
+                              payload={"simulation": {"interval": 1}})
+        self.assertEqual(outcome.reason, "wheel_momentum_no_plan")
+        self.assertLess(time.monotonic() - started, 3)
 
     def test_cancel_callback_terminates_process_group(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            executable = root / "fake-soap"
-            executable.write_text(
-                "#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n",
-                encoding="utf-8",
-            )
-            executable.chmod(0o755)
-            input_path = root / "input.json"
-            input_path.write_text("{}", encoding="utf-8")
-            started = time.monotonic()
-            outcome = SoapRunner(executable).run(
-                input_path,
-                {},
-                timeout_seconds=10,
-                cancelled=lambda: time.monotonic() - started > 0.1,
-            )
-            self.assertEqual(outcome.reason, "cancelled")
-            self.assertLess(time.monotonic() - started, 3)
-
-
-if __name__ == "__main__":
-    unittest.main()
+        started = time.monotonic()
+        outcome = self.launch(cancelled=lambda: time.monotonic() - started > 0.1)
+        self.assertEqual(outcome.reason, "cancelled")
+        self.assertLess(time.monotonic() - started, 3)

@@ -7,7 +7,7 @@ def custom_network(catalogue):
     entity = deepcopy(catalogue['input_forms']['antennaarray']['draft'])
     entity['name'] = 'own-network'
     entity['provenance'] = {'input_form': 'antennaarray', 'purpose': 'synthetic-test'}
-    scene = entity['scenario']
+    scene = entity['snapshot']
     scene.update(epoch_utc='2026-01-01T00:00:00Z', horizon_s=180., time_quantum_s=5.)
     scene['config'] = {
         'stations': [{'station_id': 'my-station', 'name': 'My station',

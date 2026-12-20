@@ -95,15 +95,14 @@ def test_installation_and_planner_select_the_same_files_and_keep_project_inputs(
     monkeypatch.setattr(sys, 'argv', ['dependencies.py', 'verify-assets', '--data-root', str(root)])
     monkeypatch.setattr(module, 'verify_assets', lambda runtime, data_root: chosen.append(data_root))
 
-    for folder in (legacy, current):
-        if folder == current:
-            (current / 'Files').mkdir()
-            (current / 'Files/orbit').write_bytes(b'new')
-        module.main()
-        assert chosen[-1] == catalogue_root(root) == folder
-        project = store.create(folder.parent.name)
-        ref = ArtifactRef.from_dict(pin_inputs(store, project.name)['orbit'])
-        assert store.read_artifact(project.name, ref) == (folder / 'Files/orbit').read_bytes()
+    module.main()
+    assert chosen == [catalogue_root(root)] == [current]
+    project = store.create('shared')
+    assert pin_inputs(store, project.name) == {}
+    (current / 'Files').mkdir()
+    (current / 'Files/orbit').write_bytes(b'new')
+    ref = ArtifactRef.from_dict(pin_inputs(store, project.name)['orbit'])
+    assert store.read_artifact(project.name, ref) == b'new'
 
     project = store.create('private')
     tables = store.project_path(project.name) / 'models/soap/Files'

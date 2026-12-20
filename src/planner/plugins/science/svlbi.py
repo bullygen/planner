@@ -1,4 +1,4 @@
-"""L4, только сценарий svlbi: комплексные visibility и image inference.
+"""L4, только вариант svlbi: комплексные visibility и image inference.
 
 VisibilityObservationEngine использует исполненные КА–наземная станция baselines.
 VisibilityScienceEngine восстанавливает заданное изображение; это не оценка ПВЗ
@@ -113,8 +113,8 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
     geometry_only = geometry is not None
     from planner.physics.antenna.antenna import visibility
     from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
-    validate_ground_array(execution.schedule.scenario, require_sensitivity=not geometry_only)
-    validate_spectral_configuration(execution.schedule.scenario.config, geometry_only=geometry_only)
+    validate_ground_array(execution.schedule.snapshot, require_sensitivity=not geometry_only)
+    validate_spectral_configuration(execution.schedule.snapshot.config, geometry_only=geometry_only)
     from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
     violations = sequence_violations(execution.schedule, geometry_only=geometry_only)
     if violations:
@@ -123,10 +123,10 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
     executed, _ = execution_dependencies(execution.schedule, execution.executed_actions)
     losses = masks.execution_losses(execution)
     by_goal = {a.goal_id: a for a in executed}
-    scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
+    snapshot, config = execution.schedule.snapshot, execution.schedule.snapshot.config
     science, eop = config["science"], eop_values(config)
     from planner.physics.astrometry.calibration import resolved_sources
-    sources = resolved_sources(scenario)
+    sources = resolved_sources(snapshot)
     for source in sources.values():
         source_coordinates(source)
     rows = sorted([row for row in execution.telemetry if row.get("table") == "ephemeris"], key=lambda row: row["time_s"])
@@ -164,11 +164,11 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
                     and sid not in calibration.parameters['ground_station_ids']):
                 continue
             if not station_available(station, action.start_s, action.get_end_s()) or not visibility(
-                    source, station, scenario.epoch_utc, action.start_s, action.get_end_s(), eop,
+                    source, station, snapshot.epoch_utc, action.start_s, action.get_end_s(), eop,
                     step_s=config["geometry_step_s"], retain_samples=False)["visible"]:
                 continue
             if calibration is not None and (not station_available(station, calibration.start_s, calibration.get_end_s()) or not visibility(
-                    sources[calibration.target_id], station, scenario.epoch_utc, calibration.start_s, calibration.get_end_s(),
+                    sources[calibration.target_id], station, snapshot.epoch_utc, calibration.start_s, calibration.get_end_s(),
                     eop, step_s=config["geometry_step_s"], retain_samples=False)["visible"]):
                 continue
             if calibration is not None and station_intervals(config, station['station_id'], calibration.start_s, calibration.get_end_s()) != [[calibration.start_s, calibration.get_end_s()]]:
@@ -225,7 +225,7 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
                 sample = program.baseline(polynomials, action.target_id, station['station_id'], float(moment))
                 spatial = np.asarray([sample[key] for key in ('u_s', 'v_s', 'w_s')])
                 sample_coordinates.extend((spatial * nu).tolist() for nu in fgrid)
-            record = geometry_record(scenario=scenario, action=action, station=station, band=band,
+            record = geometry_record(snapshot=snapshot, action=action, station=station, band=band,
                 begin=begin, end=end, frequency=frequency, uvw=center, orbit=orbit,
                 calibration=calibration, level='geometry_only' if geometry_only else 'visibility_and_image')
             record.update(delay_s=baseline['delay_s'], delay_model='ariadna')
@@ -247,7 +247,7 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
 class VisibilityObservationEngine:
     """L4 использует реальные sampled SC positions из успешно исполненного L3."""
 
-    SCENARIOS = ('svlbi',)
+    DOMAINS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'visibility/units.py', "observation_masks": 'spacecraft/coverage/masks.py',
                             'interval_coverage': '../../physics/data_transport/coverage.py',
                             'program_completion': 'spacecraft/spacecraft_observations/programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
@@ -274,16 +274,16 @@ class VisibilityObservationEngine:
 
     def exposure_actions(self, schedule):
         """КРСДБ: science_scan источника sky_model; калибратор и сервис исключены."""
-        source = schedule.scenario.config["science"]["sky_model"]["source_id"]
+        source = schedule.snapshot.config["science"]["sky_model"]["source_id"]
         return [a.name for a in schedule.actions if a.kind == "science_scan" and a.target_id == source]
 
     def generate(self, execution, seed=42):
         """Создать thermal/covariance noise; duty gaps и неуспешные scans не дают uv samples."""
         from planner.plugins.scheduler.spacecraft.program.labels import validate
-        validate(execution.schedule.scenario, execution.schedule.goals.get_items())
-        scenario, config = execution.schedule.scenario, execution.schedule.scenario.config
+        validate(execution.schedule.snapshot, execution.schedule.goals.get_items())
+        snapshot, config = execution.schedule.snapshot, execution.schedule.snapshot.config
         from planner.plugins.science.astrometry.ground_array import validate_ground_array
-        validate_ground_array(scenario)
+        validate_ground_array(snapshot)
         validate_spectral_configuration(config)
         science = config["science"]
         model = science["sky_model"]
@@ -306,10 +306,10 @@ class VisibilityObservationEngine:
                       'record_units': dict(RECORD_UNITS), 'complex_covariance_order': 'all_real_then_all_imag',
                       'ground_array': {'array_id': config['array_id'],
                                        'station_ids': [s['station_id'] for s in config['stations']],
-                                       'input_mode': 'sandbox' if scenario.sandbox else 'declared_production_inputs'},
+                                       'input_mode': 'sandbox' if snapshot.sandbox else 'declared_production_inputs'},
                       'observation_assessment': masks.assessment(execution.schedule, selected, intervals)}
         if not records:
-            return SyntheticDataset(name=f"vis-{execution.name}", scenario=scenario.clone(),
+            return SyntheticDataset(name=f"vis-{execution.name}", snapshot=snapshot.clone(),
                                     schedule_hash=schedule_hash(execution.schedule), records=[], provenance=provenance,
                                     arrays={'program_completion': completion},
                                     fidelity='visibility_and_image')
@@ -321,7 +321,7 @@ class VisibilityObservationEngine:
         calibration = science["calibration_covariance_jy2"]
         if calibration is not None:
             covariance += covariance_matrix(calibration, size=2 * size)
-        elif not scenario.sandbox:
+        elif not snapshot.sandbox:
             raise PlannerError("CALIBRATION_MODEL_MISSING", "Production требует измеренный post-calibration covariance")
         covariance = covariance_matrix(covariance, positive_definite=True)
         noise = gaussian_sample(covariance, np.random.default_rng(seed))[0]
@@ -329,7 +329,7 @@ class VisibilityObservationEngine:
         for record, value, truth in zip(records, observed, truth_vis):
             record.update({"visibility_real": float(value.real), "visibility_imag": float(value.imag),
                            "truth_real_jy": float(truth.real), "truth_imag_jy": float(truth.imag)})
-        return SyntheticDataset(name=f"vis-{execution.name}", scenario=scenario.clone(), schedule_hash=schedule_hash(execution.schedule), records=records,
+        return SyntheticDataset(name=f"vis-{execution.name}", snapshot=snapshot.clone(), schedule_hash=schedule_hash(execution.schedule), records=records,
                                 arrays={**geometry, 'program_completion': completion,
                                         "covariance_jy2": covariance.tolist(), "truth_image": image.tolist(),
                                         "observed_real": observed.real.tolist(), "observed_imag": observed.imag.tolist()},
@@ -339,7 +339,7 @@ class VisibilityObservationEngine:
 class VisibilityScienceEngine:
     """Положительное GLS image reconstruction; raw Fisher и prior публикуются отдельно."""
 
-    SCENARIOS = ('svlbi',)
+    DOMAINS = ('svlbi',)
     IMPLEMENTATION_FILES = {"configuration_units": 'visibility/units.py', 'label_sources': 'label_sources.py',
                             'program_completion': 'spacecraft/spacecraft_observations/programs.py', 'program_labels': '../scheduler/spacecraft/program/labels.py',
                             'image_fidelity': 'svlbi_image_metrics.py',
@@ -358,18 +358,18 @@ class VisibilityScienceEngine:
         """Training §20: качество восстановленного изображения отдельно от Fisher."""
         if data.fidelity == 'geometry_only':
             raise PlannerError('SCIENCE_PROFILE_MISMATCH', 'Для geometry_only выберите science=uv_beam')
-        if not data.scenario.sandbox:
+        if not data.snapshot.sandbox:
             from planner.plugins.science.astrometry.ground_array import validate_ground_array
-            validate_ground_array(data.scenario)
-            validate_spectral_configuration(data.scenario.config)
+            validate_ground_array(data.snapshot)
+            validate_spectral_configuration(data.snapshot.config)
         from planner.plugins.science.label_sources import declare
         if not data.records:
             result = ScienceEvaluation(name=f"image-{data.name}", metrics={"observations": 0, "identifiable": False},
                                      metric_units=dict(self.METRIC_UNITS),
                                      fidelity="visibility_and_image", applicability=["Нет успешно исполненных visibility measurements"])
         else:
-            arrays, settings = data.arrays, data.scenario.config["science"]["reconstruction"]
-            operator = averaged_operator(arrays, data.scenario.config["science"]["sky_model"])
+            arrays, settings = data.arrays, data.snapshot.config["science"]["reconstruction"]
+            operator = averaged_operator(arrays, data.snapshot.config["science"]["sky_model"])
             design = np.vstack([operator.real, operator.imag])
             observed = np.r_[arrays["observed_real"], arrays["observed_imag"]]
             covariance = covariance_matrix(arrays["covariance_jy2"], positive_definite=True)

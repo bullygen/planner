@@ -3,7 +3,7 @@
 import pytest
 
 from planner import MissionPlanner
-from planner.domain import ScenarioGeneratorConfig
+from planner.domain import GenerationConfig
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, iter_records, read_json
 from planner.plugins.training.graph_transformer.data.episodes import unpack_masks
@@ -17,7 +17,7 @@ def generator_config():
     families = []
     for index, split in enumerate(('train', 'validation', 'test', 'ood_test')):
         intent = scientific_intent(scan_count=2)
-        intent.scenario.horizon_s += 5. * index
+        intent.snapshot.horizon_s += 5. * index
         families.append({'family_id':split, 'split':split, 'instances':1, 'seed':index,
                          'intent':intent.to_dict(), 'objective_names':['sigma_ut1']})
     return {"generation": {"max_instances": 4, "families": families},
@@ -32,7 +32,7 @@ def dataset_workflow(tmp_path_factory):
     store = ProjectStore(directory)
     project = store.create("training")
     planner = MissionPlanner(project, artifact_store=store, run_directory=directory / "run")
-    source = planner.configure(project, entity=ScenarioGeneratorConfig(name="families", config=generator_config()).to_dict())
+    source = planner.configure(project, entity=GenerationConfig(name="families", config=generator_config()).to_dict())
     dataset = planner.dataset(source)
     return planner, source, dataset
 
@@ -42,8 +42,8 @@ def planning_intent():
     """A real antenna model with an engineering objective; no L4 is required by this test."""
     from tests.fixtures.antenna import demo_intent
     intent = demo_intent(scan_count=2)
-    intent.scenario.config['gds'] = {'iterations': 12, 'restarts': 1, 'repair_steps': 12}
-    intent.scenario.config['objectives'] = [{'name': 'elevation_margin', 'source': 'telemetry',
+    intent.snapshot.config['gds'] = {'iterations': 12, 'restarts': 1, 'repair_steps': 12}
+    intent.snapshot.config['objectives'] = [{'name': 'elevation_margin', 'source': 'telemetry',
         'metric': 'elevation_margin_deg', 'reduction': 'min', 'direction': 'max', 'unit': 'deg'}]
     return intent
 
@@ -52,7 +52,7 @@ def planning_generator_config():
     config = generator_config()
     for index, family in enumerate(config['generation']['families']):
         intent = planning_intent()
-        intent.scenario.horizon_s += 5. * index
+        intent.snapshot.horizon_s += 5. * index
         family['intent'] = intent.to_dict()
         family['objective_names'] = ['elevation_margin']
     config['teacher']['restarts'] = 2
@@ -68,7 +68,7 @@ def planning_dataset_workflow(tmp_path_factory):
     store = ProjectStore(directory)
     project = store.create('training-planning')
     planner = MissionPlanner(project, artifact_store=store, run_directory=directory / 'run')
-    source = planner.configure(project, entity=ScenarioGeneratorConfig(
+    source = planner.configure(project, entity=GenerationConfig(
         name='families', config=planning_generator_config()).to_dict())
     return planner, source, planner.dataset(source)
 
@@ -115,12 +115,12 @@ def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     source = demo_intent(scan_count=2)
     modified = source.clone()
     modified.name = "renamed"
-    modified.scenario.seed = modified.seed = 951
-    modified.scenario.config["gds"]["iterations"] = 10
-    modified.scenario.config["gds"]["restarts"] = 4
-    modified.scenario.profile.name = "new-profile"
-    modified.scenario.profile.scheduler = "learned"
-    modified.scenario.config["learned_scheduler"] = {"model_id": "another-model"}
+    modified.snapshot.seed = modified.seed = 951
+    modified.snapshot.config["gds"]["iterations"] = 10
+    modified.snapshot.config["gds"]["restarts"] = 4
+    modified.snapshot.profile.name = "new-profile"
+    modified.snapshot.profile.scheduler = "learned"
+    modified.snapshot.config["learned_scheduler"] = {"model_id": "another-model"}
     modified.decisions = {"preferred_starts_s": {"scan-0": 80.}}
     assert physical_identity(source) == physical_identity(modified)
     heldout = generate_instances(planner, {"max_instances": 1, "families": [{"family_id": "held", "split": "test",
@@ -131,7 +131,7 @@ def test_solver_budget_and_profile_changes_cannot_hide_holdout(tmp_path):
     with pytest.raises(PlannerError, match="TRAINING_SPLIT_LEAKAGE"):
         validate_aggregation_inputs(planner, base, proposed)
     changed_physics = source.clone()
-    changed_physics.scenario.config["stations"][0]["settle_s"] += 1
+    changed_physics.snapshot.config["stations"][0]["settle_s"] += 1
     assert physical_identity(source) != physical_identity(changed_physics)
 
 
@@ -156,7 +156,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     entry = candidate_from_training(planner, result)
     assert entry.state == "EXPERIMENTAL"
     assert entry.contract["hard_constraints_external"]
-    assert entry.contract["supported_scenarios"] == ["antennaarray"]
+    assert entry.contract["supported_domains"] == ["antennaarray"]
     # Все три режима используют реальный GDS repair, а не network feasibility.
     from planner.plugins.training.graph_transformer.inference.engine import (
         ModelBundle,
@@ -165,7 +165,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     from planner.plugins.training.graph_transformer.model.graph import build_graph
     from planner.plugins.training.graph_transformer.model.network import tensor_graph
     intent = planning_intent()
-    intent.scenario.config["objectives"] = intent.scenario.config["objectives"][:1]
+    intent.snapshot.config["objectives"] = intent.snapshot.config["objectives"][:1]
     bundle = ModelBundle(planner, entry)
     for mode in ("neural_proposal_gds_repair", "neural_guided_search", "teacher_assist"):
         planned = infer_schedule(planner, entry, intent, {"mode": mode, "max_expansions": 4, "max_repairs": 1,
@@ -181,7 +181,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     assert fallback.diagnostics["learned"]["fallback"]["used"]
     with pytest.raises(PlannerError, match="MODEL_TYPE_OOD"):
         tensor_graph(build_graph(unknown), entry.contract["normalization"], entry.contract["type_vocabulary"])
-    intent.scenario.sandbox = False
+    intent.snapshot.sandbox = False
     with pytest.raises(PlannerError, match="MODEL_NOT_APPROVED"):
         infer_schedule(planner, entry, intent, {"mode": "neural_proposal_gds_repair", "max_expansions": 4}, bundle=bundle)
     benchmark = planner.benchmark(result, dataset=dataset.name, configuration={
@@ -199,7 +199,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     new_configuration = {"generation": {"max_instances": 1, "families": [
         {"family_id": "new-training", "split": "train", "instances": 1, "seed": 781,
          "intent": planning_intent().to_dict(), "objective_names": ["elevation_margin"]}]}}
-    generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="new-families", config=new_configuration).to_dict())
+    generator = planner.configure(planner.project, entity=GenerationConfig(name="new-families", config=new_configuration).to_dict())
     instances = planner.generate_training_instances(generator)
     selection = {"max_ensemble_parameters": 2000000, "max_instances": 1, "max_proposals_per_model": 2,
                  "max_rollouts": 2, "seed": 91, "selection_priority": ["disagreement", "window_boundary"],
@@ -216,7 +216,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     assert before == after
     # Переназванный validation instance не становится разрешённым train sample.
     new_configuration["generation"]["families"][0]['intent'] = planning_generator_config()['generation']['families'][1]['intent']
-    generator = planner.configure(planner.project, entity=ScenarioGeneratorConfig(name="leaky-families", config=new_configuration).to_dict())
+    generator = planner.configure(planner.project, entity=GenerationConfig(name="leaky-families", config=new_configuration).to_dict())
     leaked = planner.generate_training_instances(generator)
     response = planner.dataset_aggregation(dataset, instances=leaked.name, models=[result.name], configuration=selection,
                                             simulation={"workers": 1}, raise_on_error=False)

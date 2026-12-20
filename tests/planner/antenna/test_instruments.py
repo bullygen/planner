@@ -21,18 +21,18 @@ from tests.fixtures.antenna import demo_intent
 def instrument_system(*, models=None, unavailable=()):
     source = demo_intent(scan_count=1)
     source.name = 'physical-input'
-    source.scenario.config['stations'] = source.scenario.config['stations'][:1]
-    source.scenario.config['minimum_stations_per_science_scan'] = 1
-    carrier = source.scenario.config['stations'][0]['station_id']
-    target = source.scenario.config['sources'][0]['source_id']
+    source.snapshot.config['stations'] = source.snapshot.config['stations'][:1]
+    source.snapshot.config['minimum_stations_per_science_scan'] = 1
+    carrier = source.snapshot.config['stations'][0]['station_id']
+    target = source.snapshot.config['sources'][0]['source_id']
     for name in ('rx_a', 'rx_b'):
         source = attach_observing_instrument(source, instrument_id=name, title=name, carrier_id=carrier,
             position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.],
             observation_contract={'available': True, 'unavailable': list(unavailable) if name == 'rx_b' else [],
                                   'exclusive_resources': []},
             measurement_model=(models or {}).get(name))
-    system = compose_experiment('world', system_id='observatory', epoch_utc=source.scenario.epoch_utc,
-        horizon_s=source.scenario.horizon_s,
+    system = compose_experiment('world', system_id='observatory', epoch_utc=source.snapshot.epoch_utc,
+        horizon_s=source.snapshot.horizon_s,
         components=[{'id': 'dish', 'title': 'Носитель', 'kind': 'antenna', 'roles': ['carrier']},
                     {'id': 'sky', 'title': 'Источник', 'kind': 'source', 'roles': ['target']},
                     *[{'id': name, 'title': name, 'kind': 'receiver', 'roles': ['instrument']} for name in ('rx_a', 'rx_b')]],
@@ -63,7 +63,7 @@ def test_instruments_are_distinct_but_share_one_state_and_one_physical_exposure(
         assert bound.data['stateful_inputs'] == [source.name]
         program = compile_system_program(planner, bound)
         goal, = program.goals.get_items()
-        assert goal.resources == [source.scenario.config['stations'][0]['station_id']]
+        assert goal.resources == [source.snapshot.config['stations'][0]['station_id']]
         assert goal.parameters['instrument_ids'] == ['rx_a', 'rx_b']
         plan = planner.schedule(program)
         execution = planner.simulate(plan)
@@ -92,14 +92,14 @@ def test_l2_respects_instrument_outage_without_creating_a_second_drive():
 
 def test_unknown_availability_and_conflicting_shared_resource_are_explicit():
     source, _, _ = instrument_system()
-    carrier = source.scenario.config['stations'][0]['station_id']
-    source.scenario.config['system_instruments']['rx_a']['observation_contract']['available'] = None
+    carrier = source.snapshot.config['stations'][0]['station_id']
+    source.snapshot.config['system_instruments']['rx_a']['observation_contract']['available'] = None
     with pytest.raises(PlannerError, match='INSTRUMENT_AVAILABILITY_UNKNOWN'):
-        check_instrument_interval(source.scenario, {'instrument_ids': ['rx_a']}, [carrier], 60., 80.)
-    for item in source.scenario.config['system_instruments'].values():
+        check_instrument_interval(source.snapshot, {'instrument_ids': ['rx_a']}, [carrier], 60., 80.)
+    for item in source.snapshot.config['system_instruments'].values():
         item['observation_contract'].update(available=True, exclusive_resources=['shared-switch'])
     with pytest.raises(PlannerError, match='SYSTEM_INSTRUMENT_RESOURCE_CONFLICT'):
-        check_instrument_interval(source.scenario, {'instrument_ids': ['rx_a', 'rx_b']}, [carrier], 60., 80.)
+        check_instrument_interval(source.snapshot, {'instrument_ids': ['rx_a', 'rx_b']}, [carrier], 60., 80.)
 
 
 def test_missing_mount_or_duplicate_identity_is_not_accepted():
@@ -125,9 +125,9 @@ def test_no_measurement_model_is_never_replaced_with_the_global_science_profile(
 
 def test_instrument_resources_are_local_to_their_carrier():
     source = demo_intent(scan_count=1)
-    carriers = [row['station_id'] for row in source.scenario.config['stations'][:2]]
+    carriers = [row['station_id'] for row in source.snapshot.config['stations'][:2]]
     for name, carrier in zip(('a', 'b'), carriers, strict=True):
         source = attach_observing_instrument(source, instrument_id=name, title=name, carrier_id=carrier,
             position_m=[0., 0., 0.], quaternion_wxyz=[1., 0., 0., 0.],
             observation_contract={'available': True, 'unavailable': [], 'exclusive_resources': ['feed']})
-    check_instrument_interval(source.scenario, {'instrument_ids': ['a', 'b']}, carriers, 60., 80.)
+    check_instrument_interval(source.snapshot, {'instrument_ids': ['a', 'b']}, carriers, 60., 80.)

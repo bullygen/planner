@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 from tests.planner.spacecraft.test_delivery_clock import plan_with_clock
 
-from planner.domain import DynamicConstraintFeedback, ExperimentIntent, TwinRunResult
+from planner.domain import DynamicConstraintFeedback, ExperimentIntent, ObservationGoal, TwinRunResult
 from planner.plugins.parameters import ParameterRegistry, registry_product
 from planner.plugins.science.spacecraft.coverage.delivery import (
     delivered_intervals,
@@ -28,13 +28,13 @@ def routed_case(
     latency_b=3.0,
 ):
     plan = plan_with_clock(step)
-    raw = deepcopy(plan.scenario.config["parameter_registry"])
+    raw = deepcopy(plan.snapshot.config["parameter_registry"])
     second = {**deepcopy(raw["parameters"][0]), "parameter_id": "latency-b", "value": latency_b}
     if unknown_b:
         second.update(value=None, source_kind="unknown", unknown_reason="transport duration not measured")
     raw["parameters"].append(second)
     intent = attach_passport(
-        ExperimentIntent(name="routes", scenario=plan.scenario, goals=plan.goals),
+        ExperimentIntent(name="routes", snapshot=plan.snapshot, goals=plan.goals),
         registry_product(ParameterRegistry.from_dict(raw)),
     )
     intent = configure_delivery_routes(
@@ -45,7 +45,7 @@ def routed_case(
         },
         readout_policy=policy,
     )
-    plan.scenario = intent.scenario
+    plan.snapshot = intent.snapshot
     first = plan.actions[-1]
     first.name = first.goal_id = "send-a"
     first.kind = "downlink_a"
@@ -85,7 +85,7 @@ def test_parallel_shares_assemble_once_at_common_receiver_and_ignore_integration
         original = deepcopy(plan.to_dict())
         with patch.object(ParameterRegistry, "from_dict", wraps=ParameterRegistry.from_dict) as read:
             execution, rows = run(plan)
-        read.assert_called_once_with(plan.scenario.config["parameter_registry"])
+        read.assert_called_once_with(plan.snapshot.config["parameter_registry"])
         assert plan.to_dict() == original
         assert sum(sum(row["sent_bytes"]) for row in rows) == 20.0
         assert sum(row["downlink_a_bytes"] for row in rows) == 10.0
@@ -193,7 +193,7 @@ def test_separate_storage_stripes_both_have_to_arrive():
 
 def test_initial_bytes_are_addressed_but_never_turn_into_a_scientific_observation():
     plan = routed_case()
-    plan.scenario.config["resources"]["storage"]["initial_used_bytes"][0] = 10.0
+    plan.snapshot.config["resources"]["storage"]["initial_used_bytes"][0] = 10.0
     execution, rows = run(plan)
     state = execution.final_state["resources"]
     assert sum(sum(row["sent_bytes"]) for row in rows) == 30.0
@@ -215,28 +215,24 @@ def test_missing_station_keeps_allocated_volume_without_claiming_a_destination()
     assert delivery_receipt(execution, plan.actions[0], "GP2")["status"] == "UNKNOWN"
 
 
+def add_recording_goal(plan, action):
+    plan.goals.add(ObservationGoal(name=action.goal_id, target_id=action.target_id, kind=action.kind,
+                                   duration_s=action.duration_s, parameters=deepcopy(action.parameters)))
+
+
 @pytest.mark.parametrize("mode,arrival", [("independent", 6.0), ("duplicate", 5.0)])
 def test_packet_metrics_receive_one_complete_product_from_routed_fragments(mode, arrival):
     from tests.planner.spacecraft.test_packet_observation import infer, packet_plan
 
-    from planner.domain import ObservationGoal
 
     plan = routed_case(mode=mode)
-    plan.scenario.config["science"] = deepcopy(packet_plan().scenario.config["science"])
-    plan.scenario.config["science"]["delivery"]["receiver_id"] = "center"
+    plan.snapshot.config["science"] = deepcopy(packet_plan().snapshot.config["science"])
+    plan.snapshot.config["science"]["delivery"]["receiver_id"] = "center"
     action = plan.actions[0]
     action.parameters.update(
         produces_observations=True, information_streams={"GP2": "flux"}, delivery_deadline_s=5.0
     )
-    plan.goals.add(
-        ObservationGoal(
-            name=action.goal_id,
-            target_id=action.target_id,
-            kind=action.kind,
-            duration_s=action.duration_s,
-            parameters=deepcopy(action.parameters),
-        )
-    )
+    add_recording_goal(plan, action)
     data, result = infer(plan)
     assert data.arrays["receipt_history_complete"]
     assert len(data.records) == 1 and data.records[0]["received_at_s"] == arrival
@@ -248,25 +244,16 @@ def test_monitoring_does_not_report_an_arrival_bound_as_exact_detection_delay():
     from tests.planner.spacecraft.test_packet_observation import resource_execution
     from tests.planner.spacecraft.test_solar_observation import solar_plan
 
-    from planner.domain import ObservationGoal
     from planner.plugins.science.spacecraft.solar_events import SolarEventScienceEngine
     from planner.plugins.science.spacecraft.solar_observation import SolarObservationEngine
 
     plan = routed_case(mode="duplicate", unknown_b=True)
-    plan.scenario.config["science"] = deepcopy(solar_plan().scenario.config["science"])
-    model = plan.scenario.config["science"]["solar"]["source_model"]
+    plan.snapshot.config["science"] = deepcopy(solar_plan().snapshot.config["science"])
+    model = plan.snapshot.config["science"]["solar"]["source_model"]
     model.update(band="GP2", receiver_id="center")
     action = plan.actions[0]
     action.parameters["produces_observations"] = True
-    plan.goals.add(
-        ObservationGoal(
-            name=action.goal_id,
-            target_id=action.target_id,
-            kind=action.kind,
-            duration_s=action.duration_s,
-            parameters=deepcopy(action.parameters),
-        )
-    )
+    add_recording_goal(plan, action)
     data = SolarObservationEngine().generate(resource_execution(plan))
     result = SolarEventScienceEngine().infer(data)
     assert data.records[0]["signal"] == 6.0

@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test ../../../tests/app/web/*.test.ts"
+    "test": "node --experimental-strip-types --test --test-concurrency=1 ../../../tests/app/web/*.test.ts ../../../tests/app/web/*.test.cjs"
   },
   "dependencies": {
     "@codemirror/lang-json": "6.0.2",

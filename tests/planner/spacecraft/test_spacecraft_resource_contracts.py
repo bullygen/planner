@@ -5,7 +5,7 @@ from itertools import islice
 
 import pytest
 
-from planner.domain import Action, EngineProfile, Goals, ScenarioSnapshot, ScheduleCandidate
+from planner.domain import Action, EngineProfile, Goals, ModelSnapshot, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.physics.spacecraft.solar import solar_array_power
 from planner.plugins.twin.spacecraft.equipment.hardware import profile_edges
@@ -26,8 +26,8 @@ def schedule():
     resources["integration_step_s"] = 2.
     resources["base_power_w"][0]["value"] = 280.
     resources["formatter"]["idle_power_w"] = 0.
-    return ScheduleCandidate(name="resource-contract", goals=Goals(name="empty"), scenario=ScenarioSnapshot(
-        name="spacecraft", scenario="spacecraft", sandbox=True,
+    return ScheduleCandidate(name="resource-contract", goals=Goals(name="empty"), snapshot=ModelSnapshot(
+        name="spacecraft", domain="spacecraft", sandbox=True,
         epoch_utc="2026-01-01T00:00:00Z", horizon_s=6., time_quantum_s=1.,
         profile=EngineProfile(name="unused"), config={"resources": resources, "soap_payload": {}}))
 
@@ -39,8 +39,8 @@ def schedule():
 def test_cryo_state_controls_only_the_declared_receiver_groups(available, band):
     """Явный запрет GP4/GP5 проверяется на одном шестисекундном интервале."""
     plan = schedule()
-    plan.scenario.scenario = 'svlbi'
-    plan.scenario.config['resources']['cryocooler_available'] = available
+    plan.snapshot.domain = 'svlbi'
+    plan.snapshot.config['resources']['cryocooler_available'] = available
     plan.actions = [Action(name='receiver', goal_id='receiver', kind='science_scan',
         target_id='fixture', start_s=0., duration_s=6., parameters={'bands': [band]})]
     violations, trace, _ = spacecraft_resource_trace(plan)
@@ -60,9 +60,9 @@ def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     candidate = checked_fixture()
     if value == 'missing':
-        candidate.scenario.config['resources'].pop('cryocooler_available')
+        candidate.snapshot.config['resources'].pop('cryocooler_available')
     else:
-        candidate.scenario.config['resources']['cryocooler_available'] = value
+        candidate.snapshot.config['resources']['cryocooler_available'] = value
     candidate = check_schedule(candidate)
     original = candidate.to_dict()
     class NoNative:
@@ -76,26 +76,32 @@ def test_ambiguous_cryo_state_is_rejected_by_resources_and_before_native(value):
     assert candidate.to_dict() == original and twin.last_native_result is None
 
 
+def links(mode='independent'):
+    plan = schedule()
+    for channel, station, power in (('a', 'ground-x', 2.), ('b', 'ground-y', 3.)):
+        name = f'transmission-{channel}'
+        plan.actions.append(Action(name=name, goal_id=name, kind=f'downlink_{channel}', target_id='',
+            start_s=0., duration_s=6., parameters={
+                'channel_ids': [channel], 'channel_rates_bps': [600e6], 'data_mode': mode,
+                'group_fractions': [1., 0., 0., 0., 0., 0., 0.],
+                'ground_links': [{'station_id': station}], 'additional_power_w': power,
+                **({'data_stream_id': 'transmission'} if mode == 'duplicate' else {})}))
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 2e9
+    return plan
+
+
 @pytest.mark.parametrize('mode, failed, expected_rate', [
     ('independent', (), 1.2e9), ('duplicate', (), .6e9),
     ('duplicate', ('transmission-a',), .6e9), ('duplicate', ('transmission-b',), .6e9),
     ('duplicate', ('transmission-a', 'transmission-b'), 0.),
 ])
 def test_two_brtk_actions_count_unique_data_and_sum_both_power_loads(mode, failed, expected_rate):
-    from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
-    plan = schedule()
-    goals = paired_downlinks('transmission', start_s=0., end_s=6., ground_links=[{}, {}],
-        group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[2., 3.], bus_resource='bus', data_mode=mode)
-    plan.goals = goals
-    plan.actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
-        start_s=0., duration_s=g.duration_s, resources=g.resources, parameters=g.parameters) for g in goals.get_items()]
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 2e9
+    plan = links(mode)
     errors, trace, final = spacecraft_resource_trace(plan, failed_downlinks=set(failed))
     assert not errors
     assert final['storage_used_bytes'][0] == pytest.approx(2e9 - expected_rate / 8 * 6)
     assert all(row['load_w'] == 285. for row in trace)
     assert final['battery_charge_ah'] == pytest.approx(60 + (2000 - 285) * 6 / (28 * 3600))
-    assert {g.kind for g in goals.get_items()} == {'downlink_a', 'downlink_b'}
 
 
 def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
@@ -114,14 +120,10 @@ def test_duplicate_stream_cannot_silently_change_clock_or_ssd_routing():
 
 
 def test_resource_prefix_does_not_change_auxiliary_duration_or_integrate_future():
-    from planner.plugins.scheduler.spacecraft.program.downlink import paired_downlinks
-    plan = schedule()
-    goal = paired_downlinks('long-link', start_s=0., end_s=6., ground_links=[{}, {}],
-        group_fractions=[1., 0., 0., 0., 0., 0., 0.], additional_power_w=[0., 0.], bus_resource='bus').get_items()[0]
-    plan.actions = [Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id='', start_s=0.,
-        duration_s=6., resources=goal.resources, parameters=goal.parameters)]
-    plan.scenario.horizon_s = 2.
-    plan.scenario.config['resources']['storage']['initial_used_bytes'][0] = 1e9
+    plan = links()
+    plan.actions = plan.actions[:1]
+    plan.snapshot.horizon_s = 2.
+    plan.snapshot.config['resources']['storage']['initial_used_bytes'][0] = 1e9
     errors, trace, final = spacecraft_resource_trace(plan)
     assert not errors and max(row['time_s'] for row in trace) == 2.
     assert final['storage_used_bytes'][0] == pytest.approx(1e9 - 600e6 / 8 * 2)
@@ -131,7 +133,7 @@ def test_resource_prefix_does_not_change_auxiliary_duration_or_integrate_future(
 def test_power_profile_and_array_have_identical_energy_balances():
     plan = schedule()
     baseline = spacecraft_resource_trace(plan)[1]
-    config = plan.scenario.config["resources"]
+    config = plan.snapshot.config["resources"]
     del config["solar_generation_w"]
     config["solar_array"] = {"area_m2": 2., "efficiency_bol": .5, "degradation_fraction": 0.,
         "bus_efficiency": 1., "solar_irradiance_w_m2": 2000., "illumination_model": "sun_tracking_unshadowed",
@@ -162,7 +164,7 @@ def test_heritage_coefficients_keep_provenance_and_eol_meaning():
     assert solar_array_power(0., **parameters) == 0.
     assert solar_array_power(1361., **(parameters | {"degradation_fraction": 1.})) == 0.
     plan = schedule()
-    config = plan.scenario.config["resources"]
+    config = plan.snapshot.config["resources"]
     del config["solar_generation_w"]
     config["solar_array"] = model | {"flight_value_confirmed": True}
     with pytest.raises(PlannerError, match="SOLAR_INPUT_INVALID"):
@@ -171,13 +173,13 @@ def test_heritage_coefficients_keep_provenance_and_eol_meaning():
 
 def test_default_panels_track_sun_without_eclipse_or_attitude_losses():
     plan = schedule()
-    plan.scenario.config["resources"] = demo_resources(6.)
+    plan.snapshot.config["resources"] = demo_resources(6.)
     for quaternion in ([1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.]):
-        plan.scenario.config["soap_payload"]["spacecraft"] = {"quaternion": quaternion}
+        plan.snapshot.config["soap_payload"]["spacecraft"] = {"quaternion": quaternion}
         _, trace, _ = spacecraft_resource_trace(plan)
         assert all(row["solar_w"] == pytest.approx(2085.993812) for row in trace)
         assert all(row["solar_illumination_model"] == "sun_tracking_unshadowed" for row in trace)
-    plan.scenario.config["resources"]["solar_array"]["illumination_model"] = "unknown"
+    plan.snapshot.config["resources"]["solar_array"]["illumination_model"] = "unknown"
     with pytest.raises(PlannerError, match="SOLAR_INPUT_INVALID"):
         spacecraft_resource_trace(plan)
 
@@ -198,7 +200,7 @@ def test_interval_generator_yields_only_requested_prefix_and_keeps_events():
 
 def test_explicit_bus_power_profile_and_receiver_load_use_actual_boundaries():
     plan = schedule()
-    config = plan.scenario.config["resources"]
+    config = plan.snapshot.config["resources"]
     config["solar_generation_w"] = [{"start_s": 0., "end_s": 1., "value": 2000.},
                                      {"start_s": 1., "end_s": 6., "value": 0.}]
     plan.actions = [Action(name="observation", goal_id="observation", kind="point", target_id="source", start_s=1., duration_s=3.,
@@ -219,7 +221,7 @@ def test_explicit_bus_power_profile_and_receiver_load_use_actual_boundaries():
 ])
 def test_storage_counts_unique_data_and_reports_downlink_state(mode, failed, expected_used, expected_sent):
     plan = schedule()
-    config = plan.scenario.config["resources"]
+    config = plan.snapshot.config["resources"]
     assert sum(config["storage"]["capacity_bytes"]) == 369.6e12
     config["storage"]["initial_used_bytes"][0] = 5.
     routing = [1., 0., 0., 0., 0., 0., 0.]
@@ -250,23 +252,23 @@ def test_storage_counts_unique_data_and_reports_downlink_state(mode, failed, exp
 ])
 def test_profile_errors_cannot_be_hidden_between_samples(profile):
     plan = schedule()
-    plan.scenario.config["resources"]["solar_generation_w"] = profile
+    plan.snapshot.config["resources"]["solar_generation_w"] = profile
     with pytest.raises(PlannerError, match="PHYSICAL_INPUT"):
         spacecraft_resource_trace(plan)
 
 
 @pytest.mark.parametrize("kind", ["spacecraft", "svlbi"])
-def test_battery_limit_belongs_to_both_spacecraft_scenarios(kind):
+def test_battery_limit_belongs_to_both_spacecraft_domains(kind):
     plan = schedule()
-    plan.scenario.scenario = kind
-    plan.scenario.config["resources"]["battery"]["capacity_ah"] = 71.
+    plan.snapshot.domain = kind
+    plan.snapshot.config["resources"]["battery"]["capacity_ah"] = 71.
     with pytest.raises(PlannerError, match="BATTERY_INVALID"):
         spacecraft_resource_trace(plan)
 
 
 def test_battery_charge_and_reserve_crossing_between_samples():
     plan = schedule()
-    config = plan.scenario.config['resources']
+    config = plan.snapshot.config['resources']
     config['solar_generation_w'][0]['value'] = 0.
     # При 280 Вт и 28 В ток равен 10 А. Через 3 с заряд достигнет резерва.
     config['battery']['initial_charge_ah'] = 20. + 30. / 3600.
@@ -309,12 +311,12 @@ def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_p
     from planner.domain import ExperimentIntent, PlanEvaluation
     from planner.plugins.outer.optimization.nsga import OuterOptimizer
     plan = schedule()
-    config = plan.scenario.config
+    config = plan.snapshot.config
     del config["resources"]["solar_generation_w"]
     config["resources"]["solar_array"] = reference_solar_array(bus_efficiency=1.)
     config["objectives"] = [{"name": "charge", "metric": "battery_charge_ah", "source": "telemetry",
                              "reduction": "max", "direction": "max", "unit": "A h"}]
-    intent = ExperimentIntent(name="sensitivity", scenario=plan.scenario, goals=plan.goals)
+    intent = ExperimentIntent(name="sensitivity", snapshot=plan.snapshot, goals=plan.goals)
     before = intent.to_dict()
     cases = [{"changes": [
         {"path": ["resources", "solar_array", "area_m2"], "value": area},
@@ -322,7 +324,7 @@ def test_l1_sensitivity_passes_area_and_eol_efficiency_to_resource_balance(tmp_p
         "regressors": [area, eol]} for area in (7., 9.) for eol in (.17, .20)]
 
     def balance_only(candidate):
-        variant = ScheduleCandidate(name="balance", scenario=candidate.scenario, goals=candidate.goals)
+        variant = ScheduleCandidate(name="balance", snapshot=candidate.snapshot, goals=candidate.goals)
         errors, _, final = spacecraft_resource_trace(variant)
         return PlanEvaluation(name="resource-only", schedule=variant, feasible=not errors,
                               objectives={"charge": final["battery_charge_ah"]}, objective_units={"charge": "A h"})
@@ -369,18 +371,18 @@ def test_model_and_authoring_form_check_field_boundary(group, key, value, accept
     from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
 
-    scenario = schedule().scenario
-    scenario.config['resources'] = demo_resources(6.)
-    section = scenario.config['resources'][group]
+    snapshot = schedule().snapshot
+    snapshot.config['resources'] = demo_resources(6.)
+    section = snapshot.config['resources'][group]
     section[key] = value
-    snapshot = deepcopy(section)
+    before = deepcopy(section)
     validate, code = ((validate_battery, 'BATTERY_INVALID') if group == 'battery'
                       else (validate_thermal, 'THERMAL_INPUT_INVALID'))
     if accepted:
-        assert validate(scenario) == section
+        assert validate(snapshot) == section
     else:
         with pytest.raises(PlannerError, match=code):
-            validate(scenario)
-    assert section == snapshot
+            validate(snapshot)
+    assert section == before
     schema = resource_fields()['properties'][group]
     assert Draft202012Validator(schema).is_valid(section) == form_accepts

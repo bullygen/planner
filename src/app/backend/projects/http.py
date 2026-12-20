@@ -79,9 +79,9 @@ def install_routes(app, service, authorize, json_body, check_paths):
         signed_in(request, capability='read')
         return profiles(collection)
 
-    @app.get('/api/v1/scenarios')
-    def scenarios(request: Request, components: bool = False):
-        from aps_app.projects.inputs.scenarios import catalogue
+    @app.get('/api/v1/examples')
+    def examples(request: Request, components: bool = False):
+        from aps_app.projects.inputs.examples import catalogue
         signed_in(request, capability='read')
         return catalogue(components=components)
 
@@ -89,7 +89,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
     async def create_project(request: Request):
         actor = authorize(request, 'member', mutation=True)['user_id']
         body = await json_body(request,
-            optional=('title', 'scenario'), message='Укажите название проекта или целевой сценарий')
+            optional=('title', 'example'), message='Укажите название проекта или выберите учебный пример')
         return await run_in_threadpool(service.create, actor, **body)
 
     @app.get('/api/v1/projects/{project_id}/branches')

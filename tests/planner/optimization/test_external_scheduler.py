@@ -42,7 +42,7 @@ def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, 
 
 def test_assignment_resolves_competing_preferences(module):
     planner, intent = module.example_planner()
-    intent.scenario.config['module_parameters'][module.WORKFLOW].update(
+    intent.snapshot.config['module_parameters'][module.WORKFLOW].update(
         preferred_start_s={'scan-0': 60., 'scan-1': 60.}, slots_s=[60., 180., 300.])
     plan = planner.schedule(intent)
     assert plan.status == 'FEASIBLE'
@@ -59,7 +59,7 @@ def test_module_cannot_redefine_the_requested_problem_in_place(module):
             if field == 'priority':
                 source.goals.get('scan-0').priority = 17.
             else:
-                source.scenario.horizon_s = 365.
+                source.snapshot.horizon_s = 365.
             return module.solve(source, context)
         engine.module = replace(engine.module, run=rewrite)
         for operation, source in [(planner.schedule, intent), (planner.repair, original)]:
@@ -81,7 +81,7 @@ def test_incomplete_answers_and_separate_locks(module):
         engine.module = replace(engine.module, run=partial)
         result = planner.schedule(intent)
         assert result.status == (status or 'INFEASIBLE') and result.checked_hash is None
-    intent.scenario.config['locked_actions'] = [first.to_dict()]
+    intent.snapshot.config['locked_actions'] = [first.to_dict()]
     def finish(source, context):
         assert [a.to_dict() for a in context.fixed_actions] == [first.to_dict()]
         return [second]
@@ -103,7 +103,7 @@ def test_no_complete_assignment_reports_restricted_infeasibility(module):
 
 def test_assignment_success_does_not_hide_physical_failure(module):
     planner, intent = module.example_planner()
-    for station in intent.scenario.config['stations']:
+    for station in intent.snapshot.config['stations']:
         station['available'] = False
     plan = planner.schedule(intent)
     assert plan.diagnostics['assignment']['assignment_feasible']
@@ -118,8 +118,8 @@ def test_edit_check_repair_preserves_protected_action(module, protected):
     if protected == 'locked':
         first.locked = True
     else:
-        plan.scenario.config['past_until_s'] = 45.
-        plan.scenario.config['locked_actions'] = [first.to_dict()]
+        plan.snapshot.config['past_until_s'] = 45.
+        plan.snapshot.config['locked_actions'] = [first.to_dict()]
     plan = planner.check(plan)
     require_checked(plan)
     fixed = plan.actions[0].to_dict()
@@ -138,7 +138,7 @@ def test_edit_check_repair_preserves_protected_action(module, protected):
     assert repaired.actions[0].to_dict() == fixed
     assert [a.start_s for a in repaired.actions] == [30., 60.]
     assert checked.to_dict() == before
-    assert repaired.scenario.epoch_utc == intent.scenario.epoch_utc
+    assert repaired.snapshot.epoch_utc == intent.snapshot.epoch_utc
 
 
 def test_cancel_before_scipy_and_physics(module, monkeypatch):
@@ -165,7 +165,7 @@ def test_unsupported_local_window_rejected_before_repair(module):
 @pytest.mark.parametrize('slots', [[60., 65.], [float('nan')], [60.]*33])
 def test_invalid_slots_rejected_before_solver(module, slots, monkeypatch):
     planner, intent = module.example_planner()
-    intent.scenario.config['module_parameters'][module.WORKFLOW]['slots_s'] = slots
+    intent.snapshot.config['module_parameters'][module.WORKFLOW]['slots_s'] = slots
     def forbidden(*args, **kwargs):
         pytest.fail('Неверные интервалы не должны передаваться SciPy')
     monkeypatch.setattr(module, 'linear_sum_assignment', forbidden)

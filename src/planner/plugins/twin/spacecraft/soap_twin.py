@@ -1,8 +1,8 @@
 """L3 wrapper поверх единственного SOAP adapter, без прямого запуска native binary.
 
-Сценарии: spacecraft и svlbi (космический сегмент). Антенная сеть не использует
+Варианты: spacecraft и svlbi (космический сегмент). Антенная сеть не использует
 этот twin. Общая динамика КА находится здесь, а конкретные режимы приборов и
-ресурсов задаются scenario.config; scientific inference выбирается отдельно в L4.
+ресурсов задаются snapshot.config; scientific inference выбирается отдельно в L4.
 
 Upstream не имеет stateful checkpoint: prefix oracle честно повторяет всю
 последовательность из исходного payload. Результаты имеют exact release/commit.
@@ -25,9 +25,7 @@ from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
 from planner.plugins.twin.spacecraft.soap_adapter.adapter import uncached
-from soap_adapter.adapter import propagation_request
 from soap_adapter.outputs import iter_table_rows, parse_timestamp
-from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import content_hash, engine_spec, implementation_manifest
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
@@ -112,7 +110,7 @@ def _action_samples(rows, action, step, minimum):
 class SoapTwin:
     """Сочетание SOAP attitude/wheels и независимых ресурсных балансов."""
 
-    SCENARIOS = ('spacecraft', 'svlbi')
+    DOMAINS = ('spacecraft', 'svlbi')
     candidate_checks = staticmethod(candidate_sequences)
 
     def independent_radio_contacts(self, commands):
@@ -169,7 +167,7 @@ class SoapTwin:
                             "fifo_clock": '../../../physics/data_transport/fluid_fifo.py', "freshness_inputs": '../../../physics/data_transport/freshness.py',
                             "routine_conditions": '../../../domain/simulation/routine_conditions.py', "condition_feedback": '../routine_monitor.py'}
 
-    def configuration_unit(self, path, scenario):
+    def configuration_unit(self, path, snapshot):
         """Ресурсы КА/SVLBI и явно описанные механические входы certified SOAP."""
         from planner.domain.data.parameter_units import matched_unit
         from planner.plugins.twin.spacecraft.telemetry.units import CONFIGURATION_UNITS
@@ -306,7 +304,7 @@ class SoapTwin:
         """Объявить только реальные свойства текущего адаптера и активной установки."""
         return {**self.spec.capabilities, **self.adapter.capabilities()}
 
-    def transition_cache_identity(self, scenario):
+    def transition_cache_identity(self, snapshot):
         """Полная идентичность физического oracle, включая actual binary/Files/libs."""
         from soap_adapter.provenance import installation_assets
         backend = uncached(self.simulator)
@@ -317,7 +315,7 @@ class SoapTwin:
             return None
         return {"twin": implementation_manifest(type(self)), "inputs": self.provenance_inputs(),
                 "assets": installation_assets(backend.root, data_root=getattr(backend, 'data_root', None)),
-                "external": self.scenario_provenance_inputs(scenario),
+                "external": self.model_inputs(snapshot),
                 "actual_binary_sha256": content_hash(executable)}
 
     def recheck_full_plan(self, schedule, seed=42):
@@ -338,8 +336,8 @@ class SoapTwin:
             # а не старый prefix, оставшийся на исходном экземпляре twin.
             self.last_native_result = fresh.last_native_result
 
-    def _payload(self, scenario, **simulation):
-        config = scenario.config
+    def _payload(self, snapshot, **simulation):
+        config = snapshot.config
         payload = deepcopy(config['soap_payload'])
         if simulation:
             payload['simulation'].update(simulation)
@@ -348,12 +346,12 @@ class SoapTwin:
             return artifact_orbit_payload(payload, config['prepared_orbit'], self.artifact_store, self.project_id)
         return payload
 
-    def scenario_provenance_inputs(self, scenario):
+    def model_inputs(self, snapshot):
         """Внешние overrides и орбита данного instance входят в ключ учебного кэша."""
         from soap_adapter.payload import prepare_payload
         from soap_adapter.provenance import external_data_manifest
         from planner.plugins.twin.spacecraft.soap_storage import native_tables
-        payload = self._payload(scenario)
+        payload = self._payload(snapshot)
         simulator = uncached(self.simulator)
         data_root = getattr(simulator, 'data_root', None) or simulator.root / 'data'
         files = (data_root/'Files').absolute()
@@ -380,22 +378,22 @@ class SoapTwin:
         reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
                      if self.receiver_admissions is not None else None)
         from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-        registry, _ = checked_passport(schedule.scenario)
-        config = schedule.scenario.config
+        registry, _ = checked_passport(schedule.snapshot)
+        config = schedule.snapshot.config
         from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
         from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-        validate_thermal(schedule.scenario)
+        validate_thermal(schedule.snapshot)
         from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-        validate_battery(schedule.scenario, registry=registry)
+        validate_battery(schedule.snapshot, registry=registry)
         from planner.plugins.twin.spacecraft.equipment.hardware import cryocooler_available
         cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
-        program.validate(schedule.scenario, schedule.goals.get_items())
-        normalization(schedule.scenario)
-        payload = self._payload(schedule.scenario, start_time=schedule.scenario.epoch_utc.removesuffix("Z"),
-                                interval=schedule.scenario.horizon_s)
+        program.validate(schedule.snapshot, schedule.goals.get_items())
+        normalization(schedule.snapshot)
+        payload = self._payload(schedule.snapshot, start_time=schedule.snapshot.epoch_utc.removesuffix("Z"),
+                                interval=schedule.snapshot.horizon_s)
         sequence = action_sequence(schedule)
         adapter = self.adapter
         result = adapter.propagate(payload, actions=sequence, timeout_seconds=config["soap_timeout_s"],
@@ -403,8 +401,8 @@ class SoapTwin:
         self.last_native_result = result
         output_errors = []
         try:
-            telemetry = telemetry_rows(result, schedule.scenario.epoch_utc)
-            output_errors.extend(native_trace_coverage(telemetry, schedule.scenario.horizon_s, payload["simulation"]["output_step"]))
+            telemetry = telemetry_rows(result, schedule.snapshot.epoch_utc)
+            output_errors.extend(native_trace_coverage(telemetry, schedule.snapshot.horizon_s, payload["simulation"]["output_step"]))
         except (ValueError, OSError) as error:
             # Native rollback после слишком короткого slew может записать
             # повторные timestamps. Этот probe отвергается; поиск вправе
@@ -413,7 +411,7 @@ class SoapTwin:
             output_errors.append(Violation(name="soap-output-invalid", code="1225_SOAP_OUTPUT_INVALID",
                 message="SOAP не дал корректную временную последовательность", observed=str(error)))
         # L3 КА: импорт ресурcной модели ленивый. Регистрация SOAP-плагина не
-        # навязывает native resource extension пользователю антенного сценария.
+        # навязывает native resource extension пользователю антенного варианта.
         from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
         from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
         ephemeris = [row for row in telemetry if row["table"] == "ephemeris"]
@@ -448,7 +446,7 @@ class SoapTwin:
                                     message="SOAP не подтвердил полное исполнение последовательности",
                                     observed=[issue.to_dict() for issue in result.issues]))
         from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_violations
-        errors.extend(initial_wheel_violations(payload, limits, schedule.scenario.horizon_s))
+        errors.extend(initial_wheel_violations(payload, limits, schedule.snapshot.horizon_s))
         native = [row for row in telemetry if row["table"] == "telemetry"]
         if not native:
             errors.append(Violation(name="telemetry-missing", code="1495_TELEMETRY_MISSING", message="Нет телеметрии маховиков"))
@@ -521,7 +519,7 @@ class SoapTwin:
         if schedule.blocks:
             from planner.domain.hierarchy import block_trace_violations
             from planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
-            extra = block_trace_violations(schedule, spacecraft_state_samples(schedule.scenario, [*telemetry, *resource_trace]))
+            extra = block_trace_violations(schedule, spacecraft_state_samples(schedule.snapshot, [*telemetry, *resource_trace]))
             errors.extend(extra)
             rejected = {action for error in extra for action in error.activity_ids}
             executed = [action for action in executed if action.name not in rejected]
@@ -559,7 +557,7 @@ class SoapTwin:
                                             "Ресурсы: заданные bus efficiencies, formatter routing и thermal coefficients",
                                             "Удержание проверяется на выходной сетке SOAP; точность задаётся output_step"])
         from planner.physics.telemetry import soap_position_series
-        output.provenance['position_series'] = soap_position_series(schedule.scenario, result.release)
+        output.provenance['position_series'] = soap_position_series(schedule.snapshot, result.release)
         from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
         output = monitor_spacecraft(schedule, output)
         if 'ground_drive' in config:
@@ -576,111 +574,3 @@ class SoapTwin:
         from planner.plugins.twin.spacecraft.telemetry.label_sources import sources
         output.provenance['label_sources'] = sources(output)
         return output
-
-
-class SoapTransitionOracle:
-    """Низкоуровневая проба конечного наведения на явной сетке сроков.
-
-    Проверяет только native success и ориентацию в конце пробы. Полная
-    допустимость перехода L2 требует SpacecraftCallbacks/SoapTwin: ресурсы,
-    угловая скорость, маховики и геометрия не выводятся из одного quaternion.
-    Повторное использование передаётся CachedSoapSimulator с проверкой файлов;
-    отдельный кэш по строковым путям не может удостоверить неизменность входов.
-    """
-
-    def __init__(self, simulator=None):
-        self.adapter = SoapAdapter(simulator)
-        self.simulator = self.adapter.simulator
-
-    def close(self):
-        self.adapter.close()
-
-    def probe(self, payload, prefix, quaternion_wxyz, *, start_s, duration_grid_s,
-              tolerance_rad, timeout_s, cancelled=None):
-        """Повторить prefix от исходной эпохи ровно до start_s + проверяемый срок.
-
-        Не оставлять полный горизонт миссии: иначе конечный quaternion
-        измерялся бы в другое время, а короткий запрос запускал бы весь сеанс.
-        Неудача вычисления/отмена не доказывает физическую невозможность.
-        """
-        from planner.ports.simulator import SimulationStatus
-        if (not isinstance(payload, dict) or not isinstance(payload.get('simulation'), dict)
-                or any(not finite_number(v) for v in (start_s, tolerance_rad, timeout_s))
-                or start_s < 0 or tolerance_rad < 0 or timeout_s <= 0
-                or not isinstance(duration_grid_s, (list, tuple)) or not duration_grid_s
-                or any(not finite_number(v) or v <= 0
-                       or not math.isfinite(start_s + v) for v in duration_grid_s)
-                or not isinstance(prefix, (list, tuple))
-                or any(not isinstance(a, SoapAction) or a.end_s > start_s for a in prefix)):
-            raise PlannerError('TRANSITION_PROBE_INVALID', 'Нужны simulation, завершённый prefix, конечные времена и непустая положительная сетка сроков')
-        try:
-            # Тот же quaternion-контракт, что у единственного адаптера команд.
-            target = SoapAction.slew(start_s, duration_grid_s[0], quaternion_wxyz).parameters['quaternion']
-        except (TypeError, ValueError, OverflowError) as error:
-            raise PlannerError('TRANSITION_PROBE_INVALID', 'Нужен единичный quaternion w,x,y,z') from error
-        scope = {'method': 'grid_prefix_replay', 'check_level': 'native_endpoint_pointing',
-                 'physical_transition_confirmed': False}
-        tried = []
-
-        def pointing_error(quaternion):
-            if (not isinstance(quaternion, (list, tuple)) or len(quaternion) != 4
-                    or not all(finite_number(v) for v in quaternion)
-                    or abs(math.sqrt(sum(v*v for v in quaternion)) - 1.) > 1e-6):
-                return None
-            return float((Rotation.from_quat(target, scalar_first=True).inv() *
-                          Rotation.from_quat(quaternion, scalar_first=True)).magnitude())
-
-        def incomplete(status, reason):
-            return {**scope, 'feasible': False, 'search_complete': False, 'status': status,
-                    'tried': tried, 'reason': reason}
-
-        if cancelled is not None and cancelled():
-            return incomplete('CANCELLED', 'Проверка отменена')
-
-        def propagate(end_s, actions):
-            bounded = deepcopy(payload)
-            bounded['simulation']['interval'] = end_s
-            request = propagation_request(bounded, actions, timeout_seconds=timeout_s)
-            return request, self.adapter.run(request, cancelled=cancelled)
-
-        if start_s > 0:
-            # Ориентация на границе получается из того же полного префикса.
-            # Она нужна только для выбора stop/slew; начальный payload не меняется.
-            _, initial = propagate(start_s, prefix)
-            initial_error = pointing_error(initial.final_state.get('quaternion_wxyz'))
-            scope['prefix_result'] = initial.to_dict()
-            if not initial.ok or initial.status != SimulationStatus.SUCCESS or initial_error is None:
-                status = initial.status.value if initial.status != SimulationStatus.SUCCESS else 'OUTPUT_INVALID'
-                return incomplete(status, 'Не подтверждена ориентация в конце префикса')
-            scope['initial_attitude_source'] = 'native_prefix'
-        else:
-            body = payload.get('spacecraft')
-            initial_error = pointing_error(body.get('quaternion')) if isinstance(body, dict) else None
-            scope['initial_attitude_source'] = 'declared_initial_state' if initial_error is not None else 'unavailable'
-        scope['initial_pointing_error_rad'] = initial_error
-        aligned = initial_error is not None and initial_error <= tolerance_rad
-        for duration in sorted(set(duration_grid_s)):
-            if cancelled is not None and cancelled():
-                return incomplete('CANCELLED', 'Проверка отменена')
-            # Для уже достигнутого наведения проверяется удержание настоящим SOAP.
-            # Нулевой поворот не требует задания неопределённой оси манёвра.
-            action = SoapAction.stop(start_s, duration) if aligned else SoapAction.slew(start_s, duration, target)
-            request, result = propagate(start_s + duration, [*prefix, action])
-            error = pointing_error(result.final_state.get('quaternion_wxyz'))
-            feasible = result.ok and result.status == SimulationStatus.SUCCESS and error is not None and error <= tolerance_rad
-            # Это ссылка на конкретную пробу; сами native файлы и их hashes
-            # проверяет adapter/cache, а ресурсную допустимость — полный L3.
-            key = digest({'payload': request.payload, 'options': request.options, 'run_id': result.run_id,
-                          'commit': result.commit, 'release': result.release, 'tolerance_rad': tolerance_rad})
-            answer = {'feasible': feasible, 'duration_s': duration, 'probe_end_s': start_s + duration,
-                      'pointing_error_rad': error, 'command_kind': action.kind,
-                      'result': result.to_dict(), 'certificate': key}
-            tried.append(answer)
-            if feasible:
-                return {**scope, **answer, 'search_complete': True, 'status': 'SUCCESS', 'tried_count': len(tried)}
-            if (result.status not in (SimulationStatus.SUCCESS, SimulationStatus.INFEASIBLE)
-                    or result.status == SimulationStatus.SUCCESS and (not result.ok or error is None)):
-                status = result.status.value if result.status != SimulationStatus.SUCCESS else 'OUTPUT_INVALID'
-                return incomplete(status, 'Вычисление или выход SOAP не позволяет завершить проверку сроков')
-        return {**scope, 'feasible': False, 'search_complete': True, 'status': 'INFEASIBLE',
-                'tried': tried, 'reason': 'Ни один срок заданной сетки не подтвердил конечное наведение'}

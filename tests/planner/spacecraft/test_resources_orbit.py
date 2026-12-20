@@ -8,7 +8,6 @@ from planner.physics.spacecraft.orbits import OrbitTable
 from planner.plugins.twin.spacecraft import _resource_core as core
 from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
-from planner.plugins.twin.spacecraft.spacecraft_resources import unique_downlink_rate
 
 
 def test_battery_charge_energy_balance_and_curtailment():
@@ -46,8 +45,6 @@ def test_formatter_rates_and_authoritative_power():
             "representation": "real", "group_fractions": [.5, .5]}
     np.testing.assert_equal(recording_rates([real], 2), [1e9, 1e9])
     np.testing.assert_equal(recording_rates([real | {"representation": "iq"}], 2), [2e9, 2e9])
-    assert unique_downlink_rate([600e6, 600e6], "independent") == 150e6
-    assert unique_downlink_rate([600e6, 600e6], "duplicate") == 75e6
     # Отдельная группа переполняется даже при достаточном общем свободном объёме.
     assert core.storage_step([0, 0], [10, 100], [2, 0], [0, 0], 6)["overflow"]
 

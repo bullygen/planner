@@ -14,38 +14,7 @@ from planner.domain import Goals
 from planner.plugins.science_channels import read_channel_result
 from planner.plugins.experiment.composition import analysis_workflow, compose_experiment
 from planner.storage.local_project_store import ProjectStore
-from planner.presets.antenna import network_scan_program
-
-
-def build_antenna_input(*, seed=42, scan_count=8):
-    """Учебная сеть из трёх синтетических станций с одинаковыми приводами."""
-    station = {
-        "initial_state": {"az_deg": 180., "el_deg": 45.},
-        "az_limits_deg": [-180., 540.], "el_limits_deg": [5., 90.],
-        "min_elevation_deg": 10.,
-        "max_az_speed_deg_s": 10., "max_el_speed_deg_s": 10.,
-        "az_acceleration_deg_s2": 5., "el_acceleration_deg_s2": 5.,
-        "settle_s": 2.,
-    }
-    config = {
-        "description": "Учебные станции с заданными координатами и пределами движения приводов",
-        "eop": {"xp_rad": 0., "yp_rad": 0., "dut1_s": 0.},
-        "minimum_stations_per_science_scan": 3,
-        "scan_duration_range_s": [20., 30.],
-        "geometry_step_s": 5.,
-        "constraints": [],
-        "target_observations_per_day": 1400,
-        "observation_unit": "network_scan",
-        "data_latency": {"status": "not_modeled"},
-        "gds": {"iterations": 300, "restarts": 2, "repair_steps": 80, "seed": seed},
-    }
-    # Максимизируем время сканов и охват целей, минимизируем суммарное время станций.
-    return network_scan_program(
-        seed=seed, scan_count=scan_count, duration_s=25., config=config,
-        epoch_utc="2026-10-09T00:00:00Z", horizon_s=float(scan_count * 120 + 60), time_quantum_s=5.,
-        station=station, locations_deg=[(-20, 40), (0, 55), (30, 45)], altitude_m=100.,
-        offsets_rad_dec_deg=[(-0.65, 10), (0.6, 15), (-0.25, 70), (0.4, -5)],
-    )
+from planner.presets.antenna import build_antenna_input
 
 
 def run_example(directory):
@@ -60,7 +29,7 @@ def run_example(directory):
     planner = MissionPlanner(project, artifact_store=store, run_directory=root / "run")
     description = planner.run_task(source, task="inspect_system_input")
     stations = [row for row in description["objects"] if row["stateful"]]
-    target = source.scenario.config["sources"][0]["source_id"]
+    target = source.snapshot.config["sources"][0]["source_id"]
     components = [
         {"id": row["id"], "title": row["title"], "kind": "antenna", "roles": row["roles"]} for row in stations
     ]
@@ -83,8 +52,8 @@ def run_example(directory):
             system = compose_experiment(
                 name,
                 system_id="workflow-example",
-                epoch_utc=source.scenario.epoch_utc,
-                horizon_s=source.scenario.horizon_s,
+                epoch_utc=source.snapshot.epoch_utc,
+                horizon_s=source.snapshot.horizon_s,
                 components=components,
                 model_bindings=bindings,
                 workflow_ref=workflow.name,

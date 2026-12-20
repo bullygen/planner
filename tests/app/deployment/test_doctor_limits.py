@@ -24,5 +24,5 @@ def test_limit_probe_reads_four_controls(monkeypatch, readings, verified):
 
 
 def test_limit_probe_requires_local_immutable_id():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="0379_ENVIRONMENT_IMAGE_INVALID"):
         doctor.probe_limits('podman', 'aps:latest')

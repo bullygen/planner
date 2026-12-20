@@ -6,17 +6,17 @@
 
 import json
 
-from planner.domain import EngineProfile, ScenarioSnapshot
+from planner.domain import EngineProfile, ModelSnapshot
 from planner.physics.antenna.antenna_network import network_availability
 
 
 def example():
     """Вернуть сохраняемый отчёт по минимальному структурному snapshot."""
-    scenario=ScenarioSnapshot(frame="ICRF", name='count-only',scenario='antennaarray',epoch_utc='2026-01-01T00:00:00Z',
+    snapshot=ModelSnapshot(frame="ICRF", name='count-only',domain='antennaarray',epoch_utc='2026-01-01T00:00:00Z',
         horizon_s=20.,time_quantum_s=1.,profile=EngineProfile(twin="antenna", observation="eop", science="fisher", name='count-only'),config={'minimum_stations_per_science_scan':3,
             'stations':[{'station_id':'A','observation_unavailable':[[5.,10.]]},
                         {'station_id':'B'},{'station_id':'C'}]})
-    report=network_availability(scenario)
+    report=network_availability(snapshot)
     assert report['structural_redundancy']==-1
     assert report['insufficient_stations_duration_s']==5.
     assert [r['structural_redundancy'] for r in report['intervals']]==[0,-1,0]

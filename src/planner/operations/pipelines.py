@@ -15,19 +15,14 @@ def validate_trainer(definition, attributes, context):
                       execution_kind='trainer')
 
 
-class RunPipeline(PlannerOperation):
-    """Исполнить сохранённый граф MSB и сохранить исход каждого шага."""
-
-    OPERATION = 'run_pipeline'
+class Pipelines(PlannerOperation):
+    VERBS = {
+        'run_pipeline': 'Исполнить сохранённый граф MSB и сохранить исход каждого шага.',
+        'run_training_pipeline': 'Исполнить тот же граф с правом запуска L5 в очереди trainer.',
+    }
 
     def _run_pipeline_pipelinedefinition(self, obj, attributes):
         return run_pipeline(self.planner, self.planner.materialize(obj), bindings=attributes.get('bindings'))
-
-
-class RunTrainingPipeline(PlannerOperation):
-    """Исполнить тот же граф с правом запуска L5 в очереди trainer."""
-
-    OPERATION = 'run_training_pipeline'
 
     def _run_training_pipeline_pipelinedefinition(self, obj, attributes):
         return run_pipeline(self.planner, self.planner.materialize(obj), bindings=attributes.get('bindings'),

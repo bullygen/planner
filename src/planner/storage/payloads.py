@@ -9,6 +9,7 @@ from copy import deepcopy
 from contextlib import contextmanager
 
 from planner.domain import ArtifactRef, Entity
+from planner.errors import PlannerError
 from planner.storage.local_project_store import artifact_reference, iter_json_bytes, project_tmp
 
 PAYLOAD_FIELDS = {
@@ -37,7 +38,7 @@ def staged_externalize(entity, store, project_id, *, threshold_bytes=256 * 1024)
     CAS blob or forces a second copy of a large in-memory payload.
     """
     if type(threshold_bytes) is not int or threshold_bytes < 0:
-        raise ValueError("threshold_bytes должен быть неотрицательным целым")
+        raise PlannerError("PAYLOAD_THRESHOLD_INVALID", "threshold_bytes должен быть неотрицательным целым")
     staged = []
 
     def publish(content, role):
@@ -123,10 +124,10 @@ def hydrate(entity, store, project_id):
             for nested in value:
                 visit(nested)
         elif isinstance(value, dict):
-            if content_fields(value):
+            if fields := content_fields(value):
                 for field, reference in value.get("payload_refs", {}).items():
-                    if field not in content_fields(value):
-                        raise ValueError("Неизвестное внешнее поле структурированного payload")
+                    if field not in fields:
+                        raise PlannerError("PAYLOAD_DECLARATION_INVALID", "Неизвестное внешнее поле структурированного payload")
                     if isinstance(reference, dict):
                         reference = ArtifactRef.from_dict(reference)
                     value[field] = json.loads(store.read_artifact(project_id, reference))

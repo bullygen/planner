@@ -16,7 +16,7 @@ def validate_sources(value, state):
     """Проверить descriptor, единицы, пути и значения без изменения исходника."""
     if value is None:
         if state:
-            raise PlannerError('LABEL_SOURCE_MISSING', 'L3 должен явно объявить физические учебные величины; источник по сценарию не угадывается')
+            raise PlannerError('LABEL_SOURCE_MISSING', 'L3 должен явно объявить физические учебные величины; источник по варианту не угадывается')
         return empty_sources()
     if (not isinstance(value, dict) or set(value) != {'schema_version', 'state', 'execution', 'telemetry'}
             or value['schema_version'] != 'physical-label-sources-1.0'):
@@ -69,10 +69,3 @@ def retain_execution(planner, adapter, execution, label, split, diagnostic_every
         raw = split in ('test', 'ood_test') or not execution.success or (
             diagnostic_every > 0 and label['provenance']['seed'] % diagnostic_every == 0)
         retain(planner, execution, label, retain_raw=raw)
-
-
-def selected_values(labels):
-    """Только явные state fields; не обходить всю историю FIFO или другие diagnostics."""
-    sources = validate_sources(labels.get('physical_label_sources'), labels.get('physical_outcome'))
-    for name, descriptor in sources['state'].items():
-        yield name, float(field_value(labels['physical_outcome'], descriptor['path']))

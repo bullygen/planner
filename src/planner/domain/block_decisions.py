@@ -2,7 +2,7 @@
 
 Здесь только размещение сохранённого дерева и временная сетка. Envelope —
 раннее условие, а не новое состояние антенны/КА; физический forward pass
-остаётся у сценарного L3. Модели ресурсов и научные веса не добавляются.
+остаётся у модели L3. Модели ресурсов и научные веса не добавляются.
 """
 
 import math
@@ -19,7 +19,7 @@ def rigid_placement(intent, placement_id):
         raise PlannerError('BLOCK_NOT_FOUND', 'block_start требует ID существующего размещения', placement_id=placement_id)
     placement = matches[0]
     validate_node(placement.node)
-    actions = template_actions_at_placement(placement, scenario=intent.scenario)
+    actions = template_actions_at_placement(placement, snapshot=intent.snapshot)
     if set(placement.action_map) != protected_action_paths(placement.node):
         raise PlannerError('BLOCK_NOT_RIGID', 'Сначала зафиксируйте содержимое перемещаемого блока')
     if (len(set(placement.created_goal_ids)) != len(placement.created_goal_ids)
@@ -34,7 +34,7 @@ def rigid_placement(intent, placement_id):
 def block_start_domains(intent, variables):
     """Конечная сетка задаётся первым/последним индексом, без массива всех стартов."""
     domains, members, selected = {}, set(), set()
-    q = intent.scenario.time_quantum_s
+    q = intent.snapshot.time_quantum_s
     for index, spec in enumerate(variables):
         if spec.get('kind') != 'block_start':
             continue
@@ -44,13 +44,13 @@ def block_start_domains(intent, variables):
         if not isinstance(key, str) or key in selected:
             raise PlannerError('DECISION_INVALID', 'Для размещения нужна одна block_start variable')
         placement, actions = rigid_placement(intent, key)
-        if any(a.start_s < intent.scenario.config.get('past_until_s', 0.) for a in actions):
+        if any(a.start_s < intent.snapshot.config.get('past_until_s', 0.) for a in actions):
             raise PlannerError('LOCKED_PLAN', 'Уже начавшийся блок нельзя включать в поиск сдвига')
         # Все внутренние offsets должны сохранять общую фазу сетки.
         phase = (placement.start_s - actions[0].start_s) % q
         if any(abs((a.start_s-placement.start_s+phase)/q - round((a.start_s-placement.start_s+phase)/q)) > 1e-8
                for a in actions):
-            raise PlannerError('TIME_GRID', 'Внутренние времена блока несовместимы с сеткой сценария')
+            raise PlannerError('TIME_GRID', 'Внутренние времена блока несовместимы с сеткой модели')
         lower, upper = spec['bounds']
         # JSON задаёт десятичные секунды: .3/.1 не должно исключать точку .3
         # из singleton bounds из-за двоичного округления до 2.9999999999999996.
@@ -90,14 +90,14 @@ def prepare_block_starts(intent):
     if not requests:
         return intent
     prepared = []
-    fixed = {row['name']: row for row in intent.scenario.config.get('locked_actions', [])}
+    fixed = {row['name']: row for row in intent.snapshot.config.get('locked_actions', [])}
     unchanged = True
     for key, start in requests.items():
         if not isinstance(key, str) or type(start) not in (int, float) or not math.isfinite(start):
             raise PlannerError('DECISION_INVALID', 'Нужны ID размещения и конечный старт в секундах')
         placement, actions = rigid_placement(intent, key)
         for action in actions:
-            value = (action.start_s + start - placement.start_s) / intent.scenario.time_quantum_s
+            value = (action.start_s + start - placement.start_s) / intent.snapshot.time_quantum_s
             if abs(value-round(value)) > 1e-8:
                 raise PlannerError('TIME_GRID', 'Перенос блока выводит его действие из временной сетки')
             if action.name in fixed and fixed[action.name] != action.to_dict():
@@ -116,12 +116,12 @@ def prepare_block_starts(intent):
             if action.name in records and records[action.name].to_dict() != action.to_dict():
                 raise PlannerError('BLOCK_CONTENT_CHANGED', 'Исходное приближение изменило защищённое действие', action=action.name)
             records[action.name] = action
-    draft = ScheduleCandidate(name=result.name+'-blocks', scenario=result.scenario, goals=result.goals,
+    draft = ScheduleCandidate(name=result.name+'-blocks', snapshot=result.snapshot, goals=result.goals,
                               blocks=result.blocks, actions=list(records.values()))
     for key, start, _ in prepared:
         placement = next(p for p in draft.blocks if p.name == key)
         draft = move_block(draft, key, start, placement.pre_state, name=draft.name)
-    result.scenario, result.goals, result.blocks = draft.scenario, draft.goals, draft.blocks
+    result.snapshot, result.goals, result.blocks = draft.snapshot, draft.goals, draft.blocks
     result.initial_schedule = schedule_approximation(draft)
     return result
 
@@ -134,7 +134,7 @@ def prepare_block_candidate(intent):
         if error.code not in {'0135_BLOCK_BOUNDS', '0158_BLOCK_PRECONDITION_UNSATISFIED', '0219_CONFIG_HASH_MISMATCH', '0646_LOCKED_PLAN'}:
             raise
         from planner.domain import ScheduleCandidate, Violation
-        return intent, ScheduleCandidate(name='block-placement-infeasible-'+intent.name, scenario=intent.scenario.clone(),
+        return intent, ScheduleCandidate(name='block-placement-infeasible-'+intent.name, snapshot=intent.snapshot.clone(),
             goals=intent.goals.clone(), blocks=[p.clone() for p in intent.blocks], status='INFEASIBLE',
             repaired_decisions=dict(intent.decisions),
             violations=[Violation(name='block-placement', code=error.code, message=error.message)],

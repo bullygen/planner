@@ -34,6 +34,7 @@ test('invalid paths and names too long for the workspace are rejected before sub
   for(const name of ['', '/abc','-a','abc/','a//b','./file','../x','x/../y','a\\b','a\n.py','a/.GIT/x','.aps/a','я'.repeat(121)]){
     assert.ok(pathError(name,paths),name);
   }
+  assert.match(pathError('я'.repeat(121),paths),/^\[1656\] Сократите путь/);
   assert.equal(pathError('я'.repeat(120),paths),'');
 });
 

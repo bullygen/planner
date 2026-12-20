@@ -10,10 +10,10 @@ from aps_app.adapters.web import api
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.ports.tasks import ScenarioTask
+from planner.ports.tasks import ProjectTask
 
 
-class InspectImported(ScenarioTask):
+class InspectImported(ProjectTask):
     TASK = 'inspect_imported_fixture'
     READ_ONLY = True
     RESULT_TYPES = (dict,)

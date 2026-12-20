@@ -14,22 +14,22 @@ def plan(*, duration=70., metric="total", policy=None, window=True):
     """Одна пара; импульс задаётся далее только как тестовая native telemetry."""
     policy = {'offset_s': 70., 'slope_s_per_mm_s': 14.} if policy is None else policy
     source = demo_intent(exposure_s=3., scan_count=1)
-    source.scenario.horizon_s = 21. + duration
+    source.snapshot.horizon_s = 21. + duration
     goals, constraints = dump_and_stabilize(name="recovery", window=TimeWindow(name="free", start_s=0., end_s=4000.) if window else None,
         dump_duration_s=20., stabilization_duration_s=duration, policy=policy, delta_v_measure=metric,
-        target_quaternion_wxyz=source.scenario.config["soap_payload"]["spacecraft"]["quaternion"], pointing_tolerance_rad=.001,
+        target_quaternion_wxyz=source.snapshot.config["soap_payload"]["spacecraft"]["quaternion"], pointing_tolerance_rad=.001,
         wheel_residual_limits_nms=[1e-6]*4, angular_rate_limit_rad_s=1e-5, dump_power_w=10., stabilization_power_w=5.)
-    source.scenario.config["constraints"] = constraints
+    source.snapshot.config["constraints"] = constraints
     actions = [Action(name=g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id, resources=g.resources,
                       start_s=start, duration_s=g.duration_s, parameters=g.parameters)
                for start, g in zip([1., 21.], goals.get_items())]
-    return ScheduleCandidate(name="recovery", scenario=source.scenario, goals=goals, actions=actions)
+    return ScheduleCandidate(name="recovery", snapshot=source.snapshot, goals=goals, actions=actions)
 
 
 def telemetry(schedule):
     """Net Δv=0.5 mm/s, сумма модулей=1 mm/s; расход 1 g и остановленные роторы."""
     rows = []
-    for t in [1., 21., schedule.scenario.horizon_s]:
+    for t in [1., 21., schedule.snapshot.horizon_s]:
         active = t >= 21.
         row = dict(table="telemetry", time_s=t, delta_v_x_m_s=-.0003 if active else 0.,
                    delta_v_y_m_s=.0004 if active else 0., delta_v_z_m_s=0.,
@@ -81,14 +81,14 @@ def test_bad_physical_state_cannot_confirm_recovery(mutation, code):
     errors, _, measured = dump_feedback(schedule, rows)
     assert code in {v.code for v in errors}
     assert not measured[0]["complete"]
-    assert all(v.time_range[-1] == schedule.scenario.horizon_s for v in errors)
+    assert all(v.time_range[-1] == schedule.snapshot.horizon_s for v in errors)
 
 
 def test_pending_dump_is_allowed_only_at_exact_prefix_end():
     schedule = plan()
     schedule.actions = schedule.actions[:1]
     assert "0352_DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule, allow_pending=True)}
-    schedule.scenario.horizon_s = 21.
+    schedule.snapshot.horizon_s = 21.
     assert not propulsion_sequence_violations(schedule, allow_pending=True)
     assert "0352_DUMP_STABILIZATION_REQUIRED" in {v.code for v in propulsion_sequence_violations(schedule)}
 
@@ -115,9 +115,9 @@ def test_manual_edit_cannot_bypass_sequence(mutation, code):
 def test_same_contract_applies_to_svlbi_and_not_antennaarray():
     schedule = plan()
     schedule.actions[1].duration_s = 69.
-    schedule.scenario.scenario = "svlbi"
+    schedule.snapshot.domain = "svlbi"
     assert "0348_DUMP_STABILIZATION_DURATION" in {v.code for v in propulsion_sequence_violations(schedule)}
-    schedule.scenario.scenario = "antennaarray"
+    schedule.snapshot.domain = "antennaarray"
     assert not propulsion_sequence_violations(schedule)
 
 
@@ -143,7 +143,7 @@ def test_late_pointing_or_block_mask_rejects_science_after_recovery():
     from planner.plugins.twin.spacecraft.faults.dump_feedback import confirm_recovery_execution
     schedule = plan(duration=84.)
     rows = telemetry(schedule)
-    schedule.scenario.horizon_s = 140.
+    schedule.snapshot.horizon_s = 140.
     before = Action(name="before", goal_id="before", kind="science", target_id="s", start_s=0., duration_s=1.,
                     parameters={"produces_observations": True})
     after = Action(name="after", goal_id="after", kind="science", target_id="s", start_s=110., duration_s=1.,
@@ -166,10 +166,10 @@ def test_frozen_pair_rebinds_both_links_when_moved():
     from planner.domain.hierarchy import configuration_hash
     from planner.domain.plans import freeze_selection, insert_block
     checked = check_schedule(plan(duration=84.))
-    contract = BlockContract(name="recovery-contract", validated_config_hashes=[configuration_hash(checked.scenario)])
+    contract = BlockContract(name="recovery-contract", validated_config_hashes=[configuration_hash(checked.snapshot)])
     node = freeze_selection(checked, [a.name for a in checked.actions], name="pair", contract=contract)
-    destination = ScheduleCandidate(name="moved", scenario=checked.scenario.clone(), goals=Goals(name="empty"), actions=[])
-    destination.scenario.horizon_s = 200.
+    destination = ScheduleCandidate(name="moved", snapshot=checked.snapshot.clone(), goals=Goals(name="empty"), actions=[])
+    destination.snapshot.horizon_s = 200.
     moved = insert_block(destination, node, 10., {}, name="with-pair", recheck=True)
     dump, stabilization = sorted(moved.actions, key=lambda a: a.start_s)
     assert dump.parameters["stabilization_goal_id"] == stabilization.goal_id
@@ -181,6 +181,6 @@ def test_frozen_pair_rebinds_both_links_when_moved():
 def test_free_recovery_pair_keeps_its_physical_adjacency():
     schedule = plan(window=False)
     assert all(not goal.windows for goal in schedule.goals.get_items())
-    rule, = schedule.scenario.config['constraints']
+    rule, = schedule.snapshot.config['constraints']
     assert rule['expression'] == dict(kind='precedence', before='recovery:dump', after='recovery:stabilize',
                                        min_gap_s=0., max_gap_s=0.)

@@ -1,5 +1,5 @@
+import { startServer } from './browser-server.mjs';
 // Complete physical inputs and native InputForm relationships in the real browser.
-import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
@@ -8,22 +8,12 @@ const [python, fixture, destination, mode = 'physical'] = process.argv.slice(2);
 const output = path.resolve(destination);
 const inputs = JSON.parse(await readFile(fixture, 'utf8'));
 await mkdir(output, { recursive: true });
-const child = spawn(path.resolve(python), ['-I', 'tests/app/web/server.py', '--output', output, ...(mode === 'world' ? [] : ['--no-worker'])],
-  { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-let serverLog = '', browser;
-child.stdout.on('data', data => { serverLog += data; });
-child.stderr.on('data', data => { serverLog += data; });
+const fixtureServer = startServer(python, output, mode === 'world' ? [] : ['--no-worker']);
+let browser;
 const errors = [], responses = [];
 const started = performance.now();
 try {
-  let url;
-  for (let index = 0; index < 120; index++) {
-    if (child.exitCode !== null) throw new Error(serverLog);
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break; } catch { /* startup */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  if (!url) throw new Error('No server URL');
+  const url = await fixtureServer.ready();
   browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage'] });
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage();
@@ -93,8 +83,8 @@ try {
     if (mode === 'physical') {
       const body = inputs.cases.find(item => item.id === 'input:spacecraft_model').data;
       await importForm('input:spacecraft_model', body);
-      const vector = page.locator('#input_spacecraft_model_scenario_config_soap_payload_spacecraft_state_vector_0');
-      await expect(vector).toHaveValue(String(body.scenario.config.soap_payload.spacecraft.state_vector[0]));
+      const vector = page.locator('#input_spacecraft_model_snapshot_config_soap_payload_spacecraft_state_vector_0');
+      await expect(vector).toHaveValue(String(body.snapshot.config.soap_payload.spacecraft.state_vector[0]));
       await expect(page.locator('.required:visible')).toHaveCount(0);
       await vector.scrollIntoViewIfNeeded();
       const width = await vector.evaluate(element => element.getBoundingClientRect().width);
@@ -106,7 +96,7 @@ try {
       await expect(page.locator('.window-panel:visible')).toHaveCount(0);
       await expect(page.getByRole('tab', { name: 'Объекты', exact: true })).toBeFocused();
       await page.getByRole('tab', { name: 'Объекты', exact: true }).click();
-      await expect(vector).toHaveValue(String(body.scenario.config.soap_payload.spacecraft.state_vector[0]));
+      await expect(vector).toHaveValue(String(body.snapshot.config.soap_payload.spacecraft.state_vector[0]));
       await saveForm(body.name);
       const original = (await branch()).project.items[body.name];
       await page.getByRole('button', { name: 'Изменить ' + body.name, exact: true }).click();
@@ -248,9 +238,5 @@ try {
   }
 } finally {
   if (browser) await browser.close();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  await Promise.race([new Promise(resolve => child.on('exit', resolve)), new Promise(resolve => setTimeout(resolve, 3000))]);
-  try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  child.stdout.destroy(); child.stderr.destroy();
-  await writeFile(path.join(output, 'server.log'), serverLog);
+  await fixtureServer.stop(3000);
 }

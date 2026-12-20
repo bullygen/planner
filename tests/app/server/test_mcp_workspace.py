@@ -45,7 +45,7 @@ def denied(client, token, name, **kwargs):
 
 def test_operator_program_and_git_use_the_same_files_as_the_ide(endpoint):
     _, client, _, _ = endpoint
-    project = client.post('/api/v1/projects', json={'scenario': 'S02'}).raise_for_status().json()
+    project = client.post('/api/v1/projects', json={'example': 'S02'}).raise_for_status().json()
     token = issue(client, project, ['read', 'edit', 'run'])
     base = project['revision']
     ws = call(client, token, 'open_workspace', branch_id='work', revision=base, graph_name=project['graph'])

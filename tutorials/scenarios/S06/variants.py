@@ -15,7 +15,7 @@ def control_session(project, settle_s, *, scan_count=None, source_order=None, ca
     """Изменить контрольный сеанс. Семейства для обучения и проверки остаются прежними."""
     world = world_input(project).data
     model = project.get_item(world['model_bindings'][0]['input_ref'])
-    scene = model.scenario
+    scene = model.snapshot
     for station in scene.config['stations']:
         station['settle_s'] = settle_s
     if seed is not None:
@@ -23,7 +23,7 @@ def control_session(project, settle_s, *, scan_count=None, source_order=None, ca
     scans = world['observations']
     if scan_count is not None:
         if type(scan_count) is not int or scan_count < 1:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', scenario='S06')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', example='S06')
         if cadence_s is None:
             cadence_s = world['horizon_s'] / len(scans)
         original = list(scans)
@@ -34,7 +34,7 @@ def control_session(project, settle_s, *, scan_count=None, source_order=None, ca
         sources = scene.config['sources']
         targets = [sources[i]['source_id'] for i in source_order]
         if not targets:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите хотя бы один источник', field='source_order', scenario='S06')
+            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите хотя бы один источник', field='source_order', example='S06')
         for i, scan in enumerate(scans):
             scan['target_id'] = targets[i % len(targets)]
     if cadence_s is not None:
@@ -49,9 +49,9 @@ def score(result):
 def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4):
     """Продлить сеансы в их собственном порядке и согласовать геометрию с входами ARIADNA."""
     if type(scans) is not int or not 4 <= scans <= 12:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для программы требуется от 4 до 12 сканов', field='scans', scenario='S06', actual=scans, expected=[4, 12])
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для программы требуется от 4 до 12 сканов', field='scans', example='S06', actual=scans, expected=[4, 12])
     if ephemeris_path is not None and file_refs is not None:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для геометрии и задержек нужен один закреплённый набор научных файлов', field='file_refs', scenario='S06')
+        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для геометрии и задержек нужен один закреплённый набор научных файлов', field='file_refs', example='S06')
 
     project = load_world_project(__file__)
     data = project.to_dict()
@@ -60,7 +60,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
     control = data['items'][world['model_bindings'][0]['input_ref']]
     families = data['items']['session-families']['config']['generation']['families']
     for intent in [control, *(family['intent'] for family in families)]:
-        scene = intent['scenario']
+        scene = intent['snapshot']
         config = scene['config']
         delay = config['science']['delay_model']
         if ephemeris_path is not None or file_refs is not None or eop_path is not None:
@@ -89,7 +89,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
                 world['observations'].append(dict(id=goal['name'], target_id=goal['target_id'],
                     duration_s=goal['duration_s'], instrument_ids=goal['parameters']['instrument_ids']))
         scene['horizon_s'] = cadence_s * len(goals)
-    world['horizon_s'] = control['scenario']['horizon_s']
+    world['horizon_s'] = control['snapshot']['horizon_s']
     return MissionProject.from_dict(data)
 
 

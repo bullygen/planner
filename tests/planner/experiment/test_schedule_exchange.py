@@ -21,7 +21,7 @@ def schedule(count=2):
     actions = [Action(name='slot-' + g.name, goal_id=g.name, kind=g.kind, target_id=g.target_id,
                       start_s=g.windows[0].start_s, duration_s=g.duration_s, resources=g.resources)
                for g in task.goals.get_items()]
-    return ScheduleCandidate(name='baseline', scenario=task.scenario, goals=task.goals, actions=actions)
+    return ScheduleCandidate(name='baseline', snapshot=task.snapshot, goals=task.goals, actions=actions)
 
 
 def test_exchange_all_pages_and_different_starts(exchange):
@@ -106,11 +106,11 @@ def test_program_and_draft_travel_together(exchange):
 
 def test_foreign_context_locks_and_tampered_files(exchange):
     plan = schedule(3)
-    plan.scenario.config['past_until_s'] = 100.
+    plan.snapshot.config['past_until_s'] = 100.
     plan.actions[1].locked = True
     content = exchange.export_schedule(plan)
     other = plan.clone()
-    other.scenario.config['stations'][0]['settle_s'] += 1
+    other.snapshot.config['stations'][0]['settle_s'] += 1
     with pytest.raises(PlannerError):
         exchange.import_schedule(other, content)
     for path, value in [

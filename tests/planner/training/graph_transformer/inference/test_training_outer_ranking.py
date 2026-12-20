@@ -13,7 +13,7 @@ from tests.planner.training.graph_transformer.inference.test_training_outer_fall
 
 
 def two_objectives(data):
-    data.intent.scenario.config['objectives'] = [
+    data.intent.snapshot.config['objectives'] = [
         {'name': name, 'source': 'science', 'metric': name, 'direction': direction, 'unit': '1'}
         for name, direction in (('gain', 'max'), ('cost', 'min'))]
     data.bundle.contract['regression_heads'] = ['objective:gain', 'objective:cost']
@@ -62,7 +62,7 @@ def test_crowding_retains_extreme_predictions_on_a_tradeoff_front(outer_fixture,
 
 def test_full_exploration_is_seed_reproducible_and_independent_of_ranking(outer_fixture, monkeypatch):
     data = outer_fixture
-    data.intent.scenario.config['learned_outer']['exploration_fraction'] = 1.
+    data.intent.snapshot.config['learned_outer']['exploration_fraction'] = 1.
     selected = []
     for sign in (1., -1.):
         data.directory = data.directory.parent / ('positive' if sign > 0 else 'negative')
@@ -89,7 +89,7 @@ BAD_OPTIONS = [
 @pytest.mark.parametrize('field,value', BAD_OPTIONS)
 def test_invalid_screening_fails_before_weights_search_or_directory(outer_fixture, monkeypatch, field, value):
     data = outer_fixture
-    options = data.intent.scenario.config['learned_outer']
+    options = data.intent.snapshot.config['learned_outer']
     if value is None: del options[field]
     else: options[field] = value
     def forbidden(*args): pytest.fail('Invalid configuration reached model allocation')

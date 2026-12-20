@@ -22,7 +22,7 @@ def validate_mount(mount):
 def add_instrument(intent, instrument_id, item, validate):
     """Check existing instruments before the new one. Only the copy receives the new mount."""
     result = intent.clone()
-    instruments = result.scenario.config.setdefault('system_instruments', {})
+    instruments = result.snapshot.config.setdefault('system_instruments', {})
     validate(instruments)
     if not isinstance(instrument_id, str) or not instrument_id.strip():
         raise PlannerError('SYSTEM_INSTRUMENT_INVALID', 'Нужно непустое имя прибора')

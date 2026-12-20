@@ -28,25 +28,25 @@ constraints и единицы сохраняются. Семантически �
     semantic = intent.to_dict()
     for key in ("name", "seed", "provenance", "payload_refs", "initial_schedule", "decisions"):
         semantic.pop(key, None)
-    scenario = semantic["scenario"]
+    snapshot = semantic['snapshot']
     for key in ("name", "seed", "provenance", "payload_refs"):
-        scenario.pop(key, None)
+        snapshot.pop(key, None)
     for key in ("name", "outer", "scheduler", "provenance", "payload_refs"):
-        scenario["profile"].pop(key, None)
+        snapshot["profile"].pop(key, None)
     for key in ("outer", "scheduler"):
-        scenario["profile"].get("config", {}).pop(key, None)
+        snapshot["profile"].get("config", {}).pop(key, None)
     for key in ("gds", "learned_scheduler", "learned_outer", "max_gds_grid_cells", "suitability_time_scale_s", "description"):
-        scenario["config"].pop(key, None)
-    scenario["config"].get("transition", {}).pop("max_native_evaluations", None)
+        snapshot["config"].pop(key, None)
+    snapshot["config"].get("transition", {}).pop("max_native_evaluations", None)
     for key in ("name", "provenance", "payload_refs"):
         semantic["goals"].pop(key, None)
     return digest({"schema": "planner-physical-instance-2", "intent": semantic})
 
 
-def selected_engine_profiles(planner, scenario):
+def selected_engine_profiles(planner, snapshot):
     """Зафиксировать выбранные L3/L4 при создании instance, не исполняя их."""
-    return {kind: planner.registry.resolve(kind, scenario).spec.to_dict()
-            for kind in ("twin", "observation", "science") if getattr(scenario.profile, kind)}
+    return {kind: planner.registry.resolve(kind, snapshot).spec.to_dict()
+            for kind in ("twin", "observation", "science") if getattr(snapshot.profile, kind)}
 
 
 def adapter_metadata(adapter):
@@ -86,7 +86,7 @@ def project_inputs(intent, bindings, *, copy_values=True):
 
 def planning_fields(intent, *, goal_order=None, copy_values=True):
     """Общие цели, правила, objectives и locked prefix без предметных ветвлений."""
-    config = intent['scenario']['config']
+    config = intent['snapshot']['config']
     objectives = config.get('objectives', [])
     names = [item['name'] for item in objectives]
     if len(names) != len(set(names)):
@@ -104,18 +104,18 @@ def planning_fields(intent, *, goal_order=None, copy_values=True):
 
 def build_instance(planner, intent, *, instance_id, family_id, split, sampled_parameters=(), passports=None):
     """Один полный input blob; общие поля и physical projections имеют одни источники."""
-    adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
+    adapter = training_domain(intent.snapshot.domain, plugins=planner.registry.application_plugins())
     serialized = intent.to_dict()
     bindings = adapter.input_bindings(intent)
     # Остальные настройки сохраняются буквально. Непредусмотренное поле новой
     # модели не теряется при экспорте, и мы не гадаем о его физическом смысле.
-    bound_top = {row['source'][2] for row in bindings if len(row['source']) == 3 and row['source'][:2] == ['scenario', 'config']}
+    bound_top = {row['source'][2] for row in bindings if len(row['source']) == 3 and row['source'][:2] == ['snapshot', 'config']}
     reserved = {'constraints', 'objectives', 'locked_actions', 'past_until_s'} | bound_top
-    bindings += [{'field': 'environment', 'path': [key], 'source': ['scenario', key]}
+    bindings += [{'field': 'environment', 'path': [key], 'source': ['snapshot', key]}
                  for key in ('epoch_utc', 'horizon_s', 'time_quantum_s', 'frame', 'time_scale')]
-    bindings += [{'field': 'environment', 'path': ['configuration', key], 'source': ['scenario', 'config', key]}
-                 for key in serialized['scenario']['config'] if key not in reserved]
-    key = (intent.scenario.scenario, intent.scenario.profile.scheduler, intent.scenario.profile.twin)
+    bindings += [{'field': 'environment', 'path': ['configuration', key], 'source': ['snapshot', 'config', key]}
+                 for key in serialized['snapshot']['config'] if key not in reserved]
+    key = (intent.snapshot.domain, intent.snapshot.profile.scheduler, intent.snapshot.profile.twin)
     if passports is None:
         passports = {}
     if key not in passports:
@@ -123,59 +123,59 @@ def build_instance(planner, intent, *, instance_id, family_id, split, sampled_pa
         adapter_digest = digest(adapter_record)
         models = {}
         for field, kind in (('constraint_model', 'scheduler'), ('resource_model', 'twin')):
-            engine = planner.registry.resolve(kind, intent.scenario)
+            engine = planner.registry.resolve(kind, intent.snapshot)
             models[field] = {'engine': engine.spec.to_dict(), 'training_adapter_sha256': adapter_digest,
                              'inputs': engine.provenance_inputs() if hasattr(engine, 'provenance_inputs') else {},
                              'selection': 'configured'}
         passports[key] = adapter_record, models
     adapter_record, models = passports[key]
     record = {'schema_version': 'planner-training-instance-1.0', 'instance_id': instance_id,
-              'instance_family_id': family_id, 'scenario_type': intent.scenario.scenario, 'split': split,
+              'instance_family_id': family_id, 'domain_type': intent.snapshot.domain, 'split': split,
               'seed': intent.seed, 'intent': serialized, 'graph': adapter.build_graph(intent),
               'physical_identity': physical_identity(intent), 'physical_identity_version': 'planner-physical-instance-2',
               'sampled_parameters': list(sampled_parameters), 'input_bindings': bindings,
               **project_inputs(serialized, bindings), **planning_fields(serialized),
               'training_adapter': adapter_record, 'model_bindings': models,
-              'domain_versions': {'scenario_schema': '1.0', 'graph_schema': FEATURE_SCHEMA,
+              'domain_versions': {'model_schema': '1.0', 'graph_schema': FEATURE_SCHEMA,
                                   **{field: 'sha256:' + digest(value) for field, value in models.items()}},
-              'engine_profiles': selected_engine_profiles(planner, intent.scenario)}
+              'engine_profiles': selected_engine_profiles(planner, intent.snapshot)}
     # Никаких общих изменяемых объектов с template, registry или паспортным cache.
     return validate_instance(deepcopy(record))
 
 
 def validate_instance(value, *, dataset=False):
     """Проверить значения/версии по сохранённому входу, без текущих L2/L3 providers."""
-    validate_record(value, packaged_validator(__package__, 'training-instance-1.0'),
+    validate_record(value, packaged_validator('planner.domain.data', 'training-instance-1.0'),
         code='1540_TRAINING_INSTANCE_INVALID', invalid_json='Planning instance должен быть конечным JSON',
         invalid_schema='Неполный канонический instance; пересоздайте входы dataset')
     intent = value['intent']
-    if value['scenario_type'] != intent['scenario']['scenario'] or value['seed'] != intent['seed']:
-        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Тип сценария/seed не соответствует исходной задаче')
-    selected = {kind for kind in ('twin', 'observation', 'science') if intent['scenario']['profile'].get(kind)}
+    if value['domain_type'] != intent['snapshot']['domain'] or value['seed'] != intent['seed']:
+        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Тип варианта/seed не соответствует исходной задаче')
+    selected = {kind for kind in ('twin', 'observation', 'science') if intent['snapshot']['profile'].get(kind)}
     if set(value['engine_profiles']) != selected:
         raise PlannerError('DATASET_SOURCE_METADATA_MISSING' if dataset else 'TRAINING_INSTANCE_INVALID',
                            'Неполные сохранённые профили L3/L4')
     for kind, engine in value['engine_profiles'].items():
         if (not isinstance(engine, dict) or engine.get('kind') != kind
-                or engine.get('plugin_id') != intent['scenario']['profile'][kind]
-                or not isinstance(engine.get('scenarios'), list) or value['scenario_type'] not in engine['scenarios']
+                or engine.get('plugin_id') != intent['snapshot']['profile'][kind]
+                or not isinstance(engine.get('domains'), list) or value['domain_type'] not in engine['domains']
                 or any(not isinstance(engine.get(key), str) or not engine[key]
                        for key in ('plugin_version', 'implementation_digest', 'contract_version'))):
             raise PlannerError('DATASET_SOURCE_METADATA_INVALID' if dataset else 'TRAINING_INSTANCE_INVALID',
-                               'Описание движка L3 или L4 неполно или не соответствует сценарию')
+                               'Описание движка L3 или L4 неполно или не соответствует варианту')
     for field, expected in {**planning_fields(intent, goal_order=value['graph']['goal_ids'], copy_values=False),
                             **project_inputs(intent, value['input_bindings'], copy_values=False)}.items():
         if value[field] != expected:
             raise PlannerError('TRAINING_INSTANCE_INVALID', 'Каноническое поле отличается от исходных данных', field=field)
     adapter_digest = digest(value['training_adapter'])
     require_graph_schema(value['graph'])
-    if value['graph']['scenario'] != value['scenario_type'] or value['graph']['goal_ids'] != [goal['name'] for goal in value['goals']]:
-        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Graph не соответствует сценарию или порядку целей')
+    if value['graph']['domain'] != value['domain_type'] or value['graph']['goal_ids'] != [goal['name'] for goal in value['goals']]:
+        raise PlannerError('TRAINING_INSTANCE_INVALID', 'Graph не соответствует варианту или порядку целей')
     for field, kind in (('constraint_model', 'scheduler'), ('resource_model', 'twin')):
         saved = value['model_bindings'][field]
         engine = saved['engine']
-        if (engine['kind'] != kind or engine['plugin_id'] != intent['scenario']['profile'][kind]
-                or value['scenario_type'] not in engine['scenarios']
+        if (engine['kind'] != kind or engine['plugin_id'] != intent['snapshot']['profile'][kind]
+                or value['domain_type'] not in engine['domains']
                 or saved['training_adapter_sha256'] != adapter_digest
                 or value['domain_versions'][field] != 'sha256:' + digest(saved)):
             raise PlannerError('TRAINING_INSTANCE_INVALID', 'Версия модели противоречит сохранённому профилю', field=field)
@@ -208,7 +208,7 @@ def restore_plan(planner, record):
     goals = type(intent.goals).from_dict(intent.goals.to_dict())
     for data in record.get("extra_goals", []):
         goals.add(ObservationGoal.from_dict(data))
-    plan = ScheduleCandidate(name="dataset-" + record["plan_id"][:20], scenario=intent.scenario.clone(), goals=goals,
+    plan = ScheduleCandidate(name="dataset-" + record["plan_id"][:20], snapshot=intent.snapshot.clone(), goals=goals,
                              blocks=[block.clone() for block in intent.blocks],
                              actions=[Action.from_dict(a) for a in record["actions"]], diagnostics=record.get("diagnostics", {}))
     checked = check_plan(planner, plan)

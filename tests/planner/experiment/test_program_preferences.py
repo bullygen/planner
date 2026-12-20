@@ -44,8 +44,8 @@ def test_precedence_between_independent_models_is_checked_only_where_both_goals_
     value["constraints"] = [order(first["id"], second["id"], min_gap_s=5.0, max_gap_s=5.0)]
     system = system_product("across-models", value)
     program = compile_system_program(planner, bind_system(planner, system))
-    for native, _ in model_programs(program.scenario).values():
-        assert not native.scenario.config.get("constraints")
+    for native, _ in model_programs(program.snapshot).values():
+        assert not native.snapshot.config.get("constraints")
         assert all(goal.parameters["predicates"]["urgency"] == [] for goal in native.goals.get_items())
     result = planner.evaluate(program, repair_limit=0)
     assert result.feasible and result.twin.success

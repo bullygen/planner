@@ -8,46 +8,46 @@ import {editRightSection} from './manual-arguments.mjs';
 import {findTechnicalLabels} from './menu-labels.mjs';
 import {readJson} from './browser-read.mjs';
 
-const [scenario,root='http://127.0.0.1:8080',phase='all']=process.argv.slice(2);
-assert.match(scenario,/^S0[1-9]$/);
+const [snapshot,root='http://127.0.0.1:8080',phase='all']=process.argv.slice(2);
+assert.match(snapshot,/^S0[1-9]$/);
 const directory=process.env.APS_BROWSER_EVIDENCE_DIRECTORY;
 const screenshots=process.env.APS_SCREENSHOT_DIRECTORY??'build/screenshots';
 assert.ok(directory);
-const record=JSON.parse(await readFile(join(directory,scenario+'-project.json'),'utf8'));
+const record=JSON.parse(await readFile(join(directory,snapshot+'-project.json'),'utf8'));
 const screens=[{width:1366,height:768},{width:1920,height:1080}];
 const viewport=screens.find(size=>size.width===Number(process.argv[5]??1920));
 assert.ok(viewport,'Выберите ширину 1366 или 1920');
 const browser=await chromium.launch({args:['--disable-dev-shm-usage']});
-const page=await browser.newPage({viewport,storageState:join(directory,scenario+'-session.json')});
+const page=await browser.newPage({viewport,storageState:join(directory,snapshot+'-session.json')});
 const btn=(parent,name)=>parent.getByRole('button',{name,exact:true});
 page.setDefaultTimeout(12000);
 const errors=[];page.on('pageerror',e=>errors.push(e.message));
-const info={scenario,phase,viewport};
+const info={snapshot,phase,viewport};
 const get=(path,params)=>readJson(page,path,params);
 async function capture(view){
   await mkdir(screenshots,{recursive:true});assert.deepEqual(errors,[]);
   assert.deepEqual(await findTechnicalLabels(page),[],view+' содержит служебную подпись');
-  await page.screenshot({path:join(screenshots,scenario+'-'+view+'.png'),animations:'disabled'});
+  await page.screenshot({path:join(screenshots,snapshot+'-'+view+'.png'),animations:'disabled'});
 }
 async function inspect(){
   await page.goto(root+'/workbench/');
   const search=page.getByLabel('Найти проект'),login=page.getByLabel('Имя пользователя');
   await search.or(login).first().waitFor({state:'visible'});
   if(await login.isVisible()){
-    const account=JSON.parse(await readFile(join(directory,scenario+'-login.json'),'utf8'));
+    const account=JSON.parse(await readFile(join(directory,snapshot+'-login.json'),'utf8'));
     assert.equal(account.origin,new URL(page.url()).origin);
     assert.match(account.username,/^physical-[a-f0-9]{12}$/);
     await login.fill(account.username);
     await page.getByLabel('Пароль',{exact:true}).fill(account.password);
     await btn(page,'Войти').click();await expect(search).toBeVisible();
-    await writeFile(join(directory,scenario+'-session.json'),JSON.stringify(await page.context().storageState()),{mode:0o600});
+    await writeFile(join(directory,snapshot+'-session.json'),JSON.stringify(await page.context().storageState()),{mode:0o600});
   }
   await search.fill(record.project);await page.getByLabel('Рабочая ветвь').fill(record.branch);
   await btn(page.locator('[data-project-id="'+record.project+'"]'),'Открыть рабочую ветвь').click();
   const base='/api/v1/projects/'+record.project,objects=page.getByRole('tab',{name:'Объекты',exact:true});
   await expect(objects).toBeVisible();
   if(phase==='reconnect'){
-    assert.equal(scenario,'S05');
+    assert.equal(snapshot,'S05');
     const stream=page.getByTestId('project-stream');
     await expect(stream).toHaveText('Изменения подключены');
     const writes=[];
@@ -89,7 +89,7 @@ async function inspect(){
     return;
   }
   if(phase==='program'){
-    assert.equal(scenario,'S02');
+    assert.equal(snapshot,'S02');
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const world=page.locator('.world-canvas');
     const model=world.locator('.react-flow__node[data-id^="model:"]').first();
@@ -118,7 +118,7 @@ async function inspect(){
   await btn(page,'Вычисления').click();
   const openedGraph=page.locator('.canvas[aria-label="Схема вычислений"]');
   await expect(openedGraph).toBeVisible();
-  const training=['S06','S07'].includes(scenario);
+  const training=['S06','S07'].includes(snapshot);
   if(training)await btn(openedGraph,'Все шаги').click();
   for(const key of Object.keys(scene.steps))await expect(openedGraph.locator('.react-flow__node[data-id="'+key+'"]')).toBeAttached();
   if(phase==='all'||phase==='boards'){
@@ -137,7 +137,7 @@ async function inspect(){
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
     if(training){
       await expect(flow.locator('.react-flow__node')).toHaveCount(7);
-      await expect(flow.locator('.react-flow__edge')).toHaveCount(scenario==='S06'?9:8);
+      await expect(flow.locator('.react-flow__edge')).toHaveCount(snapshot==='S06'?9:8);
       await capture('training-stages');
       await btn(flow,'Все шаги').click();
     }
@@ -147,7 +147,7 @@ async function inspect(){
     info.workflowSteps=Object.keys(scene.steps).length;await capture('workflow');
   }
   if(phase==='reference'){
-    assert.equal(scenario,'S08');
+    assert.equal(snapshot,'S08');
     await btn(page,'Мир и модели').click();
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const {bindings}=await get(base+'/branches/'+record.branch+'/workflow-bindings',{object_name:record.graph});
@@ -167,7 +167,7 @@ async function inspect(){
     await writeFile(join(directory,'S08-reference.json'),JSON.stringify(info),{mode:0o600});
   }
   if(phase==='compare'){
-    assert.equal(scenario,'S08');
+    assert.equal(snapshot,'S08');
     await btn(page,'Расписание').click();
     const panel=page.getByRole('region',{name:'Расписание',exact:true});
     await panel.getByRole('combobox',{name:/Задание ветви/}).selectOption(record.job);
@@ -232,11 +232,11 @@ async function inspect(){
     if(outputs.length>1 || output.variant!==undefined)await selector.selectOption(selection);
     await btn(panel,'Открыть результат').click();
     await expect(page.getByTestId('job-result').locator('tbody tr')).toHaveCount(info.completedSteps);
-    await expect(btn(page,'Сравнить экраны')).toHaveCount(scenario==='S08'?1:0);
+    await expect(btn(page,'Сравнить экраны')).toHaveCount(snapshot==='S08'?1:0);
     await btn(page,'Скрыть панель: Выполнение').click();
     await expect(panel.getByRole('combobox',{name:/Задание ветви/})).toHaveValue(record.job);
     if(outputs.length>1 || output.variant!==undefined)await expect(selector).toHaveValue(selection);
-    if(scenario==='S02'){
+    if(snapshot==='S02'){
       await expect(selector.locator('option[value="'+record.stepNames.schedule+'"]')).toHaveText('После планирования');
       await expect(selector.locator('option[value="'+record.stepNames.check+'"]')).toHaveText('После проверки');
       await expect(selector).toHaveValue(record.stepNames.check);
@@ -244,7 +244,7 @@ async function inspect(){
     const fig=panel.locator('.aps-calendar-figure');
     await expect(fig.locator('.barlayer').first()).toBeVisible({timeout:18000});
     if(phase==='hover'){
-      assert.equal(scenario,'S05');
+      assert.equal(snapshot,'S05');
       const {width}=viewport;
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeLessThan(width);
       await expect.poll(()=>fig.evaluate(el=>el._fullLayout.width)).toBeGreaterThan(width-200);
@@ -275,7 +275,7 @@ async function inspect(){
     assert.ok(legend.length && legend.slice(1).every((item,i)=>Math.abs(item.x-legend[0].x)<2 && item.top>=legend[i].bottom-1));
     const query={...(output.step===null?{}:{step:output.step}),...(output.variant===undefined?{}:{variant:output.variant})};
     const published=await get(job+'/calendar',query);
-    if(scenario==='S05'){
+    if(snapshot==='S05'){
       const selected=await panel.getByRole('combobox',{name:/Задание ветви/}).locator('option:checked').innerText();
       const origin=await panel.locator('.slot-origin').innerText();
       const labels=await panel.locator('.calendar-key .action-kind').allTextContents();
@@ -303,7 +303,7 @@ async function inspect(){
     const expected=published.actions.flatMap(r=>[[r.start_s,r.duration_s],...(r.activities??[]).map(a=>[a.start_s??r.start_s,a.duration_s??r.duration_s])]);
     assert.ok(expected.some(([a,b])=>intervals.some(([x,y])=>Math.abs(a-x)<1e-5 && Math.abs(b-y)<1e-5)),'Интервал должен относиться к выбранному расчёту');
     if(phase!=='plots')await capture('schedule');
-    if(scenario==='S05' && phase==='calendar'){
+    if(snapshot==='S05' && phase==='calendar'){
       const edit=panel.getByText('Правка и проверка',{exact:true});
       const details=panel.getByText('Как рассчитано расписание (L2)',{exact:true});
       await edit.click();
@@ -315,7 +315,7 @@ async function inspect(){
       await details.click();
       await edit.click();
     }
-    if(scenario==='S02' && phase==='calendar'){
+    if(snapshot==='S02' && phase==='calendar'){
       const hold=published.actions.find(a=>a.kind==='attitude_hold');
       const request=published.actions.find(a=>!a.locked);
       assert.ok(hold?.locked && request,'Удержание доступно только для просмотра');
@@ -345,7 +345,7 @@ async function inspect(){
       S09:[/visibility|group_delay/,/sent_bytes|baseline_length/],
     };
     const physical=catalog.fields.filter(f=>!f.id.includes('constraint') && f.unit);
-    const groups=observables[scenario].map(pattern=>physical.filter(f=>pattern.test(f.id)));
+    const groups=observables[snapshot].map(pattern=>physical.filter(f=>pattern.test(f.id)));
     const preferred=[...groups.flatMap(fields=>fields.slice(0,1)),...groups.flat()];
     const measured=physical.filter(f=>/измерен/i.test(f.source));
     for(const f of new Set([...preferred,...measured,...physical,...catalog.fields])){
@@ -367,8 +367,8 @@ async function inspect(){
       await markField(picker,field.id);
       const visible=await picker.locator('input[type=checkbox]').evaluateAll((boxes,id)=>boxes.find(b=>b.value===id)?.getAttribute('aria-label'),field.id);
       assert.ok(visible);
-      if(scenario==='S02' && field.id.endsWith('/["exposure_s"]'))assert.match(visible,/^Экспозиция \(s\)/);
-      if(scenario==='S04' && field.id.endsWith('/["signal"]'))assert.match(visible,/^Измеренный сигнал/);
+      if(snapshot==='S02' && field.id.endsWith('/["exposure_s"]'))assert.match(visible,/^Экспозиция \(s\)/);
+      if(snapshot==='S04' && field.id.endsWith('/["signal"]'))assert.match(visible,/^Измеренный сигнал/);
       labels.push(field.unit?visible.split(' ('+field.unit+')')[0]:visible.split(', '+field.source)[0]);
     }
     await checkPickerWidth(picker);

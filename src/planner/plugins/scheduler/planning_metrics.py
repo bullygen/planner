@@ -1,4 +1,4 @@
-"""Все сценарии: критерии назначений и ресурсов, вычисляемые без научных данных."""
+"""Все варианты: критерии назначений и ресурсов, вычисляемые без научных данных."""
 
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
@@ -14,7 +14,7 @@ METRIC_TITLES = {
 
 def schedule_metrics(schedule):
     """Выбор видов действий явный; пропуски и служебные переходы не добавляют экспозицию."""
-    selection = schedule.scenario.config.get('planning_metrics')
+    selection = schedule.snapshot.config.get('planning_metrics')
     if selection is None:
         return {}
     if (not isinstance(selection, dict) or set(selection) != {'action_kinds'} or

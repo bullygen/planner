@@ -53,7 +53,7 @@ def test_scheduler_extension_gets_exact_local_time_contract(monkeypatch):
         return lambda compiled, state: weights([p.start for row in compiled.domains for p in row])
     monkeypatch.setattr(GdsScheduler, 'network_weight_provider', factory)
     value = intent()
-    value.scenario.horizon_s = 2.
+    value.snapshot.horizon_s = 2.
     value.goals.get_items()[0].duration_s = 1.
     scheduler = GdsScheduler(physical_checks=False)
     native, goals = scheduler.compile(value)

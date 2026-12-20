@@ -7,7 +7,7 @@ from scipy.optimize import least_squares
 
 from planner.domain import ScienceEvaluation
 from planner.errors import PlannerError
-from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO
+from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN
 from planner.plugins.science.astrometry.flux.array_visibility import FORMAT, configuration, station_scales
 from planner.ports.runtime_budget import check_budget
 from planner.ports.schema import finite_number
@@ -15,7 +15,7 @@ from planner.runtime.engines.implementation import engine_spec
 
 
 class ArrayFluxEngine:
-    SCENARIOS = (SYSTEM_SCENARIO,)
+    DOMAINS = (SYSTEM_DOMAIN,)
     IMPLEMENTATION_PACKAGES = ('scipy','numpy')
     IMPLEMENTATION_FILES = {'station_model':'array_visibility.py'}
 
@@ -27,7 +27,7 @@ class ArrayFluxEngine:
     def infer(self, data):
         if data.provenance.get('format_id') != FORMAT:
             raise PlannerError('ARRAY_VISIBILITY_DATASET','Требуются совместные комплексные видности')
-        cfg = configuration(data.scenario,generating=False)
+        cfg = configuration(data.snapshot,generating=False)
         rows = data.records
         seen = set()
         for r in rows:

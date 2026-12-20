@@ -61,9 +61,9 @@ def validate_parameters(family):
         used.add(key)
         if 'intent' in family:
             try:
-                config = family['intent']['scenario']['config']
+                config = family['intent']['snapshot']['config']
             except (KeyError, TypeError) as error:
-                raise PlannerError('TRAINING_GENERATOR_INVALID', 'В intent отсутствует scenario.config') from error
+                raise PlannerError('TRAINING_GENERATOR_INVALID', 'В intent отсутствует snapshot.config') from error
             _parameter_slot(config, path)
 
 
@@ -136,7 +136,7 @@ def validate_inputs(configuration):
     """Validate every explicit prototype before generating or publishing any instance."""
     from planner.domain import ExperimentIntent
     for row in configuration['families']:
-        if 'intent' not in row or any(key in row for key in ('scenario', 'options')):
-            raise PlannerError('TRAINING_INPUT_REQUIRED', 'Семейство требует явный intent; готовые сценарии не выбираются',
+        if 'intent' not in row or any(key in row for key in ('snapshot', 'options')):
+            raise PlannerError('TRAINING_INPUT_REQUIRED', 'Семейство требует явный intent; готовые варианты не выбираются',
                                family=row['family_id'])
         ExperimentIntent.from_dict(row['intent'])

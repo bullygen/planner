@@ -18,7 +18,7 @@ from planner.plugins.experiment.asset_studies import study_product
 from planner.storage.local_project_store import ProjectStore
 
 class FixedScheduler:
-    SCENARIOS = ('spacecraft',)
+    DOMAINS = ('spacecraft',)
 
     def __init__(self):
         self.spec = engine_spec(type(self), 'scheduler', 'fixed-study-control', physical_checks=False)
@@ -31,10 +31,10 @@ class FixedScheduler:
 
     def plan(self, intent):
         actions = [Action(name=goal.name, goal_id=goal.name, target_id=goal.target_id, kind=goal.kind, start_s=goal.windows[0].start_s, duration_s=goal.duration_s, resources=list(goal.resources), parameters=deepcopy(goal.parameters)) for goal in intent.goals.get_items()]
-        return check_schedule(ScheduleCandidate(name='fixed-' + intent.name, scenario=intent.scenario.clone(), goals=intent.goals.clone(), actions=actions))
+        return check_schedule(ScheduleCandidate(name='fixed-' + intent.name, snapshot=intent.snapshot.clone(), goals=intent.goals.clone(), actions=actions))
 
 class ResourceControlTwin:
-    SCENARIOS = ('spacecraft',)
+    DOMAINS = ('spacecraft',)
 
     def __init__(self):
         self.calls = 0
@@ -49,16 +49,16 @@ def inputs():
     values = []
     for role, send_start, send_duration, charge in [('main', 2.0, 4.0, 60.0), ('oaim', 0.0, 6.0, 50.0)]:
         plan = solar_plan()
-        plan.scenario.profile.scheduler = 'fixed-study-control'
-        plan.scenario.profile.twin = 'resource-study-control'
-        plan.scenario.config['science']['solar']['context']['instrument_id'] = role + '-imager'
-        plan.scenario.config['resources']['battery']['initial_charge_ah'] = charge
+        plan.snapshot.profile.scheduler = 'fixed-study-control'
+        plan.snapshot.profile.twin = 'resource-study-control'
+        plan.snapshot.config['science']['solar']['context']['instrument_id'] = role + '-imager'
+        plan.snapshot.config['resources']['battery']['initial_charge_ah'] = charge
         goal = plan.goals.get('observe')
         goal.resources = ['imager']
         goal.windows = [TimeWindow(name='acquire', start_s=0.0, end_s=2.0)]
         send = plan.actions[1]
         plan.goals.add(ObservationGoal(name='send', target_id=send.target_id, kind=send.kind, duration_s=send_duration, windows=[TimeWindow(name='contact', start_s=send_start, end_s=send_start + send_duration)], resources=['contact'], parameters=deepcopy(send.parameters)))
-        values.append(ExperimentIntent(name=role, scenario=plan.scenario, goals=plan.goals, seed=17))
+        values.append(ExperimentIntent(name=role, snapshot=plan.snapshot, goals=plan.goals, seed=17))
     return values
 
 def make_study(*, shared=False, native=False):
@@ -122,8 +122,8 @@ def test_engineering_study_does_not_enable_science_implicitly(tmp_path, monkeypa
     mp, _, twin = planner(tmp_path)
     config = make_study().data
     for asset in config['assets']:
-        asset['intent']['scenario']['profile']['observation'] = ''
-        asset['intent']['scenario']['profile']['science'] = ''
+        asset['intent']['snapshot']['profile']['observation'] = ''
+        asset['intent']['snapshot']['profile']['science'] = ''
     config['required_scopes'] = ['structural', 'model_feasible'] + (['science_evaluated'] if require_science else [])
     product = study_product(**{key: config[key] for key in ('study_id', 'assets', 'shared_resources', 'required_scopes', 'assumptions', 'planning')})
     mp.project.add_item(product)
@@ -149,11 +149,11 @@ def test_shared_station_unavailability_is_checked_before_science(tmp_path):
 
 def test_changed_snapshot_and_inconsistent_epoch_are_rejected():
     product = make_study()
-    product.data['assets'][0]['intent']['scenario']['seed'] += 1
+    product.data['assets'][0]['intent']['snapshot']['seed'] += 1
     with pytest.raises(PlannerError, match='ASSET_STUDY_CHANGED'):
         read_study(product)
     source = deepcopy(make_study().data)
-    source['assets'][1]['intent']['scenario']['epoch_utc'] = '2026-01-02T00:00:00Z'
+    source['assets'][1]['intent']['snapshot']['epoch_utc'] = '2026-01-02T00:00:00Z'
     with pytest.raises(PlannerError, match='ASSET_CLOCK_MISMATCH'):
         study_product(**{key: value for key, value in source.items() if key != 'schema_version'})
 
@@ -166,7 +166,7 @@ def test_common_resource_units_and_adjacent_bookings_use_existing_contract():
         action.start_s = start
         action.duration_s = 1.0
         action.parameters['resource_demands'] = {'contact': 2000.0}
-        plan.scenario.config['concurrent_actions'] = {'resource_limits': {'contact': {'capacity': 2000.0, 'unit': 'bit/s'}}, 'compatible_pairs': []}
+        plan.snapshot.config['concurrent_actions'] = {'resource_limits': {'contact': {'capacity': 2000.0, 'unit': 'bit/s'}}, 'compatible_pairs': []}
     value['shared_resources']['station'] = {'capacity': 2.0, 'unit': 'kbit/s'}
     assert shared_resource_check(value, plans)['status'] == 'VALID'
     next((a for a in plans[1].actions if a.goal_id == 'send')).start_s = 0.5

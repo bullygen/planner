@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import stylesheet from './calendar-plot.css?url';
 
 async function load() {
@@ -9,7 +10,7 @@ async function load() {
   link.href = stylesheet;
   await new Promise<void>((resolve,reject) => {
     link.onload = () => resolve();
-    link.onerror = () => { link.remove(); reject(new Error('Не удалось загрузить стиль календаря')); };
+    link.onerror = () => { link.remove(); reject(new Error(diagnosticText('1952_UI_CALENDAR_STYLE_UNAVAILABLE: Не удалось загрузить стиль календаря'))); };
     document.head.append(link);
   });
   return (await import('plotly.js-basic-dist-min')).default;

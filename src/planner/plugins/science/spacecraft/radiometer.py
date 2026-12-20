@@ -72,7 +72,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
 
     @measured_engine_method("l4_synthetic_runs")
     def generate(self, twin, seed=42):
-        config, registry = model.configuration(twin.schedule.scenario)
+        config, registry = model.configuration(twin.schedule.snapshot)
         exposure = super().generate(twin, seed=seed)
         actions = {action.name: action for action in twin.executed_actions}
         goals = {goal.name: goal for goal in twin.schedule.goals.get_items()}
@@ -130,7 +130,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
                     "thermal_sigma_jy": sigma, "parameter_index": parameters.index(key), "data_location": config["data_location"]})
         pairs = config.get("on_off_pairs", [])
         if 'line_spectrum' in config:
-            rows, arrays = spectral.measure(config, registry, twin.schedule.scenario, goals, rows, parameters, truth, excluded, seed)
+            rows, arrays = spectral.measure(config, registry, twin.schedule.snapshot, goals, rows, parameters, truth, excluded, seed)
         else:
             rows, arrays = scalar_measurements(config, goals, rows, parameters, truth, excluded, unknown_parameters, seed)
         selected_ids = self.exposure_actions(twin.schedule)
@@ -151,7 +151,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
         if any(error_name(row["reason"]) in {"source_or_receiver_not_declared", "source_parameter_unknown", "delivery_lineage_unavailable",
                                  "PARAMETER_VALUE_UNKNOWN", "PARAMETER_SOURCE_UNKNOWN", "PARAMETER_NOT_FOUND"} for row in excluded):
             usable.update(success=None, availability="incomplete_model_or_delivery_evidence")
-        return SyntheticDataset(name="radiometer-" + twin.name, scenario=twin.schedule.scenario.clone(),
+        return SyntheticDataset(name="radiometer-" + twin.name, snapshot=twin.schedule.snapshot.clone(),
             schedule_hash=exposure.schedule_hash, records=rows, arrays=arrays, fidelity="synthetic_radiometer",
             provenance={"engine": self.spec.clone(), "seed": seed, "twin_success": twin.success,
                 "measurement_hash": digest({"records": rows, "arrays": arrays}), "parameter_registry_hash": registry.content_hash,
@@ -163,7 +163,7 @@ class RadiometerObservationEngine(SingleDishObservationEngine):
 class RadiometerScienceEngine:
     """Оценка постоянного потока и ковариации по всем пригодным измерениям."""
 
-    SCENARIOS = ("spacecraft",)
+    DOMAINS = ("spacecraft",)
     IMPLEMENTATION_FILES = FILES
 
     def __init__(self):
@@ -171,7 +171,7 @@ class RadiometerScienceEngine:
                                 covariance=True, rank_diagnostics=True)
 
     def infer(self, dataset):
-        config, registry = model.configuration(dataset.scenario)
+        config, registry = model.configuration(dataset.snapshot)
         arrays = dataset.arrays
         if (arrays.get("schema_version") != (spectral.FORMAT if "line_spectrum" in config else "linear-gaussian-measurements-1.0")
                 or arrays.get("configuration_hash") != digest(config)

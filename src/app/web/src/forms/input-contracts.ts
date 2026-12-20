@@ -1,3 +1,4 @@
+import {diagnosticText} from '../../../ide_extension/presentation.cjs';
 import type {RJSFSchema} from '@rjsf/utils';
 import { inputModel } from './input-model.js';
 import { moduleModel } from './module-model.js';
@@ -32,18 +33,32 @@ export type Helpers = {
 export const inputContract = inputModel;
 export type ModuleHelpers = {
   roles: readonly {kind: string; title: string; optional?: boolean}[];
-  choices: (value: any, catalogue: FormCatalogue, kind: string) => Record<string, any>[];
-  select: (value: any, catalogue: FormCatalogue, kind: string, id: string) => any;
+  choices: (catalogue: FormCatalogue, domain: string, kind: string, instrument?: boolean) => Choice[];
+  select: (value: any, kind: string, id: string) => any;
   settingsSchema: (schema: any, value: any, catalogue: FormCatalogue) => any;
 };
 export const moduleContract = moduleModel;
 
+export function canReadItem(scopes: string[] | undefined, name: string) {
+  if (typeof name !== 'string' || !name) return false;
+  const path = '/items/' + name.replace(/~/g, '~0').replace(/\//g, '~1');
+  return scopes?.some(scope => !scope || path === scope || path.startsWith(scope + '/')) ?? false;
+}
+
+export function parseFieldJson(text: string) {
+  try { return JSON.parse(text); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new SyntaxError(diagnosticText('2078_UI_JSON_SYNTAX: Проверьте JSON. ') + error.message);
+  }
+}
+
 export function formInput(value: Record<string, any>, id?: string) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Конфигурация должна быть JSON-объектом.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(diagnosticText('1964_UI_CONFIG_JSON_REQUIRED: Конфигурация должна быть JSON-объектом.'));
   const result = structuredClone(value);
   if (id?.startsWith('input:')) {
     if (result.provenance !== undefined && (result.provenance === null || typeof result.provenance !== 'object' || Array.isArray(result.provenance))) {
-      throw new Error('Происхождение должно быть JSON-объектом.');
+      throw new Error(diagnosticText('2138_UI_PROVENANCE_JSON_REQUIRED: Происхождение должно быть JSON-объектом.'));
     }
     result.provenance = { ...result.provenance, input_form: id.slice(6) };
   }
