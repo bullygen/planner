@@ -4,7 +4,6 @@
 intent. Она не заменяет физическую конфигурацию и не превращает диапазон в число.
 """
 
-from copy import deepcopy
 from datetime import UTC, datetime
 from typing import ClassVar
 
@@ -25,14 +24,13 @@ def attach_passport(intent, product):
     registry = read_registry(product)
     report = binding_report(intent.scenario, registry)
     result = intent.clone()
-    configuration = deepcopy(intent.scenario.config)
+    configuration = result.scenario.config
     configuration["parameter_registry"] = registry.to_dict()
     configuration["parameter_registry_binding"] = {
         "registry_hash": registry.content_hash, "product_name": product.name,
         "source_intent_fingerprint": intent.fingerprint(), "rows": report,
         "demonstration": registry.demonstration, "validity_scope": "structural",
     }
-    result.scenario.config = configuration
     result.name = "intent-with-passport"
     return result
 

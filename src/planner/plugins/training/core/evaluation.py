@@ -50,14 +50,17 @@ def execution_summary(plan, execution, *, requested_goal_ids=None):
         engine = engine.to_dict()
     if scenario in ("spacecraft", "svlbi") and engine.get("plugin_id") == "soap":
         result["final_soap_success"] = execution.success
+    def field(key):
+        if key not in fields and scenario in ("spacecraft", "svlbi"):
+            fields[key] = spacecraft_field(key)
+        return fields.get(key)
+
     for row in execution.telemetry:
         group = "station:" + row["station_id"] if "station_id" in row else str(row.get("component", row.get("record_type", "state")))
         if row.get("table"):
             group += ":table:" + str(row["table"])
         for key in row:
-            description = fields.get(key)
-            if description is None and scenario in ("spacecraft", "svlbi"):
-                description = spacecraft_field(key)
+            description = field(key)
             if description is None:
                 continue
             _, unit = description
@@ -72,9 +75,7 @@ def execution_summary(plan, execution, *, requested_goal_ids=None):
                     result["minimum_margins"][name] = {"value": item["minimum"], "unit": unit}
     for path, value in physical_components(execution.final_state):
         key = path.rsplit(".", 1)[-1].split("[", 1)[0]
-        description = fields.get(key)
-        if description is None and scenario in ("spacecraft", "svlbi"):
-            description = spacecraft_field(key)
+        description = field(key)
         result["final_state"][path] = {"value": value, "unit": description[1] if description else None}
     return result
 

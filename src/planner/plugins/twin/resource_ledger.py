@@ -10,6 +10,9 @@ from dataclasses import dataclass
 
 from planner.errors import PlannerError
 
+LEDGER_FORMAT = "resource-ledger-result-1.0"
+_STATUSES = ("VALID", "INVALID", "UNKNOWN", "NOT_AVAILABLE")
+
 
 @dataclass(frozen=True)
 class ResourceLedgerReport:
@@ -24,11 +27,11 @@ class ResourceLedgerReport:
 
     def to_dict(self):
         """Не выдавать успешный баланс за проверку динамики или сертификат прибора."""
-        result = deepcopy({"schema_version": "resource-ledger-result-1.0", "status": self.status,
+        result = deepcopy({"schema_version": LEDGER_FORMAT, "status": self.status,
                          "validity_scope": "model_feasible", "model_fidelity": "resource_balance",
                          "final_state": self.final_state, "summary": self.summary, "coverage": self.coverage,
                          "units": self.units, "violations": list(self.violations)})
-        if self.status not in {"VALID", "INVALID", "UNKNOWN", "NOT_AVAILABLE"}:
+        if self.status not in _STATUSES:
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Неизвестный статус ledger")
         try:
             for _ in json.JSONEncoder(allow_nan=False).iterencode(result):
@@ -42,8 +45,8 @@ def ledger_schema():
     """Общая схема не перечисляет ресурсы или приборы; их объявляет сам плагин."""
     return {"type": "object", "required": ["schema_version", "status", "validity_scope", "model_fidelity",
                                            "final_state", "summary", "coverage", "units", "violations"],
-            "properties": {"schema_version": {"const": "resource-ledger-result-1.0"},
-                           "status": {"enum": ["VALID", "INVALID", "UNKNOWN", "NOT_AVAILABLE"]},
+            "properties": {"schema_version": {"const": LEDGER_FORMAT},
+                           "status": {"enum": list(_STATUSES)},
                            "validity_scope": {"const": "model_feasible"}, "model_fidelity": {"const": "resource_balance"},
                            **{name: {"type": "object"} for name in ("final_state", "summary", "coverage", "units")},
                            "violations": {"type": "array"}}}

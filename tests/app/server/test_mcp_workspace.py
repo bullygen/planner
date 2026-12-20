@@ -1,6 +1,7 @@
 """Use the operator's workspace routines from an external project client."""
 
 import json
+from pathlib import Path
 
 from .test_mcp import call, endpoint, rpc
 
@@ -53,7 +54,7 @@ def test_operator_program_and_git_use_the_same_files_as_the_ide(endpoint):
     def use(name, **args):
         return complete(client, token, name, **key, **args)
 
-    assert 'world.py' in use('read_workspace_file', path='main.py')
+    assert use('read_workspace_file', path='main.py') == Path('tutorials/scenarios/S02/main.py').read_text(encoding='utf-8')
     original = use('read_workspace_file', path='world.py')
     assert '1000.0 * u.Jy' in original
     changed = {'world.py': original.replace('1000.0 * u.Jy', '1.8 * u.kJy') + '\n# Saved by scientist\n'}

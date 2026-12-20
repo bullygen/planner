@@ -58,7 +58,8 @@ def union(intervals):
     return result
 
 
-def _intersection(first, second):
+def intersection(first, second):
+    """Пересечение двух упорядоченных объединений интервалов за один проход."""
     result, a, b = [], 0, 0
     while a < len(first) and b < len(second):
         start, end = max(first[a][0], second[b][0]), min(first[a][1], second[b][1])
@@ -99,7 +100,7 @@ def received_intervals(rows, *, start_s, end_s, as_of_s):
                     row["received_end_s"] - row["received_start_s"]
                 ) * (row["end_s"] - row["start_s"])
             intervals.append([max(start_s, row["start_s"]), min(end_s, end)])
-        result = _intersection(result, union(intervals))
+        result = intersection(result, union(intervals))
         if not result:
             break
     return result

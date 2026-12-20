@@ -1,6 +1,6 @@
 """Сохраняемые условия на реальные скалярные поля моделей участников."""
 
-from planner.plugins.experiment.forms.inputs import approval_field, enum_field, kind_variants, number
+from planner.plugins.experiment.forms.inputs import approval_field, array, enum_field, kind_variants, number, program_goal_field
 
 
 def state_condition_schema():
@@ -17,6 +17,7 @@ def state_condition_schema():
             "source_field": "state_source",
         }
 
+    variables = {"type": "object", "minProperties": 1, "x-key-prefix": "v", "x-key-separator": "_"}
     expression = {
         "type": "object",
         "title": "Условие состояния",
@@ -48,12 +49,9 @@ def state_condition_schema():
                 "description": "Состояния читаются из выбранной модели. Формула должна вернуть истину или ложь.",
             },
             "state_fields": {
-                "type": "object",
+                **variables,
                 "title": "Переменные и поля модели",
-                "minProperties": 1,
                 "x-key-title": "Переменная в формуле",
-                "x-key-prefix": "v",
-                "x-key-separator": "_",
                 "additionalProperties": {
                     **text,
                     "title": "Поле модели",
@@ -61,12 +59,9 @@ def state_condition_schema():
                 },
             },
             "units": {
-                "type": "object",
+                **variables,
                 "title": "Единицы переменных формулы",
-                "minProperties": 1,
                 "x-key-title": "Переменная",
-                "x-key-prefix": "v",
-                "x-key-separator": "_",
                 "additionalProperties": {**text, "title": "Единица"},
             },
         },
@@ -85,20 +80,7 @@ def state_condition_schema():
         "properties": {
             "name": {**text, "title": "Имя условия"},
             "component_id": {**text, "title": "Объект состояния", "x-state-choice": choice("component", 1)},
-            "goal_ids": {
-                "type": "array",
-                "title": "Задания для проверки",
-                "minItems": 1,
-                "uniqueItems": True,
-                "items": {
-                    **text,
-                    "title": "Наблюдение или передача",
-                    "x-options-from": {
-                        "paths": [["data", "observations"], ["data", "transfers"]],
-                        "value": "id",
-                    },
-                },
-            },
+            "goal_ids": array("Задания для проверки", program_goal_field(), 1, uniqueItems=True),
             "phase": enum_field(
                 "Когда проверять",
                 {

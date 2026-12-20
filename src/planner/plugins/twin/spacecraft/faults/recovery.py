@@ -8,7 +8,8 @@ SOAP не предоставляет полного checkpoint контролл�
 import math
 from copy import deepcopy
 
-from planner.domain import Violation
+from planner.domain import DynamicConstraintFeedback, Violation
+from planner.physics.spacecraft.propulsion import repair_duration, stabilization_after_dump, stabilization_policies
 from planner.domain.plans import advance_horizon, require_checked, schedule_approximation, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage.masks import CALIBRATIONS
@@ -24,9 +25,16 @@ from planner.storage.local_project_store import digest
 
 
 def repair_feedback(schedule):
-    """Известные проектные сроки; физически измеряемые сроки остаются за L3."""
-    from planner.plugins.twin.spacecraft.faults.dump_failures import repair_feedback as dump_requirements
-    return dump_requirements(schedule)
+    """Точное входное правило проекта уже известно до нового причинного прогона."""
+    policies = stabilization_policies(schedule.scenario)
+    durations = {}
+    quantum = schedule.scenario.time_quantum_s
+    # Тот же допуск сетки, что при переводе измерений в dump_feedback.
+    for goal in schedule.goals.get_items():
+        if goal.name in policies:
+            required = stabilization_after_dump(0., policy=policies[goal.name])
+            durations[goal.parameters['stabilization_goal_id']] = repair_duration(required, quantum)
+    return DynamicConstraintFeedback(name='dump-stabilization-requirement', realized_durations=durations)
 
 
 def validate_event(scenario, registry, event, *, window_s, schedule=None):
@@ -39,8 +47,6 @@ def validate_event(scenario, registry, event, *, window_s, schedule=None):
     at = event['at_s']
     compile_failures(scenario, event['failures'], schedule=schedule, registry=registry)
     for fault in event['failures']:
-        if not isinstance(fault, dict):
-            raise PlannerError('RECOVERY_EVENT_INVALID', 'Каждый отказ должен быть объектом')
         if fault.get('type') == 'SOAP_model_parameter_perturbation':
             raise PlannerError('RECOVERY_EVENT_INVALID', 'Covariance задаёт MC ансамбль, а recovery требует конкретного события')
         if fault.get('type') in ('solar_generation_low', 'battery_capacity_degraded') and at != 0:
@@ -109,15 +115,12 @@ def prepare(schedule, event, *, window_s, goal_ids):
     # меняют условия исполнения, но не записанную последовательность команд.
     candidate = advance_horizon(lean, at, name='recovery-draft')
     failures = deepcopy(event['failures'])
-    for fault in failures:
+    # В новом плане меняются ID действий. И новые, и унаследованные маски привязаны к целям.
+    for fault in [*failures, *candidate.scenario.config.get('observation_failures', [])]:
         if fault['type'] == 'scan_failed' and 'scan_ids' in fault:
             ids = set(fault.pop('scan_ids'))
             fault['goal_ids'] = sorted({a.goal_id for a in candidate.actions if a.name in ids})
     apply_failures(candidate, failures)
-    for fault in candidate.scenario.config.get('observation_failures', []):
-        if fault['type'] == 'scan_failed' and 'scan_ids' in fault:
-            ids = set(fault.pop('scan_ids'))
-            fault['goal_ids'] = sorted({a.goal_id for a in candidate.actions if a.name in ids})
     from planner.plugins.scheduler.window import PlanningWindow
     window = PlanningWindow.prepare(candidate, *window_s, goal_ids=goal_ids)
     candidate.scenario.config.setdefault('constraints', []).extend(_rules(candidate, set(goal_ids)))

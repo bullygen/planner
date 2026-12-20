@@ -47,16 +47,6 @@ def _tex(value):
     return "".join(escapes.get(char, char) for char in (f"{value:.6g}" if isinstance(value, float) else str(value)))
 
 
-def _parquet_schema():
-    try:
-        import pyarrow as pa
-    except ImportError as error:
-        raise PlannerError("PUBLICATION_DEPENDENCY_MISSING", "Для Parquet установите asc-mission-planner[publication]") from error
-    types = {"seed": pa.int64(), "value": pa.float64(), "source_value": pa.float64(),
-             "identifiable": pa.bool_(), "predicted": pa.bool_()}
-    return pa.schema([(key, types.get(key, pa.string())) for key in MEASUREMENT_FIELDS])
-
-
 def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
     """Write files into a fresh staging directory; caller publishes atomically in CAS.
 
@@ -65,7 +55,16 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
     """
     directory = Path(directory)
     formats = set(protocol["artifact_policy"]["formats"])
-    schema = _parquet_schema() if "parquet" in formats else None  # Fail before partial output.
+    schema = None
+    if "parquet" in formats:
+        try:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+        except ImportError as error:
+            raise PlannerError("PUBLICATION_DEPENDENCY_MISSING", "Для Parquet установите asc-mission-planner[publication]") from error
+        types = {"seed": pa.int64(), "value": pa.float64(), "source_value": pa.float64(),
+                 "identifiable": pa.bool_(), "predicted": pa.bool_()}
+        schema = pa.schema([(key, types.get(key, pa.string())) for key in MEASUREMENT_FIELDS])
     if analysis["protocol_hash"] != protocol["protocol_hash"]:
         raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Отчёт относится к другому протоколу")
     for name, value in (("protocol.json", protocol), ("analysis.json", analysis)):
@@ -100,8 +99,6 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
             csv_writer.writeheader()
         parquet = None
         if schema is not None:
-            import pyarrow as pa
-            import pyarrow.parquet as pq
             parquet = stack.enter_context(pq.ParquetWriter(directory / "measurements.parquet", schema, compression="zstd"))
         batch = []
         for index, record in enumerate(records):

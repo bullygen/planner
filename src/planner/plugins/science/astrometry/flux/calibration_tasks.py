@@ -7,6 +7,7 @@ from planner.errors import PlannerError
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.science.astrometry.flux.alma_flux import refresh_flux
+from planner.plugins.science.data_products import CALIBRATION, require_product
 from planner.storage.local_project_store import digest
 
 
@@ -17,24 +18,19 @@ class RefreshCalibrationFlux(ScenarioTask):
     PARAMETERS_SCHEMA = object_schema({'requests': {'type': 'array'}, 'timeout_s': {'type': 'number'},
         'allow_fallback': {'type': 'boolean'}}, required=('requests',), error_code='0042_ALMA_QUERY_INVALID')
     RESULT_TYPES = (DataProduct,)
-    INPUT_FORMATS: ClassVar = {"dataproduct": ("calibration-catalogue-1.0",)}
+    INPUT_FORMATS: ClassVar = {"dataproduct": (CALIBRATION,)}
 
     def run_experimentintent(self, obj, attributes):
         """requests содержит source_name/date_utc/frequency_hz; сеть используется явно."""
-        if obj.scenario.scenario not in {"spacecraft", "svlbi"}:
+        if isinstance(obj, DataProduct):
+            require_product(obj, CALIBRATION)
+        elif obj.scenario.scenario not in {"spacecraft", "svlbi"}:
             raise PlannerError("CALIBRATION_SCENARIO_INVALID", "Этот каталог предназначен для spacecraft/svlbi")
-        return self._refresh(obj, attributes)
-
-    def run_dataproduct(self, obj, attributes):
-        """Версия ответа сохраняет ссылку на исходный каталог, не обновляя его качество по догадке."""
-        from planner.plugins.science.data_products import CALIBRATION, require_product
-        require_product(obj, CALIBRATION)
-        return self._refresh(obj, attributes)
-
-    def _refresh(self, obj, attributes):
         snapshot = refresh_flux(**attributes)
         snapshot.provenance.update(parent_name=obj.name, parent_hash=digest(obj.to_dict()))
         return self.keep(snapshot)
+
+    run_dataproduct = run_experimentintent
 
 
 class ApplyCalibrationFlux(ScenarioTask):
@@ -45,7 +41,7 @@ class ApplyCalibrationFlux(ScenarioTask):
         'receiver_bands': {'type': 'object'}}, required=('snapshot_name', 'assignments', 'receiver_bands'),
         error_code='0195_CALIBRATION_UPDATE_INVALID')
     RESULT_TYPES = (DataProduct,)
-    INPUT_FORMATS: ClassVar = {"dataproduct": ("calibration-catalogue-1.0",)}
+    INPUT_FORMATS: ClassVar = {"dataproduct": (CALIBRATION,)}
 
     def run_dataproduct(self, obj, attributes):
         """snapshot_name и assignments явно связывают запись ALMA с source_id/band."""

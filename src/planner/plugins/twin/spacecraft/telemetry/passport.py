@@ -10,6 +10,7 @@ from typing import NamedTuple
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
 from planner.plugins.parameters import ParameterRegistry
+from planner.plugins.twin.spacecraft.telemetry.units import RESOURCE_INPUTS
 
 # Только семантически тождественные входы. Масса платформы НЕ присваивается
 # soap_payload.spacecraft.mass; запас топлива НЕ подменяется предельной заправкой.
@@ -20,26 +21,12 @@ class ParameterBinding(NamedTuple):
     quantity: str
 
 
-BINDINGS = {
-    'solar.array_area': ParameterBinding(('resources', 'solar_array', 'area_m2'), 'm2',
-        'Активная площадь солнечных батарей', 'area'),
-    'solar.efficiency_bol': ParameterBinding(('resources', 'solar_array', 'efficiency_bol'), '1',
-        'КПД фотоэлементов в начале эксплуатации', 'dimensionless'),
-    'solar.degradation_fraction': ParameterBinding(('resources', 'solar_array', 'degradation_fraction'), '1',
-        'Утрата начального КПД в объявленной модели', 'dimensionless'),
-    'battery.capacity': ParameterBinding(('resources', 'battery', 'capacity_ah'), 'A h',
-        'Ёмкость аккумулятора как электрический заряд', 'charge'),
-    'battery.bus_voltage': ParameterBinding(('resources', 'battery', 'bus_voltage_v'), 'V',
-        'Напряжение шины для пересчёта Ah в энергию', 'voltage'),
-    'thermal.heat_capacity': ParameterBinding(('resources', 'thermal', 'heat_capacity_j_k'), 'J/K',
-        'Тепловая ёмкость выбранного изотермического узла', 'heat_capacity'),
-    'thermal.emissivity': ParameterBinding(('resources', 'thermal', 'emissivity'), '1',
-        'Излучательная способность радиатора выбранного узла', 'dimensionless'),
-    'thermal.radiator_area': ParameterBinding(('resources', 'thermal', 'radiator_area_m2'), 'm2',
-        'Площадь радиатора выбранного узла', 'area'),
-    'thermal.max_temperature': ParameterBinding(('resources', 'thermal', 'max_temperature_k'), 'K',
-        'Верхняя допустимая температура выбранного узла', 'temperature'),
-}
+BINDINGS = {}
+for group, fields in RESOURCE_INPUTS.items():
+    for key, field in fields.items():
+        if field.passport:
+            parameter_id, label, quantity = field.passport
+            BINDINGS[parameter_id] = ParameterBinding(('resources', group, key), field.unit, label, quantity)
 
 
 def configuration_value(config, path):
@@ -84,17 +71,15 @@ def _compare(scenario, registry, previous=None):
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "Числовой вход модели слишком велик",
                                parameter_id=record.parameter_id) from error
         row["passport_unit"] = record.unit
+        conflict = {"parameter_id": record.parameter_id, "path": row["path"]}
         bounds = record.parameter_bounds
         if bounds is not None and ((bounds[0] is not None and current < bounds[0])
                                    or (bounds[1] is not None and current > bounds[1])):
-            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели вне диапазона паспорта",
-                               parameter_id=record.parameter_id, path=list(path))
+            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели вне диапазона паспорта", **conflict)
         if record.allowed_values is not None and current not in record.allowed_values:
-            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели отсутствует в допустимом наборе",
-                               parameter_id=record.parameter_id, path=list(path))
+            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели отсутствует в допустимом наборе", **conflict)
         if record.value is not None and not math.isclose(current, record.value, rel_tol=1e-12, abs_tol=0.):
-            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели отличается от значения паспорта",
-                               parameter_id=record.parameter_id, path=list(path))
+            raise PlannerError("PARAMETER_CONFLICT", "Настройка модели отличается от значения паспорта", **conflict)
         status = ("source_unknown" if record.source_kind == "unknown" else
                   "matching_declared_value" if record.value is not None else "value_not_confirmed")
         report.append({**row, "status": status})

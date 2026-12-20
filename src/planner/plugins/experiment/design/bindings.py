@@ -149,17 +149,6 @@ def read_bound_system(product, *, require_complete=False):
     return value
 
 
-def restore_bound_input(planner, product, input_ref):
-    """Восстановить копию закреплённого входа с проверкой установленного описателя.
-
-    Текущий одноимённый объект проекта не подменяет снимок. Восстановленный
-    вход содержит собственную прежнюю программу; это ещё не компиляция общей
-    программы system.observations/transfers и не команда её исполнения.
-    """
-    value = read_bound_system(planner.materialize(product))
-    return restore_model(planner, value, input_ref)[0]
-
-
 def restore_model(planner, value, input_ref):
     """Restore one model from the private snapshot returned by read_bound_system."""
     if input_ref not in value['inputs']:

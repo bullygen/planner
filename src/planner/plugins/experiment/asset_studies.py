@@ -91,9 +91,10 @@ def study_product(*, study_id, assets, shared_resources, required_scopes, assump
              'shared_resources': deepcopy(shared_resources), 'required_scopes': list(required_scopes),
              'assumptions': list(assumptions), 'planning': deepcopy(planning) if planning is not None else {'method': 'independent'}}
     validate_study(value)
-    return DataProduct(name='asset-study-' + digest(value)[:20], format_id=FORMAT, data=value,
+    identity = digest(value)
+    return DataProduct(name='asset-study-' + identity[:20], format_id=FORMAT, data=value,
         data_schema={'type': 'object', 'required': list(value)},
-        provenance={'study_hash': digest(value), 'hardware_certified': False,
+        provenance={'study_hash': identity, 'hardware_certified': False,
                     'coupling_model': 'independent_state_models_and_explicit_shared_resource_capacity'})
 
 
@@ -171,9 +172,7 @@ class CreateAssetStudy(ScenarioTask):
             intent = self.planner.materialize(self.planner.project.get_item(row['intent_name']))
             if not isinstance(intent, ExperimentIntent):
                 raise PlannerError('ASSET_STUDY_INVALID', 'intent_name должен ссылаться на ExperimentIntent')
-            assets.append({key: deepcopy(row[key]) for key in ('asset_id', 'role', 'shared_bindings')} | {'intent': intent.to_dict()})
-            if 'analysis_channels' in row:
-                assets[-1]['analysis_channels'] = deepcopy(row['analysis_channels'])
+            assets.append({key: item for key, item in row.items() if key != 'intent_name'} | {'intent': intent.to_dict()})
         return self.keep(study_product(**(attributes | {'assets': assets})))
 
 
@@ -223,7 +222,7 @@ class EvaluateAssetStudy(ScenarioTask):
             except PlannerError:
                 structural = 'INVALID' if plan.status == 'INFEASIBLE' and not any(v.severity == 'unknown' for v in plan.violations) else 'UNKNOWN'
             rows.append({'asset_id': asset['asset_id'], 'role': asset['role'], 'intent_name': saved.name,
-                'source_intent_hash': digest(asset['intent']), 'schedule_name': plan.name, 'schedule_hash': schedule_hash(plan),
+                'source_intent_hash': context['source_intent_hash'], 'schedule_name': plan.name, 'schedule_hash': schedule_hash(plan),
                 'status': structural, 'checks': {'structural': {'status': structural, 'source_ref': 'schedule:' + plan.name}},
                 'verified_scopes': ['structural'] if structural == 'VALID' else [],
                 'execution_name': None, 'dataset_name': None, 'science_name': None, 'metrics': {}, 'metric_units': {}})

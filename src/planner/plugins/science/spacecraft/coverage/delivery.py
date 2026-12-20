@@ -7,15 +7,6 @@ from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK
 from planner.ports.schema import finite_number
 
 
-def _receiver(clock, requested):
-    if clock.get("model") != ROUTED_CLOCK:
-        return clock.get("receiver_id") if requested is None else requested
-    choices = {row["receiver_id"] for row in clock["routes"].values()}
-    if requested is None:
-        return next(iter(choices)) if len(choices) == 1 else None
-    return requested if requested in choices else None
-
-
 def _affects(row, receiver):
     if row.get("receiver_id") == receiver:
         return True
@@ -62,61 +53,39 @@ def receiver_history_complete(resource, receiver_id):
 def _records(execution, action, band, receiver_id):
     resource = execution.final_state.get("resources", {})
     clock = resource.get("data_delivery_clock", {})
-    receiver = _receiver(clock, receiver_id)
-    routed = clock.get("model") == ROUTED_CLOCK
-    if resource.get("storage_order") != "fifo" or receiver is None:
+    if resource.get("storage_order") != "fifo":
         return None
-    if routed:
-        if clock.get("status") != "ROUTED" or "data_receiver_events" not in resource:
+    if clock.get("model") == ROUTED_CLOCK:
+        choices = {row["receiver_id"] for row in clock["routes"].values()}
+        receiver = next(iter(choices)) if receiver_id is None and len(choices) == 1 else receiver_id
+        if receiver is None or receiver not in choices or clock.get("status") != "ROUTED" or "data_receiver_events" not in resource:
             return None
         events = [row for row in resource["data_receiver_events"] if _affects(row, receiver)]
     else:
-        if (
-            clock.get("status") != "VALID"
-            or clock.get("receiver_id") != receiver
-            or "data_delivery_events" not in resource
-        ):
+        receiver = clock.get("receiver_id")
+        if (receiver is None or receiver_id is not None and receiver_id != receiver
+                or clock.get("status") != "VALID" or "data_delivery_events" not in resource):
             return None
         events = resource["data_delivery_events"]
-    selected = [
-        stream
-        for stream in action.parameters.get("recording_streams", [])
-        if stream.get(
-            "band",
-            action.parameters.get("bands", [None])[0]
-            if len(action.parameters.get("bands", [])) == 1
-            else None,
-        )
-        == band
-    ]
+    bands = action.parameters.get("bands", [])
+    default_band = bands[0] if len(bands) == 1 else None
     groups = {
         index
-        for stream in selected
+        for stream in action.parameters.get("recording_streams", [])
+        if stream.get("band", default_band) == band
         for index, fraction in enumerate(stream["group_fractions"])
         if fraction > 0
     }
     if not groups:
         return None
-    records = {
-        group: [
-            row
-            for row in events
-            if row["action_id"] == action.name and row["band"] == band and row["group_index"] == group
-        ]
-        for group in sorted(groups)
-    }
-    for rows in records.values():
-        for row in rows:
-            if (
-                any(
-                    not finite_number(row.get(key))
-                    for key in ("start_s", "end_s")
-                )
-                or row["end_s"] <= row["start_s"]
-            ):
-                raise PlannerError(
-                    "DELIVERY_RECEIPT_INVALID", "Нужен корректный интервал формирования данных"
-                )
+    records = {group: [] for group in sorted(groups)}
+    for row in events:
+        if row["action_id"] != action.name or row["band"] != band or row["group_index"] not in records:
+            continue
+        if (not finite_number(row.get("start_s")) or not finite_number(row.get("end_s"))
+                or row["end_s"] <= row["start_s"]):
+            raise PlannerError("DELIVERY_RECEIPT_INVALID", "Нужен корректный интервал формирования данных")
+        records[row["group_index"]].append(row)
     return records
 
 
@@ -138,7 +107,7 @@ def delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=No
             for rows in known
         ]
     )
-    if not result and any(not _known(row) for rows in records.values() for row in rows):
+    if not result and any(len(group) != len(rows) for group, rows in zip(known, records.values(), strict=True)):
         return None
     return result
 

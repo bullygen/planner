@@ -98,18 +98,14 @@ class PlanSurvey(ScenarioTask):
     RESULT_TYPES = (ScheduleCandidate,)
 
     def run_experimentintent(self, obj, attributes):
-        """Отдельный обзор без существующих действий миссии."""
-        obj = self.planner.materialize(obj)
-        mission = ScheduleCandidate(name="survey-mission", scenario=obj.scenario.clone(), goals=Goals(name="mission-goals"))
-        return self._plan(mission, obj, attributes)
-
-    def run_schedulecandidate(self, obj, attributes):
-        """Добавить ранее сохранённый обзор к существующей миссии."""
-        survey = self.planner.materialize(self.planner.project.get_item(attributes["survey_name"]))
-        return self._plan(self.planner.materialize(obj), survey, {k: v for k, v in attributes.items() if k != "survey_name"})
-
-    def _plan(self, mission, survey, attributes):
+        """Отдельный обзор или добавление выбранного обзора к существующей миссии."""
         from planner.plugins.scheduler.spacecraft.spacecraft_mission import plan_spectral_survey
+        if isinstance(obj, ScheduleCandidate):
+            survey = self.planner.materialize(self.planner.project.get_item(attributes["survey_name"]))
+            mission = self.planner.materialize(obj)
+        else:
+            survey = self.planner.materialize(obj)
+            mission = ScheduleCandidate(name="survey-mission", scenario=survey.scenario.clone(), goals=Goals(name="mission-goals"))
         if not isinstance(survey, ExperimentIntent) or survey.scenario.scenario != "spacecraft":
             raise PlannerError("SURVEY_CONFIG_INVALID", "Нужен ExperimentIntent обзора spacecraft")
         if survey.scenario.profile.scheduler != "gds":
@@ -119,6 +115,8 @@ class PlanSurvey(ScenarioTask):
             spacecraft_twin=self.engine("twin", survey.scenario),
             control=self.planner.control, progress=self.planner.progress)
         return self.keep(result)
+
+    run_schedulecandidate = run_experimentintent
 
 
 class SaveSurveyBlock(ScenarioTask):

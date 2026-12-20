@@ -162,6 +162,36 @@ def test_unknown_instrument_replaces_complete_distribution_and_preserves_paired_
     assert changed['new_runs'] == 4 and changed['science_loss.delay.mean'] == pytest.approx(1125.)
 
 
+def test_ground_axis_fields_participate_in_spacecraft_cache_identity(tmp_path, monkeypatch):
+    from pathlib import Path
+    from planner.plugins.twin.antenna import antenna_units
+
+    before = SoapTwin().spec.implementation_digest
+    copy = tmp_path / 'antenna_units.py'
+    copy.write_bytes(Path(antenna_units.__file__).read_bytes())
+    monkeypatch.setitem(SoapTwin.IMPLEMENTATION_FILES, 'antenna_drive_fields', copy)
+    assert SoapTwin().spec.implementation_digest == before
+    copy.write_text("AXIS_UNITS = {'az_deg': 'deg'}")
+    assert SoapTwin().spec.implementation_digest != before
+
+
+def test_sparse_sample_cache_preserves_independent_draws_and_reference_seeds():
+    plan, registry, config = conditional_laboratory()
+    config['parameter_covariance'] = [[0.01]]
+    config['fault_strata'][1]['failures'][0]['parameter_covariance'] = [[10000.]]
+    cache = {}
+    first = assess_ensemble(plan, registry, config, _sample_cache=cache)
+    assert first['new_runs'] == len(cache) == 4
+    first['samples'][0]['changes'][0]['value'] = -1.  # Не менять сохранённое значение.
+    del cache[next(key for key in cache if key[1:] == (0, 1))]
+    larger = config | {'samples_per_stratum': 3}
+    mixed = assess_ensemble(plan, registry, larger, _sample_cache=cache)
+    fresh = assess_ensemble(plan, registry, larger)
+    assert mixed['new_runs'] == 3 and fresh['new_runs'] == 6
+    assert mixed['samples'] == fresh['samples']
+    assert all(row['seed'] == row['reference_seed'] for row in mixed['samples'])
+
+
 def test_failed_conditional_draw_keeps_weight_and_is_not_resampled():
     plan, registry, config = conditional_laboratory()
     config['fault_strata'][1]['failures'][0]['parameters'][0]['mean'] = 99000.

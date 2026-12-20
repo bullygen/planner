@@ -50,6 +50,13 @@ class VersionGate:
             raise PlannerError('PROVENANCE_INPUT_CHANGED', 'Компонент не соответствует закреплённой политике версий',
                                reason='training_version_policy', component=component, expected=expected, actual=actual)
 
+    def domain(self, planner, scenario_id):
+        """Выбрать установленный адаптер и проверить именно этот экземпляр."""
+        from planner.plugins.training.graph_transformer.environment.registry import training_domain
+        component = training_domain(scenario_id, plugins=planner.registry.application_plugins())
+        self.adapter(scenario_id, component)
+        return component
+
     def adapter(self, scenario_id, component):
         """Паспорт adapter выбирается явным ID сценария установленного плагина."""
         if self.policy['mode'] == 'pinned':

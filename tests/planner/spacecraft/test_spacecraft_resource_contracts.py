@@ -345,3 +345,42 @@ def test_unrepresentable_power_profile_number(key):
     row[key] = 10**400
     with pytest.raises(PlannerError, match='PHYSICAL_INPUT_INVALID'):
         profile_edges([row], 6)
+
+
+@pytest.mark.parametrize('group,key,value,accepted,form_accepts', [
+    ('battery', 'capacity_ah', 0., False, False),
+    ('battery', 'initial_charge_ah', 0., True, True),
+    ('battery', 'bus_voltage_v', 0., False, False),
+    ('battery', 'charge_efficiency', 1., True, True),
+    ('battery', 'discharge_efficiency', 1.01, False, False),
+    ('battery', 'critical_ah', False, False, False),
+    ('thermal', 'initial_temperature_k', 0., False, True),
+    ('thermal', 'min_temperature_k', 0., False, True),
+    ('thermal', 'max_temperature_k', 0., False, True),
+    ('thermal', 'sink_temperature_k', 0., True, True),
+    ('thermal', 'external_heat_w', -1., True, False),
+    ('thermal', 'radiator_area_m2', 0., True, False),
+    ('thermal', 'emissivity', 1., True, True),
+    ('thermal', 'electrical_heat_fraction', -0.01, False, False),
+])
+def test_model_and_authoring_form_check_field_boundary(group, key, value, accepted, form_accepts):
+    from jsonschema import Draft202012Validator
+    from planner.plugins.experiment.spacecraft.forms.resources import resource_fields
+    from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
+    from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
+
+    scenario = schedule().scenario
+    scenario.config['resources'] = demo_resources(6.)
+    section = scenario.config['resources'][group]
+    section[key] = value
+    snapshot = deepcopy(section)
+    validate, code = ((validate_battery, 'BATTERY_INVALID') if group == 'battery'
+                      else (validate_thermal, 'THERMAL_INPUT_INVALID'))
+    if accepted:
+        assert validate(scenario) == section
+    else:
+        with pytest.raises(PlannerError, match=code):
+            validate(scenario)
+    assert section == snapshot
+    schema = resource_fields()['properties'][group]
+    assert Draft202012Validator(schema).is_valid(section) == form_accepts

@@ -1,15 +1,11 @@
 """Одна форма обязательных временных условий и мягких предпочтений программы."""
 
-from planner.plugins.experiment.forms.inputs import approval_field, enum_field, number
+from planner.plugins.experiment.forms.inputs import approval_field, array, enum_field, number, program_goal_field
 
 
 def condition_schema():
     """Описать стандартный ConstraintSpec; вычисления остаются у общих L2-контрактов."""
     text = {"type": "string", "minLength": 1, "pattern": r"\S"}
-    reference = {
-        **text,
-        "x-options-from": {"paths": [["data", "observations"], ["data", "transfers"]], "value": "id"},
-    }
 
     def expression(soft):
         kinds = ["formula", "suitability", "precedence"] if soft else ["formula", "precedence"]
@@ -30,20 +26,13 @@ def condition_schema():
                 "title": "Формула времени",
                 "description": "start и duration — секунды от эпохи опыта. Другие величины в общей формуле недоступны.",
             },
-            "goal_ids": {
-                "type": "array",
-                "title": "Задания для условия",
-                "minItems": 1,
-                "uniqueItems": True,
-                "description": (
-                    "Укажите задания, к которым относится предпочтение."
-                    if soft
-                    else "Без списка обязательная формула применяется ко всем заданиям программы."
-                ),
-                "items": {**reference, "title": "Наблюдение или передача"},
-            },
-            "before": {**reference, "title": "Предыдущее задание"},
-            "after": {**reference, "title": "Последующее задание"},
+            "goal_ids": array(
+                "Задания для условия", program_goal_field(), 1, uniqueItems=True,
+                description=("Укажите задания, к которым относится предпочтение." if soft
+                             else "Без списка обязательная формула применяется ко всем заданиям программы."),
+            ),
+            "before": program_goal_field("Предыдущее задание"),
+            "after": program_goal_field("Последующее задание"),
             "min_gap_s": number(
                 "Не раньше чем через", "s", minimum=0, default=0,
                 description="От окончания предыдущего до начала последующего задания.",

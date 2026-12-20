@@ -45,25 +45,22 @@ def unchanged(component, expected, scenario=None):
 
 def invoke(component, record, method, *args, scenario=None, **kwargs):
     """Научные вызовы проходят общий контракт; статус описывает сам вызов библиотеки."""
+    def call(*inputs, **options):
+        unchanged(component, record['passport'], scenario)
+        record['call_status'] = 'running'
+        try:
+            value = getattr(component, method)(*inputs, **options)
+        except BaseException:
+            record['call_status'] = 'raised'
+            raise
+        else:
+            record['call_status'] = 'returned'
+            return value
+        finally:
+            unchanged(component, record['passport'], scenario)
+
     kind = getattr(getattr(component, 'spec', None), 'kind', None)
     if (kind, method) in {('observation', 'generate'), ('science', 'infer')}:
         from planner.runtime.engines.science import run_science
-        return run_science(component, method, *args, caller=lambda *a, **kw:
-            _invoke(component, record, method, *a, scenario=scenario, **kw), **kwargs)
-    return _invoke(component, record, method, *args, scenario=scenario, **kwargs)
-
-
-def _invoke(component, record, method, *args, scenario=None, **kwargs):
-    """Различить отсутствие вызова, исключение и возвращённый результат модели."""
-    unchanged(component, record['passport'], scenario)
-    record['call_status'] = 'running'
-    try:
-        value = getattr(component, method)(*args, **kwargs)
-    except BaseException:
-        record['call_status'] = 'raised'
-        raise
-    else:
-        record['call_status'] = 'returned'
-        return value
-    finally:
-        unchanged(component, record['passport'], scenario)
+        return run_science(component, method, *args, caller=call, **kwargs)
+    return call(*args, **kwargs)

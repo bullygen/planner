@@ -9,7 +9,7 @@ from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.outer.optimization.nsga import OuterOptimizer, validate_budgets
-from planner.plugins.training.graph_transformer.environment.runtime import supported_scenarios
+from planner.plugins.training.graph_transformer.environment.runtime import LEARNED_FILES, supported_scenarios
 
 
 def outer_search_contract(configuration, variables, arguments):
@@ -43,22 +43,62 @@ def validate_learned_configuration(configuration, *, require_screening=False, er
                            'и конечный неотрицательный ood_range_tolerance; benchmark требует learned отбор') from error
 
 
+def _decision_issue(variables):
+    if any(item['kind'] not in ('preferred_start', 'duration') for item in variables):
+        return '0259_DECISION_FEATURE_NOT_SUPPORTED'
+
+
+def _approval(planner, entry, scenario, configuration, variables, arguments):
+    if scenario.sandbox and entry.state != 'PRODUCTION':
+        return None
+    from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions, production_approval
+    search = outer_search_contract(configuration, variables, arguments)
+    return production_approval(planner, entry, 'l1', search, definitions=objective_definitions(scenario))
+
+
+def _value_bundle(planner, entry, intent, *, bundle=None, external_limits=None, tolerance=0.):
+    """Отбор L1. Для внешнего запроса сверяем источники, для локального — область графа."""
+    if bundle is None:
+        from planner.plugins.training.graph_transformer.inference.engine import _load_bundle
+        quotas = {} if external_limits is None else {key: external_limits[key] for key in ('max_parameters', 'max_weight_bytes')}
+        bundle, reason = _load_bundle(planner, entry, **quotas)
+        if reason:
+            return None, reason
+    contract = bundle.contract
+    if 'simulator_value_training' not in contract['trained_stages']:
+        return None, '0567_L1_VALUE_HEAD_NOT_TRAINED'
+    specs = intent.scenario.config.get('objectives', [])
+    if external_limits is None:
+        from planner.plugins.training.graph_transformer.model.graph import build_graph
+        graph = build_graph(intent, plugins=planner.registry.application_plugins())
+        if bundle.ood(graph, range_tolerance=tolerance)['detected']:
+            return None, '0562_L1_INPUT_OOD'
+        if any('objective:' + spec['name'] not in contract['regression_heads'] for spec in specs):
+            return None, '0564_L1_OBJECTIVE_HEAD_MISSING'
+    else:
+        from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
+        definitions = objective_definitions(intent.scenario)
+    heads = contract.get('head_label_sources', {})
+    for spec in specs:
+        head = heads.get('objective:' + spec['name'], {})
+        if not head.get('trained'):
+            return None, '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'
+        if external_limits is not None and head.get('label_source', {}).get('definition') != definitions[spec['name']]:
+            return None, '0566_L1_OBJECTIVE_SOURCE_MISMATCH'
+    return bundle, None
+
+
 class LearnedOuterOptimizer:
     """Sparse graph L1 vector predictions направляют NSGA offspring preselection."""
 
-    IMPLEMENTATION_FILES = {**OuterOptimizer.IMPLEMENTATION_FILES,
-                            'schema_validation': '../../../ports/schema.py',
-                            'model_contract': '../../training/graph_transformer/model/contracts.py',
-                            'inference': '../../training/graph_transformer/inference/engine.py', 'search': 'nsga.py',
-                            'request_contract': '../../training/graph_transformer/inference/request_contract.py',
-                            'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
-                            'selection': 'learned_selection.py',
-                            'request': '../../training/graph_transformer/inference/outer_request.py',
-                            'observations': '../../training/graph_transformer/inference/outer_observations.py',
-                            'request_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-1.0.json',
-                            'response_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-response-1.0.json',
-                            'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
-                            'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
+    IMPLEMENTATION_FILES = {
+        **OuterOptimizer.IMPLEMENTATION_FILES, **LEARNED_FILES,
+        'search': 'nsga.py', 'selection': 'learned_selection.py',
+        'request': '../../training/graph_transformer/inference/outer_request.py',
+        'observations': '../../training/graph_transformer/inference/outer_observations.py',
+        'request_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-1.0.json',
+        'response_schema': '../../training/graph_transformer/inference/schemas/outer-planner-inference-response-1.0.json',
+    }
 
     def __init__(self, context):
         from planner.ports.execution.context import engine_context
@@ -84,52 +124,25 @@ class LearnedOuterOptimizer:
 
         if arguments.get("mode", "pareto") != "pareto":
             return fallback("0563_L1_MODE_NOT_TRAINED")
-        if any(item["kind"] not in ("preferred_start", "duration") for item in variables):
-            return fallback("0259_DECISION_FEATURE_NOT_SUPPORTED")
+        if reason := _decision_issue(variables):
+            return fallback(reason)
         if not isinstance(configuration, dict):
             validate_learned_configuration(configuration)
-        # Неподдерживаемая block_start/config ветвь не загружает Torch/веса.
-        from planner.plugins.training.graph_transformer.model.graph import build_graph
-        entry = self.context.project.get_item(configuration["model_entry"])
+        entry = self.context.project.get_item(configuration.get("model_entry"))
         if not isinstance(entry, ModelRegistryEntry) or entry.state in ("RETIRED", "REJECTED"):
             raise PlannerError("MODEL_ENTRY_REQUIRED", "Нужна активная model registry entry")
-        if not benchmark and (not intent.scenario.sandbox or entry.state == "PRODUCTION"):
-            from planner.plugins.training.graph_transformer.evaluation.approval import (
-                objective_definitions,
-                production_approval,
-            )
-            reason = production_approval(self.context, entry, "l1", outer_search_contract(configuration, variables, arguments),
-                                         definitions=objective_definitions(intent.scenario))
+        if not benchmark:
+            reason = _approval(self.context, entry, intent.scenario, configuration, variables, arguments)
             if reason:
                 return fallback(reason)
         validate_learned_configuration(configuration)
         from planner.plugins.outer.optimization.learned_selection import preference_vector
-        preferences = preference_vector(configuration.get('objective_preferences'), intent.scenario.config.get('objectives', []))
-        load_failure = None
-        try:
-            if bundle is None:
-                from planner.plugins.training.graph_transformer.inference.engine import (
-                    ModelBundle,
-                    model_call,
-                )
-                bundle = model_call(ModelBundle, self.context, entry)
-        except PlannerError as error:
-            if not error.symbol.startswith("MODEL_"):
-                raise
-            load_failure = error.code
-        # За пределами except traceback уже не держит временные tensor storage.
-        if load_failure:
-            return fallback(load_failure)
-        if "simulator_value_training" not in bundle.contract["trained_stages"]:
-            return fallback("0567_L1_VALUE_HEAD_NOT_TRAINED")
-        tolerance = configuration.get("ood_range_tolerance", 0.)
-        if bundle.ood(build_graph(intent, plugins=self.context.registry.application_plugins()), range_tolerance=tolerance)["detected"]:
-            return fallback("0562_L1_INPUT_OOD")
         specs = intent.scenario.config.get("objectives", [])
-        if any("objective:" + item["name"] not in bundle.contract["regression_heads"] for item in specs):
-            return fallback("0564_L1_OBJECTIVE_HEAD_MISSING")
-        if any(not bundle.contract['head_label_sources']['objective:' + item['name']]['trained'] for item in specs):
-            return fallback('0565_L1_OBJECTIVE_HEAD_NOT_TRAINED')
+        preferences = preference_vector(configuration.get('objective_preferences'), specs)
+        bundle, reason = _value_bundle(self.context, entry, intent, bundle=bundle,
+                                       tolerance=configuration.get('ood_range_tolerance', 0.))
+        if reason:
+            return fallback(reason)
         selector_contract = {"model_hash": bundle.contract["weights_sha256"], "configuration": configuration,
                              "role": "l1_values", "selection": "predicted_pareto_fronts_and_pymoo_crowding",
                              "predictions_are_physical_labels": False}

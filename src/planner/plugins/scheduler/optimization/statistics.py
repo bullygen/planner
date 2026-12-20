@@ -14,6 +14,17 @@ import gds
 
 from planner.errors import PlannerError
 
+# Общие зависимости поиска. Имена сохраняются в implementation_manifest.
+GDS_FILES = {
+    "plan_validation": "../../../domain/plans/__init__.py",
+    "checker": "../checker.py",
+    "search_runtime": "statistics.py",
+    "goal_references": "../../../domain/rules/goal_references.py",
+    "precedence_contract": "../../../domain/precedence.py",
+    "preference_contract": "../../../domain/preferences.py",
+    "concurrent_resources": "../constraints/concurrent_resources.py",
+}
+SOLVER_METHODS = ("solve_gds", "greedy", "min_conflicts")
 NATIVE_FIELDS = ("solve_gds_calls", "network_starts", "network_restarts", "network_steps", "min_conflicts_calls", "repair_steps")
 FIELDS = (*NATIVE_FIELDS, "compiled_problems", "compilation_failures", "native_solver_invocations", "native_solver_failures",
           "operation_provider_calls", "transition_provider_calls", "schedule_validator_calls", "model_calls", "model_cache_hits",
@@ -43,10 +54,8 @@ class SearchCounters:
         if "greedy_search_statistics" in self.unavailable:
             for field in NATIVE_FIELDS:
                 values[field] = None
-        if "compiled_cache_statistics" in self.unavailable:
-            values["model_calls"] = values["model_cache_hits"] = None
         for key in ("model_calls", "model_cache_hits"):
-            if key in self.unavailable:
+            if "compiled_cache_statistics" in self.unavailable or key in self.unavailable:
                 values[key] = None
         return {"schema": "gds-search-counters-1.0", "scope": self.scope, **values,
                 "actual_restarts": None if "native_search_statistics" in self.unavailable else self.counts["network_restarts"],
@@ -96,11 +105,23 @@ def measured_search(method):
     return call
 
 
+def solver_options(seed, settings):
+    options = gds.SolverOptions()
+    options.detailed_traces = False
+    options.seed = seed
+    for key, value in settings.items():
+        if not hasattr(options, key):
+            raise PlannerError("ENGINE_OPTION_UNKNOWN", "Неизвестный параметр GDS", option=key)
+        setattr(options, key, value)
+    return options
+
+
 class ProblemAudit:
     """Cache дельты одной compiled problem + native статистика каждого solver call."""
 
     def __init__(self):
         self.compiled, self.cache = None, (0, 0)
+        self.calls = []
 
     def cache_delta(self):
         current = self.compiled.cache_statistics()
@@ -126,7 +147,25 @@ class ProblemAudit:
         self.cache_delta()
         return self.compiled
 
+    def initial_assignment(self, scheduler, intent, goals, quantum, origin=0.):
+        """Переносим старты из принятого плана только при явном ремонте."""
+        if not getattr(scheduler, '_repairing', False) or not intent.initial_schedule:
+            return []
+        from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
+        return assignment_for_schedule(self.compiled, goals, intent.initial_schedule, quantum, origin)
+
+    def search(self, method, options, initial=None):
+        """Передать исходные назначения в позиции, объявленной соответствующим методом GDS."""
+        if method == 'greedy':
+            return self.solve(method, gds.greedy, self.compiled, options)
+        if method == 'min_conflicts':
+            return self.solve(method, gds.min_conflicts, self.compiled, initial, options)
+        if initial:
+            return self.solve(method, lambda c, o: gds.solve_gds(c, o, initial), self.compiled, options)
+        return self.solve(method, gds.solve_gds, self.compiled, options)
+
     def solve(self, name, function, *arguments):
+        self.calls.append(name)
         count_gds(native_solver_invocations=1)
         options = arguments[-1]
         previous_diagnostics = options.diagnostics
@@ -134,14 +173,14 @@ class ProblemAudit:
         required = set(NATIVE_FIELDS) if name == "solve_gds" else {"min_conflicts_calls", "repair_steps"}
         if name == "solve_gds":
             for counters in _ACTIVE.get():
-                counters.restart_limits[str(arguments[-1].restarts)] += 1
+                counters.restart_limits[str(options.restarts)] += 1
         try:
             result = function(*arguments)
-            if name == 'greedy' and not getattr(result, 'search_statistics', None):
+            statistics = getattr(result, "search_statistics", None)
+            if name == 'greedy' and not statistics:
                 unavailable('native_search_statistics')
                 unavailable('greedy_search_statistics')
                 return result
-            statistics = getattr(result, "search_statistics", None)
             if (not isinstance(statistics, dict) or not required <= set(statistics)
                     or any(type(value) is not int or value < 0 for value in statistics.values())):
                 raise PlannerError("GDS_COUNTER_API_REQUIRED", "Нужен GDS wheel закреплённой версии с native search_statistics")

@@ -18,7 +18,7 @@ from planner.domain.hierarchy import flatten_node
 from planner.errors import PlannerError
 from planner.physics.astrometry.geometry import source_coordinates, unit_direction
 from planner.plugins.scheduler.checker import check_schedule, resolve_twin
-from planner.plugins.scheduler.optimization.statistics import ProblemAudit, measured_search
+from planner.plugins.scheduler.optimization.statistics import GDS_FILES, SOLVER_METHODS, ProblemAudit, measured_search, solver_options
 from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec, implementation_manifest
 
@@ -46,7 +46,7 @@ class GdsScheduler:
     """Поиск GDS и независимое подтверждение результата после декодирования."""
 
     SCENARIOS = ('antennaarray', 'spacecraft', 'svlbi')
-    IMPLEMENTATION_FILES: ClassVar = {"contiguous": "contiguous.py", "dynamics_contract": '../../../ports/dynamics.py',
+    IMPLEMENTATION_FILES: ClassVar = {**GDS_FILES, "contiguous": "contiguous.py", "dynamics_contract": '../../../ports/dynamics.py',
                             'schema_validation': '../../../ports/schema.py',
                             'antenna_instruments': '../../experiment/antenna/instruments.py',
                             'instrument_measurement_contract': '../../../domain/simulation/science.py',
@@ -58,20 +58,18 @@ class GdsScheduler:
                             "orbit_sampling": "../../../physics/astrometry/ariadna_sampling.py",
                             "ground_array": '../../science/astrometry/ground_array.py',
                             "recovery_data": '../../twin/spacecraft/faults/recovery.py',
-                            "dump_requirements": '../../twin/spacecraft/faults/dump_failures.py',
                             "propulsion_contract": '../../../physics/spacecraft/propulsion.py',
-                            "soft_preferences": '../constraints/preferences.py', "preference_contract": '../../../domain/preferences.py',
+                            "soft_preferences": '../constraints/preferences.py',
                             "network_preferences": 'network_preferences.py',
                             "search_evidence": 'search_view.py',
                             "spacecraft_preferences": '../spacecraft/scoring/preferences.py',
                             "spacecraft_preference_metrics": '../spacecraft/scoring/metrics.py',
+                            "interval_coverage": '../../../physics/data_transport/coverage.py',
                             "spacecraft_preference_policy": '../spacecraft/scoring/contract.py',
                             'program_labels': '../spacecraft/program/labels.py',
                             "formula_language": '../../../domain/rules/expressions.py',
-                            "planning_window": '../window.py', "checker": '../checker.py', "plan_validation": '../../../domain/plans/__init__.py',
+                            "planning_window": '../window.py',
                             "hard_formulas": '../constraints/formulas.py', "formula_contract": '../../../domain/formula_constraints.py',
-                            'goal_references': '../../../domain/rules/goal_references.py',
-                            "precedence_contract": '../../../domain/precedence.py',
                             "block_decisions": '../../../domain/block_decisions.py', "hierarchy": '../../../domain/hierarchy.py',
                             "block_model": '../../../domain/models.py',
                             "conditions": '../../../domain/simulation/routine_conditions.py', "antenna_callbacks": '../antenna/tracking/callbacks.py',
@@ -82,7 +80,6 @@ class GdsScheduler:
                             "spacecraft_callbacks": '../spacecraft/dynamics/callbacks.py', "antenna_conditions": '../../twin/antenna/tracking/routines.py',
                             "transition_evidence": '../../twin/spacecraft/telemetry/transition.py',
                             "spacecraft_controls": '../spacecraft/dynamics/controls.py',
-                            "concurrent_resources": '../constraints/concurrent_resources.py',
                             "resource_contract": '../../../domain/plans/concurrent_resources.py',
                             "spacecraft_parallel": '../spacecraft/program/parallel.py',
                             "downlink_streams": '../../twin/spacecraft/radio/downlink.py',
@@ -116,7 +113,7 @@ class GdsScheduler:
         self.physical_checks = physical_checks
         supported = tuple(scenarios) if scenarios is not None else self.SCENARIOS
         self.spec = engine_spec(type(self), "scheduler", plugin_id or ("gds" if physical_checks else "gds_structure_teacher"),
-                                scenarios=supported, repair=True, selected_twin=True, solver_methods=['solve_gds', 'greedy', 'min_conflicts'],
+                                scenarios=supported, repair=True, selected_twin=True, solver_methods=list(SOLVER_METHODS),
                                 external_dynamics_adapter=dynamics_adapter is not None,
                                 soft_constraints=["formula", "suitability", "precedence"], soft_scopes=["scenario", "plan_node"],
                                 hard_formula_constraints=True, formula_scopes=["scenario", "plan_node"],
@@ -565,24 +562,11 @@ class GdsScheduler:
                 diagnostics={**diagnostics(False), "stop_reason": "empty_required_domain",
                     "empty_domain": {"code": error.code, "reason": error.reason,
                                      "action_indices": error.action_indices, "action_ids": error.action_ids}})
-        options = gds.SolverOptions()
-        options.detailed_traces = False
-        options.seed = intent.seed
-        for key, value in intent.scenario.config.get("gds", {}).items():
-            if not hasattr(options, key):
-                raise PlannerError("ENGINE_OPTION_UNKNOWN", "Неизвестный параметр GDS", option=key)
-            setattr(options, key, value)
+        options = solver_options(intent.seed, intent.scenario.config.get('gds', {}))
         method = getattr(self, 'solver_method', None)
-        initial = []
-        if getattr(self, '_repairing', False) and intent.initial_schedule:
-            from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
-            initial = assignment_for_schedule(compiled, goals, intent.initial_schedule, problem.slot_seconds, origin)
+        initial = audit.initial_assignment(self, intent, goals, problem.slot_seconds, origin)
         if method in {'greedy', 'min_conflicts'} and report.get('network_preferences') is not None:
             raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Для выбранных сетевых весов требуется сетевой поиск GDS')
-        calls = []
-        def solve(name, function, *args):
-            calls.append(name)
-            return audit.solve(name, function, *args)
         grouped = None
         # A combined action has no placement or pair callbacks for its members.
         if (method in (None, 'solve_gds', 'greedy') and not initial and window is None
@@ -592,29 +576,22 @@ class GdsScheduler:
         if grouped is not None:
             group_problem, expand = grouped
             group_audit = ProblemAudit()
-            group_compiled = group_audit.compile(group_problem)
-            name, solver = ('greedy', gds.greedy) if method == 'greedy' else ('solve_gds', gds.solve_gds)
-            calls.append(name)
+            group_audit.compile(group_problem)
             try:
-                search_result = group_audit.solve(name, solver, group_compiled, options)
+                search_result = group_audit.search(method or 'solve_gds', options)
                 solved = compiled.evaluate_summary(expand(search_result.placements))
             finally:
                 audit.cache_delta()
-        elif method == 'greedy':
-            solved = solve('greedy', gds.greedy, compiled, options)
-        elif method == 'min_conflicts':
-            solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
-        elif initial and (method == 'solve_gds' or report.get('network_preferences') is not None
-                          or window is None and -1 not in initial):
-            solved = solve('solve_gds', lambda c, o: gds.solve_gds(c, o, initial), compiled, options)
-        elif initial:
-            solved = solve('min_conflicts', gds.min_conflicts, compiled, initial, options)
-            if not solved.feasible:
-                solved = solve('solve_gds', gds.solve_gds, compiled, options)
+            calls = group_audit.calls
         else:
-            solved = solve('solve_gds', gds.solve_gds, compiled, options)
-        if grouped is None:
+            local_repair = (initial and method is None and report.get('network_preferences') is None
+                            and (window is not None or -1 in initial))
+            selected = 'min_conflicts' if local_repair else method or 'solve_gds'
+            solved = audit.search(selected, options, initial)
+            if local_repair and not solved.feasible:
+                solved = audit.search('solve_gds', options)
             search_result = solved
+            calls = audit.calls
         spacecraft = report.get('spacecraft')
         if not solved.feasible and spacecraft is not None and spacecraft.budget_error is not None:
             raise spacecraft.budget_error
@@ -638,30 +615,29 @@ class GdsScheduler:
                 start_s = origin + placement.start * problem.slot_seconds
                 actions.append(placed_action(goal, start_s, name=member_name, block_id=block_id))
         candidate_goals = intent.goals.clone()
-        if 'external_dynamics' in report:
-            context = report['external_dynamics']
-            for segment in solved.segments:
-                if segment.kind == 'transition' and segment.end > segment.begin:
-                    factory = getattr(context, 'transition_action', None)
-                    if not callable(factory):
-                        raise PlannerError('DYNAMICS_TRANSITION_UNSUPPORTED', 'Ненулевой переход требует transition_action')
-                    import inspect
-                    options = ({'certificate': segment.metadata.certificate}
-                               if 'certificate' in inspect.signature(factory).parameters else {})
-                    action, goal = factory(goals[segment.action], origin + segment.begin, segment.end - segment.begin, **options)
-                    actions.append(action)
-                    candidate_goals.add(goal)
-        elif intent.scenario.scenario in ("spacecraft", "svlbi"):
-            from planner.plugins.scheduler.spacecraft.dynamics.callbacks import (
-                goal_for_transition,
-                transition_action,
-            )
-            for segment in solved.segments:
-                if segment.kind == "transition" and segment.end > segment.begin:
-                    action = transition_action(goals[segment.action], origin + segment.begin, segment.end - segment.begin,
-                                               intent.scenario.config)
-                    actions.append(action)
-                    candidate_goals.add(goal_for_transition(action))
+        external = report.get('external_dynamics')
+        spacecraft_actions = external is None and intent.scenario.scenario in ("spacecraft", "svlbi")
+        if spacecraft_actions:
+            from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition, transition_action
+        transitions = solved.segments if external is not None or spacecraft_actions else ()
+        for segment in transitions:
+            if segment.kind != 'transition' or segment.end <= segment.begin:
+                continue
+            args = goals[segment.action], origin + segment.begin, segment.end - segment.begin
+            if external is not None:
+                factory = getattr(external, 'transition_action', None)
+                if not callable(factory):
+                    raise PlannerError('DYNAMICS_TRANSITION_UNSUPPORTED', 'Ненулевой переход требует transition_action')
+                import inspect
+                options = ({'certificate': segment.metadata.certificate}
+                           if 'certificate' in inspect.signature(factory).parameters else {})
+                action, goal = factory(*args, **options)
+            else:
+                action = transition_action(*args, intent.scenario.config)
+                goal = goal_for_transition(action)
+            actions.append(action)
+            candidate_goals.add(goal)
+        if spacecraft_actions:
             from planner.plugins.scheduler.spacecraft.dynamics.controls import idle_hold_actions
             for hold in idle_hold_actions(actions, intent.scenario.config, start_s=origin,
                                           end_s=window.end_s if window else intent.scenario.horizon_s):
@@ -691,10 +667,9 @@ class GdsScheduler:
                                    duration_basis=measurement["measurement_source"],
                                    native_duration=measurement)
             spacecraft.assert_model_unchanged()
-        if 'external_dynamics' in report:
-            guard = getattr(report['external_dynamics'], 'assert_model_unchanged', None)
-            if callable(guard):
-                guard()
+        guard = getattr(external, 'assert_model_unchanged', None)
+        if callable(guard):
+            guard()
         checked = check_schedule(candidate, dynamics=self.physical_checks,
                                  twin=report.get("antenna_twin", self.twin_for(candidate.scenario)),
                                  revalidate_block_configuration=revalidate_block_configuration)
@@ -705,10 +680,9 @@ class GdsScheduler:
                 physical_duration_hints=dict(spacecraft.duration_hints),
                 unconfirmed_probe_statuses=sorted(spacecraft.unconfirmed_statuses),
                 native_prefix_evaluations=spacecraft.native_evaluations)
-        if 'external_dynamics' in report:
-            describe = getattr(report['external_dynamics'], 'diagnostics', None)
-            if callable(describe):
-                checked.diagnostics['external_dynamics'] = describe()
+        describe = getattr(external, 'diagnostics', None)
+        if callable(describe):
+            checked.diagnostics['external_dynamics'] = describe()
         if not solved.feasible and checked.status == "FEASIBLE":
             checked.status, checked.checked_hash = "TIMEOUT", None
         preference_provider = report.get('network_preferences')

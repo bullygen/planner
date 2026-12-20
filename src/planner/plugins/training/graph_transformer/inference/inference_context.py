@@ -50,16 +50,12 @@ def prepare_prefix(intent, partial_plan):
     result.scenario.config['locked_actions'] = list(fixed.values())
     # Исходное приближение не может подменить переданный prefix.
     result.initial_schedule = None
-    return result, actions
+    identity = digest({'intent': intent.to_dict(), 'goal_order': [goal.name for goal in intent.goals.get_items()],
+                       'partial_plan': [action.to_dict() for action in actions]})
+    return result, actions, identity
 
 
-def context_identity(intent, actions):
-    """Состояние/маска привязаны к конкретному входу и порядку полного prefix."""
-    return digest({'intent': intent.to_dict(), 'goal_order': [goal.name for goal in intent.goals.get_items()],
-                   'partial_plan': [action.to_dict() for action in actions]})
-
-
-def state_features(intent, actions, current_state, identity, *, plugins):
+def state_features(intent, actions, current_state, identity, *, plugins, initial=None):
     """Проверить schema, время, долю выбранного и числовые missing flags до tensors."""
     if current_state['schema_version'] != FEATURE_SCHEMA or current_state['context_sha256'] != identity:
         request_error('Состояние относится к другой feature schema или задаче/prefix')
@@ -68,13 +64,15 @@ def state_features(intent, actions, current_state, identity, *, plugins):
         request_error('current_state должен явно содержать все decoder features, неизвестные — null')
     if any(value is not None and not finite_number(value) for value in features.values()):
         request_error('Decoder features должны быть конечными числами или null')
-    initial = prefix_state(intent, actions, plugins=plugins)
+    if initial is None:
+        initial = prefix_state(intent, actions, plugins=plugins)
     earliest = max(initial[2 * STATE_FEATURES.index('elapsed_s')], intent.scenario.config.get('past_until_s', 0.))
     time = features['elapsed_s']
     if (time is None or not earliest <= time <= intent.scenario.horizon_s
             or features['remaining_s'] != intent.scenario.horizon_s - time
             or features['selected_fraction'] != len(actions) / max(1, len(intent.goals.get_items()))):
         request_error('Время, remaining_s или selected_fraction противоречат prefix/горизонту')
+    intent.scenario.config['past_until_s'] = max(intent.scenario.config.get('past_until_s', 0.), float(time))
     return [number for key in STATE_FEATURES for number in
             ((0., 0.) if features[key] is None else (float(features[key]), 1.))]
 
@@ -82,11 +80,8 @@ def state_features(intent, actions, current_state, identity, *, plugins):
 def prepare_context(planner, intent, request):
     """Внешняя mask сверяется до загрузки модели; её нельзя расширить прогнозом."""
     plugins = planner.registry.application_plugins()
-    prepared, actions = prepare_prefix(intent, request['partial_plan'])
-    identity = context_identity(intent, actions)
+    prepared, actions, identity = prepare_prefix(intent, request['partial_plan'])
     state = state_features(prepared, actions, request['current_state'], identity, plugins=plugins)
-    prepared.scenario.config['past_until_s'] = max(prepared.scenario.config.get('past_until_s', 0.),
-                                                 state[2 * STATE_FEATURES.index('elapsed_s')])
     prefix_ids = {action.goal_id for action in actions}
     if any(value['start_s'] < prepared.scenario.config['past_until_s'] and value['goal_id'] not in prefix_ids
            for value in prepared.scenario.config['locked_actions']):
@@ -113,8 +108,7 @@ def make_context(planner, intent, partial_plan=(), *, features=None):
     """
     plugins = planner.registry.application_plugins()
     serialized = [value.to_dict() if isinstance(value, Action) else deepcopy(value) for value in partial_plan]
-    prepared, actions = prepare_prefix(intent, serialized)
-    identity = context_identity(intent, actions)
+    prepared, actions, identity = prepare_prefix(intent, serialized)
     values = prefix_state(prepared, actions, plugins=plugins)
     if features is None:
         features = {key: values[2 * i] if values[2 * i + 1] else None for i, key in enumerate(STATE_FEATURES)}
@@ -124,9 +118,7 @@ def make_context(planner, intent, partial_plan=(), *, features=None):
             features.update(elapsed_s=elapsed, remaining_s=prepared.scenario.horizon_s - elapsed,
                             selected_fraction=len(actions) / max(1, len(prepared.goals.get_items())))
     state = {'schema_version': FEATURE_SCHEMA, 'context_sha256': identity, 'features': deepcopy(features)}
-    vector = state_features(prepared, actions, state, identity, plugins=plugins)
-    prepared.scenario.config['past_until_s'] = max(prepared.scenario.config.get('past_until_s', 0.),
-                                                 vector[2 * STATE_FEATURES.index('elapsed_s')])
+    state_features(prepared, actions, state, identity, plugins=plugins, initial=values)
     graph = build_graph(prepared, plugins=plugins)
     mask = hard_mask(prepared, actions, plugins=plugins)
     return {'partial_plan': serialized, 'current_state': state, 'valid_action_mask': {
@@ -137,17 +129,12 @@ def make_context(planner, intent, partial_plan=(), *, features=None):
 def verify_prefix(result, context):
     """Даже неисправный внешний repair/fallback не может переписать уже заданные действия."""
     actual = {action.name: action.to_dict() for action in result.actions}
-    def unchanged(action):
-        candidate = actual.get(action.name)
-        if candidate is None:
-            return False
-        expected = action.to_dict()
+    expected = {action.name: action.to_dict() for action in context['actions']}
+    for name in expected.keys() & actual.keys():
         # Solver может явно отметить уже зафиксированное действие locked=true.
-        if candidate.get('locked') is True:
-            candidate = {**candidate, 'locked': expected.get('locked')}
-        return candidate == expected
+        if actual[name].get('locked') is True:
+            actual[name]['locked'] = expected[name].get('locked')
     until = context['state'][2 * STATE_FEATURES.index('elapsed_s')]
-    names = {action.name for action in context['actions']}
-    if (len(actual) != len(result.actions) or any(not unchanged(action) for action in context['actions'])
-            or any(action.start_s < until and action.name not in names for action in result.actions)):
+    if (len(actual) != len(result.actions) or any(actual.get(name) != action for name, action in expected.items())
+            or any(action.start_s < until and action.name not in expected for action in result.actions)):
         raise PlannerError('INFERENCE_PREFIX_CHANGED', 'Solver изменил или потерял действие partial_plan')

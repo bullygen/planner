@@ -72,8 +72,9 @@ assert telemetry_features({'time_s': 30.}) == {}
 
 ## Как признаки попадают в общий вектор
 
-`initial_state(scenario)` и `measured_state(scenario, row)` выбирают
-установленный `AntennaTrainingDomain`. Затем `prefix_state` объединяет
+Для отдельной проверки `initial_state(scenario)` и `measured_state(scenario, row)`
+выбирают установленный `AntennaTrainingDomain`. При сборке префикса
+`prefix_state` выбирает адаптер один раз для всей серии отсчётов и объединяет
 доступные сведения со временем, остатком горизонта и долей выбранных целей.
 Для каждого признака в `STATE_FEATURES` идут два числа: значение и признак
 наличия. Неизвестная величина кодируется парой `[0., 0.]`, известный ноль —

@@ -86,8 +86,8 @@ def eop_window(path, days):
     """Read and validate C04 support for every native epoch, retaining input identity."""
     from pathlib import Path
     from planner.plugins.science.astrometry.ariadna import file_identity
-    path = Path(file_identity(path)['path'])
     identity = file_identity(path)
+    path = Path(identity['path'])
     text = path.read_text().splitlines(keepends=True)
     if file_identity(path) != identity:
         raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'EOP изменился во время чтения')

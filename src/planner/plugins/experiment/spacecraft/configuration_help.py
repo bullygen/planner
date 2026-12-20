@@ -1,6 +1,69 @@
 """Только spacecraft/svlbi: входы SOAP и ресурсной модели L3."""
 
 from planner.domain.data.documentation import section
+from planner.plugins.twin.spacecraft.telemetry.units import RESOURCE_INPUTS
+
+# Заголовки и пояснения редактора не участвуют в идентичности расчёта L3.
+RESOURCE_TEXT = {
+    'battery': {
+        'initial_charge_ah': ('Начальный заряд',
+            'Начальный заряд АКБ.'),
+        'capacity_ah': ('Ёмкость',
+            'Верхняя граница заряда АКБ, для spacecraft/svlbi свыше 70 Ah укажите паспорт ёмкости.'),
+        'reserve_ah': ('Резерв заряда',
+            'Защитный резерв заряда; снижение ниже него создаёт нарушение.'),
+        'critical_ah': ('Критический заряд',
+            'Критический порог заряда для классификации нарушения.'),
+        'bus_voltage_v': ('Напряжение шины',
+            'Положительное напряжение шины для преобразования мощности в ток.'),
+        'charge_efficiency': ('КПД заряда',
+            'КПД зарядки, от 0 до 1 с исключением нуля.'),
+        'discharge_efficiency': ('КПД разряда',
+            'КПД разрядки, от 0 до 1 с исключением нуля.'),
+    },
+    'solar_array': {
+        'area_m2': ('Площадь',
+            'Активная площадь фотоэлементов, перпендикулярных лучам Солнца.'),
+        'efficiency_bol': ('КПД в начале эксплуатации, BOL',
+            'Начальный КПД фотоэлементов, от 0 до 1 с исключением нуля.'),
+        'degradation_fraction': ('Доля деградации',
+            'Потерянная доля начального КПД: 0.30 оставляет 70%. Итоговый КПД EOL = efficiency_bol × (1 − degradation_fraction).'),
+        'bus_efficiency': ('КПД доставки на шину',
+            'КПД доставки энергии от фотоэлементов на шину, от 0 до 1 с исключением нуля.'),
+        'solar_irradiance_w_m2': ('Поток излучения',
+            'Постоянный солнечный поток на единицу площади; reference 1361 W/m² соответствует 1 AU. Для другого расстояния задайте поток явно.'),
+    },
+    'thermal': {
+        'initial_temperature_k': ('Начальная температура',
+            'Начальная температура узла сосредоточенной тепловой модели.'),
+        'heat_capacity_j_k': ('Теплоёмкость узла',
+            'Положительная теплоёмкость моделируемого узла.'),
+        'emissivity': ('Излучательная способность',
+            'Коэффициент излучения поверхности от 0 до 1.'),
+        'radiator_area_m2': ('Площадь радиатора',
+            'Неотрицательная излучающая площадь радиатора.'),
+        'sink_temperature_k': ('Температура стока',
+            'Неотрицательная температура окружающего радиационного стока модели.'),
+        'external_heat_w': ('Внешний нагрев',
+            'Заданный внешний тепловой поток в узел: положительный нагревает, отрицательный охлаждает. Модель оборудования охлаждения этим числом не задаётся.'),
+        'electrical_heat_fraction': ('Доля электрической нагрузки в тепле',
+            'Доля электрической нагрузки от 0 до 1, превращающаяся в тепло в этом узле.'),
+        'min_temperature_k': ('Нижняя граница',
+            'Нижний допустимый предел температуры.'),
+        'max_temperature_k': ('Верхняя граница',
+            'Верхний допустимый предел температуры.'),
+        'tolerance_k': ('Численный допуск температуры',
+            'Допуск численного теплового интегрирования.'),
+        'max_step_s': ('Предельный шаг теплового расчёта',
+            'Предельный шаг теплового интегрирования.'),
+    },
+}
+
+
+def _descriptions(group):
+    labels = {"A h": "Ah", "m2": "m²", "W/m2": "W/m²"}
+    return {key: (RESOURCE_TEXT[group][key][1], labels.get(field.unit, field.unit))
+            for key, field in RESOURCE_INPUTS[group].items()}
 
 
 def entries():
@@ -53,19 +116,13 @@ def entries():
             'class_targets': ('Требуемая доля выполнения для каждого класса наблюдений от 0 до 1. Дефицит каждого класса задаётся отдельным правилом class_completion_deficit:<kind>. Это доля выполненных целей, не требование одинакового времени.', '1'),
             'programs': ('Именованные программы: goal_ids и maximum_gap_s. Фрагментация — число разрывов сверх указанного допуска между наблюдениями программы.', None),
             'mode_paths': ('Пути внутри parameters, определяющие режим прибора. Считаются изменения их совместного значения между соседними наблюдениями. Пропуск поля — ошибка, а не выключенный режим.', None),
-        }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='L2',
-                 prefix='config.scheduling_preferences.rules.*', guide='L2_scheduler/spacecraft/observations.md', fields={
-            'metric': ('total_slew_time_s, wheel_momentum_growth_nms, dump_count, minimum_battery_reserve_margin_ah, minimum_memory_free_bytes, downlink_busy_time_s, program_fragmentation, class_completion_deficit:<kind>, missed_observation_priority, minimum_locked_slack_s или instrument_mode_switches.', None),
-            'weight': ('Положительный безразмерный множитель после деления метрики на scale. Направление предпочтения закреплено названием метрики.', '1'),
-            'scale': ('Явный положительный физический масштаб {value,unit}. Секунды, заряд, память и момент не складываются до приведения к безразмерному виду.', None),
-            'scale.value': ('Конечное положительное значение масштаба.', None),
-            'scale.unit': ('Единица, совместимая с метрикой: s, A h, byte, N m s либо 1.', None),
-        }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='L2',
-                 prefix='config.scheduling_preferences.programs.*', guide='L2_scheduler/spacecraft/observations.md', fields={
-            'goal_ids': ('Различные известные имена целей наблюдений этой программы.', None),
-            'maximum_gap_s': ('Максимальный разрыв между объединёнными интервалами, который ещё не считается фрагментацией. Задаётся проектом, без неявного допуска.', 's'),
+            'rules.*.metric': ('total_slew_time_s, wheel_momentum_growth_nms, dump_count, minimum_battery_reserve_margin_ah, minimum_memory_free_bytes, downlink_busy_time_s, program_fragmentation, class_completion_deficit:<kind>, missed_observation_priority, minimum_locked_slack_s или instrument_mode_switches.', None),
+            'rules.*.weight': ('Положительный безразмерный множитель после деления метрики на scale. Направление предпочтения закреплено названием метрики.', '1'),
+            'rules.*.scale': ('Явный положительный физический масштаб {value,unit}. Секунды, заряд, память и момент не складываются до приведения к безразмерному виду.', None),
+            'rules.*.scale.value': ('Конечное положительное значение масштаба.', None),
+            'rules.*.scale.unit': ('Единица, совместимая с метрикой: s, A h, byte, N m s либо 1.', None),
+            'programs.*.goal_ids': ('Различные известные имена целей наблюдений этой программы.', None),
+            'programs.*.maximum_gap_s': ('Максимальный разрыв между объединёнными интервалами, который ещё не считается фрагментацией. Задаётся проектом, без неявного допуска.', 's'),
         }),
         *section(owner='ScenarioSnapshot', scenarios=('spacecraft',), layer='L1–L4',
             prefix='config', guide='experiment/RESULTS.md', fields={
@@ -79,11 +136,8 @@ def entries():
         *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='Входы L2/L4',
                  prefix='config', guide='physics/instrumentation/receivers.md', fields={
             'receiver_bands': ('Явные RF/IF пределы именованных приёмников; расчёт не подставляет пропущенную конфигурацию.', None),
-        }),
-        *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='Входы L2/L4',
-                 prefix='config.receiver_bands.*', guide='physics/instrumentation/receivers.md', fields={
-            'rf_range_ghz': ('Положительные границы RF [min,max]. Вся научная полоса и частота импортированного измерения потока должны помещаться в диапазон.', 'GHz'),
-            'max_bandwidth_hz': ('Максимальная мгновенная IF полоса одного режима. Задаётся пользователем; не является sample_rate_hz и не определяет скорость записи.', 'Hz'),
+            'receiver_bands.*.rf_range_ghz': ('Положительные границы RF [min,max]. Вся научная полоса и частота импортированного измерения потока должны помещаться в диапазон.', 'GHz'),
+            'receiver_bands.*.max_bandwidth_hz': ('Максимальная мгновенная IF полоса одного режима. Задаётся пользователем; не является sample_rate_hz и не определяет скорость записи.', 'Hz'),
         }),
         *section(owner='ScenarioSnapshot', scenarios=('spacecraft', 'svlbi'), layer='L1',
                  prefix='config.resource_margin_normalization.*', guide='L1_optimizer/README.md', fields={
@@ -171,73 +225,41 @@ def entries():
             "safety_buffer_deg": ("Конечный неотрицательный угловой запас; вычитается из каждого margin.", "deg"),
             "shield_face_constraints": ("Грани асимметричного экрана: разные имена, нормали в корпусе, небесное тело и минимальный угол. Production требует непустой подтверждённый набор.", None),
             "provenance": ("Происхождение геометрии. shield_geometry_confirmed=true допускается только для подтверждённого набора граней.", None),
+            **{f"max_anti_body_angle_deg.{body}": (f"Максимальный угол оси телескопа с направлением от {body}: от 0 до 180°, в production не выше 80°.", "deg")
+               for body in ("Sun", "Earth", "Moon")},
+            "provenance.shield_geometry_confirmed": ("true только при инженерном подтверждении непустого набора граней экрана; обязательное условие production.", None),
+            "shield_face_constraints.*.name": ("Уникальное непустое имя грани; используется в имени выходного margin.", None),
+            "shield_face_constraints.*.body": ("Тело, направление на которое ограничивает грань: Sun, Earth или Moon.", None),
+            "shield_face_constraints.*.normal_body": ("Ненулевой вектор нормали грани в корпусе.", "1"),
+            "shield_face_constraints.*.minimum_incidence_angle_deg": ("Минимальный угол между нормалью грани и направлением к телу, от 0 до 180°.", "deg"),
         }),
-        *section(**craft, prefix="config.orientation.max_anti_body_angle_deg", guide="L3_simulator/spacecraft/simulator.md", fields={
-            body: (f"Максимальный угол оси телескопа с направлением от {body}: от 0 до 180°, в production не выше 80°.", "deg")
-            for body in ("Sun", "Earth", "Moon")
-        }),
-        *section(**craft, prefix="config.orientation.provenance", guide="L3_simulator/spacecraft/simulator.md", fields={
-            "shield_geometry_confirmed": ("true только при инженерном подтверждении непустого набора граней экрана; обязательное условие production.", None),
-        }),
-        *section(**craft, prefix="config.orientation.shield_face_constraints.*", guide="L3_simulator/spacecraft/simulator.md", fields={
-            "name": ("Уникальное непустое имя грани; используется в имени выходного margin.", None),
-            "body": ("Тело, направление на которое ограничивает грань: Sun, Earth или Moon.", None),
-            "normal_body": ("Ненулевой вектор нормали грани в корпусе.", "1"),
-            "minimum_incidence_angle_deg": ("Минимальный угол между нормалью грани и направлением к телу, от 0 до 180°.", "deg"),
-        }),
-        *section(**craft, prefix="config.resources.battery", guide="physics/README.md", fields={
-            "initial_charge_ah": ("Начальный заряд АКБ.", "Ah"),
-            "capacity_ah": ("Верхняя граница заряда АКБ, для spacecraft/svlbi свыше 70 Ah укажите паспорт ёмкости.", "Ah"),
-            "reserve_ah": ("Защитный резерв заряда; снижение ниже него создаёт нарушение.", "Ah"),
-            "critical_ah": ("Критический порог заряда для классификации нарушения.", "Ah"),
-            "bus_voltage_v": ("Положительное напряжение шины для преобразования мощности в ток.", "V"),
-            "charge_efficiency": ("КПД зарядки, от 0 до 1 с исключением нуля.", "1"),
-            "discharge_efficiency": ("КПД разрядки, от 0 до 1 с исключением нуля.", "1"),
-        }),
-        *section(**craft, prefix="config.resources.storage", guide="physics/README.md", fields={
-            "capacity_bytes": ("Ёмкость каждой группы накопителей; порядок совпадает с initial_used_bytes и group_fractions.", "byte"),
-            "initial_used_bytes": ("Начальное заполнение каждой группы накопителей.", "byte"),
-            "mapping": ("Соответствие GP2–GP5 индексам групп SSD; это отдельный аппаратный вход.", None),
-            "mapping_status": ("Статус подтверждения аппаратного соответствия, например unconfirmed_scenario_input.", None),
-            "capacity_unit": ("Происхождение единиц исходной ёмкости; значения capacity_bytes уже представлены байтами.", None),
-        }),
-        *section(**craft, prefix="config.resources.formatter", guide="physics/README.md", fields={
-            "authoritative_mode_power_w": ("Подтверждённые проектные агрегаты мощности по ключу режима, например GP2+GP4+GP5. Имеют приоритет над встроенной таблицей.", "W"),
-            "idle_power_w": ("Потребление формирователя в простое.", "W"),
-            "component_unit_power_w": ("Мощность одного компонента по типам SSD, FPGA, ADC и процессорной части.", "W"),
-            "component_counts_by_mode": ("Число активных компонентов в каждом режиме; применяется при соответствующем варианте расчёта мощности.", None),
+        *section(**craft, prefix="config.resources.battery", guide="physics/README.md",
+                 fields=_descriptions("battery")),
+        *section(**craft, prefix="config.resources", guide="physics/README.md", fields={
+            "storage.capacity_bytes": ("Ёмкость каждой группы накопителей; порядок совпадает с initial_used_bytes и group_fractions.", "byte"),
+            "storage.initial_used_bytes": ("Начальное заполнение каждой группы накопителей.", "byte"),
+            "storage.mapping": ("Соответствие GP2–GP5 индексам групп SSD; это отдельный аппаратный вход.", None),
+            "storage.mapping_status": ("Статус подтверждения аппаратного соответствия, например unconfirmed_scenario_input.", None),
+            "storage.capacity_unit": ("Происхождение единиц исходной ёмкости; значения capacity_bytes уже представлены байтами.", None),
+            "formatter.authoritative_mode_power_w": ("Подтверждённые проектные агрегаты мощности по ключу режима, например GP2+GP4+GP5. Имеют приоритет над встроенной таблицей.", "W"),
+            "formatter.idle_power_w": ("Потребление формирователя в простое.", "W"),
+            "formatter.component_unit_power_w": ("Мощность одного компонента по типам SSD, FPGA, ADC и процессорной части.", "W"),
+            "formatter.component_counts_by_mode": ("Число активных компонентов в каждом режиме; применяется при соответствующем варианте расчёта мощности.", None),
         }),
         *section(**craft, prefix="config.resources.solar_array", guide="L3_simulator/spacecraft/simulator.md", fields={
-            "area_m2": ("Активная площадь фотоэлементов, перпендикулярных лучам Солнца.", "m²"),
-            "efficiency_bol": ("Начальный КПД фотоэлементов, от 0 до 1 с исключением нуля.", "1"),
-            "degradation_fraction": ("Потерянная доля начального КПД: 0.30 оставляет 70%. Итоговый КПД EOL = efficiency_bol × (1 − degradation_fraction).", "1"),
-            "bus_efficiency": ("КПД доставки энергии от фотоэлементов на шину, от 0 до 1 с исключением нуля.", "1"),
-            "solar_irradiance_w_m2": ("Постоянный солнечный поток на единицу площади; reference 1361 W/m² соответствует 1 AU. Для другого расстояния задайте поток явно.", "W/m²"),
+            **_descriptions("solar_array"),
             "illumination_model": ("sun_tracking_unshadowed: непрерывное оптимальное наведение панелей и отсутствие затенения, независимо от ориентации корпуса.", None),
             "source": ("Явное происхождение заданных пользователем параметров: измерение, документ или допущение.", None),
             "flight_value_confirmed": ("Подтверждены ли параметры для данного аппарата; для heritage обязательно false.", None),
         }),
-        *section(**craft, prefix="config.resources.thermal", guide="physics/README.md", fields={
-            "initial_temperature_k": ("Начальная температура узла сосредоточенной тепловой модели.", "K"),
-            "heat_capacity_j_k": ("Положительная теплоёмкость моделируемого узла.", "J/K"),
-            "emissivity": ("Коэффициент излучения поверхности от 0 до 1.", "1"),
-            "radiator_area_m2": ("Неотрицательная излучающая площадь радиатора.", "m²"),
-            "sink_temperature_k": ("Неотрицательная температура окружающего радиационного стока модели.", "K"),
-            "external_heat_w": ("Заданный внешний тепловой поток в узел: положительный нагревает, отрицательный охлаждает. Модель оборудования охлаждения этим числом не задаётся.", "W"),
-            "electrical_heat_fraction": ("Доля электрической нагрузки от 0 до 1, превращающаяся в тепло в этом узле.", "1"),
-            "min_temperature_k": ("Нижний допустимый предел температуры.", "K"),
-            "max_temperature_k": ("Верхний допустимый предел температуры.", "K"),
-            "tolerance_k": ("Допуск численного теплового интегрирования.", "K"),
-            "max_step_s": ("Предельный шаг теплового интегрирования.", "s"),
-        }),
-        *section(**craft, prefix="config.resources.solar_generation_w.*", guide="physics/README.md", fields={
-            "start_s": ("Начало участка профиля солнечной генерации от эпохи сценария.", "s"),
-            "end_s": ("Конец участка профиля солнечной генерации от эпохи сценария.", "s"),
-            "value": ("Мощность генерации внутри участка.", "W"),
-        }),
-        *section(**craft, prefix="config.resources.base_power_w.*", guide="physics/README.md", fields={
-            "start_s": ("Начало участка базового потребления от эпохи сценария.", "s"),
-            "end_s": ("Конец участка базового потребления от эпохи сценария.", "s"),
-            "value": ("Базовая потребляемая мощность внутри участка.", "W"),
+        *section(**craft, prefix="config.resources.thermal", guide="physics/README.md",
+                 fields=_descriptions("thermal")),
+        *section(**craft, prefix="config.resources", guide="physics/README.md", fields={
+            "solar_generation_w.*.start_s": ("Начало участка профиля солнечной генерации от эпохи сценария.", "s"),
+            "solar_generation_w.*.end_s": ("Конец участка профиля солнечной генерации от эпохи сценария.", "s"),
+            "solar_generation_w.*.value": ("Мощность генерации внутри участка.", "W"),
+            "base_power_w.*.start_s": ("Начало участка базового потребления от эпохи сценария.", "s"),
+            "base_power_w.*.end_s": ("Конец участка базового потребления от эпохи сценария.", "s"),
+            "base_power_w.*.value": ("Базовая потребляемая мощность внутри участка.", "W"),
         }),
     ]

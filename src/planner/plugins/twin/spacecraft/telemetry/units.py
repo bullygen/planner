@@ -4,6 +4,70 @@
 маховиков и экранов здесь строятся из конфигурации, а не из суффикса поля.
 """
 
+from typing import NamedTuple
+
+
+class _Number(NamedTuple):
+    """Единица модели, границы формы и привязка к паспорту параметров."""
+    unit: str
+    bounds: dict
+    passport: tuple[str, str, str] | None = None  # ID параметра, подпись, физическая величина
+
+    def accepts(self, value):
+        """Скалярные границы для уже проверенного конечного числа."""
+        return (('minimum' not in self.bounds or value >= self.bounds['minimum'])
+                and ('exclusiveMinimum' not in self.bounds or value > self.bounds['exclusiveMinimum'])
+                and ('maximum' not in self.bounds or value <= self.bounds['maximum']))
+
+
+_NONNEGATIVE = {'minimum': 0}
+_POSITIVE = {'exclusiveMinimum': 0}
+_FRACTION = {'minimum': 0, 'maximum': 1}
+_EFFICIENCY = {'exclusiveMinimum': 0, 'maximum': 1}
+
+BATTERY = {
+    'initial_charge_ah': _Number('A h', _NONNEGATIVE),
+    'capacity_ah': _Number('A h', _POSITIVE,
+        ('battery.capacity', 'Ёмкость аккумулятора как электрический заряд', 'charge')),
+    'reserve_ah': _Number('A h', _NONNEGATIVE),
+    'critical_ah': _Number('A h', _NONNEGATIVE),
+    'bus_voltage_v': _Number('V', _POSITIVE,
+        ('battery.bus_voltage', 'Напряжение шины для пересчёта Ah в энергию', 'voltage')),
+    'charge_efficiency': _Number('1', _EFFICIENCY),
+    'discharge_efficiency': _Number('1', _EFFICIENCY),
+}
+
+SOLAR_ARRAY = {
+    'area_m2': _Number('m2', _POSITIVE,
+        ('solar.array_area', 'Активная площадь солнечных батарей', 'area')),
+    'efficiency_bol': _Number('1', _EFFICIENCY,
+        ('solar.efficiency_bol', 'КПД фотоэлементов в начале эксплуатации', 'dimensionless')),
+    'degradation_fraction': _Number('1', _FRACTION,
+        ('solar.degradation_fraction', 'Утрата начального КПД в объявленной модели', 'dimensionless')),
+    'bus_efficiency': _Number('1', _EFFICIENCY),
+    'solar_irradiance_w_m2': _Number('W/m2', _POSITIVE),
+}
+
+THERMAL = {
+    'initial_temperature_k': _Number('K', _NONNEGATIVE),
+    'heat_capacity_j_k': _Number('J/K', _POSITIVE,
+        ('thermal.heat_capacity', 'Тепловая ёмкость выбранного изотермического узла', 'heat_capacity')),
+    'emissivity': _Number('1', _FRACTION,
+        ('thermal.emissivity', 'Излучательная способность радиатора выбранного узла', 'dimensionless')),
+    'radiator_area_m2': _Number('m2', _POSITIVE,
+        ('thermal.radiator_area', 'Площадь радиатора выбранного узла', 'area')),
+    'sink_temperature_k': _Number('K', _NONNEGATIVE),
+    'external_heat_w': _Number('W', _NONNEGATIVE),
+    'electrical_heat_fraction': _Number('1', _FRACTION),
+    'min_temperature_k': _Number('K', _NONNEGATIVE),
+    'max_temperature_k': _Number('K', _NONNEGATIVE,
+        ('thermal.max_temperature', 'Верхняя допустимая температура выбранного узла', 'temperature')),
+    'tolerance_k': _Number('K', _POSITIVE),
+    'max_step_s': _Number('s', _POSITIVE),
+}
+
+RESOURCE_INPUTS = {'solar_array': SOLAR_ARRAY, 'battery': BATTERY, 'thermal': THERMAL}
+
 CONFIGURATION_UNITS = {
     'system_transmitters.*.rate_bps': 'bit/s',
     'system_transmitters.*.additional_power_w': 'W',
@@ -20,30 +84,21 @@ CONFIGURATION_UNITS = {
     'system_instruments.*.mount.quaternion_wxyz.*': '1',
     'system_instruments.*.observation_contract.roll_rad': 'rad',
     'system_instruments.*.observation_contract.pointing_tolerance_rad': 'rad',
-    'system_instruments.*.observation_contract.instrument.additional_power_w': 'W',
-    'system_instruments.*.observation_contract.instrument.recording_streams.*.sample_rate_hz': 'Hz',
-    **{f'system_instruments.*.observation_contract.instrument.recording_streams.*.{field}': '1'
-       for field in ('bits_per_sample', 'streams', 'group_fractions.*')},
-    'receiver_modes.*.additional_power_w': 'W', 'receiver_modes.*.service_power_w': 'W',
+    **{f'{prefix}.{field}': unit for prefix in (
+        'system_instruments.*.observation_contract.instrument', 'receiver_modes.*',
+        'svlbi_calibration.contracts.*.receiver_modes.*')
+       for field, unit in (('additional_power_w', 'W'), ('recording_streams.*.sample_rate_hz', 'Hz'),
+                           ('recording_streams.*.bits_per_sample', '1'), ('recording_streams.*.streams', '1'),
+                           ('recording_streams.*.group_fractions.*', '1'))},
+    'receiver_modes.*.service_power_w': 'W',
     'receiver_modes.*.service_duration_s': 's',
-    'receiver_modes.*.recording_streams.*.sample_rate_hz': 'Hz',
-    'receiver_modes.*.recording_streams.*.bits_per_sample': '1',
-    'receiver_modes.*.recording_streams.*.streams': '1',
-    'receiver_modes.*.recording_streams.*.group_fractions.*': '1',
-    'svlbi_calibration.contracts.*.receiver_modes.*.additional_power_w': 'W',
     'svlbi_calibration.contracts.*.receiver_modes.*.duration_s': 's',
     'svlbi_calibration.contracts.*.receiver_modes.*.windows_s.*.*': 's',
     'svlbi_calibration.contracts.*.receiver_modes.*.roll_rad': 'rad',
     'svlbi_calibration.contracts.*.receiver_modes.*.pointing_tolerance_rad': 'rad',
-    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.sample_rate_hz': 'Hz',
-    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.bits_per_sample': '1',
-    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.streams': '1',
-    'svlbi_calibration.contracts.*.receiver_modes.*.recording_streams.*.group_fractions.*': '1',
     'receiver_bands.*.rf_range_ghz.*': 'GHz', 'receiver_bands.*.max_bandwidth_hz': 'Hz',
     'recovery_data_requirements.at_s': 's',
     'hardware_failures.*.at_s': 's',
-    **{f'hardware_failures.*.load_w.*.{key}': unit for key, unit in
-       (('start_s', 's'), ('end_s', 's'), ('value', 'W'))},
     'observation_failures.*.start_s': 's', 'observation_failures.*.end_s': 's',
     'ground_station_unavailability.*.start_s': 's', 'ground_station_unavailability.*.end_s': 's',
     # Certified SOAP: орбита в km/km/s, масса/инерция корпуса и механизмов в SI.
@@ -62,25 +117,51 @@ CONFIGURATION_UNITS = {
     "wheel_momentum_limits_nms.*": "N m s",
     "resources.initial_propellant_kg": "kg", "resources.propellant_reserve_kg": "kg",
     "resources.integration_step_s": "s",
-    "resources.solar_array.area_m2": "m2", "resources.solar_array.solar_irradiance_w_m2": "W/m2",
-    **{f"resources.solar_array.{field}": "1" for field in ('efficiency_bol', 'degradation_fraction', 'bus_efficiency')},
-    **{f"resources.battery.{field}_ah": "A h" for field in ("initial_charge", "capacity", "reserve", "critical")},
-    "resources.battery.bus_voltage_v": "V",
-    "resources.battery.charge_efficiency": "1", "resources.battery.discharge_efficiency": "1",
+    **{f"resources.{group}.{name}": field.unit
+       for group, fields in RESOURCE_INPUTS.items()
+       for name, field in fields.items()},
     "resources.storage.capacity_bytes.*": "byte", "resources.storage.initial_used_bytes.*": "byte",
     "resources.formatter.authoritative_mode_power_w.*": "W", "resources.formatter.component_unit_power_w.*": "W",
     "resources.formatter.idle_power_w": "W",
-    **{f"resources.{profile}.*.{key}": unit for profile in ("solar_generation_w", "base_power_w")
+    **{f"{profile}.*.{key}": unit
+       for profile in ("resources.solar_generation_w", "resources.base_power_w", "hardware_failures.*.load_w")
        for key, unit in (("start_s", "s"), ("end_s", "s"), ("value", "W"))},
-    **{f"resources.thermal.{field}": "K" for field in ("initial_temperature_k", "min_temperature_k",
-       "max_temperature_k", "sink_temperature_k", "tolerance_k")},
-    "resources.thermal.heat_capacity_j_k": "J/K", "resources.thermal.radiator_area_m2": "m2",
-    "resources.thermal.external_heat_w": "W", "resources.thermal.max_step_s": "s",
     "resources.thermal.event_time_tolerance_s": "s",
-    "resources.thermal.emissivity": "1", "resources.thermal.electrical_heat_fraction": "1",
     "orientation.safety_buffer_deg": "deg", "orientation.max_anti_body_angle_deg.*": "deg",
     "orientation.shield_face_constraints.*.minimum_incidence_angle_deg": "deg",
 }
+
+
+# Потери буфера входят в происхождение меток, но отдельные каналы для них не объявлены.
+STORAGE_LOSSES = ('storage_lost_buffered_bytes', 'storage_lost_unwritten_bytes', 'storage_lost_initial_bytes')
+RESOURCE_FIELDS = {
+    'battery_charge_ah': ('electrical', 'A h'), 'battery_reserve_margin_ah': ('electrical', 'A h'),
+    'curtailed_energy_j': ('electrical', 'J'), 'load_current_a': ('electrical', 'A'),
+    'load_w': ('power_load', 'W'), 'formatter_power_w': ('formatter', 'W'), 'solar_w': ('solar', 'W'),
+    'temperature_k': ('thermal', 'K'),
+    **{name: ('storage', 'byte') for name in ('storage_used_bytes', 'memory_free_bytes', 'sent_bytes',
+        'generated_bytes', 'recorded_bytes', 'downlink_a_bytes', 'downlink_b_bytes', *STORAGE_LOSSES)},
+}
+
+NATIVE_FIELDS = {
+    **{f'{prefix}_{axis}': unit for prefix, unit in (
+        ('coord', 'km'), ('vel', 'km/s'), ('omega', 'rad/s'), ('torque', 'N m'),
+        ('rw', 'N m s'), ('ang', 'N m s'), ('center_of_pressure', 'm'))
+       for axis in 'xyz'},
+    **{f'quat_{axis}': '1' for axis in 'wxyz'},
+    **{f'delta_v_{axis}_m_s': 'm/s' for axis in 'xyz'},
+    'delta_v_total_m_s': 'm/s', 'mass_kg': 'kg', 'propellant_used_kg': 'kg',
+}
+
+
+def _orientation_margins(orientation, *, available=False):
+    """Фиксированные имена SOAP и доступные для условий угловые запасы."""
+    fields = {f"anti_{body.lower()}_margin_deg": f"Угловой запас до предела ориентации ({label})"
+              for body, label in (("Sun", "Солнце"), ("Earth", "Земля"), ("Moon", "Луна"))
+              if not available or body in orientation.get("max_anti_body_angle_deg", {})}
+    for face in orientation.get("shield_face_constraints", []):
+        fields[f"shield_{face['name']}_margin_deg"] = f"Угловой запас грани экрана «{face['name']}»"
+    return fields
 
 
 def telemetry_units(wheel_count, orientation):
@@ -89,25 +170,11 @@ def telemetry_units(wheel_count, orientation):
         "time_s": "s", "end_s": "s",
         **{"/transmitter_axes/*/"+field: "deg" for field in ("az_deg","el_deg","pointing_error_deg","beam_margin_deg")},
         **{"/transmitter_axes/*/"+field: "deg/s" for field in ("az_mean_rate_deg_s","el_mean_rate_deg_s")},
-        "battery_charge_ah": "A h", "battery_reserve_margin_ah": "A h",
-        "storage_used_bytes": "byte", "storage_free_bytes": "byte", "memory_free_bytes": "byte", "sent_bytes": "byte",
-        "generated_bytes": "byte", "recorded_bytes": "byte",
-        "downlink_a_bytes": "byte", "downlink_b_bytes": "byte",
-        "formatter_power_w": "W", "load_w": "W", "solar_w": "W", "load_current_a": "A",
-        "temperature_k": "K", "propellant_kg": "kg", "mass_kg": "kg", "propellant_used_kg": "kg",
-        "delta_v_total_m_s": "m/s", "curtailed_energy_j": "J",
+        **NATIVE_FIELDS,
+        **{key: unit for key, (_, unit) in RESOURCE_FIELDS.items() if key not in STORAGE_LOSSES},
+        "storage_free_bytes": "byte", "propellant_kg": "kg",
         "angular_rate_margin_rad_s": "rad/s", "pointing_error_rad": "rad",
-        **{f"delta_v_{axis}_m_s": "m/s" for axis in "xyz"},
         **{f"rw_{i}": "N m s" for i in range(1, wheel_count + 1)},
         **{f"wheel_{i}_margin_nms": "N m s" for i in range(1, wheel_count + 1)},
-        **{f"omega_{axis}": "rad/s" for axis in "xyz"},
-        **{f"coord_{axis}": "km" for axis in "xyz"},
-        **{f"vel_{axis}": "km/s" for axis in "xyz"},
-        **{f"torque_{axis}": "N m" for axis in "xyz"},
-        **{f"rw_{axis}": "N m s" for axis in "xyz"},
-        **{f"ang_{axis}": "N m s" for axis in "xyz"},
-        **{f"center_of_pressure_{axis}": "m" for axis in "xyz"},
-        **{f"quat_{axis}": "1" for axis in "wxyz"},
-        **{f"anti_{body}_margin_deg": "deg" for body in ("earth", "sun", "moon")},
-        **{f"shield_{item['name']}_margin_deg": "deg" for item in orientation.get("shield_face_constraints", [])},
+        **dict.fromkeys(_orientation_margins(orientation), "deg"),
     }

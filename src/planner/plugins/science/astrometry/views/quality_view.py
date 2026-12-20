@@ -3,6 +3,8 @@
 import numpy as np
 
 from planner.errors import PlannerError
+from planner.ports.operation import object_schema
+from planner.ports.tasks import ScenarioTask
 
 
 def quality_data(entity):
@@ -23,6 +25,23 @@ def quality_metadata(entity):
     return {"metrics": result["metrics"], "metric_units": result["metric_units"],
             "station_ids": sorted(result["station_scan_counts"]), "sky_status": sky["status"],
             "nside": sky.get("nside"), "window_s": sky.get("window_s")}
+
+
+class AntennaQuality(ScenarioTask):
+    """Малый каталог показателей антенной сети для выбора представления."""
+
+    TASK = 'antenna_quality'
+    PARAMETERS_SCHEMA = object_schema(error_code='1018_REPORT_ARGUMENT_INVALID')
+    RESULT_TYPES = (dict,)
+    READ_ONLY = True
+
+    def _read(self, obj, attributes):
+        subject = getattr(obj, 'science', None) or obj
+        return quality_metadata(self.planner.materialize(subject))
+
+    run_planevaluation = _read
+    run_scienceevaluation = _read
+    run_syntheticdataset = _read
 
 
 def draw_quality(figure, axis, entity, kind, field):

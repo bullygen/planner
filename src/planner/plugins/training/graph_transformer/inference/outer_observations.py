@@ -25,12 +25,16 @@ def validate_vector(vector, variables):
             raise PlannerError('DECISION_INVALID', 'Вектор вне bounds либо требует неявного округления')
 
 
-def problem_identity(intent, variables):
-    """Контекст, seed, определения целей и координат; имя контейнера не является физикой."""
-    value = content_identity(intent.to_dict())
+def _physical_input(entity):
+    value = content_identity(entity.to_dict())
     value.pop('name', None)
     value.pop('provenance', None)
-    return digest({'intent': value, 'variables': variables, 'goal_order': list(intent.goals.get_all())})
+    return value
+
+
+def problem_identity(intent, variables):
+    """Контекст, seed, определения целей и координат; имя контейнера не является физикой."""
+    return digest({'intent': _physical_input(intent), 'variables': variables, 'goal_order': list(intent.goals.get_all())})
 
 
 def validate_observation(intent, evaluation):
@@ -41,11 +45,7 @@ def validate_observation(intent, evaluation):
     require_checked(evaluation.schedule)
     if schedule_hash(evaluation.twin.schedule) != schedule_hash(evaluation.schedule):
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'L3 относится к другой версии плана')
-    def scene(value):
-        result = content_identity(value.to_dict())
-        result.pop('name', None); result.pop('provenance', None)
-        return result
-    if scene(intent.scenario) != scene(evaluation.schedule.scenario):
+    if _physical_input(intent.scenario) != _physical_input(evaluation.schedule.scenario):
         raise PlannerError('OUTER_ARCHIVE_INVALID', 'Оценка относится к другому физическому snapshot')
     for goal in intent.goals.get_all().values():
         saved = evaluation.schedule.goals.items.get(goal.name)
@@ -82,6 +82,7 @@ def save_outer_observation(planner, intent, variables, vector, evaluation):
 
 def read_archive(planner, intent, variables, codec, records):
     """В RAM одна полная сохранённая оценка; наружу только векторы и малые паспорта."""
+    from planner.plugins.outer.optimization.nsga import _minimize
     points, origins, hashes = [], [], set()
     identity = problem_identity(intent, variables)
     specs = intent.scenario.config['objectives']
@@ -99,7 +100,7 @@ def read_archive(planner, intent, variables, codec, records):
         evaluation = validate_observation(candidate, PlanEvaluation.from_dict(value['evaluation']))
         if codec.repaired(value['requested_vector'], evaluation).tolist() != row['decision_vector']:
             raise PlannerError('OUTER_ARCHIVE_INVALID', 'Архив не содержит фактический phenotype L2')
-        points.append([evaluation.objectives[spec['name']] * (1 if spec['direction'] == 'min' else -1) for spec in specs])
+        points.append(_minimize(evaluation.objectives, specs))
         origins.append({'evaluation_ref': row['evaluation_ref'], 'decision_vector': row['decision_vector'],
                         'objectives': evaluation.objectives, 'objective_units': evaluation.objective_units})
     if points:

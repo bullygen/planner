@@ -8,11 +8,10 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from planner.domain.plans import require_checked
+from planner.plugins.twin.antenna.antenna_units import AXIS_UNITS
 from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
 from planner.errors import PlannerError
-from planner.physics.antenna.antenna import advance_drive_state
-from planner.physics.antenna.antenna import initial_drive_state
-from planner.physics.antenna.antenna import transition_state
+from planner.physics.antenna.antenna import advance_drive_state, initial_drive_state, transition_state
 from planner.physics.antenna.antenna_motion import AxisMotion
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values
@@ -63,6 +62,9 @@ def _state_at(schedule, at_s, *, directions=None):
     checkpoint = execution_checkpoint(scenario)
     if checkpoint and at_s < checkpoint["at_s"]:
         raise PlannerError("ANTENNA_STATE_TIME_INVALID", "Прошлое предыдущего события смотрите в родительской версии плана")
+    metadata = {"at_s": at_s, "parent_checked_hash": schedule.checked_hash,
+                "parent_trace_hash": schedule.diagnostics["antenna_trace_hash"],
+                "drive_model": "continuous-tracking-v3"}
     if checkpoint and at_s < checkpoint["resume_s"]:
         states = {}
         for key, initial in checkpoint["snapshot"]["states"].items():
@@ -80,9 +82,7 @@ def _state_at(schedule, at_s, *, directions=None):
                 if elapsed < motion.duration_s:
                     state["phase"] = "braking"
             states[key] = state
-        return {"at_s": at_s, "parent_checked_hash": schedule.checked_hash,
-                "parent_trace_hash": schedule.diagnostics["antenna_trace_hash"],
-                "drive_model": "continuous-tracking-v3", "states": states, "states_hash": digest(states)}
+        return {**metadata, "states": states, "states_hash": digest(states)}
     latest = {}
     for row in schedule.state_trace:
         if row.get("drive_model") != "continuous-tracking-v3":
@@ -130,7 +130,7 @@ def _state_at(schedule, at_s, *, directions=None):
                              settle_remaining_s=movement["duration_s"] - elapsed if state["phase"] == "settle" else 0.)
             else:
                 if at_s >= row["end_s"]:
-                    base = {field: row[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")}
+                    base = {field: row[field] for field in AXIS_UNITS}
                     base["ready_s"] = row["end_s"]
                 else:
                     base = transition_state(movement, movement["duration_s"], direction_at=direction)
@@ -142,6 +142,4 @@ def _state_at(schedule, at_s, *, directions=None):
             state["long_slew_count"] = completed_long_slew_count(station, row["entry_state"], movement, elapsed_s=elapsed)
         state["active_scan_id"] = row["action_id"] if row and row["time_s"] <= at_s < row["end_s"] else None
         states[key] = state
-    return {"at_s": at_s, "parent_checked_hash": schedule.checked_hash,
-            "parent_trace_hash": schedule.diagnostics["antenna_trace_hash"],
-            "drive_model": "continuous-tracking-v3", "states": states, "states_hash": digest(states)}
+    return {**metadata, "states": states, "states_hash": digest(states)}

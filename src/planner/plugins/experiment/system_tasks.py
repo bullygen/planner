@@ -4,7 +4,7 @@ from typing import ClassVar
 from planner.runtime.system.inputs import describe_system_input
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
-from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, read_system, system_view
+from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, _system_data, system_view
 from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system, read_bound_system
 from planner.plugins.experiment.system_search_tasks import (
     OptimizeExperimentSystem,
@@ -24,7 +24,7 @@ class InspectExperimentSystem(ScenarioTask):
     INPUT_FORMATS: ClassVar = {'dataproduct': (SYSTEM_FORMAT,)}
 
     def run_dataproduct(self, obj, attributes):
-        value = read_system(self.planner.materialize(obj))
+        value = _system_data(self.planner.materialize(obj))
         report = system_view(value)
 
         def reference(section, name, **fields):

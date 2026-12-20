@@ -110,12 +110,6 @@ class SingleDishScienceEngine:
     def infer(self, dataset):
         """Training §20: completion proxy остаётся fast_estimate даже после L3."""
         from planner.plugins.science.label_sources import declare
-        result = self._infer(dataset)
-        programs.attach(result, {'goals': dataset.arrays['goals'], 'fractions': result.metrics['observation_completion']})
-        return declare(result, dataset, producer='single_dish.completion', kind='fast_estimate')
-
-    def _infer(self, dataset):
-        """Показывать weighted completion и class completion с точным знаменателем."""
         records = {r["goal_id"]: r for r in dataset.records}
         goals = dataset.arrays["goals"]
         identifiers = [g['goal_id'] for g in goals]
@@ -127,6 +121,8 @@ class SingleDishScienceEngine:
             if (not finite_number(fraction) or not 0 <= fraction <= 1
                     or not finite_number(exposure) or exposure < 0):
                 raise PlannerError('SCIENCE_DATA_INVALID', 'Нужны доля от 0 до 1 и конечная неотрицательная экспозиция')
+        fractions = {name: records.get(name, {}).get("science_completion", 0.) for name in identifiers}
+
         def component(key, *, completed=False):
             """Не подменять неизвестную научную ценность единицей или срочность нулём."""
             values = [goal.get(key) for goal in goals]
@@ -134,17 +130,16 @@ class SingleDishScienceEngine:
                 raise PlannerError('SCIENCE_VALUE_INVALID', 'Научные компоненты должны быть конечными и неотрицательными', component=key)
             if any(value is None for value in values):
                 return None
-            return sum(value * (records.get(goal['goal_id'], {}).get('science_completion', 0.) if completed else 1.)
+            return sum(value * (fractions[goal['goal_id']] if completed else 1.)
                        for goal, value in zip(goals, values))
         weight = component('priority')
         weighted = component('priority', completed=True)
         if weight is None:
             raise PlannerError('SCIENCE_VALUE_INVALID', 'Priority должен быть задан для каждой цели', component='priority')
         by_class = {}
-        fractions = {g["goal_id"]: records.get(g["goal_id"], {}).get("science_completion", 0.) for g in goals}
         for mode in sorted({g["mode"] for g in goals}):
             selected = [g for g in goals if g["mode"] == mode]
-            by_class[mode] = sum(records.get(g["goal_id"], {}).get("science_completion", 0.) for g in selected) / len(selected)
+            by_class[mode] = sum(fractions[g["goal_id"]] for g in selected) / len(selected)
         surveys = {}
         for survey_id in sorted({g["survey_id"] for g in goals if g.get("survey_id")}):
             points = [g for g in goals if g.get("survey_id") == survey_id]
@@ -160,7 +155,7 @@ class SingleDishScienceEngine:
         components = {f"completion_by_class:{key}": value for key, value in by_class.items()}
         components.update({f"completion_by_survey:{key}": value['completion_fraction'] for key, value in surveys.items()})
         components['missed_mandatory_goals'] = sum(fractions[g['goal_id']] < 1 for g in mandatory)
-        return ScienceEvaluation(name=f"completion-{dataset.name}", fidelity="proxy",
+        result = ScienceEvaluation(name=f"completion-{dataset.name}", fidelity="proxy",
                                  metric_units={**{key: '1' for key in components}, "science_completion": "1", "scientific_value": "1",
                                                "requested_scientific_value": "1", "completed_urgency": "1", "requested_urgency": "1",
                                                "completed_priority": "1", "requested_priority": "1", "observation_completion": "1",
@@ -186,3 +181,5 @@ class SingleDishScienceEngine:
                                  applicability=["vision_spacecraft §27: exposure completion proxy",
                                                 "Физическая source/instrument model не задана; SNR/Fisher не оценены"],
                                  provenance={"engine": self.spec.clone(), "schedule_hash": dataset.schedule_hash})
+        programs.attach(result, {'goals': goals, 'fractions': result.metrics['observation_completion']})
+        return declare(result, dataset, producer='single_dish.completion', kind='fast_estimate')

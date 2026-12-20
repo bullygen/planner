@@ -180,10 +180,13 @@ def test_multiobjective_branches_preserve_fallback_replay(outer_fixture, monkeyp
     assert data.events == calls and data.algorithms[-1].sizes == [4, 8, 4]
 
 
-@pytest.mark.parametrize('damage', ['load_runtime', 'load_contract', 'input_ood'])
+@pytest.mark.parametrize('damage', ['load_runtime', 'load_contract', 'input_ood', 'missing_label_source'])
 def test_early_failure_uses_only_classical_pool_and_no_teacher(outer_fixture, monkeypatch, damage):
     data = outer_fixture
-    if damage == 'input_ood':
+    if damage == 'missing_label_source':
+        data.bundle.contract['head_label_sources'].clear()
+        reason = '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'
+    elif damage == 'input_ood':
         data.bundle.ood = lambda *a, **k: {'detected': True, 'reasons': ['0319_DOMAIN_VERSION_MISMATCH']}
         reason = '0562_L1_INPUT_OOD'
     else:
@@ -270,3 +273,11 @@ def test_ood_invalid_features_cannot_report_zero_distance(field, values, code):
     expected = ('0480_GRAPH_SIZE_INVALID' if field == 'node' else 'EDGES_COUNT_OUTSIDE_VALIDATION') if not values else field.upper() + '_FEATURE_' + code
     assert result['reasons'] == [expected]
     json.dumps(result, allow_nan=False)
+
+
+def test_missing_l1_entry_is_a_public_input_error(outer_fixture):
+    data = outer_fixture
+    del data.intent.scenario.config['learned_outer']['model_entry']
+    with pytest.raises(PlannerError, match='MODEL_ENTRY_REQUIRED'):
+        data.optimize(generations=1)
+    assert not data.evaluated

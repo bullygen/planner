@@ -7,6 +7,7 @@
 from planner.runtime.engines.implementation import engine_spec
 from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.environment.runtime import (
+    LEARNED_FILES,
     runtime_scheduler,
     supported_scenarios,
 )
@@ -15,19 +16,15 @@ from planner.plugins.training.graph_transformer.environment.runtime import (
 class LearnedScheduler:
     """Project-scoped выбор immutable ModelRegistryEntry по имени, без dynamic code."""
 
-    IMPLEMENTATION_FILES = {'block_decisions': '../../../domain/block_decisions.py',
-                            'schema_validation': '../../../ports/schema.py',
-                            'block_moves': '../../../domain/plans/__init__.py',
-                            'runtime': '../../training/graph_transformer/environment/runtime.py', 'teachers': '../../training/graph_transformer/environment/teachers.py',
-                            'inference': '../../training/graph_transformer/inference/engine.py',
-                            'request_contract': '../../training/graph_transformer/inference/request_contract.py',
-                            'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
-                            'inference_context': '../../training/graph_transformer/inference/inference_context.py',
-                            'inference_request': '../../training/graph_transformer/inference/inference_request.py',
-                            'inference_request_schema': '../../training/graph_transformer/inference/schemas/planner-inference-request-1.0.json',
-                            'inference_response_schema': '../../training/graph_transformer/inference/schemas/planner-inference-response-1.0.json',
-                            'model_contract': '../../training/graph_transformer/model/contracts.py',
-                            'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json'}
+    IMPLEMENTATION_FILES = {
+        **LEARNED_FILES,
+        'block_decisions': '../../../domain/block_decisions.py',
+        'block_moves': '../../../domain/plans/__init__.py',
+        'inference_context': '../../training/graph_transformer/inference/inference_context.py',
+        'inference_request': '../../training/graph_transformer/inference/inference_request.py',
+        'inference_request_schema': '../../training/graph_transformer/inference/schemas/planner-inference-request-1.0.json',
+        'inference_response_schema': '../../training/graph_transformer/inference/schemas/planner-inference-response-1.0.json',
+    }
 
     def __init__(self, context):
         from planner.ports.execution.context import engine_context

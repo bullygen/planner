@@ -91,7 +91,7 @@ class SoapAdapter:
                 self._scratch = TemporaryDirectory(prefix='aps-soap-adapter-')
                 data = Path(self._scratch.name)
                 prepare_files(None, None, data/'Files', {})
-            self._simulator = SoapSimulator(root=self._root, data_root=data, before_native_call=consume_simulator_call)
+            self._simulator = SoapSimulator(root=self._root, data_root=data)
         # Cache delegates calls to its original backend; count actual launches only.
         backend = uncached(self._simulator)
         if isinstance(backend, SoapSimulator):

@@ -212,6 +212,18 @@ class CandidateIntents(Sequence):
         return self.codec.decode(self.vectors[index])
 
 
+def _minimize(values, specs, *, prefix=""):
+    """Перевод в координаты pymoo без изменения опубликованных значений и единиц."""
+    return [values[prefix + spec["name"]] * (1 if spec["direction"] == "min" else -1) for spec in specs]
+
+
+def _measured_front(candidates, specs):
+    if not candidates:
+        return []
+    scores = np.array([_minimize(row["objectives"], specs) for row in candidates])
+    return [candidates[i] for i in NonDominatedSorting().do(scores, only_non_dominated_front=True)]
+
+
 def history_front(history, *, initial=()):
     """Только допустимые настоящие оценки tell; predictions из selection исключены.
 
@@ -317,6 +329,14 @@ class OuterOptimizer:
             history = saved["history"]
         if len(history) > generations:
             raise PlannerError("CHECKPOINT_MISMATCH", "Новый бюджет меньше сохранённого числа поколений")
+
+        def tell(asked, entry):
+            """Новые и восстановленные поколения передают pymoo только измеренные оценки."""
+            asked.set("X", np.asarray(entry["repaired"]))
+            asked.set("F", np.asarray(entry["F"]))
+            asked.set("G", np.asarray(entry["G"]))
+            algorithm.tell(infills=asked)
+
         selector_fallback = None
         for entry in history:
             asked = algorithm.ask()
@@ -328,10 +348,7 @@ class OuterOptimizer:
                 selector_fallback = entry["selector_fallback"]
                 candidate_selector = None
                 algorithm.n_offsprings = population
-            asked.set("X", np.asarray(entry["repaired"]))
-            asked.set("F", np.asarray(entry["F"]))
-            asked.set("G", np.asarray(entry["G"]))
-            algorithm.tell(infills=asked)
+            tell(asked, entry)
         references = {key for entry in history for key in entry["evaluations"]}
         measured_front = history_front(history) if candidate_selector_archive and candidate_selector is not None else []
         while algorithm.has_next():
@@ -371,16 +388,13 @@ class OuterOptimizer:
                 evaluation, key = cache.evaluate(codec.decode(vector), evaluator)
                 repaired.append(codec.repaired(vector, evaluation).tolist())
                 # Недопустимый кандидат исключается по G, а не выдуманной science penalty.
-                objectives.append([evaluation.objectives[s["name"]] * (1 if s["direction"] == "min" else -1)
-                                   for s in specs] if evaluation.feasible else [0.] * len(specs))
+                objectives.append(_minimize(evaluation.objectives, specs) if evaluation.feasible else [0.] * len(specs))
                 constraints.append([0.] if evaluation.feasible else [1.])
                 keys.append(key)
-            asked.set("X", np.asarray(repaired))
-            asked.set("F", np.asarray(objectives))
-            asked.set("G", np.asarray(constraints))
-            algorithm.tell(infills=asked)
-            history.append({"requested": requested.tolist(), "repaired": repaired, "F": objectives,
-                            "G": constraints, "evaluations": keys, **(selection or {})})
+            entry = {"requested": requested.tolist(), "repaired": repaired, "F": objectives,
+                     "G": constraints, "evaluations": keys, **(selection or {})}
+            tell(asked, entry)
+            history.append(entry)
             if candidate_selector_archive and candidate_selector is not None:
                 measured_front = history_front([history[-1]], initial=measured_front)
             references.update(keys)
@@ -393,11 +407,7 @@ class OuterOptimizer:
             if evaluation.feasible:
                 candidates.append({"cache_key": key, "objectives": evaluation.objectives,
                                    "objective_units": evaluation.objective_units, "schedule": evaluation.schedule.name})
-        front = []
-        if candidates:
-            scores = np.array([[c["objectives"][s["name"]] * (1 if s["direction"] == "min" else -1)
-                                for s in specs] for c in candidates])
-            front = [candidates[i] for i in NonDominatedSorting().do(scores, only_non_dominated_front=True)]
+        front = _measured_front(candidates, specs)
         result = {"front": front, "feasible_count": len(candidates), "evaluation_count": len(references),
                   "objective_units": units,
                   "generations": len(history), "engine": type(algorithm).__name__, "identity": identity,

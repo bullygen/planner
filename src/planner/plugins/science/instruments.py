@@ -79,7 +79,7 @@ class SynthesizeInstrument(ScenarioTask):
 
     @classmethod
     def validate_for_scenario(cls, registry, scenario, attributes):
-        if not {'instrument_id', 'seed'} <= set(attributes) or set(attributes) - {'instrument_id', 'seed', 'input_ref'}:
+        if not set(cls.PARAMETERS_SCHEMA['required']) <= attributes.keys() <= cls.PARAMETERS_SCHEMA['properties'].keys():
             raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны instrument_id, seed и необязательный input_ref')
         if (not isinstance(attributes['instrument_id'], str) or not attributes['instrument_id'].strip()
                 or type(attributes['seed']) is not int or attributes['seed'] < 0):
@@ -114,17 +114,15 @@ class SynthesizeInstrument(ScenarioTask):
         identity = attributes['instrument_id']
         definition, model = measurement_definition(execution.schedule.scenario, identity)
         view = instrument_execution(execution, identity, model)
-        view.provenance['instrument_selection'] = {'instrument_id': identity,
-            'carrier_id': definition.get('carrier_id'), 'definition_hash': digest(definition),
-            'source_execution_name': original.name, 'input_ref': attributes.get('input_ref')}
+        selection = {'instrument_id': identity, 'carrier_id': definition.get('carrier_id'),
+            'definition_hash': digest(definition), 'source_execution_name': original.name, 'input_ref': attributes.get('input_ref')}
+        view.provenance['instrument_selection'] = selection.copy()
         observer = self.planner.registry.resolve('observation', view.schedule.scenario)
         dataset = run_science(observer, 'generate', view, seed=attributes['seed'])
         # A dataset is one instrument's stream. Preserve the provider's records
         # and schema instead of adding undeclared fields to arbitrary records.
         dataset.provenance['instrument_measurement'] = {
-            'instrument_id': identity, 'carrier_id': definition.get('carrier_id'),
-            'definition': definition, 'definition_hash': digest(definition),
-            'input_ref': attributes.get('input_ref'), 'source_execution_name': original.name,
+            **selection, 'definition': definition,
             'source_execution_hash': original.fingerprint(), 'native_execution_hash': execution.fingerprint(),
             'source_schedule_hash': schedule_hash(execution.schedule), 'common_schedule_hash': schedule_hash(original.schedule),
             'analysis_schedule_hash': schedule_hash(view.schedule),

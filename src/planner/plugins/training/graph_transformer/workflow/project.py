@@ -88,38 +88,6 @@ def _binding_error(role, kind, path, artifact_role):
         return 'Конфигурация выбирается из исходного объекта или TrainingRun'
 
 
-def _source(planner, selector, role, snapshots):
-    """Разрешить имя в открытом MSB проекте; не подставлять текущую конфигурацию."""
-    if (not isinstance(selector, dict) or set(selector) - {'name', 'path', 'artifact_role', 'namespace'}
-            or 'artifact_role' in selector and selector['artifact_role'] is None
-            or not isinstance(selector.get('name'), str) or not selector['name']):
-        raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Нужны name и необязательный path либо artifact_role')
-    _namespace(role, selector.get('namespace'))
-    try:
-        entity = planner.project.get_item(selector['name'])
-    except (KeyError, ValueError) as error:
-        raise PlannerError('TRAINING_PROJECT_SOURCE_MISSING', 'Объект состава отсутствует в проекте', name=selector['name']) from error
-    path = selector.get('path', [])
-    if not isinstance(path, list) or any(not isinstance(part, str) and (type(part) is not int or part < 0) for part in path):
-        raise PlannerError('TRAINING_PROJECT_PATH_INVALID', 'path — список ключей JSON и неотрицательных индексов')
-    problem = _binding_error(role, type(entity).__name__, path, selector.get('artifact_role'))
-    if problem:
-        raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', problem, role=role)
-    if entity.name not in snapshots:
-        snapshots[entity.name] = entity.to_dict()
-    value = snapshots[entity.name]
-    selected = _select(value, path)
-    if not isinstance(selected, dict):
-        raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Выбранная конфигурация должна быть JSON объектом')
-    artifact = None
-    if role == 'ModelArtifact':
-        artifact = by_role(entity, selector['artifact_role'])
-        location = safe_path(planner.artifact_store.project_path(planner.project.name), artifact.relative_path)
-        if location.stat().st_size != artifact.size_bytes or file_digest(location) != artifact.sha256:
-            raise PlannerError('ARTIFACT_CORRUPTED', 'Файл модели изменён')
-    return entity, value, list(path), artifact, selector.get('namespace')
-
-
 def build_project(planner, bindings, *, parent=None):
     """Сохранить immutable состав из явных ссылок, не меняя исходные runs.
 
@@ -132,14 +100,40 @@ def build_project(planner, bindings, *, parent=None):
     require_storage(planner)
     if not isinstance(bindings, dict) or set(bindings) - set(ROLES):
         raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Неизвестная роль учебного проекта')
-    prepared, source_data = {}, {}
+    prepared, source_data = [], {}
     for role in ROLES:
         selectors = bindings.get(role, [])
         if not isinstance(selectors, list):
             raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Для каждой роли нужен список ссылок', role=role)
         if len({digest(selector) for selector in selectors}) != len(selectors):
             raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Повторная ссылка в одной роли', role=role)
-        prepared[role] = [_source(planner, selector, role, source_data) for selector in selectors]
+        for selector in selectors:
+            if (not isinstance(selector, dict) or set(selector) - {'name', 'path', 'artifact_role', 'namespace'}
+                    or 'artifact_role' in selector and selector['artifact_role'] is None
+                    or not isinstance(selector.get('name'), str) or not selector['name']):
+                raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Нужны name и необязательный path либо artifact_role')
+            _namespace(role, selector.get('namespace'))
+            try:
+                entity = planner.project.get_item(selector['name'])
+            except (KeyError, ValueError) as error:
+                raise PlannerError('TRAINING_PROJECT_SOURCE_MISSING', 'Объект состава отсутствует в проекте', name=selector['name']) from error
+            path = selector.get('path', [])
+            if not isinstance(path, list) or any(not isinstance(part, str) and (type(part) is not int or part < 0) for part in path):
+                raise PlannerError('TRAINING_PROJECT_PATH_INVALID', 'path — список ключей JSON и неотрицательных индексов')
+            problem = _binding_error(role, type(entity).__name__, path, selector.get('artifact_role'))
+            if problem:
+                raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', problem, role=role)
+            if entity.name not in source_data:
+                source_data[entity.name] = entity.to_dict()
+            if not isinstance(_select(source_data[entity.name], path), dict):
+                raise PlannerError('TRAINING_PROJECT_BINDING_INVALID', 'Выбранная конфигурация должна быть JSON объектом')
+            artifact = None
+            if role == 'ModelArtifact':
+                artifact = by_role(entity, selector['artifact_role'])
+                location = safe_path(planner.artifact_store.project_path(planner.project.name), artifact.relative_path)
+                if location.stat().st_size != artifact.size_bytes or file_digest(location) != artifact.sha256:
+                    raise PlannerError('ARTIFACT_CORRUPTED', 'Файл модели изменён')
+            prepared.append((role, entity, list(path), artifact, selector.get('namespace')))
     parent_reference = None
     if parent is not None:
         if not isinstance(parent, DataProduct) or parent.format_id != FORMAT:
@@ -150,22 +144,20 @@ def build_project(planner, bindings, *, parent=None):
              'parent': parent_reference, 'bindings': {role: [] for role in ROLES}}
     artifacts = {}
     snapshots = {}
-    for role, sources in prepared.items():
-        for entity, data, path, artifact, namespace in sources:
-            fingerprint = entity.fingerprint()
-            if entity.name not in snapshots:
-                reference = publish_json(planner, 'training-project-source', data)
-                snapshots[entity.name] = reference
-                artifacts['source-' + reference.sha256] = reference
-            reference = snapshots[entity.name]
-            binding = {'name': entity.name, 'entity_type': type(entity).__name__,
-                'fingerprint': fingerprint, 'source_ref': reference.to_dict(), 'path': path,
-                'artifact_ref': artifact.to_dict() if artifact is not None else None}
-            if namespace is not None:
-                binding['namespace'] = namespace
-            value['bindings'][role].append(binding)
-            if artifact is not None:
-                artifacts['model-' + artifact.sha256] = artifact
+    for role, entity, path, artifact, namespace in prepared:
+        if entity.name not in snapshots:
+            reference = publish_json(planner, 'training-project-source', source_data.pop(entity.name))
+            snapshots[entity.name] = reference, entity.fingerprint()
+            artifacts['source-' + reference.sha256] = reference
+        reference, fingerprint = snapshots[entity.name]
+        binding = {'name': entity.name, 'entity_type': type(entity).__name__,
+            'fingerprint': fingerprint, 'source_ref': reference.to_dict(), 'path': path,
+            'artifact_ref': artifact.to_dict() if artifact is not None else None}
+        if namespace is not None:
+            binding['namespace'] = namespace
+        value['bindings'][role].append(binding)
+        if artifact is not None:
+            artifacts['model-' + artifact.sha256] = artifact
     value['revision_id'] = digest(value)
     validate_project(value)
     artifacts['manifest'] = publish_json(planner, 'training-project-manifest', value)
@@ -212,18 +204,17 @@ class SaveTrainingProject(ScenarioTask):
     EXECUTION_KIND = 'trainer'
     INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
 
-    def _save(self, attributes, *, defaults=None, parent=None):
-        return self.keep(build_project(self.planner, attributes.get('bindings', defaults or {}), parent=parent))
-
     def run_missionproject(self, obj, attributes):
         """Начальный состав из явно выбранных объектов открытого проекта."""
-        return self._save(attributes)
+        return self.keep(build_project(self.planner, attributes.get('bindings', {})))
 
     def run_scenariogeneratorconfig(self, obj, attributes):
         """Начальный состав с исходным генератором и его teacher settings."""
-        return self._save(attributes, defaults={'ScenarioGeneratorConfig': [{'name': obj.name}],
+        bindings = attributes.get('bindings', {
+            'ScenarioGeneratorConfig': [{'name': obj.name}],
             'TeacherEngineConfig': [{'name': obj.name, 'path': ['config', 'teacher']}]})
+        return self.keep(build_project(self.planner, bindings))
 
     def run_dataproduct(self, obj, attributes):
         """Новая revision с явным родителем; старый состав и runs сохраняются."""
-        return self._save(attributes, parent=obj)
+        return self.keep(build_project(self.planner, attributes.get('bindings', {}), parent=obj))

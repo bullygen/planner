@@ -52,6 +52,16 @@ def model_call(function, *args, **kwargs):
         raise PlannerError("MODEL_INFERENCE_FAILED", "Не удалось исполнить модель", error_type=type(error).__name__) from error
 
 
+def _load_bundle(planner, entry, **limits):
+    """Только отказы модели разрешают fallback. Не держать traceback при работе solver."""
+    try:
+        return model_call(ModelBundle, planner, entry, **limits), None
+    except PlannerError as error:
+        if not error.symbol.startswith('MODEL_'):
+            raise
+        return None, error.code
+
+
 def value_preferences(contract, intent, configuration):
     """Заданные пользователем objectives, доступные measured heads и направления."""
     directions = {"objective:" + item["name"]: item["direction"] for item in intent.scenario.config.get("objectives", [])}
@@ -369,17 +379,13 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
         intent, rejected = prepare_block_candidate(intent)
         if rejected is not None:
             return rejected
-        try:
-            bundle = bundle or model_call(ModelBundle, planner, entry)
-        except PlannerError as error:
-            if not error.symbol.startswith("MODEL_"):
-                raise
-            reason = error.code
+        if not bundle:
+            bundle, reason = _load_bundle(planner, entry)
     if reason:
         ood = {"detected": None, "reasons": [reason], "status": "not_evaluated_due_to_admission" if admission_failed else "not_evaluated_due_to_model"}
     else:
-        graph = (prefix_context['graph'] if prefix_context is not None
-                 else build_graph(intent, plugins=planner.registry.application_plugins()))
+        plugins = planner.registry.application_plugins()
+        graph = prefix_context['graph'] if prefix_context is not None else build_graph(intent, plugins=plugins)
         ood = bundle.ood(graph, range_tolerance=tolerance)
     stats = {"model_id": entry.contract["model_id"] if reason else bundle.contract["model_id"], "mode": config["mode"], "ood": ood,
              "fallback": {"used": False, "reason": None}, "solver_calls": 0, "structural_teacher_calls": 0, "repair_calls": 0,
@@ -430,7 +436,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
                 for plan in variants():
                     control_progress(planner, stage="teacher_value", completed=len(stats["predictions"]))
                     try:
-                        prediction = value_prediction(bundle, intent, plan, graph, plugins=planner.registry.application_plugins())
+                        prediction = value_prediction(bundle, intent, plan, graph, plugins=plugins)
                         score = preference_score(prediction, preference, directions)
                     except PlannerError as error:
                         if error.code not in ("0705_MODEL_INFERENCE_FAILED", "0712_MODEL_PREDICTION_INVALID"):
@@ -500,7 +506,7 @@ def infer_schedule(planner, entry, intent, configuration, *, bundle=None, schedu
             failure = None
             try:
                 stats['final_prediction'] = value_prediction(bundle, intent, result, graph,
-                    plugins=planner.registry.application_plugins(), prefix_context=prefix_context)
+                    plugins=plugins, prefix_context=prefix_context)
             except PlannerError as error:
                 if error.code not in ('0705_MODEL_INFERENCE_FAILED', '0712_MODEL_PREDICTION_INVALID'):
                     raise

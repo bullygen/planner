@@ -31,7 +31,7 @@ from planner.plugins.experiment.design.variables import (
     DESIGN_KEY,
     DESIGN_SCENARIO,
     normalize_variables,
-    path_value,
+    parameter_target,
     variant_definition,
 )
 from planner.storage.local_project_store import atomic_json, digest
@@ -65,11 +65,7 @@ class SystemDesignEvaluator:
             if spec["kind"] == "participant":
                 value = True
             else:
-                target = spec["targets"][0]
-                value = path_value(
-                    self.snapshots[target["input_ref"]] if target.get("input_ref") else self.system,
-                    target["path"],
-                )
+                _, value = parameter_target(self.system, self.snapshots, spec["targets"][0])
             # Исходный опыт может находиться вне исследуемого диапазона.
             values[spec["name"]] = max(spec["bounds"][0], min(spec["bounds"][1], value))
         self.identity = digest(

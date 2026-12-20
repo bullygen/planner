@@ -60,3 +60,34 @@ def test_no_delay_configuration_means_no_scientific_generator():
     intent = demo_intent(scan_count=1)
     with pytest.raises(PlannerError, match='DELAY_MODEL_REQUIRED'):
         EopObservationEngine().generate(SimpleNamespace(schedule=SimpleNamespace(scenario=intent.scenario)))
+
+
+def test_ground_receipt_must_match_pinned_inputs(tmp_path, monkeypatch):
+    """Проверка квитанции до публикации. Численные результаты здесь не используются."""
+    from types import SimpleNamespace
+    from planner.plugins.science.astrometry import ariadna
+    from planner.plugins.science.astrometry.ariadna import file_identity
+    from planner.plugins.science.astrometry.ariadna_inputs import pin_files
+    from planner.storage.local_project_store import ProjectStore
+
+    run = execution()
+    scene = run.schedule.scenario
+    model = scene.config['science']['delay_model']
+    store = ProjectStore(tmp_path / 'projects')
+    store.create('test')
+    small = tmp_path / 'opaque-jpl'
+    small.write_bytes(b'identity fixture')
+    del model['ephemeris_path']
+    model['file_refs'] = pin_files(store, 'test', ephemeris=small, eop=model.pop('eop_path'))
+    program = AriadnaEopProgram(scene, run.executed_actions, artifact_store=store, project_id='test')
+
+    def wrong_receipt(*, cfx_path, eop_path, **options):
+        inputs = {key: file_identity(path) for key, path in program.paths.items()}
+        inputs.update(cfx=file_identity(cfx_path), eop=file_identity(eop_path))
+        inputs['ephemeris']['sha256'] = '0' * 64
+        return SimpleNamespace(provenance={'inputs': inputs})
+
+    monkeypatch.setattr(ariadna, 'compute_polynomials', wrong_receipt)
+    with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_CHANGED'):
+        program.calculate()
+    assert not program.provenance

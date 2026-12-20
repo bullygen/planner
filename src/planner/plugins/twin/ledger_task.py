@@ -7,7 +7,7 @@ from copy import deepcopy
 from planner.domain import DataProduct
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.twin.resource_ledger import ledger_schema
+from planner.plugins.twin.resource_ledger import LEDGER_FORMAT, ResourceLedgerReport, ledger_schema
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import artifact_staging, json_bytes
@@ -19,7 +19,7 @@ class EvaluateResourceLedger(ScenarioTask):
     TASK = "evaluate_resource_ledger"
     PARAMETERS_SCHEMA = object_schema({'configuration': {'type': 'object'}}, error_code='1032_RESOURCE_LEDGER_INVALID')
     RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = ('resource-ledger-result-1.0',)
+    RESULT_FORMATS = (LEDGER_FORMAT,)
 
     def run_schedulecandidate(self, obj, attributes):
         """configuration передаётся фабрике ledger доверенного twin, не исполняется как код."""
@@ -53,8 +53,9 @@ class EvaluateResourceLedger(ScenarioTask):
                     stream.flush()
                     os.fsync(stream.fileno())
             value = report.to_dict()
-            json.dumps(value, allow_nan=False)
-            product = DataProduct(name="resource-ledger", format_id="resource-ledger-result-1.0",
+            if type(report) is not ResourceLedgerReport:
+                json.dumps(value, allow_nan=False)
+            product = DataProduct(name="resource-ledger", format_id=LEDGER_FORMAT,
                 data=value, data_schema=ledger_schema(), provenance={
                     "source_schedule": obj.name, "source_schedule_hash": schedule_hash(obj),
                     "model": twin.spec.to_dict(), "configuration": deepcopy(attributes.get("configuration", {})),

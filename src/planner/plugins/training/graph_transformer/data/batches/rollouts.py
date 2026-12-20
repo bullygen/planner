@@ -6,6 +6,7 @@
 """
 
 from contextlib import nullcontext
+from itertools import islice
 import json
 import threading
 import time
@@ -14,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from planner.runtime.provenance import software_manifest
 from planner.runtime.registry import registry_scope
-from planner.domain import TeacherPlans, TwinRunResult
+from planner.domain import TwinRunResult
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.training.core import control_progress
@@ -22,12 +23,11 @@ from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
-    publish_records,
+    publish_plans,
     read_json,
     require_storage,
 )
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
-from planner.plugins.training.graph_transformer.environment.registry import training_domain
 from planner.plugins.training.graph_transformer.metrics.rollout_provenance import (
     PROVENANCE_ERRORS,
     invoke,
@@ -90,27 +90,13 @@ def _registry(planner):
                           plugins=planner.registry.application_plugins())
 
 
-def _source_plan(planner, row):
-    """Индекс, plan и immutable instance должны адресовать одну задачу/split."""
-    record = read_json(planner, row['reference'])
-    instance, intent, schedule = restore_plan(planner, record)
-    if (any(row[key] != record[key] for key in ('plan_id', 'instance_id', 'family_id', 'split'))
-            or row['instance_id'] != instance['instance_id'] or row['family_id'] != instance['instance_family_id']
-            or row['split'] != instance['split']):
-        raise PlannerError('TRAINING_EXECUTION_INVALID', 'Индекс и план относятся к разным входам или разделам')
-    return record, instance, intent, schedule
-
-
 def _records(planner, teachers, workers, stage, process, control):
     """Не более 2×workers futures; результаты потребляются в исходном порядке."""
     source = iter(iter_records(planner, by_role(teachers, 'plans-index')))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         pending, completed = deque(), 0
         try:
-            for _ in range(workers * 2):
-                row = next(source, None)
-                if row is not None:
-                    pending.append(pool.submit(process, row))
+            pending.extend(pool.submit(process, row) for row in islice(source, 2 * workers) if row is not None)
             while pending:
                 value = pending.popleft().result()
                 completed += 1
@@ -126,6 +112,42 @@ def _records(planner, teachers, workers, stage, process, control):
             raise
 
 
+class _Batch(BatchControl):
+    """Один набор версий и общий сигнал остановки на стадию L3 или L4."""
+
+    def __init__(self, planner, teachers, workers, section):
+        from planner.plugins.training.graph_transformer.data.version_policy import VersionGate
+        super().__init__(planner)
+        self.teachers, self.workers = teachers, workers
+        self.directory = planner.run_directory / f'{section}-checkpoints'
+        self.directory.mkdir(exist_ok=True)
+        self.versions = software_manifest(planner=planner)
+        self.gate = VersionGate(teachers.configuration.get('version_policy'), self.versions)
+
+    def checkpoint(self, row, stage, engines, **inputs):
+        key = digest({'stage': stage, 'plan': row['reference'], 'engines': engines,
+                      'versions': self.versions, 'version_policy': self.gate.policy, **inputs})
+        return self.directory / f'{key}.json'
+
+    def run(self, stage, name, configuration, evaluate, *, enabled=True):
+        def process(row):
+            if not enabled or not row.get('simulate'):
+                return row
+            self.check()
+            record = read_json(self.planner, row['reference'])
+            instance, intent, schedule = restore_plan(self.planner, record)
+            if (any(row[key] != record[key] for key in ('plan_id', 'instance_id', 'family_id', 'split'))
+                    or row['instance_id'] != instance['instance_id'] or row['family_id'] != instance['instance_family_id']
+                    or row['split'] != instance['split']):
+                raise PlannerError('TRAINING_EXECUTION_INVALID', 'Индекс и план относятся к разным входам или разделам')
+            adapter = self.gate.domain(self.planner, intent.scenario.scenario)
+            return evaluate(row, record, instance, intent, schedule, adapter)
+
+        rows = _records(self.planner, self.teachers, self.workers, stage, process, self)
+        return publish_plans(self.planner, name, rows, self.teachers.instances_ref,
+                             self.teachers.configuration | configuration, {'versions': self.versions})
+
+
 def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
     """Только L3: сохранить labels и полное исполнение для последующего L4."""
     from planner.plugins.training.graph_transformer.model.graph import prefix_state
@@ -133,29 +155,18 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
     _workers(workers)
     if type(diagnostic_every) is not int or diagnostic_every < 0:
         raise PlannerError('SIMULATION_BUDGET_INVALID', 'diagnostic_every должен быть неотрицательным целым')
-    directory = planner.run_directory / 'simulation-checkpoints'
-    directory.mkdir(exist_ok=True)
-    versions, validations, control = software_manifest(planner=planner), ValidationCache(), BatchControl(planner)
-    from planner.plugins.training.graph_transformer.data.version_policy import VersionGate
-    gate = VersionGate(teachers.configuration.get('version_policy'), versions)
+    control = _Batch(planner, teachers, workers, 'simulation')
+    versions, gate, validations = control.versions, control.gate, ValidationCache()
 
-    def evaluate(row):
+    def evaluate(row, record, instance, intent, schedule, adapter):
         """Один episode, без изменения MSB project graph в worker threads."""
-        if not row.get('simulate'):
-            return row
-        control.check()
-        record, instance, intent, schedule = _source_plan(planner, row)
-        adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
         adapter_version = passport(adapter)
-        gate.adapter(intent.scenario.scenario, adapter)
         with _registry(planner) if schedule.status == 'FEASIBLE' else nullcontext() as registry:
             twin = registry.resolve('twin', intent.scenario) if registry is not None else None
             if twin is not None:
                 gate.engine(twin)
             engines = {'twin': prepared(twin, intent.scenario)} if twin is not None else {}
-            key = digest({'stage': 'training-l3-4', 'plan': row['reference'], 'adapter': adapter_version,
-                          'engines': engines, 'diagnostic_every': diagnostic_every, 'versions': versions, 'version_policy': gate.policy})
-            cached = directory / f'{key}.json'
+            cached = control.checkpoint(row, 'training-l3-4', engines, adapter=adapter_version, diagnostic_every=diagnostic_every)
             if cached.is_file():
                 return json.loads(cached.read_text())
             label = {'status': 'not_started', 'simulation_success': None, 'science': None, 'objectives': None,
@@ -185,22 +196,18 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                                 or schedule_hash(schedule) != label['provenance']['plan_hash']):
                             raise PlannerError('PROVENANCE_INPUT_CHANGED', 'L3 или его подготовка изменили исходный snapshot/план')
                     control.check()
-                    if not isinstance(execution, TwinRunResult) or schedule_hash(execution.schedule) != schedule_hash(schedule):
+                    if not isinstance(execution, TwinRunResult) or schedule_hash(execution.schedule) != label['provenance']['plan_hash']:
                         raise PlannerError('TRAINING_EXECUTION_INVALID', 'L3 вернул исполнение другого плана или неверный тип')
                     label.update(status='complete' if execution.success else 'simulation_failure', simulation_success=execution.success,
                                  physical_outcome=execution.final_state, violations=[v.to_dict() for v in execution.feedback.violations])
-                    from planner.plugins.training.graph_transformer.metrics.physical_labels import capture
+                    from planner.plugins.training.graph_transformer.metrics.physical_labels import capture, retain_execution
                     label['physical_label_sources'] = capture(execution)
-                    label['provenance']['execution'] = execution.to_dict()['provenance']
-                    retain_raw = row['split'] in ('test', 'ood_test') or not execution.success or (
-                        diagnostic_every > 0 and record['seed'] % diagnostic_every == 0)
-                    retain = getattr(adapter, 'retain_rollout_outputs', None)
-                    if retain is not None:
-                        retain(planner, execution, label, retain_raw=retain_raw)
+                    retain_execution(planner, adapter, execution, label, row['split'], diagnostic_every)
                     goal_ids = set(instance['graph']['goal_ids'])
                     ordered = sorted((a for a in schedule.actions if a.goal_id in goal_ids), key=lambda a: (a.start_s, a.name))
-                    label['state_features'] = [prefix_state(intent, ordered[:index], execution.telemetry,
-                        plugins=planner.registry.application_plugins()) for index in range(len(ordered) + 1)]
+                    plugins = planner.registry.application_plugins()
+                    label['state_features'] = [prefix_state(intent, ordered[:index], execution.telemetry, plugins=plugins)
+                                               for index in range(len(ordered) + 1)]
                     label['state_goal_ids'] = [action.goal_id for action in ordered]
                     if execution.success:
                         # Engineering criteria use already measured L3, independently
@@ -208,8 +215,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                         from planner.domain.mission.objectives import objective_units
                         from planner.operations.workflow import objective_values
                         try:
-                            values = objective_values(schedule, None, execution,
-                                plugins=planner.registry.application_plugins(),
+                            values = objective_values(schedule, None, execution, plugins=plugins,
                                 source_kinds={'planning', 'execution', 'telemetry'})
                             if values:
                                 units = objective_units(schedule.scenario)
@@ -239,10 +245,8 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
         atomic_json(cached, answer)
         return answer
 
-    reference, count = publish_records(planner, 'plans-index', _records(planner, teachers, workers, 'simulate_training', evaluate, control))
-    return TeacherPlans(name='simulated-plans', instances_ref=teachers.instances_ref, artifacts=[reference],
-                        configuration=teachers.configuration | {'parallel_rollouts': workers, 'diagnostic_every': diagnostic_every},
-                        provenance={'plan_count': count, 'versions': versions})
+    return control.run('simulate_training', 'simulated-plans',
+                       {'parallel_rollouts': workers, 'diagnostic_every': diagnostic_every}, evaluate)
 
 
 def run_science_batch(planner, teachers, *, enabled=True, workers=1):
@@ -253,20 +257,11 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
     _workers(workers)
     if type(enabled) is not bool:
         raise PlannerError('SCIENCE_CONFIG_INVALID', 'enabled должен быть boolean')
-    directory = planner.run_directory / 'science-checkpoints'
-    directory.mkdir(exist_ok=True)
-    versions, control = software_manifest(planner=planner), BatchControl(planner)
-    from planner.plugins.training.graph_transformer.data.version_policy import VersionGate
-    gate = VersionGate(teachers.configuration.get('version_policy'), versions)
+    control = _Batch(planner, teachers, workers, 'science')
+    versions, gate = control.versions, control.gate
 
-    def evaluate(row):
+    def evaluate(row, record, instance, intent, schedule, adapter):
         """Читать один execution; labels L3 immutable, результат L4 — новый blob."""
-        if not enabled or not row.get('simulate'):
-            return row
-        control.check()
-        record, _, intent, schedule = _source_plan(planner, row)
-        adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
-        gate.adapter(intent.scenario.scenario, adapter)
         source_ref = row.get('l3_evaluation_ref', row.get('evaluation_ref'))
         if not source_ref:
             raise PlannerError('TRAINING_EXECUTION_REQUIRED', 'Сначала выполните simulate_training')
@@ -295,10 +290,8 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                     engine = registry.resolve(kind, intent.scenario)
                     gate.engine(engine)
                     assessment_engines[kind] = passport(engine, intent.scenario)
-            key = digest({'stage': 'training-l4-3', 'plan': row['reference'], 'execution': row['execution_ref'],
-                          'l3_label': source_ref, 'versions': versions, 'engines': engines, 'assessment_engines': assessment_engines,
-                          'version_policy': gate.policy})
-            cached = directory / f'{key}.json'
+            cached = control.checkpoint(row, 'training-l4-3', engines, execution=row['execution_ref'],
+                                        l3_label=source_ref, assessment_engines=assessment_engines)
             if cached.is_file():
                 answer = json.loads(cached.read_text())
                 from planner.plugins.training.graph_transformer.metrics.rollout_records import (
@@ -309,8 +302,9 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                 if index_ref is None or reusable_rollouts(planner, registry, index_ref, version_gate=gate):
                     return answer
             saved = TwinRunResult.from_dict(read_json(planner, row['execution_ref']))
-            if (schedule_hash(saved.schedule) != schedule_hash(schedule)
-                    or label['provenance']['plan_hash'] != schedule_hash(schedule)
+            plan_hash = schedule_hash(schedule)
+            if (schedule_hash(saved.schedule) != plan_hash
+                    or label['provenance']['plan_hash'] != plan_hash
                     or label['provenance']['instance_hash'] != record['instance_ref']['sha256']
                     or label['provenance']['instance_id'] != row['instance_id']
                     or label['provenance']['plan_record_hash'] != row['reference']['sha256']
@@ -361,7 +355,6 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
                         if robustness['twin_calls'] != recorder.twin_calls:
                             raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Отчёт assessment не соответствует записанным вызовам L3')
                         label['robustness_ref'] = publish_json(planner, 'teacher-robustness', robustness).to_dict()
-                        adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
                         counter = getattr(adapter, 'assessment_native_calls', None)
                         if counter is not None:
                             label['full_native_calls'] += counter(robustness)
@@ -387,7 +380,5 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
         atomic_json(cached, answer)
         return answer
 
-    reference, count = publish_records(planner, 'plans-index', _records(planner, teachers, workers, 'run_science_generator', evaluate, control))
-    return TeacherPlans(name='evaluated-plans', instances_ref=teachers.instances_ref, artifacts=[reference],
-                        configuration=teachers.configuration | {'science': {'enabled': enabled, 'workers': workers}},
-                        provenance={'plan_count': count, 'versions': versions})
+    return control.run('run_science_generator', 'evaluated-plans',
+                       {'science': {'enabled': enabled, 'workers': workers}}, evaluate, enabled=enabled)

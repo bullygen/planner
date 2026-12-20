@@ -11,13 +11,15 @@ from copy import deepcopy
 import numpy as np
 
 from planner.runtime.provenance import software_manifest
-from planner.domain import ExperimentIntent, TeacherPlans, TrainingInstances
+from planner.domain import ExperimentIntent, TrainingInstances
 from planner.errors import PlannerError
 from planner.plugins.training.core import control_progress
+from planner.plugins.training.core.contracts import validate_teacher
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
+    publish_plans,
     publish_records,
     read_json,
     require_storage,
@@ -25,7 +27,7 @@ from planner.plugins.training.core.storage import (
 from planner.plugins.training.graph_transformer.data.instance_contract import (
     build_instance, physical_identity, restore_intent, restore_plan,
 )
-from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
+from planner.plugins.training.graph_transformer.environment.registry import check_plan
 from planner.plugins.training.graph_transformer.environment.teachers import (
     perturbation_generator,
     prepare_teacher,
@@ -79,7 +81,7 @@ def generate_instances(planner, configuration):
                     raise PlannerError("TRAINING_INSTANCE_DUPLICATE", "Повтор instance_id")
                 seen.add(instance_id)
                 intent.name = "instance-" + instance_id[:20]
-                gate.adapter(intent.scenario.scenario, training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins()))
+                gate.domain(planner, intent.scenario.scenario)
                 if gate.policy['mode'] == 'pinned':
                     for kind in ('scheduler', 'twin', 'observation', 'science'):
                         if getattr(intent.scenario.profile, kind):
@@ -96,11 +98,25 @@ def generate_instances(planner, configuration):
                                          "requested_size": size, "family_splits": {f["family_id"]: f["split"] for f in families}})
 
 
+def save_plan(planner, role, row, plan_id, result, source_ids, seed, teacher, *, started=None, **details):
+    """Учитель и активный отбор хранят одну проекцию плана и дополнительных целей."""
+    index = {'plan_id': plan_id, 'instance_id': row['instance_id'], 'family_id': row['family_id'], 'split': row['split']}
+    plan = {**index, 'instance_ref': row['reference'], 'seed': seed,
+            'generator_id': teacher['generator_id'], 'generator': teacher['engine'],
+            'generator_version': teacher['engine']['plugin_version'], 'generator_parameters': teacher['parameters'],
+            'teacher_provenance': teacher, 'status': result.status,
+            'actions': [a.to_dict() for a in result.actions],
+            'extra_goals': [g.to_dict() for g in result.goals.get_items() if g.name not in source_ids],
+            'violations': [v.to_dict() for v in result.violations], 'diagnostics': result.to_dict()['diagnostics'],
+            'planning_wall_s': None if started is None else time.monotonic() - started,
+            'label_scope': teacher['label_scope'], **details}
+    return {**index, 'reference': publish_json(planner, role, plan).to_dict()}
+
+
 def solve_teacher(planner, instances, *, restarts, physical_checks=False):
     """Несколько seeds каждого instance; уже завершённые restart не повторяются."""
     require_storage(planner)
-    if type(restarts) is not int or restarts < 1 or type(physical_checks) is not bool:
-        raise PlannerError("TEACHER_CONFIG_INVALID", "Задайте положительное число teacher restarts и boolean physical_checks")
+    validate_teacher(restarts, physical_checks)
     reference = by_role(instances, "instances-index")
     directory = planner.run_directory / "teacher-checkpoints"
     directory.mkdir(exist_ok=True)
@@ -115,7 +131,7 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
         nonlocal count
         for row in iter_records(planner, reference):
             original = restore_intent(read_json(planner, row['reference']))
-            gate.adapter(original.scenario.scenario, training_domain(original.scenario.scenario, plugins=planner.registry.application_plugins()))
+            gate.domain(planner, original.scenario.scenario)
             if physical_checks:
                 gate.engine(planner.registry.resolve('twin', original.scenario))
             for restart in range(restarts):
@@ -135,29 +151,14 @@ def solve_teacher(planner, instances, *, restarts, physical_checks=False):
                     # Snapshot/цели общие и хранятся в instance. Автопереходы
                     # сохраняются как дополнительные goals, только если были.
                     source_ids = {g.name for g in original.goals.get_items()}
-                    plan = {"plan_id": key, "instance_id": row["instance_id"], "instance_ref": row["reference"],
-                            "family_id": row["family_id"], "split": row["split"], "seed": seed,
-                            'generator_id': teacher['generator_id'], 'generator': teacher['engine'],
-                            'generator_version': teacher['engine']['plugin_version'],
-                            'generator_parameters': teacher['parameters'], 'teacher_provenance': teacher,
-                            "status": result.status,
-                            "actions": [a.to_dict() for a in result.actions],
-                            "extra_goals": [g.to_dict() for g in result.goals.get_items() if g.name not in source_ids],
-                            "violations": [v.to_dict() for v in result.violations], "diagnostics": result.to_dict()["diagnostics"],
-                            "planning_wall_s": time.monotonic() - started,
-                            'label_scope': teacher['label_scope']}
-                    plan_ref = publish_json(planner, "teacher-plan", plan)
-                    record = {"plan_id": key, "instance_id": row["instance_id"], "split": row["split"],
-                              "family_id": row["family_id"], "reference": plan_ref.to_dict()}
+                    record = save_plan(planner, 'teacher-plan', row, key, result, source_ids, seed, teacher, started=started)
                     atomic_json(cached, record)
                 count += 1
                 control_progress(planner, stage="solve_teacher", completed=count)
                 yield record
 
-    plans_ref, count = publish_records(planner, "plans-index", records())
-    return TeacherPlans(name="teacher-plans", instances_ref=reference, artifacts=[plans_ref],
-                        configuration={"teacher_restarts": restarts, "physical_checks": physical_checks, 'version_policy': gate.policy},
-                        provenance={"plan_count": count})
+    configuration = {'teacher_restarts': restarts, 'physical_checks': physical_checks, 'version_policy': gate.policy}
+    return publish_plans(planner, 'teacher-plans', records(), reference, configuration)
 
 
 def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
@@ -166,11 +167,10 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
         raise PlannerError("PERTURBATION_CONFIG_INVALID", "Неверный бюджет локальных возмущений")
     rng = np.random.default_rng(seed)
     original = by_role(teachers, "plans-index")
-    count = 0
+    stats = {"perturbations": 0}
 
     def records():
         """Исходные teacher остаются в наборе; неудачные perturbations тоже сохраняются."""
-        nonlocal count
         for row in iter_records(planner, original):
             yield row
             base = read_json(planner, row["reference"])
@@ -211,16 +211,14 @@ def perturb_plans(planner, teachers, *, per_plan, seed, move_slots):
                             label_scope=scope, planning_wall_s=0.)
                 data["plan_id"] = digest({"parent": base["plan_id"], "actions": data["actions"], "seed": seed, "repeat": repeat})
                 ref = publish_json(planner, "perturbed-plan", data)
-                count += 1
-                control_progress(planner, stage="perturb_plans", completed=count)
+                stats["perturbations"] += 1
+                control_progress(planner, stage="perturb_plans", completed=stats["perturbations"])
                 # Новый план не наследует физические labels прежних действий.
                 yield {**{key: value for key, value in row.items() if key not in ('evaluation_ref', 'execution_ref', 'l3_evaluation_ref')},
                        'plan_id': data['plan_id'], 'reference': ref.to_dict()}
 
-    reference, total = publish_records(planner, "plans-index", records())
-    return TeacherPlans(name="perturbed-plans", instances_ref=teachers.instances_ref, artifacts=[reference],
-                        configuration=teachers.configuration | {"perturbations_per_plan": per_plan, "perturbation_seed": seed},
-                        provenance={"plan_count": total, "perturbations": count})
+    configuration = teachers.configuration | {"perturbations_per_plan": per_plan, "perturbation_seed": seed}
+    return publish_plans(planner, 'perturbed-plans', records(), teachers.instances_ref, configuration, stats)
 
 
 def select_simulation_batch(planner, teachers, *, max_rollouts, per_instance, sampling_mix=None):
@@ -234,11 +232,12 @@ def select_simulation_batch(planner, teachers, *, max_rollouts, per_instance, sa
         raise PlannerError("SIMULATION_BUDGET_INVALID", "Квоты rollout — неотрицательные целые числа")
     mix = validate_mix(sampling_mix)
     require_storage(planner)
-    selected, counts = 0, {}
+    counts = {}
+    stats = {"selected_rollouts": 0, "sampling_counts": counts}
 
     def records():
         """Исходные записи сохраняются; eligibility назначается до L3 outcomes."""
-        nonlocal selected
+        selected = 0
         with counters(planner.run_directory) as database:
             for row in iter_records(planner, by_role(teachers, "plans-index")):
                 plan = read_json(planner, row["reference"])
@@ -254,8 +253,8 @@ def select_simulation_batch(planner, teachers, *, max_rollouts, per_instance, sa
                                  completed=sum(item['available'] for item in counts.values()))
                 yield {**row, 'include_in_dataset': keep, 'simulate': simulate}
 
-    reference, total = publish_records(planner, "plans-index", records())
-    return TeacherPlans(name="simulation-batch", instances_ref=teachers.instances_ref, artifacts=[reference],
-                        configuration=teachers.configuration | {"simulation_budget": max_rollouts, "per_instance_generator": per_instance,
-                                                               'sampling_mix': mix},
-                        provenance={"plan_count": total, "selected_rollouts": selected, 'sampling_counts': counts})
+        stats['selected_rollouts'] = selected
+
+    configuration = teachers.configuration | {'simulation_budget': max_rollouts, 'per_instance_generator': per_instance,
+                                               'sampling_mix': mix}
+    return publish_plans(planner, 'simulation-batch', records(), teachers.instances_ref, configuration, stats)

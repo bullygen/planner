@@ -4,13 +4,11 @@
 или оценки научной ценности. Счётчики instances находятся в SQLite на диске.
 """
 
-import sqlite3
-import tempfile
 from contextlib import contextmanager
 from copy import deepcopy
-from pathlib import Path
 
 from planner.errors import PlannerError
+from planner.plugins.training.core.storage import temporary_database
 from planner.plugins.training.graph_transformer.environment.teachers import GENERATORS
 
 
@@ -32,14 +30,10 @@ def validate_mix(value):
 @contextmanager
 def counters(directory):
     """Фиксированный page cache вместо Python-словаря всех planning instances."""
-    with tempfile.TemporaryDirectory(prefix='sampling-', dir=directory) as folder:
-        database = sqlite3.connect(Path(folder) / 'counts.sqlite')
-        try:
-            database.execute('PRAGMA cache_size=-512')
-            database.execute('CREATE TABLE counts (instance TEXT, source TEXT, included INTEGER, simulated INTEGER, PRIMARY KEY(instance, source))')
-            yield database
-        finally:
-            database.close()
+    with temporary_database(directory, 'sampling-') as database:
+        database.execute('PRAGMA cache_size=-512')
+        database.execute('CREATE TABLE counts (instance TEXT, source TEXT, included INTEGER, simulated INTEGER, PRIMARY KEY(instance, source))')
+        yield database
 
 
 def choose(database, instance, source, *, mix, per_instance, remaining):

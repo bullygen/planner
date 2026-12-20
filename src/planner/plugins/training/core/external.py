@@ -7,7 +7,6 @@ import fcntl
 import json
 import re
 import shutil
-from contextlib import contextmanager
 from copy import copy, deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -90,21 +89,6 @@ def verified_model(planner, value, engine, *, complete=True, directory=None):
     if digest(source) != contract.get('source'):
         raise PlannerError('EXTERNAL_MODEL_CORRUPTED', 'Исходная учебная задача изменена')
     return value, contract, paths if directory is not None else files
-
-
-@contextmanager
-def _training_lock(directory):
-    """Одна запись продолжения на точную учебную задачу, без ожидания другого job."""
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / 'writer.lock').open('a') as stream:
-        try:
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise PlannerError('EXTERNAL_TRAINING_BUSY', 'Эта учебная задача уже выполняется') from error
-        try:
-            yield
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
 
 
 class TrainingContext(Context):
@@ -190,9 +174,10 @@ class TrainingContext(Context):
             metrics={'steps': steps}, artifacts=[*references, manifest, source],
             provenance={'external_training': FORMAT, 'request': self._identity,
                         **({'initial_model_contract':self._initial_ref.to_dict()} if self._initial_ref is not None else {})})
+        snapshot = result.to_dict()
         if state == 'PARTIAL':
-            atomic_json(self._checkpoint_path, result.to_dict())
-        self._last = result.to_dict()
+            atomic_json(self._checkpoint_path, snapshot)
+        self._last = snapshot
         self.steps = steps
         if self.planner.progress is not None:
             self.planner.progress({'stage': 'external-training', 'steps': steps, 'state': state})
@@ -242,32 +227,40 @@ class FunctionTrainer(FunctionEngine):
             request = digest({'source': source.to_dict(), 'parameters': values, 'implementation': self.spec.to_dict(), **inputs})
             directory = planner.artifact_store.project_path(planner.project.name) / 'external-training' / request
             checkpoint = directory / 'checkpoint.json'
-            with _training_lock(directory):
-                previous = None
-                if resume:
-                    if not checkpoint.exists():
-                        raise PlannerError('EXTERNAL_CHECKPOINT_MISSING', 'Для этих входов нет сохранённого шага')
-                    saved = TrainingRun.from_dict(json.loads(checkpoint.read_text()))
-                    complete = saved.state == 'COMPLETE'
-                    previous = verified_model(planner, saved, engine, complete=complete,
-                                              directory=None if complete else Path(scratch))
-                    if previous[1].get('request') != request:
-                        raise PlannerError('EXTERNAL_RESUME_MISMATCH', 'Продолжение требует тех же входов и параметров')
-                    if complete:
-                        engine.check_control()
-                        return saved
-                context = TrainingContext(engine, source.clone(), 'train', planner=planner, directory=scratch,
-                    parameters=values, checkpoint_path=checkpoint, previous=previous, training_data=training_data,
-                    initial=initial, request=request)
-                context.check()
-                result = self.module.run(context.source, context)
-                context.check()
-                context.check_training_inputs()
-                if not isinstance(result, TrainingRun) or result.to_dict() != context._last or result.state != 'COMPLETE':
-                    raise PlannerError('EXTERNAL_MODEL_INVALID', 'Верните результат context.model(...)')
-                verified_model(planner, result, engine)
-                atomic_json(checkpoint, result.to_dict())
-                return result
+            directory.mkdir(parents=True, exist_ok=True)
+            with (directory / 'writer.lock').open('a') as stream:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    raise PlannerError('EXTERNAL_TRAINING_BUSY', 'Эта учебная задача уже выполняется') from error
+                try:
+                    previous = None
+                    if resume:
+                        if not checkpoint.exists():
+                            raise PlannerError('EXTERNAL_CHECKPOINT_MISSING', 'Для этих входов нет сохранённого шага')
+                        saved = TrainingRun.from_dict(json.loads(checkpoint.read_text()))
+                        complete = saved.state == 'COMPLETE'
+                        previous = verified_model(planner, saved, engine, complete=complete,
+                                                  directory=None if complete else Path(scratch))
+                        if previous[1].get('request') != request:
+                            raise PlannerError('EXTERNAL_RESUME_MISMATCH', 'Продолжение требует тех же входов и параметров')
+                        if complete:
+                            engine.check_control()
+                            return saved
+                    context = TrainingContext(engine, source.clone(), 'train', planner=planner, directory=scratch,
+                        parameters=values, checkpoint_path=checkpoint, previous=previous, training_data=training_data,
+                        initial=initial, request=request)
+                    context.check()
+                    result = self.module.run(context.source, context)
+                    context.check()
+                    context.check_training_inputs()
+                    if not isinstance(result, TrainingRun) or result.to_dict() != context._last or result.state != 'COMPLETE':
+                        raise PlannerError('EXTERNAL_MODEL_INVALID', 'Верните результат context.model(...)')
+                    verified_model(planner, result, engine)
+                    atomic_json(checkpoint, result.to_dict())
+                    return result
+                finally:
+                    fcntl.flock(stream, fcntl.LOCK_UN)
 
     def propose(self, planner, source, model, *, sandbox=False):
         engine = self._bound(planner, source)

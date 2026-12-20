@@ -85,16 +85,13 @@ class RolloutRecord:
             if schedule_hash(result.schedule) != self.value['provenance']['plan_hash']:
                 raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Исполнение относится к другому плану')
             self.value['simulation_success'] = result.success
-            from planner.plugins.training.graph_transformer.metrics.physical_labels import capture
+            from planner.plugins.training.graph_transformer.metrics.physical_labels import capture, retain_execution
             try:
                 self.value['physical_label_sources'] = capture(result)
             except PlannerError as error:
                 raise PlannerError('ROLLOUT_CONTRACT_INVALID', 'Неверный источник физической метки',
                                    cause=error.code) from error
-            self.value['provenance']['execution'] = result.to_dict()['provenance']
-            retain = getattr(self.adapter, 'retain_rollout_outputs', None)
-            if retain is not None:
-                retain(self.owner.planner, result, self.value, retain_raw=self.owner.retain_raw(self.seed, result.success))
+            retain_execution(self.owner.planner, self.adapter, result, self.value, self.owner.split, self.owner.diagnostic_every)
         try:
             from planner.plugins.training.graph_transformer.metrics.science_labels import (
                 summarize,
@@ -132,10 +129,6 @@ class RolloutRecorder:
     def publish(self, role, value):
         saved = externalize(value, self.planner.artifact_store, self.planner.project.name, threshold_bytes=0)
         return publish_json(self.planner, role, saved.to_dict()).to_dict()
-
-    def retain_raw(self, seed, success):
-        return self.split in ('test', 'ood_test') or not success or (
-            self.diagnostic_every > 0 and seed % self.diagnostic_every == 0)
 
     def __enter__(self):
         descriptor, name = tempfile.mkstemp(prefix='assessment-rollouts-', suffix='.jsonl', dir=self.planner.run_directory)

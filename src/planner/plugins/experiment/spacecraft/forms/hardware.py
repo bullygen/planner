@@ -5,11 +5,6 @@ from planner.plugins.experiment.forms.inputs import (
 )
 
 
-def vector(title, unit, size, labels=None):
-    """Фиксированный физический вектор с общей единицей и подписями компонент."""
-    return vector_fields(title, labels or [f"Компонента {i + 1}" for i in range(size)], unit)
-
-
 def grouped_elements(title, item, *, minimum=0):
     """Служебное count вычисляется из явно заданных элементов."""
     return required_group(title, {"parameters": array("Элементы", item, minimum)})
@@ -18,8 +13,8 @@ def grouped_elements(title, item, *, minimum=0):
 def soap_fields():
     """Орбита/корпус, поверхности и приводы из payload.py внешнего адаптера."""
     surface_fields = {
-        "position": vector("Положение центра поверхности", "m", 3, ["X", "Y", "Z"]),
-        "normal": vector("Единичная нормаль поверхности", "1", 3, ["X", "Y", "Z"]),
+        "position": vector_fields("Положение центра поверхности", ["X", "Y", "Z"], "m"),
+        "normal": vector_fields("Единичная нормаль поверхности", ["X", "Y", "Z"], "1"),
         "area": number("Площадь", "m2", exclusiveMinimum=0),
         "reflectivity": number("Коэффициент отражения", "1", minimum=0, maximum=1),
         "specularity": number("Доля зеркального отражения", "1", minimum=0, maximum=1),
@@ -31,11 +26,11 @@ def soap_fields():
         tuple(surface_fields),
     )
     wheels_fields = {
-        "location": vector("Положение блока", "m", 3, ["X", "Y", "Z"]),
-        "angles": vector("Углы установки пирамиды", "deg", 2),
-        "inertia": vector("Главные моменты инерции ротора", "kg m2", 3, ["Iₓ", "Iᵧ", "I_z"]),
+        "location": vector_fields("Положение блока", ["X", "Y", "Z"], "m"),
+        "angles": vector_fields("Углы установки пирамиды", 2, "deg"),
+        "inertia": vector_fields("Главные моменты инерции ротора", ["Iₓ", "Iᵧ", "I_z"], "kg m2"),
         "mass": number("Масса ротора", "kg", exclusiveMinimum=0),
-        "initial_speed": vector("Начальные скорости четырёх маховиков", "rad/s", 4),
+        "initial_speed": vector_fields("Начальные скорости четырёх маховиков", 4, "rad/s"),
         "speed_limit": number("Предел скорости вращения", "rad/s", exclusiveMinimum=0),
         "pyramid_apex": string_field("Обозначение вершины пирамиды SOAP"),
         "dump_speed": number("Скорость изменения момента при разгрузке", "N m", exclusiveMinimum=0),
@@ -43,9 +38,9 @@ def soap_fields():
     }
     wheel = required_group("Блок из четырёх маховиков", wheels_fields)
     thruster_fields = {
-        "position": vector("Положение двигателя", "m", 3, ["X", "Y", "Z"]),
-        "effective_exhaust_velocity_body_m_s": vector(
-            "Эффективная скорость истечения в системе корпуса", "m/s", 3, ["X", "Y", "Z"]
+        "position": vector_fields("Положение двигателя", ["X", "Y", "Z"], "m"),
+        "effective_exhaust_velocity_body_m_s": vector_fields(
+            "Эффективная скорость истечения в системе корпуса", ["X", "Y", "Z"], "m/s"
         ),
         "propellant_mass_kg": number("Масса рабочего тела", "kg", minimum=0),
         "max_thrust_n": number("Предельная тяга", "N", exclusiveMinimum=0),
@@ -76,10 +71,10 @@ def soap_fields():
                         ["X", "Y", "Z", "Vₓ", "Vᵧ", "V_z"],
                         ["km"] * 3 + ["km/s"] * 3,
                     ),
-                    "quaternion": vector("Поворот корпуса: w, x, y, z", "1", 4, ["w", "x", "y", "z"]),
-                    "angular_velocity": vector("Угловая скорость корпуса", "rad/s", 3, ["X", "Y", "Z"]),
-                    "inertia_tensor": vector(
-                        "Главные моменты инерции корпуса", "kg m2", 3, ["Iₓ", "Iᵧ", "I_z"]
+                    "quaternion": vector_fields("Поворот корпуса: w, x, y, z", ["w", "x", "y", "z"], "1"),
+                    "angular_velocity": vector_fields("Угловая скорость корпуса", ["X", "Y", "Z"], "rad/s"),
+                    "inertia_tensor": vector_fields(
+                        "Главные моменты инерции корпуса", ["Iₓ", "Iᵧ", "I_z"], "kg m2"
                     ),
                     "mass": number("Масса корпуса", "kg", exclusiveMinimum=0),
                 },
@@ -132,7 +127,7 @@ def orientation_fields():
         {
             "name": string_field("Название поверхности"),
             "body": {"type": "string", "title": "Небесное тело", "enum": ["Sun", "Earth", "Moon"]},
-            "normal_body": vector("Нормаль в системе корпуса", "1", 3),
+            "normal_body": vector_fields("Нормаль в системе корпуса", 3, "1"),
             "minimum_incidence_angle_deg": number(
                 "Минимальный угол к направлению на тело", "deg", minimum=0, maximum=180
             ),
@@ -143,8 +138,8 @@ def orientation_fields():
         {
             "frame": {"const": "geometric_ICRF", "x-hidden": True},
             "ephemeris": {"const": "astropy_builtin", "x-hidden": True},
-            "telescope_axis_body": vector("Оптическая ось в системе корпуса", "1", 3),
-            "reference_axis_body": vector("Опорная ось крена в системе корпуса", "1", 3),
+            "telescope_axis_body": vector_fields("Оптическая ось в системе корпуса", 3, "1"),
+            "reference_axis_body": vector_fields("Опорная ось крена в системе корпуса", 3, "1"),
             "max_anti_body_angle_deg": required_group(
                 "Предельный угол от направления, противоположного телу",
                 {

@@ -12,7 +12,7 @@ from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage.masks import KINDS as DATA_FAULTS
 from planner.plugins.science.spacecraft.coverage.masks import compile_events
 from planner.plugins.twin.spacecraft.equipment.hardware import (
-    KINDS as HARDWARE_FAULTS, compile_events as compile_hardware, fault_profile, piecewise_value,
+    KINDS as HARDWARE_FAULTS, hardware_timeline, fault_profile, piecewise_value,
 )
 from planner.plugins.twin.spacecraft.radio.links import STATION_FAULT
 from planner.plugins.twin.spacecraft.radio.links import compile_station_events
@@ -133,7 +133,7 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
     if data_events:
         operations.append((['observation_failures'], [*scenario.config.get('observation_failures', []), *data_events]))
     for field, added, validate in (
-        ('hardware_failures', hardware_events, compile_hardware),
+        ('hardware_failures', hardware_events, hardware_timeline),
         ('ground_station_unavailability', station_events, compile_station_events),
         ('dump_stabilization_failures', dump_events, compile_dumps),
     ):
@@ -141,7 +141,8 @@ def compile_failures(scenario, failures, *, schedule=None, registry=None):
             # Only new events must be in the future. Check the combined history for conflicts.
             validate(scenario, added, schedule=schedule)
             events = [*scenario.config.get(field, []), *added]
-            operations.append(([field], validate(scenario, events, schedule=schedule, prefix=True)))
+            checked = validate(scenario, events, schedule=schedule, prefix=True)
+            operations.append(([field], checked[0] if field == 'hardware_failures' else checked))
     # Доступность наблюдений и аппаратуры ограничивает L2/L3 и при выключенной науке.
     # Если L4 выбран, он обязан подтвердить поддержку соответствующих масок данных.
     if registry is not None and scenario.profile.observation and (data_events or hardware_events or station_events):

@@ -5,6 +5,7 @@
 """
 import math
 from dataclasses import dataclass
+from functools import partialmethod
 
 import gds
 
@@ -169,13 +170,7 @@ class _ReplayContext:
             goals=Goals(name='oracle-goals', items={name: goal.clone() for name, goal in {**self.base_goals, **extra_goals}.items()}),
             actions=[action.clone() for action in all_actions])
 
-    def transition(self, request):
-        return self._query(request, 'transition')
-
-    def operation(self, request):
-        return self._query(request, 'operation')
-
-    def _query(self, request, phase):
+    def _query(self, phase, request):
         self.counters[phase + '_provider_calls'] += 1
         goal = self.goals[request.after]
         answer = gds.DurationResult()
@@ -247,6 +242,9 @@ class _ReplayContext:
             self.exports[answer.certificate] = (decision.action.clone(), extras[decision.action.goal_id].clone())
         self.cache[key] = answer
         return answer
+
+    transition = partialmethod(_query, 'transition')
+    operation = partialmethod(_query, 'operation')
 
     def transition_action(self, goal, start_s, duration_s, *, certificate):
         """Выгрузить ту же команду, которая вошла в подтверждённую историю поиска."""

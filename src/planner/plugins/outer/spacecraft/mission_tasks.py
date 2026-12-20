@@ -28,9 +28,13 @@ class RefineMission(ScenarioTask):
     RESULT_TYPES = (MissionProgress,)
     PUBLICATION_TYPES = (ScheduleCandidate,)
 
-    def _refine(self, allocation, progress=None):
+    def run_missionallocation(self, obj, attributes):
+        """Первое окно берёт allocation, продолжение — ещё и последний успешный префикс."""
         from planner.plugins.scheduler.mission import refine_next_window
         from planner.runtime.engines.scheduling import scheduler_binding
+        value = self.planner.materialize(obj)
+        progress = value if isinstance(value, MissionProgress) else None
+        allocation = progress.allocation if progress is not None else value
         scheduler, twin, _ = scheduler_binding(self.planner.registry, allocation.intent.scenario)
         result = refine_next_window(allocation, scheduler, twin, progress=progress)
         # Отдельный ScheduleCandidate можно открыть, редактировать и моделировать
@@ -42,14 +46,7 @@ class RefineMission(ScenarioTask):
                 result.schedule = result.last_attempt.clone()
         return self.keep(result)
 
-    def run_missionallocation(self, obj, attributes):
-        """Первое окно ещё не содержит прошлых целей; будущие остаются в allocation."""
-        return self._refine(self.planner.materialize(obj))
-
-    def run_missionprogress(self, obj, attributes):
-        """При повторе после отказа переиспользуется только последний успешный prefix."""
-        obj = self.planner.materialize(obj)
-        return self._refine(obj.allocation, obj)
+    run_missionprogress = run_missionallocation
 
 
 TASKS = (AllocateMission, RefineMission)

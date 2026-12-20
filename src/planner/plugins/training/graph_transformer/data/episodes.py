@@ -7,9 +7,6 @@
 import base64
 import json
 import math
-import sqlite3
-import tempfile
-from pathlib import Path
 
 import numpy as np
 
@@ -23,6 +20,7 @@ from planner.plugins.training.core.storage import (
     publish_records,
     read_json,
     require_storage,
+    temporary_database,
 )
 from planner.plugins.training.graph_transformer.data.instance_contract import restore_plan
 from planner.plugins.training.graph_transformer.environment.masks import hard_mask
@@ -65,7 +63,6 @@ def episode_record(planner, row):
     plan_record = read_json(planner, row["reference"])
     instance, intent, plan = restore_plan(planner, plan_record)
     graph = instance["graph"]
-    require_graph_schema(graph)
     positions = {goal: i for i, goal in enumerate(graph["goal_ids"])}
     actions = sorted([action for action in plan.actions if action.goal_id in positions], key=lambda a: (a.start_s, a.name))
     labels = read_json(planner, row["evaluation_ref"]) if row.get("evaluation_ref") else None
@@ -81,20 +78,21 @@ def episode_record(planner, row):
         provenance["physical_teacher_status"] = plan_record.get("status", "UNKNOWN")
     policy_feasible = plan.status == "FEASIBLE" and provenance.get("physical_teacher_status", "FEASIBLE") == "FEASIBLE"
     eligible, states = [], []
+    measured = labels and labels['state_features']
+    plugins = planner.registry.application_plugins()
     targets = [positions[action.goal_id] for action in actions] + [len(positions)]
     def mask_rows():
         """Каждая внешняя маска упаковывается до расчёта следующего prefix."""
         for step, target in enumerate(targets):
-            result = hard_mask(intent, actions[:step], plugins=planner.registry.application_plugins())
+            prefix = actions[:step]
+            result = hard_mask(intent, prefix, plugins=plugins)
             eligible.append(bool(policy_feasible and result["mask"][target]))
-            states.append(prefix_state(intent, actions[:step], plugins=planner.registry.application_plugins()))
+            if not measured:
+                states.append(prefix_state(intent, prefix, plugins=plugins))
             yield result['mask']
     masks = pack_masks(mask_rows())
-    if labels and labels['state_features']:
-        if (len(labels['state_features']) != len(states)
-                or labels.get('state_goal_ids') != [action.goal_id for action in actions]):
-            raise PlannerError('TRAINING_EPISODE_SOURCE_MISMATCH', 'Состояния L3 относятся к другой последовательности действий')
-        states = labels["state_features"]
+    if measured and (len(measured) != len(targets) or labels.get('state_goal_ids') != [action.goal_id for action in actions]):
+        raise PlannerError('TRAINING_EPISODE_SOURCE_MISMATCH', 'Состояния L3 относятся к другой последовательности действий')
     metrics = {"duration_s": max((a.get_end_s() for a in plan.actions), default=0.)}
     for name, value in (labels.get("objectives") or {}).items() if labels else ():
         if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
@@ -109,7 +107,7 @@ def episode_record(planner, row):
                "family_id": row["family_id"], "split": row["split"],
                "generator": {"engine_id": plan_record["generator_id"], "engine": plan_record["generator"], "seed": plan_record["seed"]},
                "teacher_actions": targets, "policy_eligible": eligible, "action_goal_ids": graph['goal_ids'],
-               "valid_action_masks": masks, "state_trace_summary": states,
+               "valid_action_masks": masks, "state_trace_summary": measured or states,
                "structural_feasible": plan.status == "FEASIBLE",
                "simulation_success": labels["simulation_success"] if labels else None,
                "simulation_summary": {"status": labels["status"], "full_native_calls": labels["full_native_calls"]} if labels else None,
@@ -144,21 +142,17 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
     )
     validation_graph_size = empty_ranges()
     target_statistics, types, scenarios, constraints = {}, set(), set(), set()
-    splits, families, sources, seeds, definitions = {}, {}, {}, set(), {}
+    splits, sources, seeds, definitions = {}, {}, set(), {}
     prefixes = rollouts = native_calls = 0
     measured_by_split = {}
     head_sources = {}
-    descriptor = tempfile.NamedTemporaryFile(prefix="episode-index-", suffix=".sqlite", dir=planner.run_directory, delete=False)
-    path = Path(descriptor.name)
-    descriptor.close()
-    database = sqlite3.connect(path)
-    database.execute("CREATE TABLE episodes (id TEXT PRIMARY KEY, instance TEXT, split TEXT, ref TEXT, metrics TEXT, directions TEXT)")
-    database.execute("CREATE INDEX instance_episodes ON episodes(instance)")
-    try:
+    with temporary_database(planner.run_directory, 'episode-index-') as database:
+        database.execute("CREATE TABLE episodes (id TEXT PRIMARY KEY, instance TEXT, split TEXT, ref TEXT, metrics TEXT, directions TEXT, steps INTEGER)")
+        database.execute("CREATE INDEX instance_episodes ON episodes(instance)")
         from planner.plugins.training.graph_transformer.data.partitions import PartitionIndex
         partitions = PartitionIndex(database)
         metadata = source_metadata(planner, teachers.instances_ref, validate_input=partitions.add)
-        families.update(partitions.families())
+        families = dict(database.execute('SELECT id,split FROM partition_families ORDER BY id'))
         def episodes():
             nonlocal prefixes, rollouts, native_calls
             for row in iter_records(planner, by_role(teachers, "plans-index")):
@@ -172,22 +166,21 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                     from planner.plugins.training.graph_transformer.data.instance_contract import (
                         read_instance,
                     )
-                    from planner.plugins.training.graph_transformer.environment.registry import (
-                        training_domain,
-                    )
                     plan_record = read_json(planner, row['reference'])
                     saved_instance = read_instance(planner, plan_record['instance_ref'])
                     scenario_id = saved_instance['scenario_type']
-                    gate.adapter(scenario_id, training_domain(scenario_id, plugins=planner.registry.application_plugins()))
+                    gate.domain(planner, scenario_id)
                     if row.get('evaluation_ref'):
                         gate.label(read_json(planner, row['evaluation_ref']), scenario_id)
                     del plan_record, saved_instance
                 episode = episode_record(planner, row)
-                partitions.check_episode(row, episode)
-                from planner.plugins.training.graph_transformer.data.episode_contract import (
-                    validate_episode,
-                )
-                validate_episode(episode)
+                # Сверяем завершённый эпизод и с планом, и с исходным индексом.
+                expected = database.execute('SELECT family,split,reference FROM partition_inputs WHERE id=?',
+                                            (row.get('instance_id'),)).fetchone()
+                if (episode.get('instance_id') != row.get('instance_id') or episode.get('episode_id') != row.get('plan_id')
+                        or expected != (episode.get('family_id'), episode.get('split'), episode.get('instance_ref', {}).get('sha256'))
+                        or expected[:2] != (row.get('family_id'), row.get('split'))):
+                    raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'Episode/plan относится к другой family, split или версии input')
                 from planner.plugins.training.graph_transformer.metrics.label_sources import (
                     add_sources,
                 )
@@ -196,53 +189,49 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                     if name in definitions and definition != definitions[name]:
                         raise PlannerError("DATASET_OBJECTIVE_CONFLICT", "Одно имя objective имеет разные определения/единицы")
                     definitions[name] = definition
-                split, family = episode["split"], episode["family_id"]
-                if family in families and families[family] != split:
-                    raise PlannerError("TRAINING_SPLIT_LEAKAGE", "Семейство встречается в нескольких splits")
-                families[family] = split
+                split = episode["split"]
                 splits[split] = splits.get(split, 0) + 1
                 generator = episode["generator"]["engine_id"]
                 sources[generator] = sources.get(generator, 0) + 1
                 seeds.add(episode["generator"]["seed"])
-                prefixes += len(episode["teacher_actions"])
+                steps = len(episode["teacher_actions"])
+                prefixes += steps
                 rollouts += bool(row.get("evaluation_ref"))
                 if episode["simulation_success"] is not None:
                     measured_by_split[split] = measured_by_split.get(split, 0) + 1
                 native_calls += (episode["simulation_summary"] or {}).get("full_native_calls", 0)
-                if split == "train":
-                    # Каждый static graph нормируется ровно один раз, даже если у него много restarts.
+                if split in ("train", "validation"):
+                    # На один instance приходится несколько планов с одним и тем же графом.
                     seen = database.execute("SELECT 1 FROM episodes WHERE instance=? LIMIT 1", (row["instance_id"],)).fetchone()
                     if not seen:
                         graph = read_json(planner, episode["instance_ref"])["graph"]
                         require_graph_schema(graph)
-                        statistics["node"].add(graph["node_features"])
-                        statistics["edge"].add(graph["edge_features"])
-                        types.update(graph["node_types"]); scenarios.add(graph["scenario"]); constraints.update(graph["constraint_types"])
+                        if split == "validation":
+                            add_graph(validation_graph_size, graph)
+                        else:
+                            statistics["node"].add(graph["node_features"])
+                            statistics["edge"].add(graph["edge_features"])
+                            types.update(graph["node_types"])
+                            scenarios.add(graph["scenario"])
+                            constraints.update(graph["constraint_types"])
+                if split == "train":
                     statistics["state"].add(episode["state_trace_summary"])
                     for name, value in episode["metrics"].items():
                         target_statistics.setdefault(name, RunningStatistics()).add([[value]])
-                elif split == 'validation':
-                    seen = database.execute("SELECT 1 FROM episodes WHERE instance=? LIMIT 1", (row['instance_id'],)).fetchone()
-                    if not seen:
-                        graph = read_json(planner, episode['instance_ref'])['graph']
-                        require_graph_schema(graph)
-                        add_graph(validation_graph_size, graph)
                 ref = publish_json(planner, "training-episode", episode)
-                database.execute("INSERT INTO episodes VALUES (?,?,?,?,?,?)", (episode["episode_id"], episode["instance_id"], split,
-                                 json.dumps(ref.to_dict()), json.dumps(episode["metrics"]), json.dumps(episode["objective_directions"])))
+                database.execute("INSERT INTO episodes VALUES (?,?,?,?,?,?,?)", (episode["episode_id"], episode["instance_id"], split,
+                                 json.dumps(ref.to_dict()), json.dumps(episode["metrics"]), json.dumps(episode["objective_directions"]), steps))
                 control_progress(planner, stage="build_dataset", episodes=sum(splits.values()), prefixes=prefixes)
                 yield {"episode_id": episode["episode_id"], "instance_id": episode["instance_id"], "split": split, "reference": ref.to_dict()}
 
         episodes_ref, count = publish_records(planner, "episodes-index", episodes())
         database.commit()
 
-        def prefix_records():
-            for row in iter_records(planner, episodes_ref):
-                episode = read_json(planner, row["reference"])
-                for index in range(len(episode["teacher_actions"])):
-                    yield {"episode_id": row["episode_id"], "step_index": index, "split": row["split"]}
-
-        prefixes_ref, _ = publish_records(planner, "prefix-index", prefix_records())
+        # Длины уже известны. Для индекса не нужно повторно читать полные траектории из CAS.
+        rows = database.execute("SELECT id,split,steps FROM episodes ORDER BY rowid")
+        prefixes_ref, _ = publish_records(planner, "prefix-index", (
+            {"episode_id": identity, "step_index": index, "split": split}
+            for identity, split, steps in rows for index in range(steps)))
 
         def ranking_records():
             # SQLite join обходит пары лениво. Ограничение на instance предотвращает
@@ -291,6 +280,3 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
         manifest_ref = publish_json(planner, "dataset-manifest", manifest)
         return DatasetManifest(name="dataset-" + manifest["dataset_id"][:20], manifest=manifest,
                                artifacts=[teachers.instances_ref, episodes_ref, prefixes_ref, ranking_ref, manifest_ref])
-    finally:
-        database.close()
-        path.unlink(missing_ok=True)

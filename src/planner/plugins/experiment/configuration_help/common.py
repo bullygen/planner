@@ -6,7 +6,7 @@ from planner.domain.data.documentation import section
 def entries():
     """Смысл полей следует из DecisionCodec, objective_values и GDS adapter."""
     common = dict(owner="ScenarioSnapshot", scenarios=("antennaarray", "spacecraft", "svlbi"))
-    return [
+    rows = [
         *section(owner='ScenarioSnapshot', prefix='config.concurrent_actions', layer='L2', guide='L2_scheduler/README.md', fields={
             'compatible_pairs': ('Разрешённые неупорядоченные пары compatibility_class (по умолчанию kind). Неуказанная пара не исполняется одновременно, даже на разных ресурсах.', None),
             'resource_limits': ('Ёмкость, единица и окна доступности именованных ресурсов. Неописанный ресурс эксклюзивен, capacity=1, unit=1.', None),
@@ -91,3 +91,19 @@ def entries():
             "*": ("Требуемое начало размещения блока в секундах от эпохи. Перемещается весь защищённый блок; начавшиеся действия не сдвигаются. Контракт и физика проверяются заново.", "s"),
         }),
     ]
+    # Формулы L2 задаются также на каждом уровне PlanNode.
+    fields = {
+        'kind': ('Hard: formula исключает размещения при false, precedence задаёт обязательный разрыв. Soft: formula/precedence используют явную пригодность при нарушении, suitability возвращает численную пригодность.', None),
+        'goal_ids': ('Уникальные известные ID целей для formula/suitability. Для hard formula список можно опустить: тогда правило действует на все действия области. Для soft нужен явный непустой список. В PlanNode ID локальные.', None),
+        'source': ('Формула получает start и duration в SI-секундах, parameters действия. В узле start относительно его начала. formula возвращает bool; ошибка вычисления не равна false. Soft suitability возвращает число в (0, 1]. Состояние L3 здесь недоступно.', None),
+        'unsatisfied_suitability': ('Явная пригодность при нарушении formula/precedence: строго между 0 и 1. При выполнении равна 1. Это пользовательское предпочтение, не вероятность и не инженерная оценка риска.', '1'),
+        'before': ('Локальный или глобальный ID первой цели. Hard запрещает after без before; soft пара применима только при наличии обеих целей.', None),
+        'after': ('ID второй цели; разрыв считается от физического окончания первой до начала второй, в секундах без отдельного округления.', None),
+        'min_gap_s': ('Неотрицательный минимальный разрыв; по умолчанию 0. Для hard обязателен, для soft задаёт предпочтение.', 's'),
+        'max_gap_s': ('Необязательный максимальный разрыв, не меньше min_gap_s. Для hard это верхняя граница допустимости.', 's'),
+    }
+    roots = [('ConstraintSpec', 'expression'), ('ScenarioSnapshot', 'config.constraints.*.expression')]
+    roots += [('PlanNode', '.'.join(['children', '*'] * level + ['constraints', '*', 'expression'])) for level in range(6)]
+    rows.extend(row for owner, prefix in roots for row in section(owner=owner, scenarios=('antennaarray', 'spacecraft', 'svlbi'),
+        prefix=prefix, layer='L2, предпочтения для L1', guide='L2_scheduler/README.md', fields=fields))
+    return rows

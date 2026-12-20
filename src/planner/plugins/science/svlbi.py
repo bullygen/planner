@@ -363,69 +363,67 @@ class VisibilityScienceEngine:
             validate_ground_array(data.scenario)
             validate_spectral_configuration(data.scenario.config)
         from planner.plugins.science.label_sources import declare
-        result = programs.attach(self._infer(data), data.arrays.get('program_completion'))
+        if not data.records:
+            result = ScienceEvaluation(name=f"image-{data.name}", metrics={"observations": 0, "identifiable": False},
+                                     metric_units=dict(self.METRIC_UNITS),
+                                     fidelity="visibility_and_image", applicability=["Нет успешно исполненных visibility measurements"])
+        else:
+            arrays, settings = data.arrays, data.scenario.config["science"]["reconstruction"]
+            operator = averaged_operator(arrays, data.scenario.config["science"]["sky_model"])
+            design = np.vstack([operator.real, operator.imag])
+            observed = np.r_[arrays["observed_real"], arrays["observed_imag"]]
+            covariance = covariance_matrix(arrays["covariance_jy2"], positive_definite=True)
+            factor = cholesky(covariance, lower=True)
+            whitened = solve_triangular(factor, design, lower=True)
+            values = solve_triangular(factor, observed, lower=True)
+            fisher = whitened.T @ whitened
+            rank = int(np.linalg.matrix_rank(whitened))
+            regularization = float(settings["ridge_precision_jy_minus2"])
+            if not math.isfinite(regularization) or regularization < 0:
+                raise PlannerError("INFERENCE_INVALID", "Precision prior должна быть неотрицательна")
+            augmented = np.vstack([whitened, np.eye(design.shape[1]) * math.sqrt(regularization)])
+            right = np.r_[values, np.zeros(design.shape[1])]
+            solved = lsq_linear(augmented, right, bounds=(0, np.inf), tol=settings["tolerance"],
+                                max_iter=settings["max_iterations"], method="trf")
+            truth = np.asarray(arrays["truth_image"])
+            reconstructed = solved.x.reshape(truth.shape)
+            fidelity = image_fidelity(truth, reconstructed)
+            norm_truth = np.linalg.norm(truth)
+            norm_image = np.linalg.norm(reconstructed)
+            correlation = float(np.sum(truth * reconstructed) / (norm_truth * norm_image)) if norm_image else None
+            data_range = float(truth.max() - truth.min())
+            window = min(7, min(truth.shape))
+            window -= 1 - window % 2
+            from skimage.metrics import normalized_root_mse, structural_similarity
+            ssim = float(structural_similarity(truth, reconstructed, data_range=data_range, win_size=window)) if data_range > 0 else None
+            # Dirty image/beam — adjoint при диагональных thermal weights, явно diagnostic.
+            diagonal_weights = 1 / np.diag(covariance)[:len(operator)]
+            dirty = np.real(operator.conj().T @ (diagonal_weights * (np.asarray(arrays["observed_real"]) + 1j * np.asarray(arrays["observed_imag"])))) / diagonal_weights.sum()
+            beam = np.real(operator.conj().T @ diagonal_weights) / diagonal_weights.sum()
+            result = ScienceEvaluation(name=f"image-{data.name}", fidelity="visibility_and_image",
+                                     metric_units=dict(self.METRIC_UNITS),
+                                     metrics={"observations": len(data.records), "identifiable": rank == design.shape[1],
+                                              "image_nrmse": float(normalized_root_mse(truth, reconstructed)), "image_ssim": ssim,
+                                              'image_fidelity': fidelity['value'], 'image_peak_normalized_rmse': fidelity['inverse'],
+                                              "image_normalized_correlation": correlation, "fisher_rank": rank,
+                                              "reconstruction_converged": bool(solved.success),
+                                              "weighted_residual_chi2": float(np.sum((whitened @ solved.x - values)**2))},
+                                     inference={"reconstructed_image": reconstructed.tolist(), "truth_image": truth.tolist(),
+                                                "dirty_image": dirty.reshape(truth.shape).tolist(), "dirty_beam": beam.reshape(truth.shape).tolist(),
+                                                "fisher_image": fisher.tolist(), "ridge_precision_jy_minus2": regularization,
+                                                'image_fidelity_definition': {'formula': 'max(reference)/RMS(reconstructed-reference)',
+                                                    'reference': 'Andrianov et al. 2020, Eq. (1)',
+                                                    'status': fidelity['status'], 'normalization': fidelity['normalization']},
+                                                "solver_message": solved.message, "uv_lambda": np.asarray(arrays["uvw_lambda"])[:, :2].tolist()},
+                                     applicability=["Заданный static sky и spectral-index map; эволюция Sgr A* не моделируется",
+                                                    "Время/полоса усредняются Gauss–Legendre; порядок квадратуры задан явно",
+                                                    "Положительный GLS с явным Gaussian ridge prior; это не GRMHD inference",
+                                                    "Post-calibration uncertainty задан входным covariance; sandbox допускает ideal calibration"],
+                                     provenance={"engine": self.spec.clone()})
+        programs.attach(result, data.arrays.get('program_completion'))
         return declare(result, data, producer='svlbi.visibility_gls', kind='validated_science_outcome',
                        overrides={key: 'fast_estimate' for key in programs.METRICS},
                        information=('fisher_image',), quality=('solver_message',),
                        information_metrics=('fisher_rank',),
                        quality_metrics=('image_nrmse', 'image_ssim', 'image_fidelity', 'image_peak_normalized_rmse', 'image_normalized_correlation',
                                         'weighted_residual_chi2', 'reconstruction_converged'))
-
-    def _infer(self, data):
-        """SSIM/NRMSE вычисляются по изображению; uv proxy не используется как elite score."""
-        if not data.records:
-            return ScienceEvaluation(name=f"image-{data.name}", metrics={"observations": 0, "identifiable": False},
-                                     metric_units=dict(self.METRIC_UNITS),
-                                     fidelity="visibility_and_image", applicability=["Нет успешно исполненных visibility measurements"])
-        arrays, settings = data.arrays, data.scenario.config["science"]["reconstruction"]
-        operator = averaged_operator(arrays, data.scenario.config["science"]["sky_model"])
-        design = np.vstack([operator.real, operator.imag])
-        observed = np.r_[arrays["observed_real"], arrays["observed_imag"]]
-        covariance = covariance_matrix(arrays["covariance_jy2"], positive_definite=True)
-        factor = cholesky(covariance, lower=True)
-        whitened = solve_triangular(factor, design, lower=True)
-        values = solve_triangular(factor, observed, lower=True)
-        fisher = whitened.T @ whitened
-        rank = int(np.linalg.matrix_rank(whitened))
-        regularization = float(settings["ridge_precision_jy_minus2"])
-        if not math.isfinite(regularization) or regularization < 0:
-            raise PlannerError("INFERENCE_INVALID", "Precision prior должна быть неотрицательна")
-        augmented = np.vstack([whitened, np.eye(design.shape[1]) * math.sqrt(regularization)])
-        right = np.r_[values, np.zeros(design.shape[1])]
-        solved = lsq_linear(augmented, right, bounds=(0, np.inf), tol=settings["tolerance"],
-                            max_iter=settings["max_iterations"], method="trf")
-        truth = np.asarray(arrays["truth_image"])
-        reconstructed = solved.x.reshape(truth.shape)
-        fidelity = image_fidelity(truth, reconstructed)
-        norm_truth = np.linalg.norm(truth)
-        norm_image = np.linalg.norm(reconstructed)
-        correlation = float(np.sum(truth * reconstructed) / (norm_truth * norm_image)) if norm_image else None
-        data_range = float(truth.max() - truth.min())
-        window = min(7, min(truth.shape))
-        window -= 1 - window % 2
-        from skimage.metrics import normalized_root_mse, structural_similarity
-        ssim = float(structural_similarity(truth, reconstructed, data_range=data_range, win_size=window)) if data_range > 0 else None
-        # Dirty image/beam — adjoint при диагональных thermal weights, явно diagnostic.
-        diagonal_weights = 1 / np.diag(covariance)[:len(operator)]
-        dirty = np.real(operator.conj().T @ (diagonal_weights * (np.asarray(arrays["observed_real"]) + 1j * np.asarray(arrays["observed_imag"])))) / diagonal_weights.sum()
-        beam = np.real(operator.conj().T @ diagonal_weights) / diagonal_weights.sum()
-        return ScienceEvaluation(name=f"image-{data.name}", fidelity="visibility_and_image",
-                                 metric_units=dict(self.METRIC_UNITS),
-                                 metrics={"observations": len(data.records), "identifiable": rank == design.shape[1],
-                                          "image_nrmse": float(normalized_root_mse(truth, reconstructed)), "image_ssim": ssim,
-                                          'image_fidelity': fidelity['value'], 'image_peak_normalized_rmse': fidelity['inverse'],
-                                          "image_normalized_correlation": correlation, "fisher_rank": rank,
-                                          "reconstruction_converged": bool(solved.success),
-                                          "weighted_residual_chi2": float(np.sum((whitened @ solved.x - values)**2))},
-                                 inference={"reconstructed_image": reconstructed.tolist(), "truth_image": truth.tolist(),
-                                            "dirty_image": dirty.reshape(truth.shape).tolist(), "dirty_beam": beam.reshape(truth.shape).tolist(),
-                                            "fisher_image": fisher.tolist(), "ridge_precision_jy_minus2": regularization,
-                                            'image_fidelity_definition': {'formula': 'max(reference)/RMS(reconstructed-reference)',
-                                                'reference': 'Andrianov et al. 2020, Eq. (1)',
-                                                'status': fidelity['status'], 'normalization': fidelity['normalization']},
-                                            "solver_message": solved.message, "uv_lambda": np.asarray(arrays["uvw_lambda"])[:, :2].tolist()},
-                                 applicability=["Заданный static sky и spectral-index map; эволюция Sgr A* не моделируется",
-                                                "Время/полоса усредняются Gauss–Legendre; порядок квадратуры задан явно",
-                                                "Положительный GLS с явным Gaussian ridge prior; это не GRMHD inference",
-                                                "Post-calibration uncertainty задан входным covariance; sandbox допускает ideal calibration"],
-                                 provenance={"engine": self.spec.clone()})

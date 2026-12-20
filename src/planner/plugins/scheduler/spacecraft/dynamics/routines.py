@@ -1,7 +1,7 @@
 """L2 spacecraft/svlbi: процедуры существующего SOAP и модели ресурсов КА."""
 
 from planner.errors import PlannerError
-from planner.plugins.scheduler.constraints.routine_common import build_goal
+from planner.plugins.scheduler.constraints.routine_common import build_goal, recompile_bound_goal
 from planner.plugins.scheduler.constraints.routine_common import require_condition_capability
 
 
@@ -16,10 +16,7 @@ class SoapActionRoutine:
                             "sky_field": '../../../../physics/spacecraft/sky_field.py', "native_actions": '../../../twin/spacecraft/soap_twin.py'}
     IMPLEMENTATION_PACKAGES = ("jsonschema",)
 
-    def recompile_bound(self, definition, goal, scenario, *, engines):
-        """Составная миссия сохраняет команды SOAP, условия и дочерний L4 hook."""
-        from planner.plugins.scheduler.constraints.routine_common import recompile_bound_goal
-        return recompile_bound_goal(self, definition, goal, scenario, engines=engines)
+    recompile_bound = recompile_bound_goal
 
     def compile(self, definition, parameters, scenario, *, engines, **arguments):
         """Новая процедура использует явное отображение на доступную native команду."""

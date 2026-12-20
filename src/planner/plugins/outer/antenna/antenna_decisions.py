@@ -9,9 +9,7 @@ class AntennaChoice:
 
     IMPLEMENTATION_FILES = {'candidates': '../../scheduler/antenna/antenna_candidates.py'}
 
-    def apply(self, intent, spec, value):
-        """Изменить отдельную копию задачи."""
-        apply_candidate_choice(intent, spec, value)
+    apply = staticmethod(apply_candidate_choice)
 
     def repaired(self, spec, evaluation, requested):
         """Номер фактически исполненного варианта; omitted сохраняет запрос."""

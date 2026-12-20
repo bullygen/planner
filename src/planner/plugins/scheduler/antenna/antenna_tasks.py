@@ -29,15 +29,8 @@ class ImportIcrf3(ScenarioTask):
 
     def run_experimentintent(self, obj, attributes):
         """Выбранная задача определяет сценарий; файл берётся из files текущего проекта."""
-        if obj.scenario.scenario != "antennaarray":
+        if isinstance(obj, ExperimentIntent) and obj.scenario.scenario != "antennaarray":
             raise PlannerError("ANTENNA_SCENARIO_INVALID", "Импорт предназначен для антенной задачи")
-        return self._import(attributes)
-
-    def run_missionproject(self, obj, attributes):
-        """Python API позволяет импортировать каталог до создания первого intent."""
-        return self._import(attributes)
-
-    def _import(self, attributes):
         store, project_id = self.planner.artifact_store, self.planner.project.name
         if store is None:
             raise PlannerError("CATALOGUE_INPUT_REQUIRED", "Укажите file_path внутри files проекта и ProjectStore")
@@ -49,6 +42,9 @@ class ImportIcrf3(ScenarioTask):
         artifact = store.put_artifact(project_id, data, role="icrf3-sx", media_type="text/plain")
         return self.keep(antenna_catalogue(name="icrf3-sx", artifact=artifact, sources=sources,
             provenance={"source_url": ICRF3_SX_URL, "format": "IERS ICRF3 S/X", "source_sha256": artifact.sha256}))
+
+    # До создания первой задачи разрешён тот же импорт из текущего проекта.
+    run_missionproject = run_experimentintent
 
 
 class GenerateAntennaCandidates(ScenarioTask):

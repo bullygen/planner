@@ -39,24 +39,15 @@ def compose_experiment(name, *, system_id, epoch_utc, horizon_s, components,
     value = {'schema_version': SYSTEM_FORMAT, 'system_id': system_id, 'epoch_utc': epoch_utc,
         'horizon_s': horizon_s, 'components': list(components), 'mounts': list(mounts),
         'connections': list(connections), 'observations': list(observations), 'transfers': list(transfers)}
-    if joint_science is not None:
-        value['joint_science'] = deepcopy(joint_science)
-    if workflow_ref is not None:
-        value['workflow_ref'] = workflow_ref
-    if model_bindings is not None:
-        value['model_bindings'] = list(model_bindings)
-    if objectives is not None:
-        value['objectives'] = list(objectives)
-    if planning is not None:
-        value['planning'] = deepcopy(planning)
-    if seed is not None:
-        value['seed'] = seed
-    if optimization is not None:
-        value['optimization'] = deepcopy(optimization)
-    if state_conditions is not None:
-        value['state_conditions'] = deepcopy(list(state_conditions))
+    # system_product изолирует всё определение одной копией после проверки.
+    optional = {'joint_science': joint_science, 'workflow_ref': workflow_ref, 'model_bindings': model_bindings,
+                'objectives': objectives, 'planning': planning, 'seed': seed, 'optimization': optimization,
+                'state_conditions': state_conditions}
+    for key, item in optional.items():
+        if item is not None:
+            value[key] = list(item) if key in ('model_bindings', 'objectives', 'state_conditions') else item
     if constraints is not None:
-        value['constraints'] = [item.to_dict() if hasattr(item, 'to_dict') else deepcopy(item) for item in constraints]
+        value['constraints'] = [item.to_dict() if hasattr(item, 'to_dict') else item for item in constraints]
     return system_product(name, value)
 
 
@@ -140,7 +131,6 @@ def _validate_context(entity, planner):
         return
     if planner is None:
         raise PlannerError('INPUT_FORM_CONTEXT_REQUIRED', 'Для проверки привязок нужен проект')
-    product = system_product(entity['name'], data)
     if not needs_binding:
         from planner.runtime.system.workflow import snapshot_workflow
         snapshot_workflow(planner, data)
@@ -148,7 +138,7 @@ def _validate_context(entity, planner):
     from planner.plugins.experiment.design.bindings import bind_system, read_bound_system
     if 'optimization' in data:
         validate_design_settings(planner, data['optimization'])
-    bound = bind_system(planner, product)
+    bound = bind_system(planner, system_product(entity['name'], data))
     if 'optimization' in data:
         binding = read_bound_system(planner.materialize(bound), require_complete=True)
         snapshots = {name: record['snapshot'] for name, record in binding['inputs'].items()}
@@ -175,5 +165,5 @@ def system_input_form():
     draft = {'type': 'DataProduct', 'format_id': SYSTEM_FORMAT, 'name': '', 'data_schema': system_schema(),
         'data': {'schema_version': SYSTEM_FORMAT, 'system_id': '', 'components': [], 'mounts': [],
                  'connections': [], 'observations': [], 'transfers': []}}
-    return InputForm(title='Состав и связи эксперимента', schema=schema, draft=deepcopy(draft),
+    return InputForm(title='Состав и связи эксперимента', schema=schema, draft=draft,
                      validate=_validate_form, prepare=_prepare_form, validate_context=_validate_context)

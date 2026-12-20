@@ -11,6 +11,9 @@ from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 
 
+STAGES = ("gds_imitation_pretrain", "simulator_value_training", "pairwise_ranking")
+
+
 def validate_model_contract(contract):
     """Проверить полный контракт и размеры нормировки; не загружать torch/веса."""
     validate_record(contract, packaged_validator(__package__, 'model-contract-1.0'),
@@ -39,7 +42,7 @@ def validate_model_contract(contract):
                 or (entry['train_label_count'] > 0) != entry['trained']):
             raise PlannerError('MODEL_CONTRACT_INVALID', 'Необученная голова не имеет подтверждённого label source', head=head)
         if entry['trained']:
-            stage = 'gds_imitation_pretrain' if head == 'policy' else 'simulator_value_training'
+            stage = STAGES[0] if head == 'policy' else STAGES[1]
             if stage not in contract['trained_stages']:
                 raise PlannerError('MODEL_CONTRACT_INVALID', 'Голова не обучалась на заявленных стадиях', head=head)
             origin = entry['label_source']
@@ -51,8 +54,7 @@ def validate_model_contract(contract):
                         'p_simulation_success': ('expensive', 'L3'), 'duration_s': ('fast', 'L2')}.get(head)
             if expected is not None and (origin['tier'], origin['stage']) != expected:
                 raise PlannerError('MODEL_CONTRACT_INVALID', 'Голова получила label другого уровня', head=head)
-    stages = ['gds_imitation_pretrain', 'simulator_value_training', 'pairwise_ranking']
-    if (contract['trained_stages'] != stages[:len(contract['trained_stages'])]
+    if (contract['trained_stages'] != list(STAGES[:len(contract['trained_stages'])])
             or contract['checkpoint_selection']['stage'] != contract['trained_stages'][-1]):
         raise PlannerError('MODEL_CONTRACT_INVALID', 'Стадии обучения или выбор checkpoint противоречат контракту')
     architecture = contract['architecture_parameters']

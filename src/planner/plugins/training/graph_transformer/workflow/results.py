@@ -53,10 +53,6 @@ def begin_training_context(planner, dataset, configuration, versions, hardware, 
                                          {'started_at': now, **deepcopy(hardware)}]}}}
 
 
-def result_schema():
-    return packaged_validator(__package__, 'training-run-result-1.0').schema
-
-
 def _recommendation(results):
     """Только сохранённые gates; неполное/устаревшее evidence не даёт допуска."""
     reasons, rejected = [], False
@@ -121,20 +117,6 @@ def validate_training_result(value):
     return value
 
 
-def _epoch_metrics(run, contract, split):
-    """Короткие значения выбранного checkpoint; вся история остаётся по ссылке."""
-    selected = contract['checkpoint_selection']
-    match, count = None, 0
-    for row in run.metrics.get('history', []):
-        if split in row:
-            count += 1
-            if row.get('stage') == selected['stage'] and row.get('epoch') == selected['epoch']:
-                match = {'stage': row['stage'], 'epoch': row['epoch'], 'values': deepcopy(row[split])}
-    history_ref = next((ref.to_dict() for ref in run.artifacts if ref.role == 'training-metrics'), None)
-    return {'status': 'recorded' if match else 'not_recorded', 'selected_checkpoint': match,
-            'epochs_recorded': count, 'history_ref': history_ref}
-
-
 def training_result(planner, run, *, benchmarks=()):
     """Собрать итог из сохранённых полей; null обозначает неизвестное происхождение."""
     if run.state != 'COMPLETE':
@@ -162,9 +144,24 @@ def training_result(planner, run, *, benchmarks=()):
             current = software_manifest(planner=planner)
         fresh = summary['versions'] == current
         results[role] = {'status': 'recorded', 'name': benchmark.name, 'versions_current': fresh, **summary}
-    required_roles = ('l1', 'l2')  # Контракт текущей совместной L1/L2 сети.
     recommendation, reasons = _recommendation(results)
-    metrics = {split: _epoch_metrics(run, contract, split) for split in ('train', 'validation')}
+    artifacts = {}
+    for reference in run.artifacts:
+        if reference.role == 'training-result':
+            continue  # Отчёт не ссылается рекурсивно на предыдущую версию самого себя.
+        if reference.role in artifacts:
+            raise PlannerError('TRAINING_RESULT_SOURCE_MISMATCH', 'Повтор роли артефакта обучения')
+        artifacts[reference.role] = reference.to_dict()
+    selected = contract['checkpoint_selection']
+    metrics = {split: {'status': 'not_recorded', 'selected_checkpoint': None, 'epochs_recorded': 0,
+                       'history_ref': artifacts.get('training-metrics')} for split in ('train', 'validation')}
+    for row in run.metrics.get('history', []):
+        for split, summary in metrics.items():
+            if split in row:
+                summary['epochs_recorded'] += 1
+                if row.get('stage') == selected['stage'] and row.get('epoch') == selected['epoch']:
+                    summary['status'] = 'recorded'
+                    summary['selected_checkpoint'] = {'stage': row['stage'], 'epoch': row['epoch'], 'values': deepcopy(row[split])}
     for split in ('test', 'ood_test'):
         fields = ('test_instances', 'test_families', 'algorithms', 'intervals') if split == 'test' else ('ood_instances', 'ood_algorithms')
         values = {role: {key: row['metrics'][key] for key in fields if key in row['metrics']}
@@ -178,21 +175,14 @@ def training_result(planner, run, *, benchmarks=()):
     metadata.update(source_project_id=context.get('project_id'), pipeline_scope=context.get('pipeline_scope'),
                     availability={key: 'recorded' if metadata[key] not in (None, {}) else 'not_recorded'
                                   for key in ('code_commit', 'hardware', 'started_at', 'finished_at')})
-    artifacts = {}
-    for reference in run.artifacts:
-        if reference.role == 'training-result':
-            continue  # Отчёт не ссылается рекурсивно на предыдущую версию самого себя.
-        if reference.role in artifacts:
-            raise PlannerError('TRAINING_RESULT_SOURCE_MISMATCH', 'Повтор роли артефакта обучения')
-        artifacts[reference.role] = reference.to_dict()
     value = {'schema_version': 'planner-training-run-result-1.0', 'training_run_id': contract['training_run_id'],
         'project_id': planner.project.name, 'pipeline_id': context.get('pipeline_id'), 'dataset_id': manifest['dataset_id'],
         'model_contract': contract, 'training_config': deepcopy(run.config),
         'checkpoints': [ref for role, ref in artifacts.items() if role in ('model-weights', 'training-resume')],
-        'metrics': metrics, 'benchmark': {'baseline_engine': 'gds', 'required_roles': list(required_roles), 'results': results},
+        'metrics': metrics, 'benchmark': {'baseline_engine': 'gds', 'required_roles': ['l1', 'l2'], 'results': results},
         'simulator_provenance': {'selection_scope': 'saved_dataset_profiles', 'simulators': manifest['simulators'],
             'l4_generators': manifest['l4_generators'], 'domain_versions': manifest['domain_versions'],
-            'dataset_hashes': manifest['hashes'], 'dataset_manifest_ref': by_role(run, 'dataset-manifest').to_dict(),
+            'dataset_hashes': manifest['hashes'], 'dataset_manifest_ref': artifacts['dataset-manifest'],
             'training_versions': contract['versions']},
         'artifacts': artifacts, 'run_metadata': metadata, 'promotion_recommendation': recommendation,
         'recommendation_reasons': reasons, 'training_summary': {key: run.metrics[key] for key in ('best', 'parameters', 'wall_s') if key in run.metrics}}
@@ -220,5 +210,6 @@ class TrainingResult(ScenarioTask):
         value = training_result(self.planner, obj, benchmarks=[self.planner.project.get_item(name) for name in names])
         reference = publish_json(self.planner, 'training-result', value)
         return self.keep(DataProduct(name='training-result', format_id=value['schema_version'], data=value,
-            data_schema=deepcopy(result_schema()), artifacts={'report': reference},
+            data_schema=deepcopy(packaged_validator(__package__, 'training-run-result-1.0').schema),
+            artifacts={'report': reference},
             provenance={'training_run': obj.name, 'training_fingerprint': obj.fingerprint()}))

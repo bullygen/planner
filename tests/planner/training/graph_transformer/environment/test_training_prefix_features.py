@@ -23,7 +23,8 @@ def values(adapter, *, scenario='laboratory', config=None, prefix=(), telemetry=
     intent = NS(scenario=NS(scenario=scenario, horizon_s=20., config=config or {}),
                 goals=NS(get_items=lambda: [1, 2]))
     plugins = (ApplicationPlugin(name='fixture', training_domains={scenario: adapter}),)
-    result = prefix_state(intent, prefix, telemetry, plugins=plugins)
+    # Итератор установленных плагинов читается один раз для всего префикса.
+    result = prefix_state(intent, prefix, telemetry, plugins=iter(plugins))
     return {name: result[2*i:2*i+2] for i, name in enumerate(STATE_FEATURES)}
 
 

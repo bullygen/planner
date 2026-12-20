@@ -140,6 +140,12 @@ python tutorials/astrometry/02_eop_example.py --ephemeris /path/to/linux_p1550p2
 
 Для очереди укажите пять ArtifactRef в `science.delay_model.file_refs`: `ephemeris`, `eop`, `VLBI_ocload_40.cat`, `VLBI_atmload4_12.cat` и `antenna-info.cat`. ProjectStore проекта проверяет размер и SHA-256 перед вызовом движка. Происхождение содержит хеши файлов и параметры вызовов ARIADNA. Для локального ввода доступны `ephemeris_path` и `eop_path`.
 
+При расчёте производных ARIADNA читает отдельную копию EOP с заданными
+смещениями. В описании вызова `eop_source` соответствует исходной таблице,
+а `inputs['eop']` — данным конкретного расчёта. Хеши JPL и трёх сопутствующих
+каталогов в квитанции должны совпасть с закреплёнными входами проекта.
+При несовпадении расчёт отклоняется с `0273_DELAY_MODEL_INPUT_CHANGED`.
+
 В установленной библиотеке `pin_files(store, project_id, ephemeris=…, eop=…)`
 из `planner.plugins.science.astrometry.ariadna_inputs` закрепляет файлы
 пользователя. Серверный Python-клиент загружает их через `upload_file`.

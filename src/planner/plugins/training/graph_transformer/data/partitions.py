@@ -5,9 +5,7 @@ SQLite хранит ID и hashes вместо растущих Python слова
 """
 
 import sqlite3
-import tempfile
 from contextlib import contextmanager
-from pathlib import Path
 
 from planner.domain import ExperimentIntent
 from planner.errors import PlannerError
@@ -46,36 +44,14 @@ class PartitionIndex:
         except sqlite3.IntegrityError as error:
             raise PlannerError('TRAINING_INSTANCE_DUPLICATE', 'Повтор instance_id в наборе') from error
 
-    def check_episode(self, row, episode):
-        """Все restarts/perturbations/prefixes наследуют family/split исходного input."""
-        expected = self.connection.execute('SELECT family,split,reference FROM partition_inputs WHERE id=?',
-                                           (row.get('instance_id'),)).fetchone()
-        if (not expected or episode.get('instance_id') != row.get('instance_id')
-                or episode.get('episode_id') != row.get('plan_id')
-                or episode.get('family_id') != expected[0] or episode.get('split') != expected[1]
-                or row.get('split') != expected[1] or row.get('family_id') != expected[0]
-                or episode.get('instance_ref', {}).get('sha256') != expected[2]):
-            raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'Episode/plan относится к другой family, split или версии input')
-
-    def families(self):
-        """Малый обязательный manifest mapping; ID каждого instance здесь не копируется."""
-        return dict(self.connection.execute('SELECT id,split FROM partition_families ORDER BY id'))
-
 
 @contextmanager
 def partition_index(planner):
     """Ограниченный page cache и удаление временной базы при успехе/ошибке."""
-    from planner.plugins.training.core.storage import require_storage
+    from planner.plugins.training.core.storage import require_storage, temporary_database
     require_storage(planner)
-    file = tempfile.NamedTemporaryFile(prefix='training-partitions-', suffix='.sqlite', dir=planner.run_directory, delete=False)
-    path = Path(file.name)
-    file.close()
-    connection = sqlite3.connect(path)
-    try:
+    with temporary_database(planner.run_directory, 'training-partitions-') as connection:
         yield PartitionIndex(connection)
-    finally:
-        connection.close()
-        path.unlink(missing_ok=True)
 
 
 def require_training_splits(manifest):

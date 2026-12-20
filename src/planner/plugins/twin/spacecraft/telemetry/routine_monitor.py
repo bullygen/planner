@@ -15,23 +15,18 @@ from planner.plugins.twin.routine_monitor import before_cut
 from planner.plugins.twin.routine_monitor import termination_violation
 
 
-def initial_resources(schedule):
-    """Начальные значения из уже проверенного входа ресурсного интегратора."""
+def monitor_spacecraft(schedule, result):
+    """Проверить условия на реальных отсчётах и исключить всё после отсечки из L4."""
+    if not has_runtime_conditions(schedule):
+        return result
     config = schedule.scenario.config["resources"]
     battery, storage = config["battery"], config["storage"]
-    return {"time_s": 0., "battery_charge_ah": battery["initial_charge_ah"],
+    initial = {"time_s": 0., "battery_charge_ah": battery["initial_charge_ah"],
             "battery_reserve_margin_ah": battery["initial_charge_ah"] - battery["reserve_ah"],
             "storage_used_bytes": list(storage["initial_used_bytes"]),
             "memory_free_bytes": sum(capacity - used for capacity, used in zip(storage["capacity_bytes"], storage["initial_used_bytes"], strict=True)),
             "temperature_k": config.get("thermal", {}).get("initial_temperature_k"),
             "propellant_kg": config["initial_propellant_kg"]}
-
-
-def monitor_spacecraft(schedule, result):
-    """Проверить условия на реальных отсчётах и исключить всё после отсечки из L4."""
-    if not has_runtime_conditions(schedule):
-        return result
-    initial = initial_resources(schedule)
     sources = {
         "soap_telemetry": [row for row in result.telemetry if row.get("table") == "telemetry"],
         "soap_ephemeris": [row for row in result.telemetry if row.get("table") == "ephemeris"],
@@ -50,8 +45,6 @@ def monitor_spacecraft(schedule, result):
         for row in islice(rows, begin, None):
             if row["time_s"] >= action.get_end_s():
                 break
-            if row["time_s"] < action.start_s:
-                continue
             yield {"time_s": row["time_s"], "values": row, "units": result.telemetry_units}
             if entry_only:
                 break

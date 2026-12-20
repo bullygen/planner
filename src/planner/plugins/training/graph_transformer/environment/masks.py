@@ -8,44 +8,6 @@
 import math
 
 from planner.domain import Action, ScheduleCandidate
-from planner.plugins.scheduler.checker import check_schedule
-
-
-def candidate_action(intent, goal, prefix, *, proposed_start_s=None, block_action=None):
-    """Расположить на ближайшем разрешённом grid start без угадывания slew time."""
-    selected = {a.goal_id: a for a in prefix}
-    if goal.name in selected:
-        return None
-    predecessor_end = 0.
-    for constraint in intent.scenario.config.get("constraints", []):
-        expression = constraint["expression"]
-        if constraint.get("kind") != "soft" and expression.get("kind") == "precedence" and expression["after"] == goal.name:
-            previous = selected.get(expression["before"])
-            if previous is None:
-                return None
-            predecessor_end = max(predecessor_end, previous.get_end_s() + expression.get("min_gap_s", 0.))
-    start = max(max((a.get_end_s() for a in prefix), default=0.), predecessor_end,
-                intent.scenario.config.get("past_until_s", 0.))
-    quantum = intent.scenario.time_quantum_s
-    if proposed_start_s is not None:
-        start = max(start, proposed_start_s)
-    windows = [(w.start_s, w.end_s) for w in goal.windows] or [(0., intent.scenario.horizon_s)]
-    fixed = next((a for a in intent.scenario.config.get("locked_actions", []) if a["goal_id"] == goal.name), None)
-    if fixed or block_action is not None:
-        action = Action.from_dict(fixed) if fixed else block_action.clone()
-        # Фиксированное размещение допускает параллельные действия. Проверку
-        # mutex/capacity выполняет checker; порядок prefix — по времени старта.
-        lower = max(max((a.start_s for a in prefix), default=0.), predecessor_end,
-                    proposed_start_s if proposed_start_s is not None else 0.)
-        if lower > action.start_s:
-            return None
-        return action
-    for lower, upper in sorted(windows):
-        trial = math.ceil(max(start, lower) / quantum - 1e-12) * quantum
-        if trial + goal.duration_s <= min(upper, intent.scenario.horizon_s) + 1e-9:
-            return Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
-                          start_s=trial, duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
-    return None
 
 
 def hard_mask(intent, prefix, *, proposed_starts=None, dynamic_forbidden=(), plugins=None):
@@ -61,8 +23,9 @@ def builtin_hard_mask(intent, prefix, *, proposed_starts=None, dynamic_forbidden
 dynamic_forbidden — только результаты внешнего oracle для именно данного
 prefix; сеть сама не добавляет туда низкую predicted probability.
 """
+    from planner.plugins.scheduler.checker import check_schedule
     goals = intent.goals.get_items()
-    selected = {a.goal_id for a in prefix}
+    selected = {a.goal_id: a for a in prefix}
     scenario, optional_goals = intent.scenario.clone(), type(intent.goals).from_dict(intent.goals.to_dict())
     for goal in optional_goals.get_items():
         goal.optional = True  # future обязательность проверяется отдельно в EOS
@@ -77,12 +40,48 @@ prefix; сеть сама не добавляет туда низкую predicte
         from planner.errors import PlannerError
         raise PlannerError("BLOCK_CONTENT_CHANGED", "Цель принадлежит нескольким размещениям блоков")
     reserved = {a.name: a for a in templates}
-    reserved.update({a["name"]: Action.from_dict(a) for a in scenario.config.get("locked_actions", [])})
+    fixed = {}
+    for value in scenario.config.get("locked_actions", []):
+        action = Action.from_dict(value)
+        reserved[action.name] = action
+        fixed.setdefault(action.goal_id, action)
+    reservations = [a for a in reserved.values() if a.goal_id not in selected]
+    # Жёсткие предшественники и занятые интервалы одинаковы для всех кандидатов.
+    earliest = {goal.name: 0. for goal in goals if goal.name not in selected}
+    for constraint in scenario.config.get("constraints", []):
+        expression = constraint["expression"]
+        if constraint.get("kind") == "soft" or expression.get("kind") != "precedence":
+            continue
+        after = expression["after"]
+        if after in earliest:
+            previous = selected.get(expression["before"])
+            if previous is None:
+                del earliest[after]
+            else:
+                earliest[after] = max(earliest[after], previous.get_end_s() + expression.get("min_gap_s", 0.))
+    last_start = max((a.start_s for a in prefix), default=0.)
+    free = max(max((a.get_end_s() for a in prefix), default=0.), scenario.config.get("past_until_s", 0.))
+    quantum = scenario.time_quantum_s
     mask, actions, reasons = [], [], []
     sources = {s["source_id"]: s for s in scenario.config.get("sources", [])}
     for goal in goals:
-        action = candidate_action(intent, goal, prefix, proposed_start_s=(proposed_starts or {}).get(goal.name),
-                                  block_action=by_goal.get(goal.name))
+        action = None
+        if goal.name in earliest:
+            proposed = (proposed_starts or {}).get(goal.name)
+            start = max(earliest[goal.name], proposed if proposed is not None else 0.)
+            placement = fixed.get(goal.name, by_goal.get(goal.name))
+            if placement is not None:
+                # Параллельное размещение разрешено по времени старта, mutex и capacity проверит checker.
+                if max(last_start, start) <= placement.start_s:
+                    action = placement.clone()
+            else:
+                windows = [(w.start_s, w.end_s) for w in goal.windows] or [(0., scenario.horizon_s)]
+                for lower, upper in sorted(windows):
+                    trial = math.ceil(max(free, start, lower) / quantum - 1e-12) * quantum
+                    if trial + goal.duration_s <= min(upper, scenario.horizon_s) + 1e-9:
+                        action = Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
+                                        start_s=trial, duration_s=goal.duration_s, resources=goal.resources, parameters=goal.parameters)
+                        break
         codes = []
         if action is None:
             codes.append("1638_WINDOW_PRECEDENCE_OR_ALREADY_SELECTED")
@@ -92,9 +91,9 @@ prefix; сеть сама не добавляет туда низкую predicte
         if source is not None and not source.get("enabled", True):
             codes.append("1258_SOURCE_DISABLED")
         if action is not None and not codes:
-            reservations = [a for a in reserved.values() if a.goal_id not in selected | {goal.name}]
+            others = [a for a in reservations if a.goal_id != goal.name]
             plan = ScheduleCandidate(name="policy-mask", scenario=scenario, goals=optional_goals,
-                                     actions=[*prefix, action, *reservations], blocks=intent.blocks)
+                                     actions=[*prefix, action, *others], blocks=intent.blocks)
             checked = check_schedule(plan)
             codes.extend(v.code for v in checked.violations)
             if not codes and scenario.scenario == "antennaarray":

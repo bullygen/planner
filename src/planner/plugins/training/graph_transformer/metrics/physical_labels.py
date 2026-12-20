@@ -61,6 +61,16 @@ def capture(execution):
     return result
 
 
+def retain_execution(planner, adapter, execution, label, split, diagnostic_every):
+    """Единая политика сохранения данных L3 для штатных и возмущённых запусков."""
+    label['provenance']['execution'] = execution.to_dict()['provenance']
+    retain = getattr(adapter, 'retain_rollout_outputs', None)
+    if retain is not None:
+        raw = split in ('test', 'ood_test') or not execution.success or (
+            diagnostic_every > 0 and label['provenance']['seed'] % diagnostic_every == 0)
+        retain(planner, execution, label, retain_raw=raw)
+
+
 def selected_values(labels):
     """Только явные state fields; не обходить всю историю FIFO или другие diagnostics."""
     sources = validate_sources(labels.get('physical_label_sources'), labels.get('physical_outcome'))

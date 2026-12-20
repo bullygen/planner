@@ -9,6 +9,7 @@ L1 value обучается на тех же измеренных episode/rankin
 import math
 import random
 import time
+from collections import Counter
 
 import torch
 from torch.nn import functional as F
@@ -28,6 +29,7 @@ from planner.plugins.training.graph_transformer.learning.optimization import (
     training_schedule,
 )
 from planner.plugins.training.graph_transformer.metrics.label_sources import trained_usage
+from planner.plugins.training.graph_transformer.model.contracts import STAGES
 from planner.plugins.training.graph_transformer.model.network import (
     PRODUCTION_ARCHITECTURE,
     PlannerNetwork,
@@ -35,8 +37,6 @@ from planner.plugins.training.graph_transformer.model.network import (
     tensor_states,
 )
 from planner.storage.local_project_store import digest
-
-STAGES = ("gds_imitation_pretrain", "simulator_value_training", "pairwise_ranking")
 
 
 def shuffled_records(records, seed, buffer_size):
@@ -54,8 +54,6 @@ def episode_forward(planner, model, manifest, episode, *, policy=False, device="
     """Восстановить только один instance и компактные states текущей episode."""
     from planner.plugins.training.graph_transformer.data.instance_contract import read_instance
     graph = read_instance(planner, episode['instance_ref'])['graph']
-    from planner.plugins.training.graph_transformer.model.graph import require_graph_schema
-    require_graph_schema(graph)
     budget = budget or {"max_nodes": 20000, "max_edges": 250000, "max_policy_cells": 20000000}
     if (len(graph["node_features"]) > budget["max_nodes"] or len(graph["edges"]) > budget["max_edges"] or
             len(episode["teacher_actions"]) * (len(graph["goal_ids"]) + 1) > budget["max_policy_cells"]):
@@ -105,18 +103,19 @@ Imitation суммируется по допустимым действиям (�
                 terms.append(configuration["continuous_loss_weight"] * nll)
                 metrics["continuous_nll"] = float(nll.detach())
     elif stage == STAGES[1]:
+        outcomes = (('p_structural_feasible', episode["structural_feasible"]),
+                    ('p_simulation_success', episode["simulation_success"]))
         for role in ("l2_values", "l1_values"):
             values = output[role]
-            classification = [episode["structural_feasible"], episode["simulation_success"]]
-            names = ('p_structural_feasible', 'p_simulation_success')
-            available = [i for i, value in enumerate(classification) if value is not None
-                         and loss_weight(configuration, 'outcome', names[i]) > 0]
-            used_heads.update(('p_structural_feasible', 'p_simulation_success')[i] for i in available)
             classification_terms = []
-            for index in available:
-                target = values.new_full((len(values),), float(classification[index]))
+            for index, (head, value) in enumerate(outcomes):
+                weight = loss_weight(configuration, 'outcome', head)
+                if value is None or weight <= 0:
+                    continue
+                used_heads.add(head)
+                target = values.new_full((len(values),), float(value))
                 loss = F.binary_cross_entropy_with_logits(values[:, index], target)
-                terms.append(loss_weight(configuration, 'outcome', names[index]) * loss)
+                terms.append(weight * loss)
                 classification_terms.append(loss)
             if classification_terms:
                 metrics[role + "_classification"] = float(torch.stack(classification_terms).sum().detach())
@@ -173,14 +172,10 @@ def run_epoch(planner, model, optimizer, dataset, manifest, config, limits, *, s
     if train:
         rows = shuffled_records(rows, seed + epoch, limits["shuffle_buffer"])
     model.train(train)
-    loss_sum, count, sums, counts, label_counts = 0., 0, {}, {}, {}
-    def check():
-        if planner.control is not None:
-            planner.control()
-    batch = GradientBatch(model, optimizer, size=config['batch_size'], clip_norm=config['gradient_clip_norm'], check=check) if train else None
-    def record_usage(used):
-        for head, number in used.items():
-            label_counts[head] = label_counts.get(head, 0) + number
+    loss_sum, count = 0., 0
+    sums, counts, label_counts = Counter(), Counter(), Counter()
+    batch = GradientBatch(model, optimizer, size=config['batch_size'], clip_norm=config['gradient_clip_norm'],
+                          check=planner.control) if train else None
     try:
         with torch.set_grad_enabled(train):
             for row in rows:
@@ -196,25 +191,22 @@ def run_epoch(planner, model, optimizer, dataset, manifest, config, limits, *, s
                 if not torch.isfinite(loss):
                     raise PlannerError("TRAINING_NONFINITE", "Loss неконечен; checkpoint не опубликован")
                 heads_used = metrics.pop('_label_heads', [])
-                if train:
-                    record_usage(batch.add(loss, heads_used))
-                else:
-                    record_usage({head: 1 for head in set(heads_used)})
+                label_counts.update(batch.add(loss, heads_used) if train else set(heads_used))
                 count += 1; loss_sum += float(loss.detach())
-                for key, value in metrics.items():
-                    sums[key] = sums.get(key, 0.) + value; counts[key] = counts.get(key, 0) + 1
+                sums.update(metrics)
+                counts.update(metrics.keys())
                 # Граф этого эпизода больше не нужен до обработки следующего.
                 del loss
                 if count >= limits["max_training_steps" if train else "max_validation_steps"]:
                     break
             if train:
-                record_usage(batch.flush())
+                label_counts.update(batch.flush())
     finally:
         if batch is not None:
             batch.discard()
     if not count:
         raise PlannerError("TRAINING_LABELS_EMPTY", "Стадия не имеет доступных labels/pairs", stage=stage, split=split)
-    return {"loss": loss_sum / count, "samples": count, 'label_counts': label_counts,
+    return {"loss": loss_sum / count, "samples": count, 'label_counts': dict(label_counts),
             'optimizer_steps': batch.steps if train else 0, 'batch_size': config['batch_size'],
             "heads": {key: value / counts[key] for key, value in sums.items()}}
 
@@ -252,9 +244,8 @@ def train_model(planner, dataset, configuration):
     if device == "cuda":
         torch.cuda.manual_seed_all(seed)
     torch.use_deterministic_algorithms(bool(config.get("deterministic", True)))
-    heads = config.get("regression_heads", sorted(manifest["target_normalization"]))
-    if any(head not in manifest["target_normalization"] for head in heads) or len(heads) != len(set(heads)):
-        raise PlannerError("TRAINING_HEAD_UNAVAILABLE", "Head не имеет train labels либо повторяется")
+    if any(head not in manifest["target_normalization"] for head in heads):
+        raise PlannerError("TRAINING_HEAD_UNAVAILABLE", "Head не имеет train labels")
     architecture = config.get("architecture", PRODUCTION_ARCHITECTURE)
     # Проверить память до выделения весов/optimizer state, даже для входа из UI.
     with torch.device("meta"):
@@ -290,27 +281,20 @@ def train_model(planner, dataset, configuration):
     context = begin_training_context(planner, dataset, config, versions, training_hardware(torch, device),
                                      previous=previous_context, resumed=resumed, attempt_started_at=attempt_started_at)
     started = time.monotonic()
-    epoch_index = 0
-
-
-    for stage in stages:
-        if stage["name"] == STAGES[1] and any(not manifest["measured_by_split"].get(split) for split in ("train", "validation")):
+    for epoch_index, stage in enumerate(epoch_plan, 1):
+        if stage == STAGES[1] and any(not manifest["measured_by_split"].get(split) for split in ("train", "validation")):
             raise PlannerError("TRAINING_LABELS_EMPTY", "Value stage требует measured L3 outcomes в train и validation")
-        for _ in range(stage["epochs"]):
-            epoch_index += 1
-            if epoch_index <= completed:
-                continue
-            train = run_epoch(planner, model, optimizer, dataset, manifest, config, limits,
-                              stage=stage["name"], split="train", epoch=epoch_index, seed=seed, device=device)
-            validation = run_epoch(planner, model, optimizer, dataset, manifest, config, limits,
-                                   stage=stage["name"], split="validation", epoch=epoch_index, seed=seed, device=device)
-            history.append({"stage": stage["name"], "epoch": epoch_index, "train": train, "validation": validation})
-            best, _ = checkpoints.history_selection(history, epoch_plan)
-            progress.commit({'identity': identity, 'model': model.state_dict(), 'optimizer': optimizer.state_dict(),
-                             'rng_cpu': torch.get_rng_state(),
-                             'rng_cuda': torch.cuda.get_rng_state_all() if device == 'cuda' else [],
-                             'history': history, 'best': best, 'epoch_index': epoch_index,
-                             'training_result_context': context})
+        if epoch_index <= completed:
+            continue
+        row = {"stage": stage, "epoch": epoch_index}
+        for split in ("train", "validation"):
+            row[split] = run_epoch(planner, model, optimizer, dataset, manifest, config, limits,
+                                   stage=stage, split=split, epoch=epoch_index, seed=seed, device=device)
+        history.append(row)
+        best = progress.commit({'identity': identity, 'epoch_index': epoch_index, 'history': history,
+                                'model': model.state_dict(), 'optimizer': optimizer.state_dict(), 'rng_cpu': torch.get_rng_state(),
+                                'rng_cuda': torch.cuda.get_rng_state_all() if device == 'cuda' else [],
+                                'training_result_context': context})
     # Выбранная эпоха известна из подтверждённой metadata: не читать её веса
     # повторно рядом с моделью и optimizer, которые ещё находятся в памяти.
     chosen = progress.selected

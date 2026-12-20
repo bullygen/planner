@@ -6,7 +6,8 @@ import pytest
 from msb_arch import RequestJournal
 
 from planner import MissionPlanner
-from planner.domain import DatasetManifest, TeacherPlans
+from planner.domain import DatasetManifest, TeacherPlans, TrainingInstances
+from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
 from tests.fixtures.training_workflow import OPERATIONS, workflow as workflow
 
@@ -37,6 +38,21 @@ def test_dataset_python_entry_accepts_unstored_source(workflow):
     assert isinstance(result, DatasetManifest)
     assert [name for name, _ in calls] == OPERATIONS
     assert detached.name not in {item.name for item in planner.project.get_items()}
+
+
+@pytest.mark.parametrize('restarts', [0, 1.0])
+@pytest.mark.parametrize('entry', ['solve_teacher', 'dataset', 'pipeline'])
+def test_invalid_restarts_rejected_before_generating_instances(workflow, restarts, entry):
+    planner, source, calls = workflow
+    source.config['teacher']['restarts'] = restarts
+    with pytest.raises(PlannerError, match='TEACHER_CONFIG_INVALID'):
+        if entry == 'pipeline':
+            dataset_pipeline(source.config, source=source.name)
+        elif entry == 'dataset':
+            planner.validate_request(entry, source)
+        else:
+            planner.validate_request(entry, TrainingInstances(name='instances'), source.config['teacher'])
+    assert calls == []
 
 
 @pytest.mark.parametrize("section", ["generation", "teacher", "perturbations", "selection", "simulation", "science", "dataset"])
@@ -180,3 +196,13 @@ def test_aggregation_rejects_redirect_before_collecting_plans(workflow, section,
     with pytest.raises(Exception, match="TRAINING_PIPELINE_CONFIG_INVALID"):
         planner.dataset_aggregation(DatasetManifest(name="base"), instances="not-read", models=[], configuration={}, **settings)
     assert not calls
+
+
+def test_msb_catalogue_retains_typed_stage_handlers(workflow):
+    planner, _, _ = workflow
+    methods = planner.get_catalogue()['operations']
+    assert methods['solve_teacher']['traininginstances']['accepts'] == ['physical_checks', 'restarts']
+    for operation in OPERATIONS[2:]:
+        assert methods[operation]['teacherplans']['calls'] == ['keep']
+    assert set(methods['dataset_aggregation']['datasetmanifest']['accepts']) == {
+        'configuration', 'dataset', 'instances', 'models', 'science', 'simulation'}

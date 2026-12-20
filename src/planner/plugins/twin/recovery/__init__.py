@@ -1,4 +1,4 @@
-"""Общий результаты L2–L4 для L1: независимые случаи восстановления выбранным адаптером.
+"""Общие результаты L2–L4 для L1: независимые случаи восстановления выбранным адаптером.
 
 Здесь нет видов приборов, отказов, ресурсов или научного score. Twin поставляет
 recovery_model с validate_event/prepare; scheduler чинит обычный ScheduleCandidate.
@@ -9,22 +9,15 @@ import math
 from copy import deepcopy
 from time import perf_counter
 
-from planner.domain import DynamicConstraintFeedback
+from planner.domain import DynamicConstraintFeedback, ScheduleCandidate
 from planner.domain.plans import require_checked, schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science import degradation
+from planner.ports.operation import object_schema
 from planner.ports.schema import finite_number
+from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest
 from planner.plugins.twin.rollouts import recovery_observation
-
-
-def selected_model(scenario, registry):
-    """Контракт доверенного установленного плагина; JSON не импортирует код."""
-    factory = getattr(registry.resolve('twin', scenario), 'recovery_model', None)
-    model = factory() if callable(factory) else None
-    if not all(callable(getattr(model, name, None)) for name in ('validate_event', 'prepare')):
-        raise PlannerError('RECOVERY_MODEL_NOT_AVAILABLE', 'Twin должен предоставлять recovery_model с validate_event и prepare')
-    return model
 
 
 def validate_case(scenario, registry, case, *, schedule=None):
@@ -45,7 +38,10 @@ def validate_case(scenario, registry, case, *, schedule=None):
     scheduler = registry.resolve('scheduler', scenario)
     if not all(scheduler.spec.capabilities.get(k) for k in ('physical_checks', 'local_window', 'block_configuration_revalidation')):
         raise PlannerError('ENGINE_CAPABILITY_MISSING', 'Recovery требует локального физического repair с перепроверкой блоков')
-    model = selected_model(scenario, registry)
+    factory = getattr(registry.resolve('twin', scenario), 'recovery_model', None)
+    model = factory() if callable(factory) else None
+    if not all(callable(getattr(model, name, None)) for name in ('validate_event', 'prepare')):
+        raise PlannerError('RECOVERY_MODEL_NOT_AVAILABLE', 'Twin должен предоставлять recovery_model с validate_event и prepare')
     model.validate_event(scenario, registry, case['event'], window_s=window, schedule=schedule)
     return model
 
@@ -99,6 +95,19 @@ def repair_case(schedule, registry, case):
         if result.diagnostics.get('check_level') != 'dynamics':
             raise PlannerError('PLAN_RECHECK_REQUIRED', 'Recovery требует физически проверенного результата scheduler')
     return result
+
+
+class RecoverSchedule(ScenarioTask):
+    """Восстановить будущее расписание после события и сохранить проверенный план."""
+
+    TASK = 'recover_schedule'
+    PARAMETERS_SCHEMA = object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array', 'minItems': 2, 'maxItems': 2},
+        'goal_ids': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}}},
+        required=('event', 'window_s', 'goal_ids'), error_code='0987_RECOVERY_CONFIGURATION_INVALID')
+    RESULT_TYPES = (ScheduleCandidate,)
+
+    def run_schedulecandidate(self, obj, attributes):
+        return self.keep(repair_case(self.planner.materialize(obj), self.planner.registry, attributes))
 
 
 def decision_changes(before, after):

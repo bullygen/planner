@@ -108,3 +108,14 @@ def test_reference_presence_is_reported_without_claiming_model_compatibility():
     view = planner.run_task(product, task='inspect_experiment_system')
     assert all(not ref['present'] for ref in view['project_references'])
     assert not view['model_inputs_checked'] and not view['execution_checked']
+
+
+def test_inspect_validates_each_stored_composition_once():
+    from unittest.mock import patch
+    from planner.plugins.experiment import experiment_system
+
+    system = system_product('shared', combined_system())
+    with MissionPlanner(MissionProject(name='inspection')) as planner:
+        with patch.object(experiment_system, 'validate_system', wraps=validate_system) as check:
+            assert planner.run_task(system, task='inspect_experiment_system')['structure_valid']
+            assert check.call_count == 1

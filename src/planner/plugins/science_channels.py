@@ -7,6 +7,8 @@ retain the physical timeline, do not repeat L3 and keep separate metrics/units.
 from copy import deepcopy
 from typing import ClassVar
 
+from jsonschema import Draft202012Validator
+
 from planner.domain import DataProduct, SyntheticDataset
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
@@ -20,22 +22,13 @@ FORMAT = 'science-channel-result-1.0'
 
 
 def validate_channels(channels, *, primary=None):
-    if not isinstance(channels, list) or not channels:
-        raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Нужен непустой список научных каналов')
+    schema = AnalyzeExecutionChannels.PARAMETERS_SCHEMA['properties']['channels']
+    if not Draft202012Validator(schema).is_valid(channels):
+        raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Укажите каналы с ID движков и разными целями анализа')
     names, pairs = set(), set()
     for row in channels:
-        required = {'channel_id', 'observation', 'science'}
-        if (not isinstance(row, dict) or not required <= set(row)
-                or set(row) - required - {'goal_ids', 'domain', 'science_config'}
-                or any(not isinstance(row[key], str) or not row[key].strip() for key in required)
-                or 'domain' in row and (not isinstance(row['domain'], str) or not row['domain'])
-                or 'science_config' in row and not isinstance(row['science_config'], dict)):
-            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Канал задаёт ID движков и необязательную явную область анализа')
-        if 'goal_ids' in row:
-            ids = row['goal_ids']
-            if (not isinstance(ids, list) or not ids or any(not isinstance(key, str) or not key for key in ids)
-                    or len(set(ids)) != len(ids)):
-                raise PlannerError('SCIENCE_CHANNEL_INVALID', 'goal_ids перечисляет различные цели анализа')
+        if any(not row[key].strip() for key in ('channel_id', 'observation', 'science')):
+            raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Заполните ID канала и движков')
         pair = digest({key: value for key, value in row.items() if key != 'channel_id'})
         if row['channel_id'] in names or pair in pairs:
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Имена каналов и одинаковые области анализа не повторяются')
@@ -63,17 +56,13 @@ def channel_engines(registry, scenario, channels):
     return engines
 
 
-def execution_view(execution, channel):
+def execution_view(execution, channel, *, source_hash=None, plan_hash=None):
     """Select an explicit L4 scope while retaining the real L3 timeline and telemetry.
 
     No physical input, command time, state or execution verdict is recalculated.
     The caller supplies every selection and scientific assumption; dependencies
     are not inserted automatically. The complete parent remains unchanged.
     """
-    return _execution_view(execution, channel)
-
-
-def _execution_view(execution, channel, source_hash=None, plan_hash=None):
     if not {'goal_ids', 'domain', 'science_config'} & channel.keys():
         return execution
     from planner.domain import Goals
@@ -144,19 +133,13 @@ class AnalyzeExecutionChannels(ScenarioTask):
             raise PlannerError('SCIENCE_CHANNEL_INVALID', 'Seed должен быть неотрицательным целым')
         channel_engines(registry, scenario, attributes['channels'])
 
-    def run_planevaluation(self, obj, attributes):
-        """Принять результат общего evaluate непосредственно в следующем шаге pipeline."""
-        value = self.planner.materialize(obj)
-        if value.twin is None:
-            raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
-        return self._analyze(value.twin, attributes, materialized=True)
-
     def run_twinrunresult(self, obj, attributes):
-        return self._analyze(obj, attributes, materialized=False)
-
-    def _analyze(self, obj, attributes, *, materialized):
+        """Для оценки и отдельного исполнения читаем один сохранённый результат L3."""
         self.planner.engine_context.check()
-        execution = obj if materialized else self.planner.materialize(obj)
+        value = self.planner.materialize(obj)
+        execution = getattr(value, 'twin', value)
+        if execution is None:
+            raise PlannerError('SCIENCE_EXECUTION_REQUIRED', 'В оценке нет сохранённого исполнения L3')
         scene = execution.schedule.scenario
         seed = attributes.get('seed', scene.seed)
         if type(seed) is not int or seed < 0:
@@ -165,7 +148,7 @@ class AnalyzeExecutionChannels(ScenarioTask):
         engines = channel_engines(self.planner.registry, scene, channels)
         source_hash = execution.fingerprint()
         plan_hash = schedule_hash(execution.schedule)
-        views = [_execution_view(execution, channel, source_hash, plan_hash) for channel in channels]
+        views = [execution_view(execution, channel, source_hash=source_hash, plan_hash=plan_hash) for channel in channels]
         rows = []
         for channel, view, (observer, estimator) in zip(channels, views, engines, strict=True):
             self.planner.engine_context.check()
@@ -215,6 +198,8 @@ class AnalyzeExecutionChannels(ScenarioTask):
         return self.keep(DataProduct(name='science-channels', format_id=FORMAT, data=report,
             data_schema={'type': 'object', 'required': list(report)}, provenance={'result_hash': digest(report),
                 'workflow_placeholder': any(row['workflow_placeholder'] for row in rows)}))
+
+    run_planevaluation = run_twinrunresult
 
 
 class ScienceChannelsView(ScenarioTask):

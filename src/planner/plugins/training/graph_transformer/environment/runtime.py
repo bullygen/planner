@@ -9,6 +9,19 @@ from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.environment.registry import training_domain
 
 
+# Оба движка объявляют зависимости относительно plugins/<уровень>/optimization.
+LEARNED_FILES = {
+    'schema_validation': '../../../ports/schema.py',
+    'runtime': '../../training/graph_transformer/environment/runtime.py',
+    'teachers': '../../training/graph_transformer/environment/teachers.py',
+    'inference': '../../training/graph_transformer/inference/engine.py',
+    'request_contract': '../../training/graph_transformer/inference/request_contract.py',
+    'graph_size_ood': '../../training/graph_transformer/inference/graph_size_ood.py',
+    'model_contract': '../../training/graph_transformer/model/contracts.py',
+    'model_contract_schema': '../../training/graph_transformer/model/schemas/model-contract-1.0.json',
+}
+
+
 def supported_scenarios(planner):
     """Learned engine обслуживает только явно установленные учебные адаптеры."""
     names = sorted({name for plugin in planner.registry.application_plugins() for name in plugin.training_domains})

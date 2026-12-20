@@ -4,10 +4,14 @@ Dataset использует scenario factories и зарегистрирова�
 операция обучения не импортирует resource model для antennaarray.
 """
 
+from planner.domain import DatasetManifest, TrainingInstances, TrainingRun
 from planner.errors import PlannerError
 from planner.operations.workflow import PlannerOperation
+from planner.plugins.training.core.contracts import DATASET_STAGES
 from planner.plugins.training.core.operations import Propose as ExternalPropose
 from planner.plugins.training.core.operations import Train as ExternalTrain
+from planner.plugins.training.graph_transformer.model.model_artifacts import candidate_from_training
+from planner.plugins.training.graph_transformer.workflow.pipelines import batch_steps, dataset_pipeline
 
 
 class GenerateTrainingInstances(PlannerOperation):
@@ -19,9 +23,10 @@ class GenerateTrainingInstances(PlannerOperation):
         return self.keep(generate_instances(self.planner, obj.config["generation"]))
 
 
+# MSB извлекает тип входа и обращения к attributes из исходного метода класса.
 class SolveTeacher(PlannerOperation):
     """Учитель выбранного прибора с несколькими seeds; штатный адаптер использует GDS."""
-    OPERATION = "solve_teacher"
+    OPERATION = DATASET_STAGES['teacher'].operation
 
     def _solve_teacher_traininginstances(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.batches.production import solve_teacher
@@ -31,7 +36,7 @@ class SolveTeacher(PlannerOperation):
 
 class PerturbPlans(PlannerOperation):
     """Сохранить teacher и локальные изменения, включая отрицательные примеры."""
-    OPERATION = "perturb_plans"
+    OPERATION = DATASET_STAGES['perturbations'].operation
 
     def _perturb_plans_teacherplans(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.batches.production import perturb_plans
@@ -40,7 +45,7 @@ class PerturbPlans(PlannerOperation):
 
 class SelectSimulationBatch(PlannerOperation):
     """Зафиксировать бюджет дорогих физических labels."""
-    OPERATION = "select_simulation_batch"
+    OPERATION = DATASET_STAGES['selection'].operation
 
     def _select_simulation_batch_teacherplans(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.batches.production import select_simulation_batch
@@ -49,7 +54,7 @@ class SelectSimulationBatch(PlannerOperation):
 
 class SimulateTraining(PlannerOperation):
     """Сохранить результат L3 и телеметрию, доступные отдельной стадии L4."""
-    OPERATION = "simulate_training"
+    OPERATION = DATASET_STAGES['simulation'].operation
 
     def _simulate_training_teacherplans(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.batches.rollouts import simulate_batch
@@ -58,7 +63,7 @@ class SimulateTraining(PlannerOperation):
 
 class RunScienceGenerator(PlannerOperation):
     """Рассчитать L4 из сохранённого L3 без повторения номинального исполнения."""
-    OPERATION = 'run_science_generator'
+    OPERATION = DATASET_STAGES['science'].operation
 
     def _run_science_generator_teacherplans(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.batches.rollouts import run_science_batch
@@ -67,7 +72,7 @@ class RunScienceGenerator(PlannerOperation):
 
 class BuildDataset(PlannerOperation):
     """Episodes, prefix/ranking indices и manifest с train-only нормировкой."""
-    OPERATION = "build_dataset"
+    OPERATION = DATASET_STAGES['dataset'].operation
 
     def _build_dataset_teacherplans(self, obj, attributes):
         from planner.plugins.training.graph_transformer.data.episodes import build_dataset
@@ -79,14 +84,11 @@ class Dataset(PlannerOperation):
     OPERATION = "dataset"
 
     def _dataset_scenariogeneratorconfig(self, obj, attributes):
-        from planner.plugins.training.graph_transformer.workflow.pipelines import dataset_pipeline
-        result = self.planner.pipeline(dataset_pipeline(obj.config, source=obj))
-        return result.output
+        return self.planner.pipeline(dataset_pipeline(obj.config, source=obj)).output
 
 
 class Train(ExternalTrain):
     """Обучить модель и сохранить её вместе с настройками и ссылкой на учебные данные."""
-    OPERATION = "train"
 
     def _train_datasetmanifest(self, obj, attributes):
         from planner.plugins.training.graph_transformer.learning.trainer import train_model
@@ -101,9 +103,6 @@ class RegisterModel(PlannerOperation):
 
     def _register_model_trainingrun(self, obj, attributes):
         from planner.plugins.training.graph_transformer.evaluation.approval import checked_benchmarks
-        from planner.plugins.training.graph_transformer.model.model_artifacts import (
-            candidate_from_training,
-        )
         entry = candidate_from_training(self.planner, obj)
         entry.benchmark = checked_benchmarks(self.planner, entry, attributes)
         return self.keep(entry)
@@ -111,14 +110,11 @@ class RegisterModel(PlannerOperation):
 
 class Propose(ExternalPropose):
     """Запросить learned план L2 или отбор кандидатов L1 с явной областью проверки."""
-    OPERATION = "propose"
 
     def _propose_experimentintent(self, obj, attributes):
         from planner.plugins.training.core.external import is_external
         if 'training_run' in attributes:
-            from planner.domain import TrainingRun
             from planner.plugins.training.graph_transformer.inference.engine import infer_schedule
-            from planner.plugins.training.graph_transformer.model.model_artifacts import candidate_from_training
             if not obj.scenario.sandbox:
                 raise PlannerError('MODEL_NOT_APPROVED','Проверка учебных весов доступна только в sandbox')
             if set(attributes)!={'training_run','configuration'}:
@@ -136,7 +132,7 @@ class Propose(ExternalPropose):
         if isinstance(model, str):
             model = self.planner.project.get_item(model)
         if is_external(model):
-            return super()._propose_experimentintent(obj, attributes)
+            return super()._propose_experimentintent(obj, attributes | {'model_entry': model})
         if 'request' in attributes:
             request = attributes['request']
             if isinstance(request, dict) and request.get('schema_version') == 'outer-planner-inference-1.0':
@@ -158,14 +154,10 @@ class Benchmark(PlannerOperation):
 
     def _benchmark_trainingrun(self, obj, attributes):
         """Сравнить сохранённые веса до регистрации, используя те же L1/L2 engines."""
-        from planner.plugins.training.graph_transformer.model.model_artifacts import (
-            candidate_from_training,
-        )
         entry = candidate_from_training(self.planner, obj)
         return self._benchmark_modelregistryentry(entry, attributes)
 
     def _benchmark_modelregistryentry(self, obj, attributes):
-        from planner.domain import DatasetManifest
         from planner.plugins.training.graph_transformer.evaluation.production_comparison import benchmark_model
         # MSB pipeline передаёт результат @dataset как объект; Python/UI также
         # могут выбрать уже сохранённый manifest по имени.
@@ -215,7 +207,6 @@ class MergeDatasets(PlannerOperation):
     OPERATION = "merge_datasets"
 
     def _merge_datasets_datasetmanifest(self, obj, attributes):
-        from planner.domain import DatasetManifest
         from planner.plugins.training.graph_transformer.workflow.aggregation import merge_datasets
         delta = attributes["delta"]
         if isinstance(delta, str):
@@ -230,14 +221,12 @@ class DatasetAggregation(PlannerOperation):
     OPERATION = "dataset_aggregation"
 
     def _dataset_aggregation_datasetmanifest(self, obj, attributes):
-        from planner.domain import TrainingInstances
         from planner.plugins.training.graph_transformer.workflow.aggregation import (
             validate_aggregation_inputs,
         )
-        from planner.plugins.training.graph_transformer.workflow.pipelines import stage_options
-        simulation = stage_options("simulation", attributes["simulation"])
-        science = stage_options("science", attributes.get("science", {}))
-        dataset = stage_options("dataset", attributes.get("dataset", {}))
+        sections = {'simulation': attributes['simulation'], 'science': attributes.get('science', {}),
+                    'dataset': attributes.get('dataset', {})}
+        steps = batch_steps(sections, 'plans', output='delta')
         instances = self.planner.project.get_item(attributes["instances"])
         if not isinstance(instances, TrainingInstances):
             raise PlannerError("TRAINING_INSTANCES_REQUIRED", "Нужна новая группа train instances")
@@ -245,9 +234,7 @@ class DatasetAggregation(PlannerOperation):
         result = self.planner.pipeline({
             "plans": {"operation": "collect_model_plans", "obj": instances, "models": attributes["models"],
                       "configuration": attributes["configuration"]},
-            "simulated": {"operation": "simulate_training", "obj": "@plans", "attributes": simulation},
-            "evaluated": {"operation": "run_science_generator", "obj": "@simulated", "attributes": science},
-            "delta": {"operation": "build_dataset", "obj": "@evaluated", "attributes": dataset},
+            **steps,
             "merged": {"operation": "merge_datasets", "obj": obj, "delta": "@delta"},
         })
         return result.output

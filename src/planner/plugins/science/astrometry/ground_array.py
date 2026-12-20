@@ -11,10 +11,6 @@ from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.schema import finite_number
 
 
-def _finite(value):
-    return finite_number(value)
-
-
 def validate_ground_array(scenario, *, require_sensitivity=True):
     """Проверить явный каталог до геометрии и выделения научных массивов."""
     config = scenario.config
@@ -33,7 +29,7 @@ def validate_ground_array(scenario, *, require_sensitivity=True):
             position, bands = station['ecef_m'], station['bands']
             sefd = station.get('sefd_jy')
             if (not isinstance(position, list) or len(position) != 3
-                    or any(not _finite(x) for x in position) or not any(position)
+                    or any(not finite_number(x) for x in position) or not any(position)
                     or not isinstance(bands, list) or not bands
                     or any(not isinstance(band, str) or not band for band in bands)
                     or len(set(bands)) != len(bands)):
@@ -41,7 +37,7 @@ def validate_ground_array(scenario, *, require_sensitivity=True):
             # Чистая геометрия не требует измерения чувствительности. Если SEFD
             # всё же задан, проверяем его; неверные данные не игнорируются.
             if (require_sensitivity or sefd is not None) and (not isinstance(sefd, dict)
-                    or any(not _finite(sefd.get(band)) or sefd[band] <= 0 for band in bands)):
+                    or any(not finite_number(sefd.get(band)) or sefd[band] <= 0 for band in bands)):
                 raise ValueError('ecef_m/bands/sefd_jy')
             for flag in ('available', 'enabled'):
                 if type(station.get(flag, True)) is not bool:
@@ -50,9 +46,9 @@ def validate_ground_array(scenario, *, require_sensitivity=True):
                 intervals = station[field] if field == 'availability' else station.get(field, [])
                 if (not isinstance(intervals, list)
                         or any(not isinstance(pair, (list, tuple)) or len(pair) != 2
-                               or any(not _finite(x) for x in pair) or pair[0] >= pair[1] for pair in intervals)):
+                               or any(not finite_number(x) for x in pair) or pair[0] >= pair[1] for pair in intervals)):
                     raise ValueError(field)
-            if not _finite(station['min_elevation_deg']) or not -90 <= station['min_elevation_deg'] <= 90:
+            if not finite_number(station['min_elevation_deg']) or not -90 <= station['min_elevation_deg'] <= 90:
                 raise ValueError('min_elevation_deg')
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         raise PlannerError('SVLBI_GROUND_ARRAY_INVALID',

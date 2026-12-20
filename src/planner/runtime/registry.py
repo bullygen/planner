@@ -137,8 +137,15 @@ class EngineRegistry:
 
     def describe_inputs(self, plugins):
         """Описать все входы по одному набору расширений, без запуска фабрик примеров."""
-        from planner.runtime.catalogue.input_forms import describe_forms
+        from planner.runtime.catalogue.input_forms import _describe, describe_forms
         from planner.runtime.system.inputs import adapters
+        # validate_plugins уже проверил декларации и уникальность имён в этом снимке.
+        if plugins is _plugin_scope.get():
+            descriptions = _describe(item for plugin in plugins for item in plugin.input_forms.items())
+            inputs = (adapter for plugin in plugins for adapter in plugin.system_inputs)
+        else:
+            descriptions = describe_forms(plugins)
+            inputs = adapters(plugins).values()
         examples, default = self._examples(plugins)
         labels = {name: name for engine in self.engines.values() for name in engine.spec.scenarios}
         defaults = {}
@@ -153,10 +160,10 @@ class EngineRegistry:
         return {
             'examples': {key: {'title': item.title, 'instruction': item.instruction} for key, item in examples.items()},
             'default_example': default,
-            'input_forms': describe_forms(plugins),
-            'system_inputs': {name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
-                                     'formats': list(item.formats), 'prepare_program': item.prepare is not None}
-                              for name, item in adapters(plugins).items()},
+            'input_forms': descriptions,
+            'system_inputs': {item.name: {'input_type': item.input_type.__name__, 'scenarios': list(item.scenarios),
+                                          'formats': list(item.formats), 'prepare_program': item.prepare is not None}
+                              for item in inputs},
             'scenario_labels': labels,
             'operation_defaults': defaults,
         }

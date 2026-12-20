@@ -3,9 +3,10 @@
 import json
 import os
 import tempfile
+from contextlib import closing, contextmanager
 from pathlib import Path
 
-from planner.domain import ArtifactRef
+from planner.domain import ArtifactRef, TeacherPlans
 from planner.errors import PlannerError
 from planner.storage.local_project_store import file_digest, iter_json_bytes, json_bytes, safe_path
 
@@ -17,37 +18,45 @@ def require_storage(planner):
     planner.run_directory.mkdir(parents=True, exist_ok=True)
 
 
-def publish_records(planner, role, records):
-    """Потоковая запись генератора в неизменяемый файл JSONL с ограниченным потреблением RAM."""
+@contextmanager
+def temporary_database(directory, prefix):
+    """Индекс одной стадии. Закрыть соединение до удаления базы и её журналов."""
+    import sqlite3
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=directory) as folder:
+        with closing(sqlite3.connect(Path(folder) / 'index.sqlite')) as database:
+            yield database
+
+
+def _publish(planner, role, chunks, prefix, suffix, **options):
+    """Потоковая запись, синхронизация и публикация только полного файла."""
     require_storage(planner)
-    descriptor, name = tempfile.mkstemp(prefix=f"{role}-", suffix=".jsonl", dir=planner.run_directory)
-    count = 0
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            for record in records:
-                stream.write(json_bytes(record) + b"\n")
-                count += 1
-            stream.flush()
-            os.fsync(stream.fileno())
-        reference = planner.artifact_store.put_artifact_file(planner.project.name, name, role=role)
-    finally:
-        Path(name).unlink(missing_ok=True)
-    return reference, count
+    with tempfile.NamedTemporaryFile(prefix=prefix, suffix=suffix, dir=planner.run_directory, delete_on_close=False) as stream:
+        count = 0
+        for count, chunk in enumerate(chunks, 1):
+            stream.write(chunk)
+        stream.flush()
+        os.fsync(stream.fileno())
+        stream.close()
+        return planner.artifact_store.put_artifact_file(planner.project.name, stream.name, role=role, **options), count
+
+
+def publish_records(planner, role, records):
+    """Каждая запись даёт ровно одну строку JSONL."""
+    chunks = (json_bytes(record) + b"\n" for record in records)
+    return _publish(planner, role, chunks, f'{role}-', '.jsonl')
 
 
 def publish_json(planner, role, value):
-    """Контракт/отчёт сохраняется потоком, без дополнительных полных str/bytes копий."""
-    require_storage(planner)
-    descriptor, name = tempfile.mkstemp(prefix="training-json-", suffix=".json", dir=planner.run_directory)
-    try:
-        with os.fdopen(descriptor, "wb") as stream:
-            for chunk in iter_json_bytes(value):
-                stream.write(chunk)
-            stream.flush()
-            os.fsync(stream.fileno())
-        return planner.artifact_store.put_artifact_file(planner.project.name, name, role=role, media_type="application/json")
-    finally:
-        Path(name).unlink(missing_ok=True)
+    """Сохранить объект без дополнительных полных str/bytes копий."""
+    reference, _ = _publish(planner, role, iter_json_bytes(value), 'training-json-', '.json', media_type='application/json')
+    return reference
+
+
+def publish_plans(planner, name, records, instances_ref, configuration, provenance=None):
+    """Счётчики стадии окончательны после чтения последнего плана."""
+    reference, count = publish_records(planner, 'plans-index', records)
+    return TeacherPlans(name=name, instances_ref=instances_ref, artifacts=[reference],
+                        configuration=configuration, provenance={'plan_count': count, **(provenance or {})})
 
 
 def read_json(planner, reference):

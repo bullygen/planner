@@ -33,15 +33,15 @@ def native_array(request):
     first,second = inputs(ground=request.param)
     array = AriadnaArrayProgram({'probe-a':prepared(first),'probe-b':prepared(second)})
     # Перехват лишь сохраняет реальные ответы; все коэффициенты считает внешний C++.
-    from planner.plugins.science.spacecraft import ariadna_orbit
-    compute = ariadna_orbit.compute_polynomials
+    from planner.plugins.science.astrometry import ariadna
+    compute = ariadna.compute_polynomials
     captured = []
     def record(**kwargs):
         result = compute(**kwargs)
         captured.append(result)
         return result
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ariadna_orbit,'compute_polynomials',record)
+        patch.setattr(ariadna,'compute_polynomials',record)
         result = array.calculate()
     action = next(a for a in first.executed_actions if a.kind == 'science_scan')
     return array,result,captured,action
@@ -100,8 +100,8 @@ def test_mismatched_contexts_are_rejected_before_any_native_call(change,monkeypa
         second.schedule.scenario.config['stations'][0]['ecef_m'][0]+=1.
     else:
         second.schedule.scenario.config['science']['delay_model']['tropo']=False
-    from planner.plugins.science.spacecraft import ariadna_orbit
-    monkeypatch.setattr(ariadna_orbit,'compute_polynomials',lambda **kwargs:pytest.fail('Invalid common context reached native'))
+    from planner.plugins.science.astrometry import ariadna
+    monkeypatch.setattr(ariadna,'compute_polynomials',lambda **kwargs:pytest.fail('Invalid common context reached native'))
     with pytest.raises(PlannerError,match='DELAY_MODEL_ARRAY_CONTEXT'):
         AriadnaArrayProgram({'probe-a':prepared(first),'probe-b':prepared(second)})
 

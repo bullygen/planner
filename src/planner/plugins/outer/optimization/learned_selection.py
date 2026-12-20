@@ -8,6 +8,7 @@ import numpy as np
 from pymoo.operators.survival.rank_and_crowding.metrics import calc_crowding_distance
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
+from planner.plugins.outer.optimization.nsga import _minimize
 from planner.plugins.training.core import control_progress
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
@@ -61,10 +62,11 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
     from planner.plugins.training.graph_transformer.inference.engine import value_prediction
     eligible, scores, records = [], [], []
     tolerance = configuration.get('ood_range_tolerance', 0.)
+    plugins = planner.registry.application_plugins()
+    maximum = configuration.get('max_nodes')
     for index, candidate in enumerate(candidates):
         control_progress(planner, stage='l1_value_screening', generation=generation, completed=index, total=total)
-        graph = build_graph(candidate, plugins=planner.registry.application_plugins())
-        maximum = configuration.get('max_nodes')
+        graph = build_graph(candidate, plugins=plugins)
         if maximum is not None and len(graph['node_features']) > maximum:
             raise PlannerError('INFERENCE_BUDGET', 'Graph кандидата превышает max_nodes')
         ood = bundle.ood(graph, range_tolerance=tolerance)
@@ -78,7 +80,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
             if plan.status == 'FEASIBLE':
                 try:
                     prediction = value_prediction(bundle, candidate, plan, graph, role='l1_values',
-                                                  plugins=planner.registry.application_plugins())
+                                                  plugins=plugins)
                     metrics = prediction.get('metrics') if isinstance(prediction, dict) else None
                     if (not isinstance(metrics, dict) or any(type(metrics.get('objective:' + spec['name'])) not in (int, float)
                             or not np.isfinite(metrics['objective:' + spec['name']]) for spec in objective_specs)):
@@ -90,8 +92,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
                 if not reason:
                     record['prediction'] = prediction
                     eligible.append(index)
-                    scores.append([metrics['objective:' + spec['name']] * (1 if spec['direction'] == 'min' else -1)
-                                   for spec in objective_specs])
+                    scores.append(_minimize(metrics, objective_specs, prefix='objective:'))
         records.append(record)
         if reason:
             return None, {'fallback_reason': reason, 'screening': records, 'generation': generation}

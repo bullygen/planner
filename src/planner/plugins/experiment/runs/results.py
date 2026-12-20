@@ -12,7 +12,7 @@ from itertools import product
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
-from planner.plugins.experiment.experiments import RUN_FORMAT, SCOPES, ExperimentProtocol
+from planner.plugins.experiment.experiments import RUN_FORMAT, SCOPES, _cell, _protocol
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
@@ -28,13 +28,9 @@ def run_key(protocol_hash, case_id, method_id, seed):
 def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, status,
                metrics, verified_scopes, checks, resource_usage, provenance):
     """Проверить сопоставимость предоставленного исхода; это не запуск модели."""
-    if type(protocol) is not ExperimentProtocol:
-        protocol = ExperimentProtocol.from_dict(protocol.to_dict())
+    protocol = _protocol(protocol)
     definition = protocol.to_dict()
-    case = next((case for case in definition["inputs"]["cases"] if case["case_id"] == case_id), None)
-    methods = {method["method_id"] for method in definition["methods"]}
-    if case is None or not isinstance(method_id, str) or method_id not in methods or type(seed) is not int or seed not in definition["uncertainty"]["seeds"]:
-        raise PlannerError("EXPERIMENT_RUN_INVALID", "Запуск отсутствует в зафиксированной матрице")
+    case, _ = _cell(definition, case_id, method_id, seed)
     if observed_input_hash != case["input_hash"]:
         raise PlannerError("EXPERIMENT_INPUT_CHANGED", "Метод получил другой вход")
     if not isinstance(status, str) or status not in {"VALID", "INVALID", "UNKNOWN", "NOT_AVAILABLE"}:

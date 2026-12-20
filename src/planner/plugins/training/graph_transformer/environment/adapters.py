@@ -5,6 +5,12 @@
 """
 
 
+from planner.plugins.training.graph_transformer.environment.antenna import features as antenna
+from planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
+from planner.plugins.training.graph_transformer.environment.spacecraft import features as spacecraft
+from planner.plugins.training.graph_transformer.model.graph import common_graph
+
+
 def binding(field, path, source):
     """Пути состоят из ключей JSON и целых индексов; единицы не преобразуются."""
     return {'field': field, 'path': path, 'source': source}
@@ -54,15 +60,8 @@ class BuiltinTrainingDomain:
         from planner.plugins.scheduler.checker import check_schedule
         return check_schedule(schedule)
 
-    def build_graph(self, intent):
-        """Обычный sparse graph; прибор может предоставить свой encoder той же схемы."""
-        from planner.plugins.training.graph_transformer.model.graph import common_graph
-        return common_graph(intent)
-
-    def hard_mask(self, intent, prefix, **kwargs):
-        """Явные штатные hard checks; нейросеть не меняет внешний запрет."""
-        from planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
-        return builtin_hard_mask(intent, prefix, **kwargs)
+    build_graph = staticmethod(common_graph)
+    hard_mask = staticmethod(builtin_hard_mask)
 
 
 class AntennaTrainingDomain(BuiltinTrainingDomain):
@@ -84,17 +83,11 @@ class AntennaTrainingDomain(BuiltinTrainingDomain):
 
     def initial_features(self, scenario):
         """Ресурсы космического аппарата для наземной сети не импортируются."""
-        from planner.plugins.training.graph_transformer.environment.antenna.features import (
-            state_features,
-        )
-        return state_features(scenario.config)
+        return antenna.state_features(scenario.config)
 
     def measured_features(self, scenario, row):
         """Наземные каналы не интерпретируются как ресурсные каналы КА."""
-        from planner.plugins.training.graph_transformer.environment.antenna.features import (
-            telemetry_features,
-        )
-        return telemetry_features(row)
+        return antenna.telemetry_features(row)
 
 
 class SpacecraftTrainingDomain(BuiltinTrainingDomain):
@@ -128,17 +121,11 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
 
     def initial_features(self, scenario):
         """Известные decoder features ресурсной модели КА."""
-        from planner.plugins.training.graph_transformer.environment.spacecraft.features import (
-            state_features,
-        )
-        return state_features(scenario.config)
+        return spacecraft.state_features(scenario.config)
 
     def measured_features(self, scenario, row):
         """Преобразование уже сохранённой телеметрии SOAP, без вызова симулятора."""
-        from planner.plugins.training.graph_transformer.environment.spacecraft.features import (
-            telemetry_features,
-        )
-        return telemetry_features(scenario.config, row)
+        return spacecraft.telemetry_features(scenario.config, row)
 
     def provenance_inputs(self):
         """Закрепить также реально загруженный C++ resource core; не запускать модель."""

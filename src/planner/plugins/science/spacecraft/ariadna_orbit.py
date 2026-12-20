@@ -7,18 +7,15 @@ records this frame explicitly; no approximate frame rotation is introduced.
 
 from copy import deepcopy
 import math
-from pathlib import Path
-import shutil
-import tempfile
 
 import numpy as np
 from astropy.time import TimeDelta
 
 from planner.errors import PlannerError
 from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
-from planner.plugins.science.astrometry.ariadna import compute_polynomials, file_identity
+from planner.plugins.science.astrometry.ariadna import calculate_program, file_identity
 from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, eop_window
-from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES, input_paths
+from planner.plugins.science.astrometry.ariadna_inputs import input_paths, valid_fields
 from planner.ports.schema import finite_number
 
 
@@ -32,9 +29,7 @@ class AriadnaSpaceProgram:
                                  if configuration is None else configuration)
         if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
             raise PlannerError('DELAY_MODEL_REQUIRED', 'КРСДБ требует явно настроенную полную ARIADNA')
-        files = {'file_refs'} if 'file_refs' in configuration else {'ephemeris_path', 'eop_path'}
-        required = {'engine', 'stations', 'orbit_frame', 'orbit_max_gap_s'} | files
-        if set(configuration) - (required | {'block_s', 'sample_s', 'degree', 'tropo'}) or not required <= set(configuration):
+        if not valid_fields(configuration, 'orbit_frame', 'orbit_max_gap_s', tropo=True):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны входы ARIADNA, станции, frame и предел шага орбиты')
         block, step = configuration.get('block_s', 60.), configuration.get('sample_s', 6.)
         gap = configuration['orbit_max_gap_s']
@@ -94,47 +89,27 @@ class AriadnaSpaceProgram:
                          'samples': len(self.states), 'max_gap_s': gap, 'extrapolation': False}
         self.provenance = None
 
+    def _write_orbit(self, orbit):
+        with orbit.open('w') as stream:
+            stream.write('CCSDS_OEM_VERS = 2.0\nMETA_START\nOBJECT_NAME = RASTRON\n'
+                         'CENTER_NAME = EARTH\nREF_FRAME = GCRS\nTIME_SYSTEM = UTC\nMETA_STOP\n')
+            for row in self.states:
+                instant(self.program.epoch, float(row[0]))
+                epoch = (self.program.epoch + TimeDelta(float(row[0]), format='sec')).utc
+                epoch.precision = 9
+                stream.write(epoch.isot + ' ' + ' '.join(format(v, '.17g') for v in row[1:]) + '\n')
+
     def calculate(self):
         """Serialize original L3 states and call the complete external Python module."""
         if file_identity(self.paths['eop']) != self.eop_identity:
             raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'EOP изменился после подготовки сканов')
-        with tempfile.TemporaryDirectory(prefix='ariadna-space-') as temporary:
-            root = Path(temporary)
-            cfx, orbit = root / 'execution.cfx', root / 'execution.scf'
-            cfx.write_text(self.program.cfx)
-            with orbit.open('w') as stream:
-                stream.write('CCSDS_OEM_VERS = 2.0\nMETA_START\nOBJECT_NAME = RASTRON\n'
-                             'CENTER_NAME = EARTH\nREF_FRAME = GCRS\nTIME_SYSTEM = UTC\nMETA_STOP\n')
-                for row in self.states:
-                    instant(self.program.epoch, float(row[0]))
-                    epoch = (self.program.epoch + TimeDelta(float(row[0]), format='sec')).utc
-                    epoch.precision = 9
-                    stream.write(epoch.isot + ' ' + ' '.join(format(v, '.17g') for v in row[1:]) + '\n')
-            eop = self.paths['eop']
-            if 'file_refs' in self.configuration:
-                # The native API opens companion catalogues beside the resolved EOP file.
-                eop = root / 'EOPC04.cat'
-                shutil.copyfile(self.paths['eop'], eop)
-                for name in CATALOGUES:
-                    (root / name).symlink_to(self.paths[name])
-            result = compute_polynomials(cfx_path=cfx, orbit_path=orbit,
-                ephemeris_path=self.paths['ephemeris'], eop_path=eop,
-                block_s=self.configuration.get('block_s', 60.), degree=self.configuration.get('degree', 5),
-                sample_s=self.configuration.get('sample_s', 6.), tropo=self.configuration.get('tropo', True))
-            inputs = deepcopy(result.provenance['inputs'])
-            inputs['cfx']['path'], inputs['orbit']['path'] = 'generated:execution.cfx', 'generated:execution.scf'
-            eop_source = dict(self.eop_identity)
-            if 'file_refs' in self.configuration:
-                for name, ref in self.configuration['file_refs'].items():
-                    if inputs[name]['sha256'] != ref['sha256']:
-                        raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'Внешний расчёт использовал другой вход', input=name)
-                    inputs[name]['path'] = 'sha256:' + ref['sha256']
-                eop_source['path'] = inputs['eop']['path']
-            self.provenance = {**result.provenance, 'inputs': inputs, 'orbit_coverage': self.coverage,
-                'orbit_source': 'executed_L3_geocentric_celestial_samples', 'orbit_frame': 'GCRS',
-                'native_orbit_velocity': 'ARIADNA_position_spline_derivative', 'eop_source': eop_source,
-                'space_station_api_name': 'RASTRON'}
-            return result
+        result, inputs = calculate_program(self.program.cfx, self.configuration, self.paths, write_orbit=self._write_orbit)
+        eop_source = {**self.eop_identity, 'path': inputs['eop']['path']}
+        self.provenance = {**result.provenance, 'inputs': inputs, 'orbit_coverage': self.coverage,
+            'orbit_source': 'executed_L3_geocentric_celestial_samples', 'orbit_frame': 'GCRS',
+            'native_orbit_velocity': 'ARIADNA_position_spline_derivative', 'eop_source': eop_source,
+            'space_station_api_name': 'RASTRON'}
+        return result
 
     def baseline(self, result, source_id, station_id, time_s):
         mjd, utc, _, _ = instant(self.program.epoch, time_s)

@@ -4,14 +4,7 @@
 наблюдений станции сохраняет управляемость её приводов, как задано владельцем.
 """
 
-from planner.plugins.experiment.configuration_help.operations import op
-from planner.plugins.experiment.configuration_help.operations import VARIABLES
-from planner.plugins.experiment.configuration_help.operations import WINDOW
-
-
-def entries():
-    """Объединить явно разделённые сценарные описания без импорта вычислительных engines."""
-    return [*spacecraft_entries(), *antenna_entries(), *orbit_entries()]
+from planner.plugins.experiment.configuration_help.operations import VARIABLES, WINDOW, op
 
 
 def spacecraft_entries():

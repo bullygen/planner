@@ -1,9 +1,8 @@
 """Объявления приборов и передатчиков для общего состава эксперимента."""
 
 from planner.plugins.experiment.forms.inputs import (
-    array, enum_field, measurement_model_field, number, object_fields, required_group, string_field,
+    array, enum_field, measurement_model_field, number, object_fields, required_group, string_field, vector_fields,
 )
-from planner.plugins.experiment.spacecraft.forms.hardware import vector
 from planner.plugins.experiment.spacecraft.forms.resources import named_map
 
 
@@ -36,9 +35,9 @@ def instrumentation_fields():
             "mount": required_group(
                 "Размещение на аппарате",
                 {
-                    "position_m": vector("Положение опорной точки", "m", 3, ["X", "Y", "Z"]),
-                    "quaternion_wxyz": vector(
-                        "Поворот осей прибора: w, x, y, z", "1", 4, ["w", "x", "y", "z"]
+                    "position_m": vector_fields("Положение опорной точки", ["X", "Y", "Z"], "m"),
+                    "quaternion_wxyz": vector_fields(
+                        "Поворот осей прибора: w, x, y, z", ["w", "x", "y", "z"], "1"
                     ),
                 },
             ),
@@ -93,19 +92,19 @@ def instrumentation_fields():
     )
     axes = ["Азимут", "Угол места"]
     drive = {
-        "initial_deg": vector("Начальные углы", "deg", 2, axes),
-        "max_speed_deg_s": vector("Предельные скорости", "deg/s", 2, axes),
-        "acceleration_deg_s2": vector("Предельные ускорения", "deg/s2", 2, axes),
+        "initial_deg": vector_fields("Начальные углы", axes, "deg"),
+        "max_speed_deg_s": vector_fields("Предельные скорости", axes, "deg/s"),
+        "acceleration_deg_s2": vector_fields("Предельные ускорения", axes, "deg/s2"),
         "prepoint_s": number("Время на наведение до передачи", "s", minimum=0),
         "source": string_field("Источник параметров привода"),
     }
     mounting = {
         "axis_drive": required_group("Привод передатчика", drive),
         "mount_to_body_matrix": array(
-            "Матрица осей антенны в корпусе", vector("Строка матрицы", "1", 3), 3, maxItems=3
+            "Матрица осей антенны в корпусе", vector_fields("Строка матрицы", 3, "1"), 3, maxItems=3
         ),
-        "az_limits_deg": vector("Пределы азимута", "deg", 2, ["Нижний", "Верхний"]),
-        "el_limits_deg": vector("Пределы угла места", "deg", 2, ["Нижний", "Верхний"]),
+        "az_limits_deg": vector_fields("Пределы азимута", ["Нижний", "Верхний"], "deg"),
+        "el_limits_deg": vector_fields("Пределы угла места", ["Нижний", "Верхний"], "deg"),
         "ground_min_elevation_deg": number(
             "Минимальная высота аппарата над станцией", "deg", minimum=-90, maximum=90
         ),

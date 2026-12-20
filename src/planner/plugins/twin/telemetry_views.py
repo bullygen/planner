@@ -6,7 +6,7 @@ from planner.physics.telemetry.telemetry_fields import ANTENNA_FIELDS
 from planner.physics.telemetry.telemetry_fields import is_wheel_margin
 from planner.physics.telemetry.telemetry_fields import spacecraft_field
 
-_ANTENNA_END_FIELDS = {"az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s", "cumulative_slew_deg", "long_slew_count"}
+from planner.plugins.twin.antenna.antenna_units import DRIVE_UNITS
 
 
 def describe(field, scenario):
@@ -29,34 +29,18 @@ def describe(field, scenario):
         for constraint in scenario.config.get("orientation", {}).get("shield_face_constraints", []):
             if field == f"shield_{constraint['name']}_margin_deg":
                 label, unit, zero_limit = "Запас угла грани экрана: " + constraint["name"], "°", True
-    time_note = ""
+    time_field, time_note = "time_s", ""
     if kind == "antennaarray":
-        if field in _ANTENNA_END_FIELDS:
-            time_note = "Время отсчёта — конец скана."
+        if field in DRIVE_UNITS:
+            time_field, time_note = "end_s", "Время отсчёта — конец скана."
         elif field == "elevation_margin_deg":
             time_note = "Минимальный запас за скан показан в момент начала скана."
         elif field == "slew_duration_s":
-            time_note = "Длительность перенаведения показана в момент начала перенаведения."
+            time_field, time_note = "slew_start_s", "Длительность перенаведения показана в момент начала перенаведения."
     return {"field": field, "label": label, "unit": unit, "zero_limit": bool(zero_limit), "time_note": time_note,
-            "time_field": "end_s" if kind == "antennaarray" and field in _ANTENNA_END_FIELDS else "slew_start_s" if kind == "antennaarray" and field == "slew_duration_s" else "time_s",
+            "time_field": time_field,
             "status_labels": {"not_modeled": "Тепловая модель не задана", "lumped_unconfirmed_inputs": "Тепловые параметры требуют подтверждения", "lumped_sandbox": "Учебная тепловая модель", "authoritative": "Табличная мощность", "configured": "Мощность задана в конфигурации", "derived": "Мощность рассчитана по составу устройств"},
             "status_field": {"temperature_k": "thermal_status", "formatter_power_w": "formatter_power_status"}.get(field)}
-
-
-def _group(row, component):
-    # Разные таблицы/станции/компоненты никогда не соединяются в одну кривую.
-    return str(row.get("table", "")), str(row.get("station_id", "")), component
-
-
-def _group_label(key):
-    table, station, component = key
-    parts = [{"telemetry": "SOAP: динамика", "ephemeris": "SOAP: эфемериды"}.get(table, table)]
-    if station:
-        parts.append("Станция " + station)
-    if component is not None:
-        parts.append(f"Группа {component + 1}")
-    return ", ".join(filter(None, parts)) or "Расчёт модели"
-
 
 
 def group_metadata(row, component):
@@ -65,8 +49,15 @@ def group_metadata(row, component):
     link = link_group(row, component)
     if link is not None:
         return link
-    key = _group(row, component)
-    return key, {"label": _group_label(key), "component": component, "table": key[0], "station_id": key[1]}
+    # Разные таблицы, станции и компоненты нельзя соединять в одну кривую.
+    table, station = str(row.get("table", "")), str(row.get("station_id", ""))
+    parts = [{"telemetry": "SOAP: динамика", "ephemeris": "SOAP: эфемериды"}.get(table, table)]
+    if station:
+        parts.append("Станция " + station)
+    if component is not None:
+        parts.append(f"Группа {component + 1}")
+    label = ", ".join(filter(None, parts)) or "Расчёт модели"
+    return (table, station, component), {"label": label, "component": component, "table": table, "station_id": station}
 
 
 def include_antenna_history(rows, scenario):

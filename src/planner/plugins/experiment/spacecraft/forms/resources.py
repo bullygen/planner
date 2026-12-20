@@ -3,6 +3,8 @@
 from planner.plugins.experiment.forms.inputs import (
     array, enum_field, number, object_fields, required_group, string_field,
 )
+from planner.plugins.experiment.spacecraft.configuration_help import RESOURCE_TEXT
+from planner.plugins.twin.spacecraft.telemetry.units import RESOURCE_INPUTS
 
 
 def named_map(title, item, key_title, prefix):
@@ -18,20 +20,10 @@ def named_map(title, item, key_title, prefix):
 
 def resource_fields():
     """Объявить поля существующих ресурсных моделей и условных часов доставки."""
-    battery_fields = {
-        key: number(title, "A h", minimum=0)
-        for key, title in (
-            ("initial_charge_ah", "Начальный заряд"),
-            ("capacity_ah", "Ёмкость"),
-            ("reserve_ah", "Резерв заряда"),
-            ("critical_ah", "Критический заряд"),
-        )
-    }
-    battery_fields.update(
-        bus_voltage_v=number("Напряжение шины", "V", exclusiveMinimum=0),
-        charge_efficiency=number("КПД заряда", "1", exclusiveMinimum=0, maximum=1),
-        discharge_efficiency=number("КПД разряда", "1", exclusiveMinimum=0, maximum=1),
-    )
+    def numbers(group):
+        return {key: number(RESOURCE_TEXT[group][key][0], field.unit, **field.bounds)
+                for key, field in RESOURCE_INPUTS[group].items()}
+
     profile = array(
         "Профиль мощности",
         required_group(
@@ -45,37 +37,15 @@ def resource_fields():
         1,
     )
     solar = {
-        "area_m2": number("Площадь", "m2", exclusiveMinimum=0),
-        "efficiency_bol": number("КПД в начале эксплуатации, BOL", "1", exclusiveMinimum=0, maximum=1),
-        "degradation_fraction": number("Доля деградации", "1", minimum=0, maximum=1),
-        "bus_efficiency": number("КПД доставки на шину", "1", exclusiveMinimum=0, maximum=1),
-        "solar_irradiance_w_m2": number("Поток излучения", "W/m2", exclusiveMinimum=0),
+        **numbers("solar_array"),
         "illumination_model": {"const": "sun_tracking_unshadowed", "x-hidden": True},
         "source": string_field("Источник параметров панелей"),
         "flight_value_confirmed": {"type": "boolean", "title": "Параметры подтверждены данными аппаратуры"},
     }
-    thermal = {
-        key: number(title, "K", minimum=0)
-        for key, title in (
-            ("initial_temperature_k", "Начальная температура"),
-            ("min_temperature_k", "Нижняя граница"),
-            ("max_temperature_k", "Верхняя граница"),
-            ("sink_temperature_k", "Температура стока"),
-        )
-    }
-    thermal.update(
-        {
-            "heat_capacity_j_k": number("Теплоёмкость узла", "J/K", exclusiveMinimum=0),
-            "emissivity": number("Излучательная способность", "1", minimum=0, maximum=1),
-            "radiator_area_m2": number("Площадь радиатора", "m2", exclusiveMinimum=0),
-            "external_heat_w": number("Внешний нагрев", "W", minimum=0),
-            "electrical_heat_fraction": number(
-                "Доля электрической нагрузки в тепле", "1", minimum=0, maximum=1
-            ),
-            "tolerance_k": number("Численный допуск температуры", "K", exclusiveMinimum=0),
-            "max_step_s": number("Предельный шаг теплового расчёта", "s", exclusiveMinimum=0),
-        }
-    )
+    # Сначала редактируют температуры узла и стока, затем баланс и параметры интегратора.
+    thermal = numbers("thermal")
+    temperatures = {key: thermal.pop(key) for key in
+                    ("initial_temperature_k", "min_temperature_k", "max_temperature_k", "sink_temperature_k")}
     route = required_group(
         "Маршрут данных",
         {
@@ -86,7 +56,7 @@ def resource_fields():
     return object_fields(
         "Энергия, память и тепловые условия",
         {
-            "battery": required_group("Аккумулятор и шина", battery_fields),
+            "battery": required_group("Аккумулятор и шина", numbers("battery")),
             "storage": object_fields(
                 "Накопители и доставка",
                 {
@@ -152,7 +122,7 @@ def resource_fields():
                 "description": "Задайте эту модель либо готовый профиль мощности на шине.",
             },
             "base_power_w": {**profile, "title": "Базовая электрическая нагрузка"},
-            "thermal": required_group("Тепловой баланс одного узла", thermal),
+            "thermal": required_group("Тепловой баланс одного узла", {**temperatures, **thermal}),
             "initial_propellant_kg": number("Начальный запас рабочего тела", "kg", minimum=0),
             "propellant_reserve_kg": number("Резерв рабочего тела", "kg", minimum=0),
             "integration_step_s": number("Шаг ресурсного расчёта", "s", exclusiveMinimum=0),

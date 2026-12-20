@@ -4,6 +4,8 @@ Algorithms remain in their providers. The shared MSB catalogue consumes the
 same signatures for dataset generation, training, inference and admission.
 """
 
+from typing import NamedTuple
+
 from planner.runtime import __version__
 from planner.domain import (
     BenchmarkRun,
@@ -21,6 +23,43 @@ from planner.domain import (
 )
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor, object_schema
+
+
+def validate_teacher(restarts, physical_checks=False):
+    """JSON Schema accepts 1.0 as an integer, but restarts is a Python range bound."""
+    if type(restarts) is not int or restarts < 1 or type(physical_checks) is not bool:
+        raise PlannerError("TEACHER_CONFIG_INVALID", "Задайте положительное число teacher restarts и boolean physical_checks")
+
+
+def _teacher_request(subject, attributes, context):
+    options = subject.config.get('teacher') if isinstance(subject, ScenarioGeneratorConfig) else attributes
+    if isinstance(options, dict) and 'restarts' in options:
+        validate_teacher(options['restarts'], options.get('physical_checks', False))
+
+
+class _Stage(NamedTuple):
+    operation: str
+    step: str
+    properties: dict
+    required: tuple = ()
+    source: type = TeacherPlans
+    result: type = TeacherPlans
+
+
+_INT = {'type': 'integer'}
+_BOOL = {'type': 'boolean'}
+DATASET_STAGES = {
+    'teacher': _Stage('solve_teacher', 'teacher', {'restarts': _INT, 'physical_checks': _BOOL},
+                      ('restarts',), source=TrainingInstances),
+    'perturbations': _Stage('perturb_plans', 'perturbed', {'per_plan': _INT, 'seed': _INT, 'move_slots': _INT},
+                            ('per_plan', 'seed', 'move_slots')),
+    'selection': _Stage('select_simulation_batch', 'selected',
+                        {'max_rollouts': _INT, 'per_instance': _INT, 'sampling_mix': {'type': ['object', 'null']}},
+                        ('max_rollouts', 'per_instance')),
+    'simulation': _Stage('simulate_training', 'simulated', {'workers': _INT, 'diagnostic_every': _INT}),
+    'science': _Stage('run_science_generator', 'evaluated', {'enabled': _BOOL, 'workers': _INT}),
+    'dataset': _Stage('build_dataset', 'dataset', {'max_pairs_per_instance': _INT}, result=DatasetManifest),
+}
 
 
 def _validate_training(subject, attributes, context):
@@ -47,7 +86,7 @@ def _validate_training(subject, attributes, context):
 
 def operation_contracts(*, provider_id='asc-mission-planner', provider_version=__version__):
     """Describe each existing training verb, including the shared external L5 overload."""
-    integer, boolean, mapping, array = {'type': 'integer'}, {'type': 'boolean'}, {'type': 'object'}, {'type': 'array'}
+    mapping, array = {'type': 'object'}, {'type': 'array'}
     reference = {'type': ['string', 'object']}
 
     def declare(name, source, result, properties=None, required=(), **options):
@@ -60,26 +99,19 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
 
     return (
         declare('generate_training_instances', ScenarioGeneratorConfig, TrainingInstances),
-        declare('solve_teacher', TrainingInstances, TeacherPlans,
-                {'restarts': integer, 'physical_checks': boolean}, ('restarts',)),
-        declare('perturb_plans', TeacherPlans, TeacherPlans,
-                {'per_plan': integer, 'seed': integer, 'move_slots': integer}, ('per_plan', 'seed', 'move_slots')),
-        declare('select_simulation_batch', TeacherPlans, TeacherPlans,
-                {'max_rollouts': integer, 'per_instance': integer, 'sampling_mix': {'type': ['object', 'null']}},
-                ('max_rollouts', 'per_instance')),
-        declare('simulate_training', TeacherPlans, TeacherPlans, {'workers': integer, 'diagnostic_every': integer}),
-        declare('run_science_generator', TeacherPlans, TeacherPlans, {'enabled': boolean, 'workers': integer}),
-        declare('build_dataset', TeacherPlans, DatasetManifest, {'max_pairs_per_instance': integer}),
-        declare('dataset', ScenarioGeneratorConfig, DatasetManifest),
+        *(declare(stage.operation, stage.source, stage.result, stage.properties, stage.required,
+                  request_validator=_teacher_request if section == 'teacher' else None)
+          for section, stage in DATASET_STAGES.items()),
+        declare('dataset', ScenarioGeneratorConfig, DatasetManifest, request_validator=_teacher_request),
         declare('train', (ExperimentIntent, DatasetManifest), TrainingRun,
-                {'module': {'type': ['string', 'null']}, 'parameters': {'type': ['object', 'null']}, 'resume': boolean,
+                {'module': {'type': ['string', 'null']}, 'parameters': {'type': ['object', 'null']}, 'resume': _BOOL,
                  'training_data': reference, 'initial_model': reference},
                 request_validator=_validate_training,
                 parameter_variants={'DatasetManifest': object_schema({'configuration': mapping}, required=('configuration',))}),
         declare('register_model', TrainingRun, ModelRegistryEntry,
                 {'benchmark': reference, 'benchmarks': array}),
         declare('propose', ExperimentIntent, (PlanEvaluation, OptimizationResult, ScheduleCandidate, DataProduct),
-                {'request': mapping, 'model_entry': reference, 'training_run': reference, 'configuration': mapping, 'sandbox': boolean}),
+                {'request': mapping, 'model_entry': reference, 'training_run': reference, 'configuration': mapping, 'sandbox': _BOOL}),
         declare('benchmark', (TrainingRun, ModelRegistryEntry), BenchmarkRun,
                 {'dataset': reference, 'configuration': mapping}, ('dataset', 'configuration')),
         declare('promote_model', ModelRegistryEntry, ModelRegistryEntry,

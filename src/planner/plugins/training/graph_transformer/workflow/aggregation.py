@@ -4,30 +4,32 @@
 сохраняются без изменения. Expensive labels создаёт обычная L3/L4 MSB стадия.
 """
 
+import json
 import math
-import sqlite3
-import tempfile
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
 
-from planner.domain import DatasetManifest, ScheduleCandidate, TeacherPlans
+from planner.domain import DatasetManifest, ScheduleCandidate
 from planner.errors import PlannerError
 from planner.plugins.training.core import control_progress
 from planner.plugins.training.core.storage import (
     by_role,
     iter_records,
     publish_json,
+    publish_plans,
     publish_records,
     read_json,
     require_storage,
+    temporary_database,
 )
-from planner.plugins.training.graph_transformer.environment.registry import check_plan, training_domain
+from planner.plugins.training.graph_transformer.data.batches.production import save_plan
+from planner.plugins.training.graph_transformer.environment.registry import check_plan
 from planner.plugins.training.graph_transformer.environment.teachers import (
     prepare_teacher,
     run_teacher,
 )
+from planner.plugins.training.graph_transformer.model.contracts import STAGES
 from planner.storage.local_project_store import digest
 
 
@@ -51,9 +53,10 @@ def collect_model_plans(planner, instances, entries, configuration):
         value_prediction,
     )
     require_storage(planner)
-    if not 1 <= len(entries) <= 16 or len({entry.contract["weights_sha256"] for entry in entries}) != len(entries):
+    ensemble = [entry.contract["weights_sha256"] for entry in entries] if 1 <= len(entries) <= 16 else []
+    if not ensemble or len(set(ensemble)) != len(entries):
         raise PlannerError("AGGREGATION_CONFIG_INVALID", "Нужны разные model checkpoints; ensemble от 1 до 16")
-    supervised = ['gds_imitation_pretrain', 'simulator_value_training', 'pairwise_ranking']
+    supervised = list(STAGES)
     if any(entry.contract['trained_stages'] != supervised or entry.state in ('RETIRED', 'REJECTED') for entry in entries):
         raise PlannerError('TRAINING_STAGE_ORDER', 'До dataset aggregation нужны последовательно завершённые imitation, value и ranking')
     from planner.plugins.training.graph_transformer.workflow.selection.learning import (
@@ -66,11 +69,6 @@ def collect_model_plans(planner, instances, entries, configuration):
     priorities = config["selection_priority"]
     thresholds = config.get("variance_thresholds", {})
     boundary = config.get("window_boundary_s")
-    bundles = []
-    descriptor = tempfile.NamedTemporaryFile(prefix="active-selection-", suffix=".sqlite", dir=planner.run_directory, delete=False)
-    path = Path(descriptor.name); descriptor.close()
-    database = sqlite3.connect(path)
-    database.execute("CREATE TABLE candidates (plan TEXT PRIMARY KEY, family TEXT, priority INTEGER, tie TEXT)")
     count = 0
 
     def signature(plan):
@@ -88,16 +86,15 @@ def collect_model_plans(planner, instances, entries, configuration):
             from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
             instance = read_json(planner, row['reference'])
             intent = restore_intent(instance)
-            gate.adapter(intent.scenario.scenario, training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins()))
+            gate.domain(planner, intent.scenario.scenario)
             graph = instance["graph"]
             front, history = evidence.instance(intent, row['family_id'])
             ood = [bundle.ood(graph, range_tolerance=config["search"].get("ood_range_tolerance", 0.)) for bundle in bundles]
             prepared, teacher_metadata = prepare_teacher(planner, intent, seed=intent.seed, physical_checks=False)
             gate.engine(prepared.engine)
             teacher = run_teacher(prepared)
-            candidates = [(teacher, teacher_metadata['generator_id'], None)]
             teacher_key = digest(signature(teacher))
-            proposed_by = {teacher_key: set()}
+            candidates = {teacher_key: (teacher, None, set())}
             eligible_models = []
             from planner.domain.block_decisions import prepare_block_candidate
             proposal_intent, rejected = prepare_block_candidate(intent)
@@ -112,11 +109,11 @@ def collect_model_plans(planner, instances, entries, configuration):
                                           blocks=[block.clone() for block in proposal_intent.blocks],
                                           goals=proposal_intent.goals.clone(), actions=proposal["actions"]))
                     key = digest(signature(plan))
-                    if key not in proposed_by:
-                        candidates.append((plan, 'NEURAL_POLICY', model_hash))
-                        proposed_by[key] = set()
-                    proposed_by[key].add(model_hash)
-            for plan, generator, model_hash in candidates:
+                    if key not in candidates:
+                        candidates[key] = (plan, model_hash, set())
+                    candidates[key][2].add(model_hash)
+            for key, (plan, model_hash, proposed_by) in candidates.items():
+                generator = 'NEURAL_POLICY' if model_hash else teacher_metadata['generator_id']
                 predictions = [value_prediction(bundle, intent, plan, graph, plugins=planner.registry.application_plugins()) if not status["detected"] else None
                                for bundle, status in zip(bundles, ood)]
                 variance = None
@@ -131,8 +128,7 @@ def collect_model_plans(planner, instances, entries, configuration):
                     windows = [(window.start_s, window.end_s) for window in goal.windows] or [(0., intent.scenario.horizon_s)]
                     margins.append(max(min(action.start_s - lower, upper - action.get_end_s()) for lower, upper in windows))
                 margin = min(margins) if margins else None
-                key = digest(signature(plan))
-                proposal_models = sorted(proposed_by[key])
+                proposal_models = sorted(proposed_by)
                 disagreement_available = len(eligible_models) >= 2
                 flags = {"ood": any(value["detected"] for value in ood), "disagreement": key != teacher_key,
                          'model_disagreement': disagreement_available and 0 < len(proposal_models) < len(eligible_models),
@@ -151,57 +147,47 @@ def collect_model_plans(planner, instances, entries, configuration):
                 flags.update({name: result['selected'] for name, result in criteria.items()})
                 identifier = digest({"instance": row["instance_id"], "actions": [action.to_dict() for action in plan.actions],
                                      "generator": generator, "model": model_hash, "configuration": config,
-                                     'ensemble': [entry.contract['weights_sha256'] for entry in entries],
+                                     'ensemble': ensemble,
                                      'instance_sha256': row['reference']['sha256'], 'teacher': teacher_metadata,
-                                     'selection_evidence': evidence.provenance()['identity']})
-                record = {"plan_id": identifier, "instance_id": row["instance_id"], "instance_ref": row["reference"],
-                          "family_id": row["family_id"], "split": "train", "seed": intent.seed, "generator_id": generator,
-                          'generator': {'engine_id': generator, 'model_hash': model_hash} if model_hash else teacher_metadata['engine'],
-                          'generator_version': 'sha256:' + model_hash if model_hash else teacher_metadata['engine']['plugin_version'],
-                          'generator_parameters': config if model_hash else teacher_metadata['parameters'],
-                          'teacher_provenance': teacher_metadata, 'status': plan.status,
-                          'actions': [a.to_dict() for a in plan.actions],
-                          'extra_goals': [g.to_dict() for g in plan.goals.get_items() if g.name not in graph['goal_ids']],
-                          'violations': [v.to_dict() for v in plan.violations],
-                          "diagnostics": plan.to_dict()["diagnostics"], "label_scope": "structural_only", "planning_wall_s": None,
-                          "active_learning": {"flags": flags, "ensemble_predictions": predictions, "ensemble_variance": variance,
-                                              'variance_sources': variance_sources, 'variance_excluded': variance_excluded,
-                                              'prediction_sources': variance_sources, 'criteria': criteria,
-                                              'evidence': evidence.provenance(),
-                                              'proposal_models': proposal_models, 'eligible_models': eligible_models,
-                                              'model_disagreement_available': disagreement_available,
-                                              "window_margin_s": margin, "models": [entry.contract["weights_sha256"] for entry in entries]}}
-                reference = publish_json(planner, "on-policy-plan", record)
+                                     'selection_evidence': selection_evidence['identity']})
+                active = {"flags": flags, "ensemble_predictions": predictions, "ensemble_variance": variance,
+                          'variance_sources': variance_sources, 'variance_excluded': variance_excluded,
+                          'prediction_sources': variance_sources, 'criteria': criteria,
+                          'evidence': selection_evidence,
+                          'proposal_models': proposal_models, 'eligible_models': eligible_models,
+                          'model_disagreement_available': disagreement_available,
+                          "window_margin_s": margin, "models": ensemble}
+                model = {'generator_id': generator, 'generator': {'engine_id': generator, 'model_hash': model_hash},
+                         'generator_version': 'sha256:' + model_hash, 'generator_parameters': config} if model_hash else {}
+                record = save_plan(planner, 'on-policy-plan', row, identifier, plan, graph['goal_ids'], intent.seed,
+                                   teacher_metadata, label_scope='structural_only', active_learning=active, **model)
                 priority = sum(int(flags[name]) * 2**(len(priorities)-index-1) for index, name in enumerate(priorities))
-                if priority and plan.status == "FEASIBLE":
-                    database.execute("INSERT INTO candidates VALUES (?,?,?,?)", (identifier, row["family_id"], priority, digest({"id": identifier, "seed": config["seed"]})))
-                yield {"plan_id": identifier, "instance_id": row["instance_id"], "family_id": row["family_id"], "split": "train", "reference": reference.to_dict()}
+                eligible = priority and plan.status == "FEASIBLE"
+                tie = digest({"id": identifier, "seed": config["seed"]}) if eligible else None
+                yield identifier if eligible else None, row["family_id"], priority, tie, json.dumps(record)
             count += 1
             control_progress(planner, stage="collect_model_plans", completed=count, total=config["max_instances"])
 
-    try:
+    with temporary_database(planner.run_directory, 'active-selection-') as database:
         from planner.plugins.training.graph_transformer.workflow.selection.evidence import ActiveEvidence
         evidence = ActiveEvidence(planner, database, config, variance_sources)
+        selection_evidence = evidence.provenance()
         bundles = [ModelBundle(planner, entry) for entry in entries]
-        original, total = publish_records(planner, "plans-index", records())
-        database.commit()
-        # Round-robin по семьям; внутри семьи — явная lexicographic priority.
-        # Это allocation policy бюджета, не физическая метрика/ground truth.
-        database.execute('CREATE TABLE selected (plan TEXT PRIMARY KEY)')
-        database.execute("""INSERT INTO selected SELECT plan FROM (
-            SELECT plan,family,ROW_NUMBER() OVER (PARTITION BY family ORDER BY priority DESC,tie) AS position FROM candidates)
-            ORDER BY position,family LIMIT ?""", (min(config["max_rollouts"], total),))
-        selected_count = database.execute('SELECT COUNT(*) FROM selected').fetchone()[0]
-        reference, _ = publish_records(planner, "plans-index", ({**row, "simulate": database.execute(
-            'SELECT 1 FROM selected WHERE plan=?', (row['plan_id'],)).fetchone() is not None}
-                                       for row in iter_records(planner, original)))
-        return TeacherPlans(name="on-policy-plans", instances_ref=by_role(instances, "instances-index"), artifacts=[reference],
-                            configuration={"dataset_aggregation": config, "models": [entry.contract["weights_sha256"] for entry in entries],
-                                           'version_policy': gate.policy},
-                            provenance={"plan_count": total, "selected_rollouts": selected_count, "instances": count,
-                                        'selection_evidence': evidence.provenance()})
-    finally:
-        database.close(); path.unlink(missing_ok=True)
+        # Все строки идут в итоговый индекс по порядку вставки. Только допустимые
+        # кандидаты с ненулевым приоритетом участвуют в отборе по семьям.
+        database.execute("""CREATE TABLE candidates (
+            plan TEXT UNIQUE, family TEXT, priority INTEGER, tie TEXT, record TEXT, simulate INTEGER DEFAULT 0)""")
+        total = database.executemany("INSERT INTO candidates VALUES (?,?,?,?,?,0)", records()).rowcount
+        selected = database.execute("""UPDATE candidates SET simulate=1 WHERE plan IN (
+            SELECT plan FROM (
+                SELECT plan,family,ROW_NUMBER() OVER (PARTITION BY family ORDER BY priority DESC,tie) AS position
+                FROM candidates WHERE plan IS NOT NULL)
+            ORDER BY position,family LIMIT ?)""", (min(config["max_rollouts"], total),)).rowcount
+        rows = database.execute("SELECT record,simulate FROM candidates ORDER BY rowid")
+        return publish_plans(planner, 'on-policy-plans', ({**json.loads(row), 'simulate': bool(flag)} for row, flag in rows),
+                             by_role(instances, 'instances-index'),
+                             {'dataset_aggregation': config, 'models': ensemble, 'version_policy': gate.policy},
+                             {'selected_rollouts': selected, 'instances': count, 'selection_evidence': selection_evidence})
 
 
 def merge_statistics(first, second):

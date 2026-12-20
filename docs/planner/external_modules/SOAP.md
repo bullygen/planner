@@ -36,10 +36,11 @@ assert restored.native_dict() == request.to_dict()
 Этот блок только готовит и восстанавливает данные. Самостоятельному
 `soap_adapter.SoapAdapter.run` можно передать `restored.native_dict()`.
 Связующий адаптер planner принимает `soap_adapter.SimulatorRequest`,
-`planner.ports.simulator.SimulatorRequest`, запрос MSB или словарь этого
-объекта MSB. Для запроса из шести полей сначала вызовите
-`SimulatorRequestEnvelope.from_native(fields)`. Эквивалент для объекта запроса
-planner показан выше в строке `request.to_envelope()`.
+`planner.ports.simulator.SimulatorRequest`, запрос MSB и его словарь.
+На границе с симулятором можно передать и нативный словарь из шести
+полей. Для записи такого запроса в проект преобразуйте его явно вызовом
+`SimulatorRequestEnvelope.from_native(fields)`. Для объекта запроса
+planner используйте `request.to_envelope()`, как в примере выше.
 
 Ответ из словаря библиотеки преобразуйте явно вызовом
 `SimulatorResultEnvelope.from_native(fields, simulator='soap')`. Для результата

@@ -1,10 +1,9 @@
 """L3 antennaarray, Training §18: механическая модель сети без ресурсов КА."""
 
+from planner.plugins.twin.antenna.antenna_units import DRIVE_UNITS
 from planner.plugins.twin.label_sources import empty_sources, origin, state_field
 
-
-STATE_UNITS = {'az_deg': 'deg', 'el_deg': 'deg', 'az_velocity_deg_s': 'deg/s',
-               'el_velocity_deg_s': 'deg/s', 'cumulative_slew_deg': 'deg', 'long_slew_count': '1', 'ready_s': 's'}
+STATE_UNITS = {**DRIVE_UNITS, 'ready_s': 's'}
 
 
 def sources(execution):

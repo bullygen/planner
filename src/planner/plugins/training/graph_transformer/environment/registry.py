@@ -8,13 +8,9 @@ from functools import lru_cache
 
 from planner.domain import ScheduleCandidate
 from planner.errors import PlannerError
+from planner.runtime.extensions import installed_plugins
 
-
-@lru_cache(maxsize=1)
-def _installed():
-    """Штатная композиция фиксируется на время процесса; registry может задать свою."""
-    from planner.runtime.extensions import installed_plugins
-    return installed_plugins()
+_installed = lru_cache(maxsize=1)(installed_plugins)
 
 
 def training_domain(scenario, *, plugins=None):

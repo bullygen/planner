@@ -70,10 +70,6 @@ def group_metadata(row, component):
         'component': component, 'table': row.get('table', '')}
 
 
-def _finite(value):
-    return finite_number(value)
-
-
 def window_records(entity):
     """Полосы ресурсных интервалов и отдельные точки геометрии: без интерполяции."""
     from planner.runtime.telemetry import trace_context
@@ -81,9 +77,9 @@ def window_records(entity):
     rows, _, _, _ = trace_context(entity)
     for row in rows:
         finish, start = row.get('time_s'), row.get('start_s')
-        if not _finite(finish):
+        if not finite_number(finish):
             continue
-        if _finite(start) and start < finish:
+        if finite_number(start) and start < finish:
             for state in row.get('downlink_states', []):
                 for channel in state.get('channels') or [state]:
                     name = str(state.get('action_id', 'действие не указано'))

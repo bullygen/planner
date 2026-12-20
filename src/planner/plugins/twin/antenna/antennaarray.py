@@ -23,6 +23,7 @@ from planner.physics.antenna.antenna import (
 )
 from planner.physics.antenna.antenna_counters import completed_long_slew_count
 from planner.physics.astrometry.geometry import eop_values, source_coordinates
+from planner.plugins.twin.antenna.antenna_units import AXIS_UNITS, DRIVE_UNITS
 from planner.plugins.twin.antenna.tracking.execution import completed_history_actions, execution_checkpoint
 from planner.ports.execution.measurements import measured_engine_method
 from planner.runtime.engines.implementation import engine_spec
@@ -135,11 +136,11 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                 # После наведения tracking сохраняется до конца скана, включая gap.
                 tracked = track_until(station, source, scenario.epoch_utc, ready, action.get_end_s(), eop,
                                       reference_az_deg=movement["az_deg"],**options)
-                pending[key] = {field: tracked[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")}
-                pending[key].update({"tracking_source_id": action.target_id,
+                axes = {field: tracked[field] for field in AXIS_UNITS}
+                pending[key] = {**axes, "tracking_source_id": action.target_id,
                                 "ready_s": action.get_end_s(),
                                 "long_slew_count": completed_long_slew_count(station, state, movement),
-                                "cumulative_slew_deg": state["cumulative_slew_deg"] + movement["angular_path_deg"]})
+                                "cumulative_slew_deg": state["cumulative_slew_deg"] + movement["angular_path_deg"]}
                 pending_trace.append({"action_id": action.name, "station_id": key, "time_s": action.start_s,
                               **({'direction_identity':directions[(action.target_id,key)].identity, 'receiver_beam_margin_deg':margin} if options else {}),
                               **({'axis_samples':axis_rate_samples(movement,state['ready_s'],action,tracked,**options)}
@@ -151,7 +152,7 @@ def antenna_trace(schedule, *, trajectories=None, condition_assessment=None, sam
                               "entry_state": deepcopy(state),
                               "movement": {field: deepcopy(movement[field]) for field in
                                            ("duration_s", "acquisition_s", "axis_motion", "angular_path_deg", "settle_s")},
-                              **{field: tracked[field] for field in ("az_deg", "el_deg", "az_velocity_deg_s", "el_velocity_deg_s")},
+                              **axes,
                               "elevation_margin_deg": view["elevation_margin_deg"],
                               "long_slew_count": pending[key]["long_slew_count"],
                               "cumulative_slew_deg": pending[key]["cumulative_slew_deg"]})
@@ -258,9 +259,8 @@ class AntennaTwin:
         result = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
                              executed_actions=executed, final_state=deepcopy(states), telemetry=trace,
                              telemetry_units={**AXIS_SAMPLE_UNITS,"time_s": "s", "end_s": "s", "slew_start_s": "s", "slew_duration_s": "s",
-                                              "az_deg": "deg", "el_deg": "deg", "elevation_margin_deg": "deg", "receiver_beam_margin_deg": "deg",
-                                              "cumulative_slew_deg": "deg", "long_slew_count": "1", "slew_path_deg": "deg", "az_velocity_deg_s": "deg/s",
-                                              "el_velocity_deg_s": "deg/s"},
+                                              **DRIVE_UNITS, "elevation_margin_deg": "deg",
+                                              "receiver_beam_margin_deg": "deg", "slew_path_deg": "deg"},
                              feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=trace),
                              provenance={"engine": self.spec.clone(), "seed": seed,
                                 **({'target_trajectories':{key:{'identity':trajectory.identity,

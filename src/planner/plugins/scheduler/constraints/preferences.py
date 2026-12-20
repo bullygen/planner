@@ -67,17 +67,15 @@ def install_preferences(problem, preferences, goals, indices, *, origin_s, quant
                 return pair_suitability(rule, before_start_s=origin_s + left.start * quantum_s,
                     before_duration_s=duration, after_start_s=origin_s + right.start * quantum_s)
             problem.add_pair_suitability(indices[before], indices[after], pair)
-        elif before in outside and after in indices:
-            fixed = outside[before]
-            def after_fixed(placement, rule=preference, fixed=fixed):
-                return pair_suitability(rule, before_start_s=fixed.start_s, before_duration_s=fixed.duration_s,
-                                        after_start_s=origin_s + placement.start * quantum_s)
-            problem.add_placement_suitability(indices[after], after_fixed)
-        elif after in outside and before in indices:
-            fixed, duration = outside[after], goals[indices[before]].duration_s
-            def before_fixed(placement, rule=preference, fixed=fixed, duration=duration):
-                return pair_suitability(rule, before_start_s=origin_s + placement.start * quantum_s,
-                                        before_duration_s=duration, after_start_s=fixed.start_s)
-            problem.add_placement_suitability(indices[before], before_fixed)
+        elif (before in outside and after in indices) or (after in outside and before in indices):
+            fixed_before = before in outside
+            moving, fixed = (after, outside[before]) if fixed_before else (before, outside[after])
+            duration = fixed.duration_s if fixed_before else goals[indices[before]].duration_s
+
+            def with_neighbor(placement, rule=preference, start=fixed.start_s, first=fixed_before, duration=duration):
+                moment = origin_s + placement.start * quantum_s
+                return pair_suitability(rule, before_start_s=start if first else moment, before_duration_s=duration,
+                                        after_start_s=moment if first else start)
+            problem.add_placement_suitability(indices[moving], with_neighbor)
         # Обе цели вне окна либо одна optional отсутствует: оценка постоянна
         # или неприменима. Полный independent report всё равно учитывает её.

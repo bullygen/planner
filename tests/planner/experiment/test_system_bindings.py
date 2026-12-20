@@ -9,7 +9,7 @@ from planner.plugins.experiment.experiment_system import system_product
 from planner.plugins.experiment.design.bindings import (
     bind_system,
     read_bound_system,
-    restore_bound_input,
+    restore_model,
 )
 from planner.storage.local_project_store import digest
 
@@ -35,10 +35,11 @@ def test_restore_uses_frozen_input_after_current_project_input_changes():
     expected = source.to_dict()
     bound = bind_system(planner,product)
     source.scenario.config['stations'][0]['max_az_speed_deg_s'] = 2.
-    restored = restore_bound_input(planner,bound,source.name)
+    snapshot = read_bound_system(planner.materialize(bound))
+    restored, _ = restore_model(planner, snapshot, source.name)
     assert restored.to_dict() == expected
     restored.scenario.config['stations'][0]['max_az_speed_deg_s'] = 3.
-    assert restore_bound_input(planner,bound,source.name).to_dict() == expected
+    assert restore_model(planner, snapshot, source.name)[0].to_dict() == expected
 
 
 @pytest.mark.parametrize('failure', ['clock','object','second_state','second_identity','role','input'])
@@ -106,7 +107,9 @@ def test_msb_task_uses_same_binding_and_lazy_payload_is_materialized(tmp_path):
     bound = planner.run_task(product,task='bind_experiment_system')
     stored = externalize(bound,store,planner.project.name,threshold_bytes=1)
     assert stored.data['inputs'] == {} and 'inputs' in stored.data['payload_refs']
-    assert restore_bound_input(planner,stored,source.name).to_dict() == source.to_dict()
+    snapshot = read_bound_system(planner.materialize(stored))
+    restored, _ = restore_model(planner, snapshot, source.name)
+    assert restored.to_dict() == source.to_dict()
     report = planner.run_task(stored,task='inspect_system_bindings')
     assert report['bindings_complete'] and not report['execution_checked']
 

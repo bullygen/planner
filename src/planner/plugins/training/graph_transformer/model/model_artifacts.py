@@ -22,8 +22,7 @@ def candidate_from_training(planner, obj):
     from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_manifest
     validate_dataset_manifest(manifest)
     from planner.storage.local_project_store import digest
-    if (manifest != obj.dataset_manifest or manifest.get("dataset_id") != contract["training_dataset_id"]
-            or digest({key: value for key, value in manifest.items() if key != "dataset_id"}) != manifest.get("dataset_id")):
+    if manifest != obj.dataset_manifest or manifest["dataset_id"] != contract["training_dataset_id"]:
         raise PlannerError("DATASET_MANIFEST_MISMATCH", "Контракт модели, TrainingRun и сохранённый dataset различаются")
     if contract.get('validation_graph_size') != manifest.get('validation_graph_size'):
         raise PlannerError('MODEL_CONTRACT_MISMATCH', 'Диапазоны validation-графов отличаются от исходного датасета')

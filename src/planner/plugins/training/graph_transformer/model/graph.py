@@ -10,11 +10,7 @@ import math
 import numpy as np
 
 from planner.errors import PlannerError
-from planner.physics.astrometry.geometry import unit_direction
-from planner.plugins.training.graph_transformer.environment.features import (
-    initial_state,
-    measured_state,
-)
+from planner.plugins.training.graph_transformer.environment.registry import training_domain
 
 FEATURE_SCHEMA = "planning-graph-1.2"
 NODE_FEATURES = ["duration_s", "duration_over_horizon", "priority", "first_window_start_s", "last_window_end_s",
@@ -41,7 +37,6 @@ def require_graph_schema(graph):
 
 def build_graph(intent, *, plugins=None):
     """Применить установленный encoder общей схемы независимо от scenario ID."""
-    from planner.plugins.training.graph_transformer.environment.registry import training_domain
     graph = training_domain(intent.scenario.scenario, plugins=plugins).build_graph(intent)
     require_graph_schema(graph)
     return graph
@@ -49,6 +44,7 @@ def build_graph(intent, *, plugins=None):
 
 def common_graph(intent):
     """Построить сериализуемый graph и словарь типов; здесь нет обученных весов."""
+    from planner.physics.astrometry.geometry import unit_direction
     scenario, goals = intent.scenario, intent.goals.get_items()
     if not goals:
         raise PlannerError("TRAINING_GRAPH_EMPTY", "Граф должен содержать хотя бы одну цель")
@@ -131,7 +127,8 @@ def common_graph(intent):
 
 def prefix_state(intent, prefix, telemetry=(), *, plugins=None):
     """Последние известные значения + missing flags; будущее состояние не угадывается."""
-    initial = dict(initial_state(intent.scenario, plugins=plugins))
+    adapter = training_domain(intent.scenario.scenario, plugins=plugins)
+    initial = dict(adapter.initial_features(intent.scenario))
     initial_time = initial.get("elapsed_s", 0.)
     if isinstance(initial_time, bool) or not isinstance(initial_time, (int, float)) or not math.isfinite(initial_time) or not 0 <= initial_time <= intent.scenario.horizon_s:
         raise PlannerError("TRAINING_FEATURE_INVALID", "Время исходного состояния должно лежать внутри горизонта")
@@ -142,7 +139,7 @@ def prefix_state(intent, prefix, telemetry=(), *, plugins=None):
             continue  # История до исходного snapshot не заменяет его состояние.
         if row.get("time_s", 0.) > elapsed:
             break
-        values.update(measured_state(intent.scenario, row, plugins=plugins))
+        values.update(adapter.measured_features(intent.scenario, row))
     values.update(elapsed_s=elapsed, remaining_s=intent.scenario.horizon_s - elapsed,
                   selected_fraction=len(prefix) / max(1, len(intent.goals.get_items())))
     output = []
@@ -150,20 +147,6 @@ def prefix_state(intent, prefix, telemetry=(), *, plugins=None):
         value = values.get(key)
         present = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
         output.extend((float(value) if present else 0., float(present)))
-    return output
-
-
-def fit_normalization(graphs, states):
-    """Mean/std/min/max только train split; constant columns сохраняют scale=1."""
-    output = {}
-    for key, rows in (("node", [row for graph in graphs for row in graph["node_features"]]),
-                      ("edge", [row for graph in graphs for row in graph["edge_features"]]), ("state", states)):
-        array = np.asarray(rows, dtype=float)
-        if array.ndim != 2 or not len(array) or not np.isfinite(array).all():
-            raise PlannerError("TRAINING_FEATURE_INVALID", "Нужны конечные train features для нормировки")
-        scale = array.std(axis=0)
-        output[key] = {"mean": array.mean(axis=0).tolist(), "scale": np.where(scale > 0, scale, 1.).tolist(),
-                       "minimum": array.min(axis=0).tolist(), "maximum": array.max(axis=0).tolist()}
     return output
 
 
@@ -180,7 +163,8 @@ class RunningStatistics:
             return
         if array.ndim != 2 or not np.isfinite(array).all():
             raise PlannerError("TRAINING_FEATURE_INVALID", "Ожидаются конечные двумерные признаки")
-        size, mean, second = len(array), array.mean(0), ((array - array.mean(0)) ** 2).sum(0)
+        size, mean = len(array), array.mean(0)
+        second = ((array - mean) ** 2).sum(0)
         if not self.count:
             self.mean, self.second, self.minimum, self.maximum = mean, second, array.min(0), array.max(0)
         else:

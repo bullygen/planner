@@ -102,19 +102,6 @@ def planning_fields(intent, *, goal_order=None, copy_values=True):
     return deepcopy(result) if copy_values else result
 
 
-def model_passports(planner, intent, adapter):
-    """Выбранные L2/L3 и код проекции; паспорта не утверждают исполнение модели."""
-    adapter_record = adapter_metadata(adapter)
-    adapter_digest = digest(adapter_record)
-    models = {}
-    for field, kind in (('constraint_model', 'scheduler'), ('resource_model', 'twin')):
-        engine = planner.registry.resolve(kind, intent.scenario)
-        models[field] = {'engine': engine.spec.to_dict(), 'training_adapter_sha256': adapter_digest,
-                         'inputs': engine.provenance_inputs() if hasattr(engine, 'provenance_inputs') else {},
-                         'selection': 'configured'}
-    return adapter_record, models
-
-
 def build_instance(planner, intent, *, instance_id, family_id, split, sampled_parameters=(), passports=None):
     """Один полный input blob; общие поля и physical projections имеют одни источники."""
     adapter = training_domain(intent.scenario.scenario, plugins=planner.registry.application_plugins())
@@ -129,13 +116,19 @@ def build_instance(planner, intent, *, instance_id, family_id, split, sampled_pa
     bindings += [{'field': 'environment', 'path': ['configuration', key], 'source': ['scenario', 'config', key]}
                  for key in serialized['scenario']['config'] if key not in reserved]
     key = (intent.scenario.scenario, intent.scenario.profile.scheduler, intent.scenario.profile.twin)
-    if passports is None or key not in passports:
-        metadata = model_passports(planner, intent, adapter)
-        if passports is not None:
-            passports[key] = metadata
-    else:
-        metadata = passports[key]
-    adapter_record, models = metadata
+    if passports is None:
+        passports = {}
+    if key not in passports:
+        adapter_record = adapter_metadata(adapter)
+        adapter_digest = digest(adapter_record)
+        models = {}
+        for field, kind in (('constraint_model', 'scheduler'), ('resource_model', 'twin')):
+            engine = planner.registry.resolve(kind, intent.scenario)
+            models[field] = {'engine': engine.spec.to_dict(), 'training_adapter_sha256': adapter_digest,
+                             'inputs': engine.provenance_inputs() if hasattr(engine, 'provenance_inputs') else {},
+                             'selection': 'configured'}
+        passports[key] = adapter_record, models
+    adapter_record, models = passports[key]
     record = {'schema_version': 'planner-training-instance-1.0', 'instance_id': instance_id,
               'instance_family_id': family_id, 'scenario_type': intent.scenario.scenario, 'split': split,
               'seed': intent.seed, 'intent': serialized, 'graph': adapter.build_graph(intent),
@@ -201,7 +194,7 @@ def restore_intent(instance):
     from planner.domain import ExperimentIntent
     validate_instance(instance)
     value = deepcopy(instance['intent'])
-    value['goals']['items'] = {goal['name']: deepcopy(goal) for goal in instance['goals']}
+    value['goals']['items'] = {name: value['goals']['items'][name] for name in instance['graph']['goal_ids']}
     return ExperimentIntent.from_dict(value)
 
 

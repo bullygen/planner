@@ -25,7 +25,7 @@ from planner.plugins.experiment.design.programs import SYSTEM_SCENARIO, validate
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action
 from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, last_start_slot, precedence_bounds
-from planner.plugins.scheduler.optimization.statistics import ProblemAudit, count_gds, measured_search
+from planner.plugins.scheduler.optimization.statistics import GDS_FILES, SOLVER_METHODS, ProblemAudit, count_gds, measured_search, solver_options
 from planner.plugins.scheduler.constraints.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
 
@@ -104,16 +104,11 @@ class SystemScheduler:
     SCENARIOS = (SYSTEM_SCENARIO,)
     IMPLEMENTATION_PACKAGES = ("asc-gds",)
     IMPLEMENTATION_FILES: ClassVar = {
-        "plan_validation": "../../../domain/plans/__init__.py",
-        "checker": "../checker.py",
+        **GDS_FILES,
         "search_view": "search_view.py",
         "contact_settling": "../../experiment/antenna/system_transfers.py",
         "formulas": "../../../domain/formula_constraints.py",
         "expressions": "../../../domain/rules/expressions.py",
-        'goal_references': '../../../domain/rules/goal_references.py',
-        "precedence_contract": "../../../domain/precedence.py",
-        "preference_contract": "../../../domain/preferences.py",
-        "concurrent_resources": "../constraints/concurrent_resources.py",
         "native_formulas": "../constraints/formulas.py",
         "native_preferences": "../constraints/preferences.py",
         "observation_conditions": "../../../domain/rules/observation_conditions.py",
@@ -132,7 +127,7 @@ class SystemScheduler:
             "scheduler",
             "system_gds",
             physical_checks=True,
-            solver_methods=["solve_gds", "greedy", "min_conflicts"],
+            solver_methods=list(SOLVER_METHODS),
             hard_formula_constraints=True,
             soft_constraints=["formula", "suitability", "precedence"],
             local_window=False,
@@ -195,7 +190,8 @@ class SystemScheduler:
         preferences = soft_preferences(scene, goals)
         quantum = scene.time_quantum_s
         settings = scene.config.get("system_planning", {})
-        allowed = {"max_checks", "max_grid_cells", "iterations", "restarts", "repair_steps"}
+        defaults = {"iterations": 100, "restarts": 1, "repair_steps": 20}
+        allowed = {"max_checks", "max_grid_cells", *defaults}
         if (
             not isinstance(settings, dict)
             or set(settings) - allowed
@@ -384,12 +380,7 @@ class SystemScheduler:
             return result
 
         problem.set_schedule_validator(validate, self.spec.implementation_digest)
-        options = gds.SolverOptions()
-        options.detailed_traces = False
-        options.seed = intent.seed
-        options.iterations = settings.get("iterations", 100)
-        options.restarts = settings.get("restarts", 1)
-        options.repair_steps = settings.get("repair_steps", 20)
+        options = solver_options(intent.seed, {key: settings.get(key, value) for key, value in defaults.items()})
         audit = ProblemAudit()
         stopped = False
         solved = None
@@ -399,19 +390,9 @@ class SystemScheduler:
             # Final certification below must run independently of all candidate checks.
             with getattr(self.twin, 'candidate_checks', nullcontext)():
                 compiled = audit.compile(problem)
-                if method == 'min_conflicts':
-                    initial = []
-                    if getattr(self, '_repairing', False) and intent.initial_schedule:
-                        from planner.plugins.scheduler.optimization.search_view import assignment_for_schedule
-                        initial = assignment_for_schedule(compiled, goals, intent.initial_schedule, quantum)
-                    solved = audit.solve(method, gds.min_conflicts, compiled, initial, options)
-                elif method == 'greedy':
-                    solved = audit.solve(method, gds.greedy, compiled, options)
-                else:
-                    solved = audit.solve(method, gds.solve_gds, compiled, options)
-            chosen = candidate(solved.placements)
-            if not solved.feasible and best is not None:
-                chosen = best
+                initial = audit.initial_assignment(self, intent, goals, quantum) if method == 'min_conflicts' else None
+                solved = audit.search(method, options, initial)
+            chosen = candidate(solved.placements) if solved.feasible else best
         except gds.EmptyDomainError as error:
             return schedule(
                 "empty-system-domain",
@@ -424,35 +405,22 @@ class SystemScheduler:
             stopped = True
             chosen = best
         from planner.plugins.scheduler.optimization.search_view import search_view
-        if chosen is None or (best is None and (stopped or not solved.feasible)):
-            return schedule(
-                "system-search-limit",
-                status="TIMEOUT",
-                violations=[
-                    Violation(
-                        name="search-limit",
-                        code="1453_SYSTEM_SEARCH_LIMIT",
-                        message="В пределах поиска подтверждённое общее расписание не найдено",
-                        severity="unknown",
-                    )
-                ],
-                diagnostics={
-                    "gds_search_view": search_view(problem, compiled, goals, solved, [method], 0.),
-                    "placement_source": "no_accepted_plan",
-                    "physical_checks": checks,
-                    "cache_hits": hits,
-                    "stop_reason": "physical_check_budget" if stopped else "gds_finished_without_feasible",
-                    "last_candidate_violations": last_feedback,
-                },
+        if chosen is not None:
+            result = self.check(chosen)
+            if solved is not None and not solved.feasible:
+                solved = None
+            result.diagnostics.update(
+                placement_source="solver_assignment" if solved is not None else "physically_validated_gds_candidate",
+                solver_calls=audit.calls, engine=self.spec.to_dict(), gds_suitability=trace.report(),
             )
-        solution = solved if solved is not None and solved.feasible else None
-        result = self.check(chosen)
+        else:
+            failure = Violation(name="search-limit", code="1453_SYSTEM_SEARCH_LIMIT", severity="unknown",
+                                message="В пределах поиска подтверждённое общее расписание не найдено")
+            result = schedule("system-search-limit", status="TIMEOUT", violations=[failure])
+            result.diagnostics.update(placement_source="no_accepted_plan", last_candidate_violations=last_feedback)
+        reason = "gds_finished" if chosen is not None else "gds_finished_without_feasible"
         result.diagnostics.update(
-            gds_search_view=search_view(problem, compiled, goals, solution, [method], 0., accepted=chosen),
-            placement_source="solver_assignment" if solution is not None else "physically_validated_gds_candidate",
-            solver_calls=[method], engine=self.spec.to_dict(), gds_suitability=trace.report(),
-            physical_checks=checks,
-            cache_hits=hits,
-            stop_reason="physical_check_budget" if stopped else "gds_finished",
+            gds_search_view=search_view(problem, compiled, goals, solved, audit.calls, 0., accepted=chosen),
+            physical_checks=checks, cache_hits=hits, stop_reason="physical_check_budget" if stopped else reason,
         )
         return result

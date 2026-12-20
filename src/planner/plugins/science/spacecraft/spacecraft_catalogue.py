@@ -69,8 +69,7 @@ class CreateCatalogueIntent(ScenarioTask):
         каталог и его экспозиции; для обзоров применяется отдельная фабрика.
         Сохранение использует общий run_task, вычислительные движки не вызываются.
         """
-        allowed = {'template_name', 'source_ids', 'contracts', 'orientation', 'optional'}
-        if (set(attributes) - allowed or not isinstance(attributes.get('template_name'), str)
+        if (attributes.keys() - self.PARAMETERS_SCHEMA['properties'].keys() or not isinstance(attributes.get('template_name'), str)
                 or not attributes['template_name'] or not isinstance(attributes.get('contracts'), dict)
                 or not isinstance(attributes.get('orientation'), dict)
                 or type(attributes.get('optional', True)) is not bool):

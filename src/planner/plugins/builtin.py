@@ -122,8 +122,7 @@ def application_plugin():
     from planner.plugins.experiment.system_tasks import TASKS as SYSTEM_TASKS
     from planner.plugins.experiment.forms.workflow import processing_input_form
     from planner.plugins.outer.spacecraft.mission_tasks import TASKS as MISSION
-    from planner.plugins.outer.spacecraft.orbit_tasks import TASKS as ORBIT
-    from planner.plugins.outer.spacecraft.orbit_views import CANDIDATE_VIEW
+    from planner.plugins.outer.spacecraft.orbit_tasks import CANDIDATE_VIEW, TASKS as ORBIT
     from planner.plugins.parameter_passports import TASKS as PARAMETER_PASSPORTS
     from planner.plugins.runtime_provenance import evaluation_inputs, provenance_inputs
     from planner.plugins.scheduler.antenna.antenna_routines import AntennaScanRoutine
@@ -131,7 +130,7 @@ def application_plugin():
     from planner.plugins.scheduler.planning_metrics import schedule_metrics
     from planner.plugins.scheduler.spacecraft.dynamics.routines import SoapActionRoutine
     from planner.plugins.scheduler.spacecraft.spacecraft_tasks import TASKS as SPACECRAFT
-    from planner.plugins.science.astrometry.views.quality_task import AntennaQuality
+    from planner.plugins.science.astrometry.views.quality_view import AntennaQuality
     from planner.plugins.science.astrometry.views.antenna import provide_plot
     from planner.plugins.science.astrometry.flux.calibration_tasks import TASKS as CALIBRATION
     from planner.plugins.science.views.catalogue import provide_catalogue_plot
@@ -161,9 +160,7 @@ def application_plugin():
     )
     from planner.plugins.twin.failures.comparison_task import FailureComparison
     from planner.plugins.twin.ledger_task import EvaluateResourceLedger
-    from planner.plugins.twin.recovery import assess_recovery
-    from planner.plugins.twin.recovery import validate_configuration as validate_recovery
-    from planner.plugins.twin.recovery.tasks import RecoverSchedule
+    from planner.plugins.twin.recovery import RecoverSchedule, assess_recovery, validate_configuration as validate_recovery
     from planner.plugins.twin.spacecraft.radio.link_views import provide_link_plot
     TRANSITION_TASKS, scopes = (), {}
     if 'gds' not in missing:
@@ -201,9 +198,21 @@ def application_plugin():
 
 def configuration_entries(tasks=None):
     """Описания сценарных аргументов относятся к шагам, а не к новым MSB операциям."""
-    from planner.plugins.experiment.configuration_help import _entries
+    from planner.plugins.experiment.antenna import configuration_help as antenna
+    from planner.plugins.science.astrometry.metadata import calibration_help as calibration, delay_help
+    from planner.plugins.experiment.configuration_help import (
+        common, models, operations, scenario_operations, svlbi, training,
+    )
+    from planner.plugins.experiment.configuration_help.risks import failures, recovery, uncertainty
+    from planner.plugins.experiment.spacecraft import configuration_help as spacecraft, propulsion_help as propulsion
     tasks = {task.TASK for task in (application_plugin().tasks if tasks is None else tasks)}
-    entries = _entries()
+    entries = [row for module in (common, antenna, spacecraft, svlbi, training, uncertainty, models,
+                                  calibration, delay_help, propulsion, recovery, failures, operations)
+               for row in module.entries()]
+    entries.extend(scenario_operations.spacecraft_entries())
+    entries.extend(scenario_operations.antenna_entries())
+    entries.extend(scenario_operations.orbit_entries())
+    entries += operations.argument_aliases(entries)
     for row in entries:
         if row['owner'].startswith('operation:') and row['owner'][10:] in tasks:
             row['owner'] = 'task:' + row['owner'][10:]

@@ -9,7 +9,7 @@ from planner.plugins.training.graph_transformer.environment.masks import hard_ma
 from planner.plugins.training.graph_transformer.model.graph import (
     STATE_FEATURES,
     build_graph,
-    fit_normalization,
+    RunningStatistics,
     prefix_state,
 )
 from planner.plugins.training.graph_transformer.model.network import (
@@ -62,7 +62,11 @@ def test_teacher_forcing_learns_and_masks_have_finite_gradients():
     prefix.append(second["actions"][1])
     states.append(prefix_state(source, prefix))
     mask = torch.tensor([first["mask"], second["mask"], hard_mask(source, prefix)["mask"]])
-    normalization = fit_normalization([graph], states)
+    normalization = {}
+    for key, rows in (('node', graph['node_features']), ('edge', graph['edge_features']), ('state', states)):
+        statistics = RunningStatistics()
+        statistics.add(rows)
+        normalization[key] = statistics.export()
     vocabulary = sorted(set(graph["node_types"]))
     inputs = tensor_graph(graph, normalization, vocabulary)
     state_inputs = tensor_states(states, normalization)

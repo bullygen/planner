@@ -63,9 +63,6 @@ class SystemTwin:
         twin = self.registry.engines.get(('twin', 'soap'))
         return getattr(twin, 'candidate_checks', nullcontext)()
 
-    def earliest_observations(self, scenario, precedences):
-        return self.preparation_limits(scenario, precedences)[0]
-
     def terminal_radio_contacts(self, scene, receiver):
         """Find terminal radio actions that preserve the station's earlier directions.
 

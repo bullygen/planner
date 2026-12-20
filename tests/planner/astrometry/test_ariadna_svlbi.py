@@ -77,7 +77,7 @@ def test_incomplete_or_ambiguous_l3_is_rejected_before_native(case, code, monkey
         execution.telemetry_units['coord_x'] = 'm'
     else:
         execution.schedule.scenario.config['science']['delay_model']['orbit_frame'] = 'ITRF'
-    from planner.plugins.science.spacecraft import ariadna_orbit
-    monkeypatch.setattr(ariadna_orbit, 'compute_polynomials', lambda **kw: pytest.fail('Invalid orbit reached native'))
+    from planner.plugins.science.astrometry import ariadna
+    monkeypatch.setattr(ariadna, 'compute_polynomials', lambda **kw: pytest.fail('Invalid orbit reached native'))
     with pytest.raises(PlannerError, match=code):
         AriadnaSpaceProgram(execution, [a for a in execution.executed_actions if a.kind == 'science_scan']).calculate()

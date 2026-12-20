@@ -37,35 +37,8 @@ def _fail(message, **details):
     raise PlannerError("SYSTEM_DESIGN_INVALID", message, **details)
 
 
-def path_value(root, path):
-    """Прочитать существующий путь словаря/списка без исполнения строк как кода."""
-    if not isinstance(path, list) or not path:
-        _fail("У параметра должен быть непустой путь")
-    value = root
-    for part in path:
-        if (
-            isinstance(value, dict)
-            and isinstance(part, str)
-            and part in value
-            or isinstance(value, list)
-            and type(part) is int
-            and 0 <= part < len(value)
-        ):
-            value = value[part]
-        else:
-            _fail("Путь параметра не существует", path=path)
-    return value
-
-
-def assign_value(root, path, value):
-    """Изменить ровно существующее поле; новые структуры по пути не создаются."""
-    path_value(root, path)
-    parent = path_value(root, path[:-1]) if len(path) > 1 else root
-    parent[path[-1]] = value
-
-
 def parameter_target(system, inputs, target):
-    """Разрешить поле программы или физического входа, исключив настройки оценки."""
+    """Вернуть контейнер и значение уже существующего физического параметра."""
     if not isinstance(target, dict) or set(target) - {"input_ref", "path"}:
         _fail("Укажите путь и, для модели, имя входа")
     path = target.get("path")
@@ -87,17 +60,25 @@ def parameter_target(system, inputs, target):
         allowed = allowed and len(path) > index + 2 and path[index + 1] in physical
     if not allowed or any(isinstance(part, str) and part in PARAMETER_POLICY["protected"] for part in path):
         _fail("Это поле не является изменяемым параметром данного опыта", path=path)
-    value = path_value(root, path)
+    value = root
+    for part in path:
+        parent = value
+        if isinstance(parent, dict) and isinstance(part, str) and part in parent:
+            value = parent[part]
+        elif isinstance(parent, list) and type(part) is int and 0 <= part < len(parent):
+            value = parent[part]
+        else:
+            _fail("Путь параметра не существует", path=path)
     if type(value) not in (int, float, bool) or not math.isfinite(value):
         _fail("Параметр должен быть известным конечным числом или логическим значением", path=path)
-    return root, value
+    return parent, value
 
 
 def normalize_variables(system, inputs, variables):
     """Проверить диапазоны, типы и непересекающиеся назначения перед поиском."""
     if not isinstance(variables, list) or not variables:
         _fail("Объявите хотя бы одну переменную поиска")
-    result, names, paths, participants = [], set(), [], set()
+    result, names, paths, participants = [], set(), set(), set()
     observations = {row["id"]: row for row in system["observations"]}
     for raw in variables:
         if not isinstance(raw, dict) or set(raw) - {
@@ -155,7 +136,7 @@ def normalize_variables(system, inputs, variables):
                 current = (target.get("input_ref"), tuple(target["path"]))
                 if current in paths:
                     _fail("Две переменные меняют одно поле", path=target["path"])
-                paths.append(current)
+                paths.add(current)
             if len(types) != 1:
                 _fail("Связанные поля должны иметь одинаковый численный тип")
             spec["type"] = {float: "float", int: "int", bool: "bool"}[types.pop()]
@@ -222,8 +203,8 @@ def variant_definition(system, inputs, variables, values):
         used[spec["name"]] = value
         if spec["kind"] == "parameter":
             for target in spec["targets"]:
-                root, _ = parameter_target(definition, snapshots, target)
-                assign_value(root, target["path"], value)
+                parent, _ = parameter_target(definition, snapshots, target)
+                parent[target["path"][-1]] = value
         elif not value:
             for row in definition["observations"]:
                 if row["id"] in spec["observation_ids"]:

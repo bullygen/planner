@@ -31,8 +31,9 @@ def test_pinned_delay_files_are_project_scoped_and_use_the_same_content_identity
         input_paths(config, store=store, project_id='b')
     with pytest.raises(PlannerError, match='DELAY_MODEL_CONFIG_INVALID'):
         input_paths(config | {'ephemeris_path': str(tmp_path / 'binary')}, store=store, project_id='a')
-    with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
-        input_paths({'file_refs': refs | {'eop': refs['eop'] | {'relative_path': 'files/private'}}}, store=store, project_id='a')
+    for change in ({'relative_path': 'files/private'}, {'sha256': 'x' * 64}, {'size_bytes': 0}):
+        with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
+            input_paths({'file_refs': refs | {'eop': refs['eop'] | change}}, store=store, project_id='a')
 
 
 def configured(tmp_path):

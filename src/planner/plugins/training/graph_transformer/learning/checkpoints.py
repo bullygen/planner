@@ -139,7 +139,7 @@ class EpochCheckpoints:
         """Записать веса и resume до атомарной публикации их общей ссылки."""
         best, metadata = history_selection(state['history'], self.epoch_plan)
         epoch = len(state['history'])
-        if state.get('identity') != self.identity or state.get('epoch_index') != epoch or state.get('best') != best:
+        if state.get('identity') != self.identity or state.get('epoch_index') != epoch or state.get('best', best) != best:
             _invalid('Публикуемый checkpoint противоречит истории')
         if metadata['epoch'] == epoch:
             path = self.directory / f'best-{epoch:08d}-{uuid4().hex}.pt'
@@ -150,12 +150,13 @@ class EpochCheckpoints:
                 _invalid('Нет подтверждённой выбранной модели прежней эпохи')
             selected = self.selected
         resume_path = self.directory / f'resume-{epoch:08d}-{uuid4().hex}.pt'
-        atomic_checkpoint(resume_path, {**state, 'schema': SCHEMA, 'selected': selected})
+        atomic_checkpoint(resume_path, {**state, 'best': best, 'schema': SCHEMA, 'selected': selected})
         pointer = {'schema': SCHEMA, 'identity': self.identity, 'epoch_index': epoch,
                    'selected': selected, 'resume': _reference(resume_path)}
         atomic_json(self.pointer, pointer)
         self.selected, self.resume_path = selected, resume_path
         self.prune()
+        return best
 
     def prune(self):
         """Удалить только собственные неподтверждённые/устаревшие tensor-файлы."""

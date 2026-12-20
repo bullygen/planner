@@ -1,12 +1,20 @@
 """Explicit local files or immutable project artifacts for the native ARIADNA adapter."""
 
 from pathlib import Path
-import re
 
 from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 
 CATALOGUES = ('VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat')
+
+
+def valid_fields(configuration, *required, tropo=False):
+    files = {'file_refs'} if 'file_refs' in configuration else {'ephemeris_path', 'eop_path'}
+    fields = files | {'engine', 'stations', *required}
+    allowed = fields | {'block_s', 'degree', 'sample_s'}
+    if tropo:
+        allowed.add('tropo')
+    return fields <= configuration.keys() <= allowed
 
 
 def references(configuration):
@@ -18,7 +26,7 @@ def references(configuration):
     for key, item in raw.items():
         try:
             ref = ArtifactRef.from_dict(item)
-            if (ref.to_dict() != item or not re.fullmatch('[0-9a-f]{64}', ref.sha256) or ref.size_bytes <= 0
+            if (ref.to_dict() != item or ref.size_bytes <= 0
                     or ref.relative_path != f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}'):
                 raise ValueError
         except (TypeError, KeyError, ValueError, AttributeError) as error:

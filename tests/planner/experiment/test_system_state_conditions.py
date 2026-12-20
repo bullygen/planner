@@ -263,3 +263,26 @@ def test_s02_source_uses_current_coordinates_and_native_orientation_margin():
             assert rule['expression']['state_fields'] == {'value':'anti_sun_margin_deg'}
             assert rule['units']['value'] == 'deg'
         assert not intent.goals.get('point-2').parameters.get('routine_abort_conditions')
+
+
+def test_spacecraft_labels_and_available_states_share_telemetry_units():
+    from types import SimpleNamespace
+    from planner.plugins.twin.spacecraft.telemetry.label_sources import NATIVE_FIELDS, RESOURCE_FIELDS
+    from planner.plugins.twin.spacecraft.telemetry.state_conditions import spacecraft_state_sources
+    from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
+
+    orientation = {'shield_face_constraints': [{'name': 'left'}], 'max_anti_body_angle_deg': {'Sun': 70.}}
+    config = {'orientation': orientation, 'wheel_momentum_limits_nms': [1., 2.]}
+    units = telemetry_units(2, orientation)
+    assert all(units[key] == unit for key, unit in NATIVE_FIELDS.items())
+    assert {key for key in RESOURCE_FIELDS if key not in units} == {
+        'storage_lost_buffered_bytes', 'storage_lost_unwritten_bytes', 'storage_lost_initial_bytes'}
+    for thermal in (False, True):
+        config['resources'] = {'thermal': {'enabled': True}} if thermal else {}
+        groups = spacecraft_state_sources(SimpleNamespace(config=config))
+        for group in groups.values():
+            assert all(units[key] == field['unit'] for key, field in group['fields'].items())
+        assert ('temperature_k' in groups['spacecraft_resources']['fields']) == thermal
+        assert 'rw_2' in groups['soap_telemetry']['fields'] and 'rw_3' not in groups['soap_telemetry']['fields']
+        ephemeris = groups['soap_ephemeris']['fields']
+        assert 'shield_left_margin_deg' in ephemeris and 'anti_moon_margin_deg' not in ephemeris

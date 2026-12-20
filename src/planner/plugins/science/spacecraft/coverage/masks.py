@@ -8,7 +8,7 @@
 import math
 
 from planner.errors import PlannerError
-from planner.physics.data_transport.coverage import union
+from planner.physics.data_transport.coverage import intersection, union
 from planner.ports.schema import finite_number
 
 KINDS = ('scan_failed', 'calibrator_unavailable', 'target_unavailable')
@@ -81,8 +81,8 @@ def intersect(groups):
     """Экспозиция полного набора полос; сохраняется каждая полоса отдельно."""
     result = None
     for intervals in groups:
-        result = union(intervals) if result is None else union(
-            (max(a, c), min(b, d)) for a, b in result for c, d in intervals)
+        band = union(intervals)
+        result = band if result is None else intersection(result, band)
     return result or []
 
 

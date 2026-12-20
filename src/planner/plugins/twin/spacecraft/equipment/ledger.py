@@ -16,11 +16,13 @@ from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_reso
 class SpacecraftResourceLedger:
     """Энергия/тепло/SSD/связь на общей сетке; динамика SOAP оценивается отдельно."""
 
+    _COVERAGE = ("energy", "thermal", "storage", "downlink", "data_lineage", "propellant")
+    _COUNTS = ("samples", "retained_samples", "violation_records")
+
     def __init__(self, *, max_violation_records=128, required_coverage=("energy", "thermal", "storage", "downlink", "propellant")):
         if type(max_violation_records) is not int or max_violation_records < 1:
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Нужен положительный предел страницы нарушений")
-        supported = {"energy", "thermal", "storage", "downlink", "data_lineage", "propellant"}
-        if (not isinstance(required_coverage, (list, tuple)) or any(not isinstance(key, str) or key not in supported for key in required_coverage)
+        if (not isinstance(required_coverage, (list, tuple)) or any(not isinstance(key, str) or key not in self._COVERAGE for key in required_coverage)
                 or len(set(required_coverage)) != len(required_coverage)):
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Неизвестные или повторные подсистемы")
         self.max_violation_records = max_violation_records
@@ -47,10 +49,9 @@ class SpacecraftResourceLedger:
         if missing:
             # Legacy API сохраняет прежний default; новый ledger не превращает
             # отсутствующую энергетическую цену в физический нуль.
-            return ResourceLedgerReport("UNKNOWN", {}, {"samples": 0, "retained_samples": 0,
-                "violation_records": 0, "missing_action_power": missing, "required_coverage": list(self.required_coverage)},
-                {name: "not_evaluated" for name in ("energy", "thermal", "storage", "downlink", "data_lineage", "propellant")},
-                {"samples": "1", "retained_samples": "1", "violation_records": "1"}, ())
+            return ResourceLedgerReport("UNKNOWN", {}, {**dict.fromkeys(self._COUNTS, 0),
+                "missing_action_power": missing, "required_coverage": list(self.required_coverage)},
+                dict.fromkeys(self._COVERAGE, "not_evaluated"), dict.fromkeys(self._COUNTS, "1"), ())
         config = schedule.scenario.config["resources"]
         battery = config["battery"]
         totals = {key: 0. for key in ("solar_energy_j", "load_energy_j", "curtailed_energy_j",
@@ -64,11 +65,13 @@ class SpacecraftResourceLedger:
             net = generated - consumed
             losses = ((net - curtailed) * (1. - battery["charge_efficiency"]) if net >= 0
                       else -net * (1. / battery["discharge_efficiency"] - 1.))
-            for key, value in (("solar_energy_j", generated), ("load_energy_j", consumed),
-                               ("curtailed_energy_j", curtailed), ("conversion_loss_j", losses),
-                               ("generated_bytes", row["generated_bytes"]), ("recorded_bytes", row["recorded_bytes"]),
-                               ("unique_delivered_bytes", math.fsum(row["sent_bytes"]))):
-                totals[key] += value
+            totals["solar_energy_j"] += generated
+            totals["load_energy_j"] += consumed
+            totals["curtailed_energy_j"] += curtailed
+            totals["conversion_loss_j"] += losses
+            totals["generated_bytes"] += row["generated_bytes"]
+            totals["recorded_bytes"] += row["recorded_bytes"]
+            totals["unique_delivered_bytes"] += math.fsum(row["sent_bytes"])
             if sample_sink is not None:
                 sample_sink(row)
 
@@ -113,7 +116,7 @@ class SpacecraftResourceLedger:
                                              ("storage", totals["storage_balance_residual_bytes"], storage_scale, "byte")):
             tolerance = max(1e-6, 1e-10 * scale)
             checks[name] = {"residual": residual, "tolerance": tolerance, "unit": unit, "passed": abs(residual) <= tolerance}
-            if abs(residual) > tolerance:
+            if not checks[name]["passed"]:
                 violation = Violation(name=f"{name}-conservation", code=error_code(f"{name.upper()}_CONSERVATION"),
                     message="Не выполнено агрегатное тождество сохранения", observed=residual, limit=tolerance,
                     time_range=[0., schedule.scenario.horizon_s])
@@ -131,7 +134,7 @@ class SpacecraftResourceLedger:
         status = ("INVALID" if summary["violation_severity_counts"]["hard"] else "UNKNOWN" if (
             summary["violation_severity_counts"]["unknown"] or any(coverage[key] != "modeled" for key in self.required_coverage)) else "VALID")
         units = {key: "J" if key.endswith("_j") else "byte" for key in totals}
-        units.update(samples="1", retained_samples="1", violation_records="1", retained_violation_records="1")
+        units.update(dict.fromkeys((*self._COUNTS, "retained_violation_records"), "1"))
         units.update({"summary." + key: unit for key, unit in list(units.items())})
         from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
         units.update({"final_state." + key: unit for key, unit in telemetry_units(0, {}).items() if key in final})

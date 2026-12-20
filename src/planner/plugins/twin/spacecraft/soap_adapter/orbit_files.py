@@ -38,22 +38,6 @@ def _civil_grid(dates, offsets, civil_epoch=None):
     return civil_epoch
 
 
-def _grid_chunks(orbit, epoch, civil_epoch, source_start_s, *, horizon_s, step_s, count):
-    """Небольшие порции точной сетки, границы порции не меняют время или физику."""
-    previous_offset = None
-    for begin in range(0, count, _ORBIT_WRITE_CHUNK_ROWS):
-        offsets = np.minimum(np.arange(begin, min(begin + _ORBIT_WRITE_CHUNK_ROWS, count), dtype=float) * step_s, horizon_s)
-        if (np.any(np.diff(offsets) < 2e-6)
-                or previous_offset is not None and offsets[0] - previous_offset < 2e-6):
-            raise PlannerError('ORBIT_GRID_INVALID', 'Шаг должен превышать точность сопоставления дат SOAP (2 microseconds)')
-        previous_offset = offsets[-1]
-        dates = epoch + TimeDelta(offsets, format='sec')
-        _civil_grid(dates, offsets, civil_epoch)
-        position, velocity = orbit.sample(source_start_s + offsets)
-        dates.precision = 9
-        yield dates.utc.isot, np.column_stack((position, velocity)) / 1000.
-
-
 def prepare_orbit_file(orbit, directory, *, epoch_utc, horizon_s, step_s, max_rows=2_000_000):
     """Создать OEM/GCRF с начальным состоянием и SHA256 из уже прочитанной орбиты.
 
@@ -103,8 +87,19 @@ def prepare_orbit_file(orbit, directory, *, epoch_utc, horizon_s, step_s, max_ro
             data = ('\n'.join(header) + '\n').encode()
             stream.write(data)
             content_hash.update(data)
-            for labels, values in _grid_chunks(orbit, epoch, civil_epoch, source_offsets[0],
-                                                horizon_s=horizon_s, step_s=step_s, count=count):
+            # Пишем порциями, отсчитывая каждую от общей эпохи.
+            previous_offset = None
+            for begin in range(0, count, _ORBIT_WRITE_CHUNK_ROWS):
+                offsets = np.minimum(np.arange(begin, min(begin + _ORBIT_WRITE_CHUNK_ROWS, count), dtype=float) * step_s, horizon_s)
+                if (np.any(np.diff(offsets) < 2e-6)
+                        or previous_offset is not None and offsets[0] - previous_offset < 2e-6):
+                    raise PlannerError('ORBIT_GRID_INVALID', 'Шаг должен превышать точность сопоставления дат SOAP (2 microseconds)')
+                previous_offset = offsets[-1]
+                dates = epoch + TimeDelta(offsets, format='sec')
+                _civil_grid(dates, offsets, civil_epoch)
+                position, velocity = orbit.sample(source_offsets[0] + offsets)
+                dates.precision = 9
+                labels, values = dates.utc.isot, np.column_stack((position, velocity)) / 1000.
                 data = ''.join(' '.join([label, *(format(float(v), '.17g') for v in row)]) + '\n'
                                for label, row in zip(labels, values)).encode()
                 stream.write(data)

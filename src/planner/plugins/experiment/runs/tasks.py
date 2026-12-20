@@ -24,8 +24,10 @@ from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import artifact_staging
 
 
-def _freeze(task, protocol):
+def _freeze(task, protocol, *, initial=False):
     definition = protocol.to_dict()
+    if initial and (definition["revision"] != 1 or definition["parent_protocol_hash"] is not None):
+        raise PlannerError("EXPERIMENT_REVISION_INVALID", "Создание начинается с revision=1; изменения через revise_experiment_protocol")
     for item in task.planner.project.get_items():
         if isinstance(item, DataProduct) and item.format_id == PROTOCOL_FORMAT:
             existing = read_protocol(task.planner.materialize(item))
@@ -47,10 +49,7 @@ class FreezeExperimentProtocol(ScenarioTask):
     RESULT_FORMATS = (PROTOCOL_FORMAT,)
 
     def run_missionproject(self, obj, attributes):
-        protocol = ExperimentProtocol.from_dict(attributes["protocol"])
-        if protocol.to_dict()["revision"] != 1 or protocol.to_dict()["parent_protocol_hash"] is not None:
-            raise PlannerError("EXPERIMENT_REVISION_INVALID", "Создание начинается с revision=1; изменения через revise_experiment_protocol")
-        return _freeze(self, protocol)
+        return _freeze(self, ExperimentProtocol.from_dict(attributes["protocol"]), initial=True)
 
 
 class ReviseExperimentProtocol(ScenarioTask):

@@ -8,7 +8,7 @@ import json
 import math
 import re
 
-from planner.domain import DatasetManifest
+from planner.domain import DatasetManifest, ExperimentIntent
 from planner.errors import PlannerError
 from planner.physics.units import metric_converter
 from planner.plugins.training.core import control_progress
@@ -17,7 +17,6 @@ from planner.plugins.training.graph_transformer.data.episode_contract import val
 from planner.plugins.training.graph_transformer.data.instance_contract import (
     physical_identity,
     read_instance,
-    restore_intent,
 )
 from planner.plugins.training.graph_transformer.data.manifests import validate_dataset_artifacts
 from planner.plugins.training.graph_transformer.metrics.label_sources import validate_sources
@@ -66,8 +65,31 @@ class ActiveEvidence:
             self.snapshots.append({'name': name, 'dataset_id': value.manifest['dataset_id'], 'manifest_ref': reference.to_dict()})
             datasets.append(value)
         # Все входы нужны для проверки split; тела held-out episodes не нужны.
+        maximum = specification['max_instances']
         for dataset in datasets:
-            self._index_inputs(dataset, specification['max_instances'])
+            count = 0
+            for row in iter_records(planner, by_role(dataset, 'instances-index')):
+                count += 1
+                self.stats['instances_read'] += 1
+                if self.stats['instances_read'] > maximum:
+                    raise PlannerError('AGGREGATION_EVIDENCE_BUDGET', 'Фактический индекс входов превышает max_instances')
+                saved = read_instance(planner, row['reference'])
+                identity, family, split = saved['instance_id'], saved['instance_family_id'], saved['split']
+                if (row['instance_id'] != identity or row['family_id'] != family or row['split'] != split
+                        or dataset.manifest['family_splits'].get(family) != split):
+                    raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'Index/manifest истории относятся к другому входу')
+                sha = row['reference']['sha256']
+                if not database.execute('INSERT OR IGNORE INTO evidence_members VALUES (?,?)', (dataset.manifest['dataset_id'], sha)).rowcount:
+                    raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Внутри датасета повторяется вход')
+                known = database.execute('SELECT physics FROM evidence_inputs WHERE sha=?', (sha,)).fetchone()
+                if known is None:
+                    physics = physical_identity(ExperimentIntent.from_dict(saved['intent']))
+                    self._partition(physics, family, split)
+                    database.execute('INSERT INTO evidence_inputs VALUES (?,?,?,?,?)', (sha, physics, identity, family, split))
+                control_progress(planner, stage='active_learning_inputs', completed=self.stats['instances_read'], total=maximum)
+            if count != dataset.manifest['instance_count']:
+                raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Число входов не соответствует manifest')
+
         for dataset in datasets:
             count = 0
             for row in iter_records(planner, by_role(dataset, 'episodes-index')):
@@ -96,42 +118,6 @@ class ActiveEvidence:
                 raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'История или кандидат пересекает held-out физический вход/family')
             self.db.execute('INSERT OR IGNORE INTO evidence_partitions VALUES (?,?,?)', (kind, key, split))
 
-    def _index_inputs(self, dataset, maximum):
-        count = 0
-        for row in iter_records(self.planner, by_role(dataset, 'instances-index')):
-            count += 1
-            self.stats['instances_read'] += 1
-            if self.stats['instances_read'] > maximum:
-                raise PlannerError('AGGREGATION_EVIDENCE_BUDGET', 'Фактический индекс входов превышает max_instances')
-            saved = read_instance(self.planner, row['reference'])
-            identity, family, split = saved['instance_id'], saved['instance_family_id'], saved['split']
-            if (row['instance_id'] != identity or row['family_id'] != family or row['split'] != split
-                    or dataset.manifest['family_splits'].get(family) != split):
-                raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'Index/manifest истории относятся к другому входу')
-            sha = row['reference']['sha256']
-            if not self.db.execute('INSERT OR IGNORE INTO evidence_members VALUES (?,?)', (dataset.manifest['dataset_id'], sha)).rowcount:
-                raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Внутри датасета повторяется вход')
-            known = self.db.execute('SELECT physics FROM evidence_inputs WHERE sha=?', (sha,)).fetchone()
-            if known is None:
-                physics = physical_identity(restore_intent(saved))
-                self._partition(physics, family, split)
-                self.db.execute('INSERT INTO evidence_inputs VALUES (?,?,?,?,?)', (sha, physics, identity, family, split))
-            control_progress(self.planner, stage='active_learning_inputs', completed=self.stats['instances_read'], total=maximum)
-        if count != dataset.manifest['instance_count']:
-            raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Число входов не соответствует manifest')
-
-    def _identity(self, episode, manifest):
-        reference = episode['instance_ref']
-        known = self.db.execute('SELECT physics,instance,family,split FROM evidence_inputs WHERE sha=?', (reference['sha256'],)).fetchone()
-        if known is None or not self.db.execute('SELECT 1 FROM evidence_members WHERE dataset=? AND sha=?',
-                                               (manifest['dataset_id'], reference['sha256'])).fetchone():
-            raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Episode не принадлежит instances-index своего датасета')
-        physics, identity, family, split = known
-        if (episode['instance_id'] != identity or episode['family_id'] != family or split != 'train'
-                or manifest['family_splits'].get(family) != 'train'):
-            raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'История и физический вход принадлежат разным splits/families')
-        return physics
-
     def _matching_sources(self, episode, heads):
         """Пропуск отсутствующей величины допустим; одинаковое имя другого смысла — нет."""
         for head in heads:
@@ -147,7 +133,15 @@ class ActiveEvidence:
         if (episode['episode_id'] != row['episode_id'] or episode['instance_id'] != row['instance_id']
                 or episode['split'] != row['split']):
             raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Индекс истории ссылается на другую episode')
-        physics = self._identity(episode, manifest)
+        known = self.db.execute('SELECT physics,instance,family,split FROM evidence_inputs '
+                                'JOIN evidence_members USING(sha) WHERE dataset=? AND sha=?',
+                                (manifest['dataset_id'], episode['instance_ref']['sha256'])).fetchone()
+        if known is None:
+            raise PlannerError('AGGREGATION_EVIDENCE_INVALID', 'Episode не принадлежит instances-index своего датасета')
+        physics, identity, family, split = known
+        if (episode['instance_id'] != identity or episode['family_id'] != family or split != 'train'
+                or manifest['family_splits'].get(family) != 'train'):
+            raise PlannerError('TRAINING_SPLIT_LEAKAGE', 'История и физический вход принадлежат разным splits/families')
         reference = json.dumps(row['reference'], sort_keys=True)
         config = self.config.get('pareto_improvement')
         if config and episode['structural_feasible'] and episode['simulation_success'] is True:

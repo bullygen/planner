@@ -38,22 +38,21 @@ def registration_evidence(planner, training_run, *, versions):
     entries = journal.entries
     inputs = {item.name: item.fingerprint() for item in planner.project.get_items()
               if isinstance(item, DatasetManifest) and item.manifest == training_run.dataset_manifest}
-    def same_configuration(requested):
-        """Сохранённые resolved defaults не теряют связь с исходным MSB запросом."""
-        if requested == training_run.config:
-            return True
-        from planner.plugins.training.graph_transformer.learning.optimization import (
-            optimization_configuration,
-        )
-        try:
-            heads = training_run.config.get('regression_heads', sorted(training_run.dataset_manifest['target_normalization']))
-            return optimization_configuration(requested, heads) == training_run.config
-        except (PlannerError, KeyError, TypeError, ValueError):
-            return False
-    matched = [index for index, entry in enumerate(entries) if entry.get('operation') == 'train'
-               and entry.get('status') is True and entry.get('object') in inputs
-               and entry.get('before') == inputs[entry['object']]
-               and same_configuration(entry.get('attributes', {}).get('configuration'))]
+    matched = []
+    for index, entry in enumerate(entries):
+        if (entry.get('operation') != 'train' or entry.get('status') is not True
+                or entry.get('object') not in inputs or entry.get('before') != inputs[entry['object']]):
+            continue
+        requested = entry.get('attributes', {}).get('configuration')
+        if requested != training_run.config:
+            from planner.plugins.training.graph_transformer.learning.optimization import optimization_configuration
+            try:
+                heads = training_run.config.get('regression_heads', sorted(training_run.dataset_manifest['target_normalization']))
+                if optimization_configuration(requested, heads) != training_run.config:
+                    continue
+            except (PlannerError, KeyError, TypeError, ValueError):
+                continue
+        matched.append(index)
     if matched:
         # Следующие register/inspect запросы не меняют доказательство обучения
         # и не создают новую запись при повторной регистрации тех же весов.

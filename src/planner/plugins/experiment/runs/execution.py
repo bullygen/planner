@@ -8,7 +8,7 @@ from typing import ClassVar
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.runs.results import USAGE_UNITS, run_key, run_product, run_record
-from planner.plugins.experiment.experiments import PROTOCOL_FORMAT, read_protocol
+from planner.plugins.experiment.experiments import PROTOCOL_FORMAT, _cell, read_protocol
 from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.storage.local_project_store import digest, file_digest
@@ -20,11 +20,7 @@ def select_cell(product, attributes):
     if set(attributes) - {'task', 'compute_budget', 'case_id', 'method_id', 'seed'} or not {'case_id', 'method_id', 'seed'} <= set(attributes):
         raise PlannerError('EXPERIMENT_REQUEST_INVALID', 'Нужны case_id, method_id и seed зафиксированной матрицы')
     protocol = read_protocol(product)
-    definition = protocol.to_dict()
-    case = next((row for row in definition['inputs']['cases'] if row['case_id'] == attributes['case_id']), None)
-    method = next((row for row in definition['methods'] if row['method_id'] == attributes['method_id']), None)
-    if case is None or method is None or type(attributes['seed']) is not int or attributes['seed'] not in definition['uncertainty']['seeds']:
-        raise PlannerError('EXPERIMENT_RUN_INVALID', 'Ячейка отсутствует в протоколе')
+    case, method = _cell(protocol.to_dict(), attributes['case_id'], attributes['method_id'], attributes['seed'])
     return protocol, case, method
 
 

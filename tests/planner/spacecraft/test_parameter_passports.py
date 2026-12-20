@@ -283,3 +283,44 @@ def test_named_preset_cannot_supply_hidden_hardware_inputs():
         planner.validate_request('run_task', planner.project,
             {'task': 'parameter_passport', 'preset': 'navigator_generic'})
     assert planner.project.fingerprint() == before
+
+
+def test_resource_units_match_the_form_help_and_passport():
+    from planner.plugins.experiment.spacecraft.configuration_help import entries
+    from planner.plugins.experiment.spacecraft.forms.resources import resource_fields
+    from planner.plugins.twin.spacecraft.telemetry.passport import BINDINGS
+    from planner.plugins.twin.spacecraft.telemetry.units import CONFIGURATION_UNITS
+
+    form = resource_fields()['properties']
+    help_units = {tuple(entry['path'][1:]): entry['unit'] for entry in entries()}
+    labels = {'A h': 'Ah', 'm2': 'm²', 'W/m2': 'W/m²'}
+    for group in ('battery', 'thermal', 'solar_array'):
+        for name, schema in form[group]['properties'].items():
+            if schema.get('type') != 'number':
+                continue
+            path = ('resources', group, name)
+            unit = schema['x-unit']
+            assert CONFIGURATION_UNITS['.'.join(path)] == unit
+            assert help_units[path] == labels.get(unit, unit)
+    for binding in BINDINGS.values():
+        assert CONFIGURATION_UNITS['.'.join(binding.path)] == binding.unit
+    form['battery']['properties']['capacity_ah']['minimum'] = -1
+    assert 'minimum' not in resource_fields()['properties']['battery']['properties']['capacity_ah']
+
+
+def test_registry_validates_real_records_without_synthetic_passports(monkeypatch):
+    from planner.plugins import parameters
+
+    checked = []
+    validate = parameters.validate_science_data
+
+    def observe(data, *args, **kwargs):
+        checked.append(data.get("registry_id", data.get("parameter_id")))
+        return validate(data, *args, **kwargs)
+
+    monkeypatch.setattr(parameters, "validate_science_data", observe)
+    passport = registry(record(), record(parameter_id="detector.bias"))
+    assert checked.count("fixture") == 1
+    assert "record-check" not in checked
+    assert len(checked) <= 3
+    assert passport.get("detector.bias").value == 20.

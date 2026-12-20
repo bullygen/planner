@@ -174,7 +174,8 @@ class GradientBatch:
         import torch
         if not self.pending:
             return {}
-        self.check()
+        if self.check is not None:
+            self.check()
         factor = self.size / self.pending
         for parameter in self.parameters:
             if parameter.grad is not None:

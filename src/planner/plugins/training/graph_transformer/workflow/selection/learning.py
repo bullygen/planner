@@ -6,25 +6,6 @@ from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.workflow.selection.criteria import finite, validate_criteria
 
 
-def comparable_heads(entries):
-    """Сравнивать только обученные величины с одинаковым полным паспортом источника.
-
-    Нормировки разных checkpoints могут отличаться: inference уже вернул исходные
-    единицы. Единицы, определения, producer и fidelity автоматически не сближаются.
-    """
-    common = set.intersection(*(set(entry.contract['regression_heads']) for entry in entries))
-    sources, excluded = {}, {}
-    for head in sorted(common):
-        labels = [entry.contract.get('head_label_sources', {}).get(head, {}) for entry in entries]
-        if any(label.get('trained') is not True or not isinstance(label.get('label_source'), dict) for label in labels):
-            excluded[head] = 'untrained_or_missing_source'
-        elif any(label['label_source'] != labels[0]['label_source'] for label in labels[1:]):
-            excluded[head] = 'different_label_source'
-        else:
-            sources[head] = deepcopy(labels[0]['label_source'])
-    return sources, excluded
-
-
 def selection_configuration(configuration, entries):
     """Проверить бюджет и сравнимость до загрузки весов, учителя и публикации."""
     if not isinstance(configuration, dict):
@@ -47,7 +28,17 @@ def selection_configuration(configuration, entries):
         raise PlannerError('AGGREGATION_CONFIG_INVALID', 'Неверный список критериев отбора')
     if sum(entry.contract['parameter_count'] for entry in entries) > config['max_ensemble_parameters']:
         raise PlannerError('INFERENCE_BUDGET', 'Ensemble превышает бюджет параметров')
-    sources, excluded = comparable_heads(entries)
+    # Для сравнения нужны одинаковые паспорта источника, включая единицы и fidelity.
+    common = set.intersection(*(set(entry.contract['regression_heads']) for entry in entries))
+    sources, excluded = {}, {}
+    for head in sorted(common):
+        labels = [entry.contract.get('head_label_sources', {}).get(head, {}) for entry in entries]
+        if any(label.get('trained') is not True or not isinstance(label.get('label_source'), dict) for label in labels):
+            excluded[head] = 'untrained_or_missing_source'
+        elif any(label['label_source'] != labels[0]['label_source'] for label in labels[1:]):
+            excluded[head] = 'different_label_source'
+        else:
+            sources[head] = deepcopy(labels[0]['label_source'])
     thresholds = config.get('variance_thresholds', {})
     if (not isinstance(thresholds, dict) or any(head not in sources for head in thresholds)
             or any(not finite(value, minimum=0) for value in thresholds.values())):

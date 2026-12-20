@@ -235,15 +235,22 @@ def test_adaptive_parameter_rejection_precedes_nominal_f1(monkeypatch):
         module.assess_fidelity(plan, registry, config, {"stages": [{"tier": "F2", "samples_per_stratum": 1}]})
 
 
-def test_workflow_rejects_bad_assessment_before_scheduling():
-    from planner.domain import ExperimentIntent
-    from planner.operations.workflow import Evaluate, Optimize
-    plan, registry, config = parameter_fixture()
-    config["parameters"][0]["unit"] = "kg"
-    plan.scenario.config["robustness"] = {"configuration": config}
-    intent = ExperimentIntent(name="intent", scenario=plan.scenario, goals=plan.goals)
-    for cls, name in ((Evaluate, "_evaluate_experimentintent"), (Optimize, "_optimize_experimentintent")):
-        operation = object.__new__(cls)
-        operation.planner = NS(registry=registry, schedule=lambda _: pytest.fail("L2 must not run"))
-        with pytest.raises(PlannerError, match="UNIT_INCOMPATIBLE"):
-            getattr(operation, name)(intent, {})
+def test_workflow_rejects_bad_assessment_before_scheduling(monkeypatch):
+    from msb_arch.errors import HandlerError
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from tests.fixtures.antenna import demo_intent
+
+    intent = demo_intent(scan_count=2)
+    intent.scenario.config["robustness"] = {"configuration": {
+        "seed": 42, "samples_per_stratum": 2, "parameter_covariance": [[0.25]],
+        "parameters": [{"path": ["stations", 0, "settle_s"], "mean": 2., "unit": "kg"}],
+    }}
+    project = MissionProject(name="units")
+    project.add_item(intent)
+    planner = MissionPlanner(project)
+    monkeypatch.setattr(planner, "schedule", lambda _: pytest.fail("L2 must not run"))
+    with pytest.raises(HandlerError, match="1607_UNIT_INCOMPATIBLE"):
+        planner.evaluate(intent)
+    with pytest.raises(HandlerError, match="1607_UNIT_INCOMPATIBLE"):
+        planner.optimize(intent, variables=[{"name": "duration"}])

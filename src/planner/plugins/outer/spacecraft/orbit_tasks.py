@@ -2,8 +2,6 @@
 
 from typing import ClassVar
 
-import numpy as np
-
 from planner.domain import CandidateSearchResult, ExperimentIntent, OptimizationResult
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
@@ -12,6 +10,18 @@ from planner.ports.operation import object_schema
 from planner.ports.tasks import ScenarioTask
 from planner.plugins.outer.spacecraft.orbit_windows import materialize_window, search_windows
 from planner.storage.local_project_store import digest
+
+
+CANDIDATE_VIEW = {
+    "title": "Орбитальные окна",
+    "instruction": "Выберите окно, затем создайте для него задачу.",
+    "columns": [{"label": "Индекс", "path": "candidate_index"},
+                {"label": "Начало UTC", "path": "epoch_utc"},
+                {"label": "Средняя проекция, м", "path": "mean_projected_baseline_m"}],
+    "selection": {"task": "materialize_orbit_window", "attributes": {
+        "candidate_index": {"row": "candidate_index"},
+        "soap_step_s": {"object": "intent.scenario.config.soap_payload.simulation.step"}}},
+}
 
 
 class SearchOrbitWindows(ScenarioTask):
@@ -72,7 +82,8 @@ class CompareOrbitWindows(ScenarioTask):
                 or any(s["direction"] not in {"min", "max"} for s in specs)):
             raise PlannerError("OBJECTIVE_INVALID", "Задайте отдельные цели и направления min/max")
         from planner.runtime.engines.dependencies import require_module
-        sorting = require_module('pymoo.util.nds.non_dominated_sorting', extra='models')
+        require_module('pymoo.util.nds.non_dominated_sorting', extra='models')
+        from planner.plugins.outer.optimization.nsga import _measured_front
         identity = digest({"search": obj.to_dict(), "parameters": attributes})
         cache = EvaluationCache(self.planner.run_directory / "orbit-windows" / identity,
                                 versions=self.planner.engine_context.software_manifest(),
@@ -102,11 +113,7 @@ class CompareOrbitWindows(ScenarioTask):
                 feasible.append(record)
             if self.planner.progress:
                 self.planner.progress({"completed_windows": len(records), "window_count": len(indices)})
-        front = []
-        if feasible:
-            scores = np.array([[row["objectives"][s["name"]] * (1 if s["direction"] == "min" else -1)
-                                for s in specs] for row in feasible])
-            front = [feasible[i] for i in sorting.NonDominatedSorting().do(scores, only_non_dominated_front=True)]
+        front = _measured_front(feasible, specs)
         return self.keep(OptimizationResult(name="orbit-comparison", mode="pareto", results={
             "front": front, "records": records, "feasible_count": len(feasible), "evaluation_count": len(records),
             "engine": "L2-L4 explicit orbit window comparison", "identity": identity, "objectives": specs,

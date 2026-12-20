@@ -95,3 +95,21 @@ def test_invalid_multiple_choice_paths_are_rejected(paths):
         'chosen':{'type':'string','x-options-from':{'paths':paths,'value':'id'}}}}, {})
     with pytest.raises(PlannerError, match='INPUT_FORM_INVALID'):
         validate_plugins((ApplicationPlugin(name='bad', input_forms={'bad':form}),))
+
+
+def test_catalogue_checks_each_form_once_per_snapshot():
+    from unittest.mock import patch
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+    from planner.runtime.catalogue import input_forms
+    from planner.runtime.system import inputs
+
+    with MissionPlanner(MissionProject(name="forms")) as planner:
+        with (patch.object(input_forms, "validate_declaration", wraps=input_forms.validate_declaration) as check,
+              patch.object(inputs, "adapters", wraps=inputs.adapters) as adapters):
+            for _ in range(2):
+                catalogue = planner.get_catalogue()
+                assert check.call_count == len(catalogue["input_forms"]) > 0
+                assert adapters.call_count == 1
+                adapters.reset_mock()
+                check.reset_mock()

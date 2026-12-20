@@ -7,27 +7,24 @@
 from copy import deepcopy
 
 from planner.errors import PlannerError
-
-_OPTIONS = {
-    "generation": ({"families", "max_instances", "version_policy"}, {"families", "max_instances"}),
-    "teacher": ({"restarts", "physical_checks"}, {"restarts"}),
-    "perturbations": ({"per_plan", "seed", "move_slots"}, {"per_plan", "seed", "move_slots"}),
-    "selection": ({"max_rollouts", "per_instance", "sampling_mix"}, {"max_rollouts", "per_instance"}),
-    "simulation": ({"workers", "diagnostic_every"}, set()),
-    "science": ({"enabled", "workers"}, set()),
-    "dataset": ({"max_pairs_per_instance"}, set()),
-}
+from planner.plugins.training.core.contracts import DATASET_STAGES, validate_teacher
 
 
 def stage_options(section, value):
-    """Проверить поля до выполнения первого шага; диапазоны проверяет операция."""
-    allowed, required = _OPTIONS[section]
+    """Проверить поля до выполнения первого шага."""
+    if section == 'generation':
+        allowed, required = {'families', 'max_instances', 'version_policy'}, {'families', 'max_instances'}
+    else:
+        stage = DATASET_STAGES[section]
+        allowed, required = stage.properties.keys(), set(stage.required)
     if not isinstance(value, dict):
         raise PlannerError("TRAINING_PIPELINE_CONFIG_INVALID", f"{section}: нужен объект параметров")
     unknown, missing = set(value) - allowed, required - set(value)
     if unknown or missing:
         raise PlannerError("TRAINING_PIPELINE_CONFIG_INVALID",
                            f"{section}: неизвестные поля {sorted(unknown)}, отсутствуют {sorted(missing)}")
+    if section == 'teacher':
+        validate_teacher(**value)
     if section == 'selection':
         from planner.plugins.training.graph_transformer.data.batches.sampling import validate_mix
         validate_mix(value.get('sampling_mix'))
@@ -37,16 +34,28 @@ def stage_options(section, value):
     return deepcopy(value)
 
 
+def batch_steps(sections, previous, *, output='dataset'):
+    """Цепочка от имеющихся планов или новых задач до manifest."""
+    steps = {}
+    for section in sections:
+        stage = DATASET_STAGES[section]
+        name = output if section == 'dataset' else stage.step
+        options = stage_options(section, sections[section])
+        steps[name] = {'operation': stage.operation, 'obj': '@' + previous, 'attributes': options}
+        previous = name
+    return steps
+
+
 def dataset_pipeline(configuration, *, source):
     """Определение семи стадий; имя source даёт сохраняемый JSON pipeline.
 
     Для имени используется встроенный inspect/get_item MSB. Объект source
     допустим для непосредственного Python вызова dataset без добавления в проект.
     """
-    if not isinstance(configuration, dict) or set(configuration) != set(_OPTIONS):
-        raise PlannerError("TRAINING_PIPELINE_CONFIG_INVALID",
-                           "Нужны разделы generation, teacher, perturbations, selection, simulation, science, dataset")
-    options = {name: stage_options(name, configuration[name]) for name in _OPTIONS}
+    sections = ('generation', *DATASET_STAGES)
+    if not isinstance(configuration, dict) or set(configuration) != set(sections):
+        raise PlannerError("TRAINING_PIPELINE_CONFIG_INVALID", "Нужны разделы " + ", ".join(sections))
+    stage_options('generation', configuration['generation'])
     steps = {}
     if isinstance(source, str):
         # @@ — публичный синтаксис MSB для буквального @ в пользовательской строке.
@@ -54,17 +63,7 @@ def dataset_pipeline(configuration, *, source):
         steps["source"] = {"operation": "inspect", "obj": None, "get_item": {"name": name}}
         source = "@source"
     steps["instances"] = {"operation": "generate_training_instances", "obj": source}
-    previous = "instances"
-    for name, operation, section in (
-        ("teacher", "solve_teacher", "teacher"),
-        ("perturbed", "perturb_plans", "perturbations"),
-        ("selected", "select_simulation_batch", "selection"),
-        ("simulated", "simulate_training", "simulation"),
-        ("evaluated", "run_science_generator", "science"),
-        ("dataset", "build_dataset", "dataset"),
-    ):
-        steps[name] = {"operation": operation, "obj": "@" + previous, "attributes": options[section]}
-        previous = name
+    steps.update(batch_steps({key: configuration[key] for key in DATASET_STAGES}, 'instances'))
     return steps
 
 

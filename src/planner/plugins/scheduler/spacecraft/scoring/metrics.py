@@ -8,6 +8,7 @@
 import math
 
 from planner.errors import PlannerError
+from planner.physics.data_transport.coverage import intersection
 from planner.physics.units import metric_converter
 from planner.plugins.scheduler.spacecraft.program.labels import observation_goals
 from planner.plugins.scheduler.spacecraft.scoring.contract import METRICS
@@ -24,19 +25,6 @@ def intervals(actions):
         else:
             result.append((begin, end))
     return result
-
-
-def overlap_seconds(left, right):
-    """Мера пересечения двух объединений интервалов, линейным проходом."""
-    i = j = 0
-    total = 0.
-    while i < len(left) and j < len(right):
-        total += max(0., min(left[i][1], right[j][1]) - max(left[i][0], right[j][0]))
-        if left[i][1] <= right[j][1]:
-            i += 1
-        else:
-            j += 1
-    return total
 
 
 def momentum_growth(execution):
@@ -112,7 +100,10 @@ def summarize(execution, goals, policy, *, origin_s=0., locked_actions=()):
         values[f'class_completion_deficit:{kind}'] = max(0., target - math.fsum(fractions[key] for key in members) / len(members))
     downlink = intervals(a for a in actions if a.kind.startswith('downlink'))
     busy = intervals(a for a in actions if not a.kind.startswith('downlink') and not a.parameters.get('generated_idle_hold'))
-    values['downlink_busy_time_s'] = overlap_seconds(downlink, busy)
+    total = 0.
+    for begin, end in intersection(downlink, busy):
+        total += end - begin
+    values['downlink_busy_time_s'] = total
     if policy['programs']:
         fragments = 0
         for program in policy['programs'].values():

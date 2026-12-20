@@ -211,7 +211,7 @@ def test_measured_duration_reaches_existing_gds_repair(tmp_path):
     assert candidate.actions[0].duration_s == 2.
 
 
-def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, monkeypatch):
+def _check_fresh_cache(tmp_path, monkeypatch, *, bound):
     from soap_adapter.cache import CachedSoapSimulator
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
     from planner.ports.simulator import SimulationResult, SimulationStatus
@@ -221,13 +221,16 @@ def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, 
         calls.append("fresh")
         return SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id="literal")
     cache = CachedSoapSimulator(SimpleNamespace(run_sequence=run_sequence), tmp_path / "cache")
-    original = SoapTwin(simulator=cache)
+    outer = CachedSoapSimulator(cache, tmp_path / "outer") if bound else cache
+    twin = SoapTwin(simulator=outer)
+    original = twin.with_inputs({}) if bound else twin
     def simulate(self, schedule, seed):
-        assert self is not original and self._simulator is not cache and not self._simulator.enabled
-        return self._simulator.run_sequence({}, ())
+        assert self is not original and self.simulator is not outer and not self.simulator.enabled
+        return self.simulator.run_sequence({}, ())
     monkeypatch.setattr(SoapTwin, "simulate_nominal", simulate)
     assert original.recheck_full_plan(None).run_id == "literal"
-    assert calls == ["fresh"] and cache.enabled and cache.misses == 0
+    assert calls == ["fresh"] and original.simulator is outer
+    assert outer.enabled and cache.enabled and outer.misses == cache.misses == 0
     native = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id="before-parser-failure")
     def failed_parse(self, schedule, seed):
         self.last_native_result = native
@@ -236,6 +239,14 @@ def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, 
     with pytest.raises(ValueError, match="literal parser failure"):
         original.recheck_full_plan(None)
     assert original.last_native_result is native and cache.enabled
+
+
+def test_full_plan_bypasses_cache_owned_by_bound_twin(tmp_path, monkeypatch):
+    _check_fresh_cache(tmp_path, monkeypatch, bound=True)
+
+
+def test_full_plan_check_uses_fresh_hook_and_cache_flag_is_not_shared(tmp_path, monkeypatch):
+    _check_fresh_cache(tmp_path, monkeypatch, bound=False)
 
     class FreshFixture(ReplayFixture):
         def recheck_full_plan(self, schedule, seed):

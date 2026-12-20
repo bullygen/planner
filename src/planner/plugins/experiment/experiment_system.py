@@ -317,11 +317,15 @@ def system_product(name, definition):
                        provenance={'input_form': 'experiment_system'})
 
 
-def read_system(product):
-    """Прочитать собственный формат по схеме установленного модуля."""
+def _system_data(product):
     if not isinstance(product, DataProduct) or product.format_id != SYSTEM_FORMAT:
         _error('Нужно сохранённое описание состава эксперимента')
-    value = deepcopy(product.data)
+    return deepcopy(product.data)
+
+
+def read_system(product):
+    """Прочитать собственный формат по схеме установленного модуля."""
+    value = _system_data(product)
     validate_system(value)
     return value
 

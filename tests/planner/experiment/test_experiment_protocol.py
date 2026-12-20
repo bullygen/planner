@@ -163,3 +163,18 @@ def test_missing_metric_cannot_hide_behind_a_recomputed_hash():
     record["record_hash"] = digest({key: value for key, value in record.items() if key != "record_hash"})
     with pytest.raises(PlannerError, match="EXPERIMENT_METRIC_INVALID"):
         validate_run(protocol, record)
+
+
+def test_publish_validated_protocol_only_rechecks_on_read(monkeypatch):
+    from unittest.mock import Mock
+    from planner.plugins.experiment import experiments
+
+    check = Mock(wraps=experiments._validated)
+    monkeypatch.setattr(experiments, "_validated", check)
+    protocol = ExperimentProtocol.from_dict(definition())
+    product = protocol_product(protocol)
+    assert check.call_count == 1
+    product.data["hypothesis"] = "Changed after publication"
+    with pytest.raises(PlannerError, match="EXPERIMENT_PROTOCOL_CHANGED"):
+        read_protocol(product)
+    assert check.call_count == 2

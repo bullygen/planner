@@ -8,7 +8,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from planner.errors import PlannerError
-from planner.plugins.science.astrometry.ariadna import PolynomialResult
+from planner.plugins.science.astrometry.ariadna import POLYNOMIAL_REFERENCE, PolynomialResult
 from planner.plugins.science.astrometry.ariadna_cfx import instant
 from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
 from planner.ports.runtime_budget import check_budget
@@ -22,15 +22,6 @@ def _settings(program):
     return {**files,
             'block_s': config.get('block_s', 60.), 'degree': config.get('degree', 5),
             'sample_s': config.get('sample_s', 6.), 'tropo': config.get('tropo', True)}
-
-
-def _native_identity(provenance):
-    """Не объединять результаты, если общие файлы/модель изменились между вызовами."""
-    return {key: deepcopy(provenance[key]) for key in (
-        'model', 'upstream_commit', 'python_package', 'module', 'settings',
-        'station_reference', 'baseline_convention', 'delay_unit', 'uvw_unit')} | {
-        'inputs': {name: {key: entry[key] for key in ('sha256','size_bytes')}
-                   for name, entry in provenance['inputs'].items() if name != 'orbit'}}
 
 
 class AriadnaArrayProgram:
@@ -54,18 +45,20 @@ class AriadnaArrayProgram:
                        or not isinstance(program,AriadnaSpaceProgram) for name,program in programs.items())):
             raise PlannerError('DELAY_MODEL_ARRAY_CONFIG', 'Нужны именованные программы минимум двух аппаратов')
         self.programs = deepcopy(programs)
-        first = next(iter(self.programs.values()))
+        remaining = iter(self.programs.values())
+        first = next(remaining)
         self.epoch = first.program.epoch.copy()
         self.source_names = deepcopy(first.program.source_names)
         self.ground_names = deepcopy(first.program.station_names)
         if set(programs) & set(self.ground_names):
             raise PlannerError('DELAY_MODEL_ARRAY_CONFIG', 'Имена бортов и наземных станций должны различаться')
-        for program in self.programs.values():
+        settings = _settings(first)
+        for program in remaining:
             if (program.program.cfx != first.program.cfx
                     or program.program.epoch != self.epoch
                     or program.program.source_names != self.source_names
                     or program.program.station_names != self.ground_names
-                    or _settings(program) != _settings(first)):
+                    or _settings(program) != settings):
                 raise PlannerError('DELAY_MODEL_ARRAY_CONTEXT',
                     'Для разности станционных задержек нужны общие источники, сканы, эпоха, станции и настройки ARIADNA')
         self.provenance = None
@@ -176,11 +169,11 @@ class AriadnaArrayProgram:
         for name, program in self.programs.items():
             check_budget()
             result = program.calculate()
-            provenance = program.provenance
-            current = _native_identity(provenance)
-            if (provenance['station_reference'] != 'geocentre'
-                    or provenance['baseline_convention'] != 'station_b_minus_station_a'
-                    or provenance['delay_unit'] != 's' or provenance['uvw_unit'] != 's'):
+            provenance = deepcopy(program.provenance)
+            current = {key: provenance[key] for key in ('model', 'upstream_commit', 'python_package', 'module', 'settings')}
+            current['inputs'] = {key: (entry['sha256'], entry['size_bytes'])
+                                 for key, entry in provenance['inputs'].items() if key != 'orbit'}
+            if any(provenance[key] != value for key, value in POLYNOMIAL_REFERENCE.items()):
                 raise PlannerError('DELAY_MODEL_ARRAY_REFERENCE', 'Несовместимое соглашение станционных полиномов')
             if identity is not None and current != identity:
                 raise PlannerError('DELAY_MODEL_ARRAY_INPUT_CHANGED', 'Общие входы ARIADNA изменились между расчётами бортов')
@@ -189,15 +182,15 @@ class AriadnaArrayProgram:
             if set(result.stations) != expected:
                 raise PlannerError('DELAY_MODEL_ARRAY_RESULT', 'Полная модель вернула другой состав станций')
             current_ground = {key: result.stations[api_name] for key,api_name in self.ground_names.items()}
-            if ground is not None and ground != current_ground:
+            if ground is None:
+                ground = deepcopy(current_ground)
+            elif ground != current_ground:
                 raise PlannerError('DELAY_MODEL_ARRAY_REFERENCE', 'Наземные результаты разных вызовов не совпали')
-            ground = deepcopy(current_ground)
             stations[name] = deepcopy(result.stations['RASTRON'])
-            native_calls[name] = deepcopy(provenance)
+            native_calls[name] = provenance
         stations.update(ground)
         self.provenance = {
-            'model': 'Interferometer_Delay_Model', 'station_reference': 'geocentre',
-            'baseline_convention': 'station_b_minus_station_a', 'delay_unit': 's', 'uvw_unit': 's',
+            'model': 'Interferometer_Delay_Model', **POLYNOMIAL_REFERENCE,
             'spacecraft_ids': list(self.programs), 'ground_station_ids': list(self.ground_names),
             'source_names': deepcopy(self.source_names), 'native_calls': native_calls,
             'clock_anchor': 'native_zero_accumulated_space_clock_at_common_scan_start',

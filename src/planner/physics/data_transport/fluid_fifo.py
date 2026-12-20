@@ -40,7 +40,11 @@ def fifo_departure_segments(*, generated_start_s, generated_end_s, chunk_rate_by
     if service > production > 0:
         crossover = initial / (1. - production / service)
         if offset < crossover < offset + volume:
-            points.insert(1, crossover - offset)
+            # Порог в байтах может округлиться к самой границе во времени.
+            # Делим только при двух положительных отрезках, без допуска.
+            split = crossover - offset
+            if g0 < g0 + split / rate < g1:
+                points.insert(1, split)
     result = []
     for left, right in zip(points[:-1], points[1:], strict=True):
         generated_start, generated_end = g0 + left / rate, g1 if right == volume else g0 + right / rate

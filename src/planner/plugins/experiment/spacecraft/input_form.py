@@ -17,20 +17,11 @@ def prepare_spacecraft_input(data):
     scene = data["scenario"]
     payload = scene["config"]["soap_payload"]
     payload["simulation"].update(start_time=scene["epoch_utc"].removesuffix("Z"), interval=scene["horizon_s"])
-    for name, group in payload.get("geometry", {}).items():
-        if (
-            name in ("polygons", "solar_panels")
-            and isinstance(group, dict)
-            and isinstance(group.get("parameters"), list)
-        ):
-            group["count"] = len(group["parameters"])
-    for name, group in payload.get("control_systems", {}).items():
-        if (
-            name in ("reaction_wheels", "pulse_engines")
-            and isinstance(group, dict)
-            and isinstance(group.get("parameters"), list)
-        ):
-            group["count"] = len(group["parameters"]) * (4 if name == "reaction_wheels" else 1)
+    for section, names in (("geometry", ("polygons", "solar_panels")),
+                           ("control_systems", ("reaction_wheels", "pulse_engines"))):
+        for name, group in payload.get(section, {}).items():
+            if name in names and isinstance(group, dict) and isinstance(group.get("parameters"), list):
+                group["count"] = len(group["parameters"]) * (4 if name == "reaction_wheels" else 1)
     for item in scene["config"].get("system_instruments", {}).values():
         item["observation_contract"]["instrument"].setdefault("name", item["title"])
     return data

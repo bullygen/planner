@@ -177,6 +177,7 @@ def test_archive_damage_is_rejected_before_model(outer_protocol, damage):
 
 
 @pytest.mark.parametrize('damage,reason', [('ood', '0561_L1_CANDIDATE_OOD'), ('load', '0705_MODEL_INFERENCE_FAILED'),
+    ('stage', '0567_L1_VALUE_HEAD_NOT_TRAINED'), ('head', '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'),
     ('source', '0566_L1_OBJECTIVE_SOURCE_MISMATCH'), ('prediction', '0712_MODEL_PREDICTION_INVALID')])
 def test_fallback_returns_original_pool_order_without_false_predictions(outer_protocol, monkeypatch, damage, reason):
     data = outer_protocol
@@ -184,6 +185,8 @@ def test_fallback_returns_original_pool_order_without_false_predictions(outer_pr
     elif damage == 'load':
         def fail(*a, **kw): raise OSError('Fixture model weights are unavailable')
         monkeypatch.setattr(inference, 'ModelBundle', fail)
+    elif damage == 'stage': data.bundle.contract['trained_stages'] = []
+    elif damage == 'head': data.bundle.contract['head_label_sources']['objective:score']['trained'] = False
     elif damage == 'source': data.bundle.contract['head_label_sources']['objective:score']['label_source']['definition']['unit'] = 's'
     else: monkeypatch.setattr(inference, 'value_prediction', lambda *a, **kw: {'metrics': {}})
     result = infer_request(data.planner, data.request())

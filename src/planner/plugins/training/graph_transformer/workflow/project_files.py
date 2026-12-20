@@ -12,6 +12,7 @@ from typing import ClassVar
 
 from planner.domain import ArtifactRef, DataProduct, DatasetManifest
 from planner.errors import PlannerError
+from planner.plugins.training.core.contracts import DATASET_STAGES
 from planner.plugins.training.core.storage import by_role, read_json, require_storage
 from planner.plugins.training.graph_transformer.workflow.project import FORMAT, _select, read_project
 from planner.ports.operation import object_schema
@@ -31,9 +32,8 @@ DIRECTORIES = ('configs/scenario_generators', 'configs/teachers', 'configs/soap'
     'models/experimental', 'models/validated', 'models/production', 'reports')
 DATASET_INDICES = {'instances-index': 'instances', 'episodes-index': 'episodes',
                    'prefix-index': 'prefix_index', 'ranking-index': 'ranking_pairs'}
-GENERATION_OPERATIONS = {'dataset', 'generate_training_instances', 'solve_teacher', 'perturb_plans',
-    'select_simulation_batch', 'simulate_training', 'run_science_generator', 'build_dataset',
-    'collect_model_plans', 'merge_datasets', 'dataset_aggregation'}
+GENERATION_OPERATIONS = {stage.operation for stage in DATASET_STAGES.values()} | {
+    'dataset', 'generate_training_instances', 'collect_model_plans', 'merge_datasets', 'dataset_aggregation'}
 
 
 class _Files:
@@ -42,7 +42,7 @@ class _Files:
     def __init__(self, planner, staging):
         self.planner, self.staging = planner, staging
         self.root = planner.artifact_store.project_path(planner.project.name)
-        self.files, self.artifacts = {}, {}
+        self.files, self.artifacts = {}, set()
         self.directories = set(DIRECTORIES)
 
     def check(self):
@@ -71,40 +71,8 @@ class _Files:
             path = safe_path(self.root, reference.relative_path)
             if not path.is_file() or path.stat().st_size != reference.size_bytes or file_digest(path) != reference.sha256:
                 raise PlannerError('ARTIFACT_CORRUPTED', 'Исходный artifact отсутствует или изменён', role=reference.role)
-            self.artifacts[key] = reference.to_dict()
+            self.artifacts.add(key)
         return reference.to_dict()
-
-    def report(self, identity, source, path):
-        """Ссылка на существующие metrics/data; отсутствующие измерения не создаются."""
-        self.write(f'reports/{identity}/report.ref.json', {'source_ref': source, 'path': path})
-
-    def model(self, source, identity):
-        """Папка соответствует сохранённому статусу, без автоматического promotion."""
-        state = source['state'].lower() if source['type'] == 'ModelRegistryEntry' else 'experimental'
-        if state not in {'experimental', 'validated', 'production', 'rejected', 'retired'}:
-            raise PlannerError('TRAINING_FILES_INVALID', 'Неизвестное состояние модели')
-        folder = f'models/{state}/{identity}'
-        self.write(folder + '/entry.json', source)
-        for ref in source.get('artifacts', []):
-            if ref['role'] in {'model-weights', 'model-contract'}:
-                self.write(folder + '/' + ref['role'] + '.ref.json', self.artifact(ref))
-
-    def dataset(self, source):
-        """Manifest и четыре индекса, не обходя все episodes большого датасета."""
-        from planner.plugins.training.graph_transformer.data.manifests import (
-            validate_dataset_artifacts,
-        )
-        dataset = DatasetManifest.from_dict(source)
-        validate_dataset_artifacts(dataset)
-        saved = by_role(dataset, 'dataset-manifest')
-        self.artifact(saved)
-        if read_json(self.planner, saved) != dataset.manifest:
-            raise PlannerError('DATASET_MANIFEST_MISMATCH', 'DatasetManifest отличается от сохранённого JSON')
-        folder = f'datasets/{dataset.manifest["dataset_id"]}'
-        self.write(folder + '/manifest.json', dataset.manifest)
-        for role, subdirectory in DATASET_INDICES.items():
-            self.write(folder + '/' + subdirectory + '/index.ref.json', self.artifact(by_role(dataset, role)))
-        self.write(folder + '/artifacts/references.json', [self.artifact(ref) for ref in dataset.artifacts])
 
     def binding(self, role, binding):
         """Предметные настройки выбирает автор binding, без веток по прибору."""
@@ -120,22 +88,45 @@ class _Files:
         if role in configuration_folders:
             self.write(f'configs/{configuration_folders[role]}/{digest(value)}.json', value)
         elif role == 'DatasetManifest':
-            self.dataset(source)
-        elif role == 'TrainingRun':
+            from planner.plugins.training.graph_transformer.data.manifests import (
+                validate_dataset_artifacts,
+            )
+            dataset = DatasetManifest.from_dict(source)
+            validate_dataset_artifacts(dataset)
+            saved = by_role(dataset, 'dataset-manifest')
+            self.artifact(saved)
+            if read_json(self.planner, saved) != dataset.manifest:
+                raise PlannerError('DATASET_MANIFEST_MISMATCH', 'DatasetManifest отличается от сохранённого JSON')
+            folder = f'datasets/{dataset.manifest["dataset_id"]}'
+            self.write(folder + '/manifest.json', dataset.manifest)
+            for index_role, subdirectory in DATASET_INDICES.items():
+                self.write(folder + '/' + subdirectory + '/index.ref.json', self.artifact(by_role(dataset, index_role)))
+            self.write(folder + '/artifacts/references.json', [self.artifact(ref) for ref in dataset.artifacts])
+        elif role in {'TrainingRun', 'BenchmarkRun', 'Report'}:
+            path = ['data'] if role == 'Report' else ['metrics']
+            self.write(f'reports/{identity}/report.ref.json', {'source_ref': reference, 'path': path})
+            if role == 'Report':
+                return
+            category = 'benchmark' if role == 'BenchmarkRun' else 'training'
+            self.write(f'runs/{category}/{identity}/run.ref.json', reference)
+            if role == 'BenchmarkRun':
+                return
             self.write(f'configs/training/{digest(source["config"])}.json', source['config'])
-            self.write(f'runs/training/{identity}/run.ref.json', reference)
-            self.report(identity, reference, ['metrics'])
             pipeline = source.get('provenance', {}).get('training_result_context', {}).get('pipeline')
             if pipeline is not None:
                 self.write(f'pipelines/{digest(pipeline)}.json', pipeline)
             for ref in source.get('artifacts', []):
                 if ref['role'] == 'training-result':
                     self.write(f'reports/{identity}/training-result.ref.json', self.artifact(ref))
-        elif role == 'BenchmarkRun':
-            self.write(f'runs/benchmark/{identity}/run.ref.json', reference)
-            self.report(identity, reference, ['metrics'])
         elif role in {'ModelArtifact', 'ModelRegistryEntry'}:
-            self.model(source, identity)
+            state = source['state'].lower() if source['type'] == 'ModelRegistryEntry' else 'experimental'
+            if state not in {'experimental', 'validated', 'production', 'rejected', 'retired'}:
+                raise PlannerError('TRAINING_FILES_INVALID', 'Неизвестное состояние модели')
+            folder = f'models/{state}/{identity}'
+            self.write(folder + '/entry.json', source)
+            for ref in source.get('artifacts', []):
+                if ref['role'] in {'model-weights', 'model-contract'}:
+                    self.write(folder + '/' + ref['role'] + '.ref.json', self.artifact(ref))
         elif role == 'PipelineDefinition':
             self.write(f'pipelines/{identity}.json', source['steps'])
         elif role == 'RunManifest':
@@ -147,8 +138,6 @@ class _Files:
             self.write(f'pipelines/requests/{identity}.json', source['pipeline'])
             for ref in source.get('artifacts', []):
                 self.write(f'runs/{category}/{identity}/{ref["sha256"]}.ref.json', self.artifact(ref))
-        elif role == 'Report':
-            self.report(identity, reference, ['data'])
         else:
             raise PlannerError('TRAINING_FILES_INVALID', 'Нет представления роли', role=role)
 
@@ -161,10 +150,14 @@ class _Files:
         value['layout_id'] = digest(value)
         marker = f'configs/training_projects/{value["layout_id"]}.json'
         self.write(marker, value)
+        directories = {self.root}
         for directory in self.directories:
             path = safe_path(self.root, directory)
             if path.exists() and not path.is_dir():
                 raise PlannerError('TRAINING_FILES_COLLISION', 'На месте каталога находится файл', path=directory)
+            while path not in directories:
+                directories.add(path)
+                path = path.parent
         for relative, expected in self.files.items():
             path = safe_path(self.root, relative)
             if path.exists():
@@ -180,16 +173,11 @@ class _Files:
             marker_source = safe_path(self.root, marker)
         reference = self.planner.artifact_store.put_artifact_file(self.planner.project.name,
             marker_source, role='training-project-files', media_type='application/json')
-        for directory in sorted(self.directories, key=lambda item: (len(Path(item).parts), item)):
-            safe_path(self.root, directory).mkdir(parents=True, exist_ok=True)
-        # Закрепить также directory entries пустых/вложенных каталогов.
-        directories = {self.root}
-        for directory in self.directories:
-            current = safe_path(self.root, directory)
-            while current != self.root:
-                directories.add(current)
-                current = current.parent
-        for directory in sorted(directories, key=lambda item: len(item.parts), reverse=True):
+        # Родители нужны при создании первыми, а при fsync последними.
+        ordered = sorted(directories, key=lambda item: (len(item.parts), item))
+        for directory in ordered:
+            directory.mkdir(exist_ok=True)
+        for directory in reversed(ordered):
             fsync_directory(directory)
         for relative in [*(key for key in self.files if key != marker), marker]:
             self.check()
@@ -204,23 +192,6 @@ class _Files:
             artifacts={'manifest': reference}, provenance={'composition_revision': value['composition_revision']})
 
 
-def materialize_project(planner, product):
-    """Создать файловую структуру в ProjectStore; не менять текущие MSB входы.
-
-    Полное сохранение project.json выполняет обычный commit worker либо явный
-    ProjectStore.save при работе из Python. Повтор не заменяет существующие файлы.
-    """
-    require_storage(planner)
-    composition = read_project(planner, product)
-    with planner.artifact_store.lock(planner.project.name) as root:
-        with tempfile.TemporaryDirectory(prefix='training-files-', dir=project_tmp(root)) as staging:
-            writer = _Files(planner, Path(staging))
-            for role, bindings in composition['bindings'].items():
-                for binding in bindings:
-                    writer.binding(role, binding)
-            return writer.publish(composition)
-
-
 class SaveTrainingFiles(ScenarioTask):
     """Создать файловую структуру учебного проекта."""
 
@@ -232,4 +203,14 @@ class SaveTrainingFiles(ScenarioTask):
 
     def run_dataproduct(self, obj, attributes):
         """Структура строится из выбранной immutable revision, без current settings."""
-        return self.keep(materialize_project(self.planner, obj))
+        planner = self.planner
+        require_storage(planner)
+        composition = read_project(planner, obj)
+        with planner.artifact_store.lock(planner.project.name) as root:
+            with tempfile.TemporaryDirectory(prefix='training-files-', dir=project_tmp(root)) as staging:
+                writer = _Files(planner, Path(staging))
+                for role, bindings in composition['bindings'].items():
+                    for binding in bindings:
+                        writer.binding(role, binding)
+                result = writer.publish(composition)
+        return self.keep(result)

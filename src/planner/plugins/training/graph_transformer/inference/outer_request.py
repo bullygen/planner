@@ -32,8 +32,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
             or any(type(source[key]) is not int for key in ('generation', 'generation_budget'))):
         raise PlannerError('INFERENCE_BUDGET', 'Квоты и generation должны быть целыми, без boolean или округления')
     from planner.plugins.outer.optimization.learned import (
-        outer_search_contract,
-        validate_learned_configuration,
+        _approval, _decision_issue, _value_bundle, validate_learned_configuration,
     )
     validate_learned_configuration(configuration)
     if len(population) > count * configuration['offspring_multiplier']:
@@ -67,42 +66,10 @@ def infer_outer_request(planner, request, *, expected_intent=None):
     entry = model_entry(planner, request['model_id'])
     if entry.state in ('REJECTED', 'RETIRED'):
         raise PlannerError('MODEL_NOT_APPROVED', 'Модель отозвана')
-    reason = None
-    if any(spec['kind'] not in ('preferred_start', 'duration') for spec in variables):
-        reason = '0259_DECISION_FEATURE_NOT_SUPPORTED'
-    if not intent.scenario.sandbox or entry.state == 'PRODUCTION':
-        from planner.plugins.training.graph_transformer.evaluation.approval import (
-            objective_definitions,
-            production_approval,
-        )
-        search = outer_search_contract(effective_configuration, variables, {'mode': 'pareto',
-            'generations': source['generation_budget'], 'population': count})
-        reason = reason or production_approval(planner, entry, 'l1', search, definitions=objective_definitions(intent.scenario))
-    bundle = None
+    reason = _decision_issue(variables) or _approval(planner, entry, intent.scenario,
+        effective_configuration, variables, {'generations': source['generation_budget'], 'population': count})
     if reason is None:
-        from planner.plugins.training.graph_transformer.inference.engine import (
-            ModelBundle,
-            model_call,
-        )
-        try:
-            bundle = model_call(ModelBundle, planner, entry, max_parameters=limits['max_parameters'], max_weight_bytes=limits['max_weight_bytes'])
-        except PlannerError as error:
-            if not error.symbol.startswith('MODEL_'):
-                raise
-            reason = error.code
-    if bundle is not None:
-        if 'simulator_value_training' not in bundle.contract['trained_stages']:
-            reason = '0567_L1_VALUE_HEAD_NOT_TRAINED'
-        from planner.plugins.training.graph_transformer.evaluation.approval import (
-            objective_definitions,
-        )
-        definitions = objective_definitions(intent.scenario)
-        for spec in specs:
-            head = bundle.contract.get('head_label_sources', {}).get('objective:' + spec['name'], {})
-            if not head.get('trained'):
-                reason = reason or '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'
-            elif head.get('label_source', {}).get('definition') != definitions[spec['name']]:
-                reason = reason or '0566_L1_OBJECTIVE_SOURCE_MISMATCH'
+        bundle, reason = _value_bundle(planner, entry, intent, external_limits=limits)
     details = {'screening': [], 'generation': source['generation']}
     selected = None
     if reason is None:

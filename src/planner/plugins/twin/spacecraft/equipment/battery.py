@@ -9,6 +9,7 @@ import math
 from planner.errors import PlannerError
 from planner.physics.units import convert_value
 from planner.plugins.parameters import ParameterRegistry
+from planner.plugins.twin.spacecraft.telemetry.units import BATTERY
 from planner.ports.schema import finite_number
 
 
@@ -18,17 +19,17 @@ def validate_battery(scenario, *, registry=None):
     if not isinstance(resources, dict):
         raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужна ресурсная конфигурация")
     battery = resources.get("battery")
-    fields = ("capacity_ah", "initial_charge_ah", "critical_ah", "reserve_ah", "bus_voltage_v",
-              "charge_efficiency", "discharge_efficiency")
     if not isinstance(battery, dict):
         raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужны явные параметры аккумулятора")
-    for field in fields:
+    # Порядок диагностики L3 независим от расположения полей в форме.
+    for field in ("capacity_ah", "initial_charge_ah", "critical_ah", "reserve_ah",
+                  "bus_voltage_v", "charge_efficiency", "discharge_efficiency"):
         if not finite_number(battery.get(field)):
             raise PlannerError("BATTERY_INVALID", "Нужно конечное числовое поле аккумулятора", field=field)
     capacity = battery["capacity_ah"]
-    if (capacity <= 0 or not 0 <= battery["critical_ah"] <= battery["reserve_ah"] <= capacity
-            or not 0 <= battery["initial_charge_ah"] <= capacity or battery["bus_voltage_v"] <= 0
-            or not 0 < battery["charge_efficiency"] <= 1 or not 0 < battery["discharge_efficiency"] <= 1):
+    if (any(not rule.accepts(battery[key]) for key, rule in BATTERY.items())
+            or not battery["critical_ah"] <= battery["reserve_ah"] <= capacity
+            or battery["initial_charge_ah"] > capacity):
         raise PlannerError("BATTERY_INVALID", "Неверные пределы, начальный заряд, напряжение или КПД АКБ")
     if registry is None and (raw := scenario.config.get("parameter_registry")) is not None:
         registry = ParameterRegistry.from_dict(raw)
@@ -38,7 +39,7 @@ def validate_battery(scenario, *, registry=None):
     if not declared and capacity > 70 and scenario.scenario in {"spacecraft", "svlbi"}:
         raise PlannerError("BATTERY_INVALID", "Ёмкость выше 70 Ah требует явного паспорта конфигурации")
     if declared:
-        value = convert_value(capacity, "A h", record.unit, field="battery.capacity")
+        value = convert_value(capacity, BATTERY["capacity_ah"].unit, record.unit, field="battery.capacity")
         if record.value is not None and not math.isclose(value, record.value, rel_tol=1e-12, abs_tol=0):
             raise PlannerError("PARAMETER_CONFLICT", "Ёмкость АКБ не соответствует паспорту")
         bounds = record.parameter_bounds

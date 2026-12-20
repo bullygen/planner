@@ -18,7 +18,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry
 
 from planner.errors import PlannerError
-from planner.physics.units import convert_value, physical_unit
+from planner.physics.units import convert_value, metric_converter
 from planner.ports.schema import check_schema, finite_number, validate_science_data
 from planner.storage.local_project_store import digest
 
@@ -38,38 +38,26 @@ QUANTITY_UNITS = {
 
 
 @lru_cache(maxsize=1)
-def _validator():
-    """Читать поставляемую схему; пользовательская data_schema её не заменяет."""
+def _schemas():
+    """Проверяем содержимое каждой записи отдельно, в паспорте остаётся структура списка."""
     path = Path(__file__).with_name(f"{FORMAT}.schema.json")
     schema = json.loads(path.read_text(encoding="utf-8"))
     check_schema(schema)
-    return Draft202012Validator(schema, registry=Registry())
+    header = deepcopy(schema)
+    del header["properties"]["parameters"]["items"]
+    validator = Draft202012Validator(header, registry=Registry())
+    return {"registry": schema, "header": validator, "record": validator.evolve(schema=schema["$defs"]["parameter"])}
 
 
 def registry_schema():
-    """Независимая копия JSON Schema для общего DataProduct и форм плагина."""
-    return deepcopy(_validator().schema)
+    """Полная независимая JSON Schema для DataProduct и форм плагина."""
+    return deepcopy(_schemas()["registry"])
 
 
 def _finite(value, *, field):
     """Отвергнуть bool/NaN/Inf и слишком большие целые до численной конверсии."""
     if not finite_number(value):
         raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужно конечное число", field=field)
-
-
-def _validate_structure(data):
-    """Общий preflight JSON; в том числе прямой Python-конструктор проверяет схему."""
-    validate_science_data(data, _validator(), code="PARAMETER_REGISTRY_INVALID",
-                          invalid_json="Нужны конечные JSON данные", invalid_schema="Паспорт не соответствует схеме")
-    if type(data["revision"]) is not int:
-        raise PlannerError("PARAMETER_REGISTRY_INVALID", "revision должна быть целым числом")
-
-
-def _validate_single(record, configuration_id="record-check"):
-    _validate_structure({"schema_version": FORMAT, "registry_id": "record-check",
-                         "configuration_id": configuration_id, "revision": 1,
-                         "model_fidelity": "parameter_only", "validity_scope": "structural",
-                         "parameters": [record]})
 
 
 @dataclass(frozen=True)
@@ -100,10 +88,7 @@ class ParameterRecord:
                 if not isinstance(value, (list, tuple)):
                     raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужен список значений", field=field)
                 object.__setattr__(self, field, tuple(value))
-        raw = self.to_dict()
-        configuration_id = self.coverage[0] if self.coverage else "invalid-empty-coverage"
-        _validate_single(raw, configuration_id)
-        _validate_record(raw, configuration_id)
+        _validate_record(self.to_dict())
 
     def to_dict(self):
         """JSON-совместимая запись без общей изменяемой памяти с паспортом."""
@@ -112,10 +97,12 @@ class ParameterRecord:
     @classmethod
     def from_dict(cls, data):
         """Прочитать запись в её собственных областях применимости, без выбора реестра."""
-        _validate_single(data)
-        # Конструктор проверит единицы и содержимое самой записи. Принадлежность
-        # выбранной конфигурации проверяется при помещении записи в реестр.
-        return cls(**data)
+        if not isinstance(data, dict) or any(isinstance(v, tuple) for v in data.values()):
+            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужна запись паспорта в формате JSON")
+        try:
+            return cls(**data)
+        except TypeError as error:
+            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Проверьте поля записи паспорта") from error
 
     def require_value(self, unit=None):
         """Получить явное число; unknown и диапазон без выбранного числа дают отказ."""
@@ -143,7 +130,10 @@ class ParameterRegistry:
                 not isinstance(record, ParameterRecord) for record in self.parameters):
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужны типизированные записи параметров")
         object.__setattr__(self, "parameters", tuple(self.parameters))
-        _validate_structure(self.to_dict())
+        validate_science_data(self.to_dict(), _schemas()["header"], code="PARAMETER_REGISTRY_INVALID",
+                              invalid_json="Нужны конечные JSON данные", invalid_schema="Паспорт не соответствует схеме")
+        if type(self.revision) is not int:
+            raise PlannerError("PARAMETER_REGISTRY_INVALID", "revision должна быть целым числом")
         seen = set()
         for record in self.parameters:
             if record.parameter_id in seen:
@@ -192,21 +182,18 @@ class ParameterRegistry:
     @classmethod
     def from_dict(cls, data):
         """Проверить схему, физические единицы и совместимость источников без сети."""
-        if not isinstance(data, dict):
-            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужен JSON объект паспорта")
-        _validate_structure(data)
-        records, identifiers = [], set()
-        for record in data["parameters"]:
-            identifier = record["parameter_id"]
-            if identifier in identifiers:
-                raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра: источники нельзя усреднять",
-                                   parameter_id=identifier)
-            identifiers.add(identifier)
-            # При нескольких ошибках неверная единица предшествует чужой конфигурации.
-            if data["configuration_id"] not in record["coverage"]:
-                _validate_record(record, data["configuration_id"])
-            records.append(ParameterRecord(**record))
-        return cls(data["registry_id"], data["configuration_id"], data["revision"], records)
+        fields = _schemas()["registry"]["properties"]
+        if (not isinstance(data, dict) or data.keys() != fields.keys()
+                or any(data[key] != rule["const"] for key, rule in fields.items() if "const" in rule)
+                or not isinstance(data["parameters"], list)):
+            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Проверьте формат и версию паспорта")
+        records = {}
+        for row in data["parameters"]:
+            key = row.get("parameter_id") if isinstance(row, dict) else None
+            if isinstance(key, str) and key in records:
+                raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра в паспорте", parameter_id=key)
+            records[key] = ParameterRecord.from_dict(row)
+        return cls(data["registry_id"], data["configuration_id"], data["revision"], tuple(records.values()))
 
     def merge(self, other):
         """Объединить согласованные записи одной конфигурации, сохранив обе версии."""
@@ -221,18 +208,17 @@ class ParameterRegistry:
         return replace(self, revision=max(self.revision, other.revision) + 1, parameters=tuple(records.values()))
 
 
-def _validate_record(record, configuration_id):
-    """Проверить смысл записи после schema; наличие источника не доказывает его истинность."""
+def _validate_record(record):
+    """Единицы и границы принадлежат записи, выбор конфигурации — реестру."""
+    validate_science_data(record, _schemas()["record"], code="PARAMETER_REGISTRY_INVALID",
+                          invalid_json="Нужны конечные JSON данные", invalid_schema="Нарушена схема параметра")
     identifier = record["parameter_id"]
     quantity = record["quantity"]
     if quantity not in QUANTITY_UNITS:
         raise PlannerError("PARAMETER_QUANTITY_UNKNOWN", "Неизвестный контракт физической величины",
                            parameter_id=identifier, quantity=quantity)
-    physical_unit(record["unit"])
-    convert_value(1., record["unit"], QUANTITY_UNITS[quantity], field=identifier)
-    if configuration_id not in record["coverage"]:
-        raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Источник не относится к выбранной конфигурации",
-                           parameter_id=identifier, configuration_id=configuration_id)
+    convert = metric_converter(record["unit"], QUANTITY_UNITS[quantity], field=identifier)
+    convert(1.)
     if len(set(record["coverage"])) != len(record["coverage"]):
         raise PlannerError("PARAMETER_REGISTRY_INVALID", "Повтор области применимости", parameter_id=identifier)
     bounds = record["parameter_bounds"]
@@ -254,7 +240,7 @@ def _validate_record(record, configuration_id):
                                    or (bounds[1] is not None and value > bounds[1])):
             raise PlannerError("PARAMETER_BOUNDS_INVALID", "Значение вне объявленного диапазона",
                                parameter_id=identifier)
-        if quantity == "count" and not convert_value(value, record["unit"], "1", field=identifier).is_integer():
+        if quantity == "count" and not convert(value).is_integer():
             raise PlannerError("PARAMETER_BOUNDS_INVALID", "Количество должно быть целым", parameter_id=identifier)
     if record["value"] is not None and allowed is not None and record["value"] not in allowed:
         raise PlannerError("PARAMETER_BOUNDS_INVALID", "Значение отсутствует в допустимом наборе", parameter_id=identifier)

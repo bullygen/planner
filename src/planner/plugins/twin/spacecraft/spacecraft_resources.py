@@ -11,13 +11,12 @@
 import math
 from copy import deepcopy
 from heapq import merge
-from itertools import count, groupby, pairwise
+from itertools import count, groupby, pairwise, takewhile
 
 import numpy as np
 
 from planner.domain import Violation
-from planner.physics.instrumentation.instrument_bands import cryogenic_groups
-from planner.physics.instrumentation.instrument_bands import declared_receiver_groups
+from planner.physics.instrumentation.instrument_bands import cryogenic_groups, declared_receiver_groups
 from planner.physics.spacecraft.solar import solar_array_power
 from planner.errors import PlannerError
 from planner.plugins.twin.spacecraft import _resource_core
@@ -25,9 +24,8 @@ from planner.plugins.twin.spacecraft.equipment.hardware import (
     cryocooler_available, data_losses, disabled_bands, hardware_timeline,
     nonnegative, piecewise_value, profile_edges,
 )
-from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
-from planner.plugins.twin.spacecraft.radio.downlink import transfer_flows
-from planner.plugins.twin.spacecraft.radio.downlink import transmitted_volumes
+from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups, transfer_flows, transmitted_volumes
+from planner.plugins.twin.spacecraft.telemetry.units import SOLAR_ARRAY
 from planner.ports.schema import finite_number
 
 AUTHORITATIVE_MODE_POWER_W = {
@@ -90,21 +88,21 @@ def recording_rates(streams, groups, *, parameter_registry=None):
             rate = registry.get(stream['rate_parameter']).require_value('bit/s') / 8
             if rate <= 0:
                 raise PlannerError('SAMPLING_INVALID', 'Темп encoded потока должен быть положительным')
-            rates += _routing(stream['group_fractions'], groups) * rate
-            if not np.isfinite(rates).all():
-                raise PlannerError('SAMPLING_INVALID', 'Переполнение темпа записи')
-            continue
-        if stream["representation"] not in ("real", "iq") or type(stream["bits_per_sample"]) is not int or stream["bits_per_sample"] != 2:
-            raise PlannerError("SAMPLING_INVALID", "Нужно явное real/IQ и двухбитовое квантование")
-        routing = _routing(stream["group_fractions"], groups)
-        fs, channels = stream["sample_rate_hz"], stream["streams"]
-        if (not finite_number(fs) or fs <= 0
-                or type(channels) is not int or channels <= 0):
-            raise PlannerError("SAMPLING_INVALID", "Частота дискретизации и число потоков положительны")
-        rate = nonnegative(fs * stream["bits_per_sample"] * channels * (2 if stream["representation"] == "iq" else 1) / 8, "recording_rate")
+            routing = _routing(stream['group_fractions'], groups)
+            overflow = 'Переполнение темпа записи'
+        else:
+            if stream["representation"] not in ("real", "iq") or type(stream["bits_per_sample"]) is not int or stream["bits_per_sample"] != 2:
+                raise PlannerError("SAMPLING_INVALID", "Нужно явное real/IQ и двухбитовое квантование")
+            routing = _routing(stream["group_fractions"], groups)
+            fs, channels = stream["sample_rate_hz"], stream["streams"]
+            if (not finite_number(fs) or fs <= 0
+                    or type(channels) is not int or channels <= 0):
+                raise PlannerError("SAMPLING_INVALID", "Частота дискретизации и число потоков положительны")
+            rate = nonnegative(fs * stream["bits_per_sample"] * channels * (2 if stream["representation"] == "iq" else 1) / 8, "recording_rate")
+            overflow = "Переполнение суммарной скорости записи"
         rates += routing * rate
         if not np.isfinite(rates).all():
-            raise PlannerError("SAMPLING_INVALID", "Переполнение суммарной скорости записи")
+            raise PlannerError("SAMPLING_INVALID", overflow)
     return rates
 
 
@@ -132,15 +130,9 @@ def resource_intervals(horizon_s, quantum_s, event_edges):
     if not math.isfinite(horizon_s) or horizon_s < 0 or not math.isfinite(quantum_s) or quantum_s <= 0:
         raise PlannerError("TIME_INVALID", "Нужны конечный горизонт ≥ 0 и шаг > 0")
 
-    def regular():
-        for index in count():
-            instant = index * quantum_s
-            if instant >= horizon_s:
-                return
-            yield instant
-
+    regular = takewhile(lambda instant: instant < horizon_s, (index * quantum_s for index in count()))
     events = sorted({0., horizon_s, *(t for t in event_edges if 0 <= t <= horizon_s)})
-    return pairwise(instant for instant, _ in groupby(merge(regular(), events)))
+    return pairwise(instant for instant, _ in groupby(merge(regular, events)))
 
 
 def _solar_profile(config, horizon_s):
@@ -151,8 +143,7 @@ def _solar_profile(config, horizon_s):
         return config["solar_generation_w"], {"status": "configured", "source": "explicit_bus_power_profile",
                                                "flight_value_confirmed": None}
     model = config["solar_array"]
-    required = {"area_m2", "efficiency_bol", "degradation_fraction", "bus_efficiency",
-                "solar_irradiance_w_m2", "illumination_model", "source", "flight_value_confirmed"}
+    required = {*SOLAR_ARRAY, "illumination_model", "source", "flight_value_confirmed"}
     if (required - model.keys() or not isinstance(model["source"], str) or not model["source"].strip()
             or type(model["flight_value_confirmed"]) is not bool):
         raise PlannerError("SOLAR_INPUT_INVALID", "Нужны физические параметры СБ, профиль и явное происхождение")
@@ -160,9 +151,10 @@ def _solar_profile(config, horizon_s):
         raise PlannerError("SOLAR_INPUT_INVALID", "Heritage reference не является подтверждённым параметром аппарата")
     if model["illumination_model"] != "sun_tracking_unshadowed":
         raise PlannerError("SOLAR_INPUT_INVALID", "Модель предполагает постоянное слежение за Солнцем без затенения")
-    parameters = {key: model[key] for key in ("area_m2", "efficiency_bol", "degradation_fraction", "bus_efficiency")}
-    power = solar_array_power(model["solar_irradiance_w_m2"], **parameters)
-    if model["solar_irradiance_w_m2"] <= 0:
+    parameters = {key: model[key] for key in SOLAR_ARRAY}
+    irradiance = parameters.pop("solar_irradiance_w_m2")
+    power = solar_array_power(irradiance, **parameters)
+    if irradiance <= 0:
         raise PlannerError("SOLAR_INPUT_INVALID", "Поток незатенённого Солнца должен быть положительным")
     profile = [{"start_s": 0., "end_s": horizon_s, "value": power}] if horizon_s else []
     return profile, {"status": "derived", "source": model["source"],
@@ -180,7 +172,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         raise PlannerError("RESOURCE_LEDGER_INVALID", "Неверные sinks или предел сохраняемых нарушений")
     from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
     registry, _ = checked_passport(schedule.scenario)
-    from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
+    from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval, validate_thermal
     thermal = validate_thermal(schedule.scenario)
     cryo_available = cryocooler_available(schedule.scenario.config)
     config = schedule.scenario.config["resources"]
@@ -207,14 +199,12 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
     from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
     reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
-    from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage
-    from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
+    from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage, stream_band
     hardware, edges = hardware_timeline(schedule.scenario, schedule.scenario.config.get('hardware_failures', []),
                                         schedule=schedule, prefix=True)
     if reception is not None:
         edges.update(reception.edges)
-    from planner.plugins.twin.spacecraft.radio.links import compile_station_events
-    from planner.plugins.twin.spacecraft.radio.links import channel_states
+    from planner.plugins.twin.spacecraft.radio.links import compile_station_events, channel_states
     stations = compile_station_events(schedule.scenario, schedule.scenario.config.get('ground_station_unavailability', []),
                                       schedule=schedule, prefix=True)
     for event in stations:
@@ -334,11 +324,11 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                         if rate:
                             contributors[group].append((action.name, band, float(rate)))
         downlink = np.zeros(count)
-        states, unavailable = {}, set(failed_downlinks)
-        for action in active:
-            if not action.kind.startswith('downlink'):
-                continue
-            states[action.name] = channel_states(action, schedule.scenario.config, middle, geometry_failed=action.name in unavailable)
+        unavailable = set(failed_downlinks)
+        downlinks = [action for action in active if action.kind.startswith('downlink')]
+        states = {action.name: channel_states(action, schedule.scenario.config, middle,
+                                              geometry_failed=action.name in unavailable)
+                  for action in downlinks}
         # A native orbit pass without ground tracking cannot certify readout from storage.
         if reception is None and native_telemetry is not None:
             for channels in states.values():
@@ -349,12 +339,10 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
             for station, rate, capacity in reception.apply(states, middle):
                 fail("0968_RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",
                      start, finish, {'station_id': station, 'rate_bps': rate}, capacity,
-                     [a for a in active if a.name in states and any(row['station_id'] == station for row in states[a.name])])
-        for action in active:
-            if action.name not in states:
-                continue
-            if not any(row['status'] == 'active' for row in states[action.name]):
-                unavailable.add(action.name)
+                     [a for a in downlinks if any(row['station_id'] == station for row in states[a.name])])
+        for name, channels in states.items():
+            if not any(row['status'] == 'active' for row in channels):
+                unavailable.add(name)
         flows = transfer_flows(active, states)
         for flow in flows:
             flow['rates_bytes_s'] = flow['rate_bytes_s'] * _routing(flow['group_fractions'], count)
@@ -387,7 +375,6 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         if thermal:
             # Из доли dissipated electric power + отдельного environmental heat.
             heat = thermal["electrical_heat_fraction"] * load + thermal["external_heat_w"]
-            from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
             evolution = thermal_interval(temperature, heat, thermal, dt)
             temperature = evolution["temperature_k"]
             for event in evolution["crossings"]:
@@ -408,14 +395,15 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
         fuel = propulsion["remaining"](finish) if propulsion else fuel - flow * dt
         if fuel is not None and fuel < config["propellant_reserve_kg"]:
             fail("0950_PROPELLANT_RESERVE", "Остаток топлива ниже резерва", start, finish, fuel, config["propellant_reserve_kg"], active)
+        free = [capacity - used[i] if lineage is None or i not in lineage.disabled else None
+                for i, capacity in enumerate(capacities)]
         row = {"time_s": finish, "start_s": start, "battery_charge_ah": charge,
                       **transferred,
                       "generated_bytes": generated_bytes, "recorded_bytes": float(recording.sum()) * dt,
                       "battery_reserve_margin_ah": charge - battery["reserve_ah"],
-                      "storage_used_bytes": used.tolist(), "memory_free_bytes": float(sum(capacities[i] - used[i] for i in range(count)
-                          if lineage is None or i not in lineage.disabled)),
-                      "storage_free_bytes": [float(capacities[i] - used[i]) if lineage is None or i not in lineage.disabled
-                                             else None for i in range(count)],
+                      "storage_used_bytes": used.tolist(),
+                      "memory_free_bytes": float(sum(value for value in free if value is not None)),
+                      "storage_free_bytes": [float(value) if value is not None else None for value in free],
                       "formatter_power_w": power["power_w"], "formatter_power_status": power["status"],
                       "load_w": load, "load_current_a": load / battery["bus_voltage_v"],
                       "solar_w": solar, "solar_power_status": solar_provenance["status"],
@@ -430,7 +418,7 @@ def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry
                                                      any(row['status'] != 'active' for row in states[a.name]) else "active",
                                            "data_mode": a.parameters["data_mode"],
                                            'channels': states[a.name]}
-                                          for a in active if a.kind.startswith("downlink")],
+                                          for a in downlinks],
                       "thermal_status": "lumped_" + thermal.get("calibration_status", "unconfirmed_inputs") if thermal else "not_modeled",
                       "propellant_kg": fuel, "propellant_source": "soap_native" if propulsion else "explicit_flow_profile",
                       "sent_bytes": memory["sent_bytes"],

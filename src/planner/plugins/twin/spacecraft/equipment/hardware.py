@@ -71,11 +71,6 @@ def cryocooler_available(configuration):
     return value
 
 
-def compile_events(scenario, failures, *, schedule=None, prefix=False):
-    """Проверить события до интегрирования; prefix не меняет исходную ось времени."""
-    return hardware_timeline(scenario, failures, schedule=schedule, prefix=prefix)[0]
-
-
 def hardware_timeline(scenario, failures, *, schedule=None, prefix=False):
     """Return ordered events and the integration boundaries of their power profiles."""
     times, edges = {}, set()

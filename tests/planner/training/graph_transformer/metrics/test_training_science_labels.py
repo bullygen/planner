@@ -13,7 +13,7 @@ from planner.plugins.training.graph_transformer.data.batches import rollouts as 
 from planner.plugins.training.graph_transformer.data.episodes import episode_record as build_episode
 from planner.plugins.training.graph_transformer.metrics.science_labels import metadata, summarize
 from planner.storage.payloads import hydrate
-from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
+from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation as ready_evaluation, rows
 
 
 def literal(dataset, *, kind='validated_science_outcome'):
@@ -166,11 +166,12 @@ def test_builtin_classifications_are_explicit_without_executing_science(input_fa
     result = ScienceEvaluation(name='literal', fidelity='declared_model', metric_units={'observations': '1', 'fisher_rank': '1', 'image_ssim': '1'},
         metrics={'observations': 2, 'fisher_rank': 1, 'image_ssim': .8}, inference={'estimate': [.5], 'fisher_image': [[1.]]})
     if engine_name == 'single_dish':
-        # The label wrapper also attaches the declared program denominator.
+        # No goals means no requested exposures, with fractions still declared.
         data.arrays['goals'] = []
         result.metrics['observation_completion'] = {}
         result.metric_units['observation_completion'] = '1'
-    monkeypatch.setattr(engine, '_infer', lambda *args, **kwargs: result)
+    data.scenario.config.setdefault('science', {})
+    monkeypatch.setattr(type(engine).__module__ + '.ScienceEvaluation', lambda **kwargs: result)
     checked = engine.infer(data)
     sources = metadata(checked, data)
     assert sources['observations']['label_kind'] == ('fast_estimate' if engine_name == 'single_dish' else 'validated_science_outcome')

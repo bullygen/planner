@@ -44,6 +44,34 @@ def test_queue_drain_creates_exact_piecewise_clock_and_late_arrivals_are_clipped
     assert delivered_intervals(twin, action, 'band', receiver_id='other-receiver') is None
 
 
+def test_fifo_crossover_at_step_end_preserves_observed_and_initial_bytes():
+    lineage = StorageLineage([2.], delivery_clock=clock())
+    route = dict(station_id='s', receiver_id='earth', channel_id='a', transmission_action_id='send',
+                 fragment_start=0., fragment_end=1., latency_s=2., routing_status='KNOWN')
+    for step in range(4):
+        lineage.append(0, float(step), step + 1., [('observe', 'band', 1.)])
+        lineage.consume(0, 1.5, routes=[route], timing={
+            'start_s': float(step), 'end_s': step + 1., 'initial_bytes': 2. - step * .5,
+            'production_bytes_s': 1., 'service_bytes_s': 1.5,
+        })
+    state = lineage.snapshot()
+    assert sum(row['bytes'] for row in state['data_receiver_initial_events']) == 2.
+    for field in ('data_delivery_events', 'data_receiver_events'):
+        rows = state[field]
+        assert all(row['start_s'] < row['end_s'] for row in rows)
+        assert sum(row['bytes'] for row in rows) == 4.
+        assert rows[-1]['sent_end_s'] == 4. and rows[-1]['received_end_s'] == 6.
+
+
+def test_fifo_keeps_a_positive_subnanosecond_segment():
+    rows = fifo_departure_segments(generated_start_s=2.5, generated_end_s=4., chunk_rate_bytes_s=1.,
+        consumed_before_bytes=0., initial_bytes=.5 - 1e-12, production_bytes_s=1.,
+        service_bytes_s=1.5, start_s=3., end_s=4.)
+    assert len(rows) == 2
+    assert 0 < rows[-1]['end_s'] - rows[-1]['start_s'] < 1e-10
+    assert rows[-1]['sent_end_s'] == 4.
+
+
 def test_clock_segments_merge_across_many_resource_steps_without_losing_bytes():
     lineage = StorageLineage([0.], delivery_clock=clock(1.))
     for step in range(1000):

@@ -4,6 +4,8 @@ from planner.runtime.catalogue.input_forms import InputForm
 
 def vector_fields(title, labels, units):
     """Компоненты фиксированного вектора видны сразу; единицы могут различаться."""
+    if isinstance(labels, int):
+        labels = [f"Компонента {i + 1}" for i in range(labels)]
     if isinstance(units, str):
         units = [units] * len(labels)
     return {'type': 'array', 'title': title, 'minItems': len(labels), 'maxItems': len(labels),
@@ -21,6 +23,12 @@ def string_field(title, **options):
 
 def enum_field(title, labels, **options):
     return {'type': 'string', 'title': title, 'enum': list(labels), 'x-enum-labels': labels, **options}
+
+
+def program_goal_field(title="Наблюдение или передача"):
+    """Ссылка на задание общей программы для временных условий и условий состояния."""
+    return {**string_field(title, pattern=r"\S"),
+            "x-options-from": {"paths": [["data", "observations"], ["data", "transfers"]], "value": "id"}}
 
 
 def approval_field():

@@ -149,16 +149,45 @@ def regression_metrics(records, ranking, definitions, configuration, report):
             "baseline_label_in_metrics": "gds", "baseline_meaning": "previous_production_model"}
 
 
-def _compare_pairs(planner, entry, bundle, dataset, config, limits, directory):
-    """Одни входы и порядок запуска для обоих методов каждой роли."""
+def benchmark_model(planner, entry, dataset, configuration):
+    """Проверить настройки, сравнить методы и опубликовать результат для L1 или L2."""
+    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
     from planner.plugins.training.graph_transformer.data.instance_contract import restore_intent
-    from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
+    from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role, objective_definitions
+    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
 
-    outer = config.get("role") == "l1"
+    require_storage(planner)
+    contract, manifest, config = entry.contract, dataset.manifest, deepcopy(configuration)
+    outer = benchmark_role(config) == "l1"
     if outer:
-        from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import run_method, validate_configuration
+        from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
+            outer_metrics as measure, run_method, validate_configuration,
+        )
+        from planner.plugins.outer.optimization.learned import outer_search_contract
+        validate_configuration(config)
+        if entry.state in ("REJECTED", "RETIRED"):
+            raise PlannerError("MODEL_ENTRY_REQUIRED", "Выберите активную модель")
+        variables = [variable for items in config["variables_by_family"].values() for variable in items]
+        config["search_contract"] = outer_search_contract(config["learned_outer"], variables, config)
+        limits = config["split_limits"]
     else:
-        from planner.plugins.training.graph_transformer.evaluation.benchmark import run_method
+        limits = benchmark.split_limits(config)
+        measure, run_method = benchmark.benchmark_metrics, benchmark.run_method
+    config["diagnostics"] = model_diagnostics.diagnostic_configuration(config)
+    previous = prepare_previous(planner, entry, dataset, config)
+    if manifest["dataset_id"] != contract["training_dataset_id"]:
+        raise PlannerError("BENCHMARK_DATASET_MISMATCH", "Выберите набор данных, на котором обучали модель")
+    if "simulator_value_training" not in contract["trained_stages"]:
+        raise PlannerError("MODEL_HEAD_UNTRAINED", "Обучите модель на измеренных результатах симуляции")
+    versions = software_manifest(planner=planner)
+    identity = digest({"model": contract["weights_sha256"], "dataset": manifest["dataset_id"], "config": config, "versions": versions})
+    prefix = "outer-benchmark" if outer else "benchmark"
+    directory = planner.run_directory / (prefix + "-" + identity[:24])
+    directory.mkdir(exist_ok=True)
+    from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
+    started = time.monotonic()
+    bundle = ModelBundle(planner, entry)
+    loading = time.monotonic() - started
     baseline = "classical" if outer else "gds"
     records, definitions, counts = [], {}, defaultdict(int)
     for row in iter_records(planner, by_role(dataset, "instances-index")):
@@ -200,48 +229,6 @@ def _compare_pairs(planner, entry, bundle, dataset, config, limits, directory):
             control_progress(planner, stage="benchmark", completed=len(records), total=config["max_instances"])
         if all(counts[key] >= limit for key, limit in limits.items()):
             break
-    return records, definitions
-
-
-def benchmark_model(planner, entry, dataset, configuration):
-    """Проверить настройки, сравнить методы и опубликовать результат для L1 или L2."""
-    from planner.plugins.training.graph_transformer.evaluation import benchmark, model_diagnostics
-    from planner.plugins.training.graph_transformer.evaluation.approval import benchmark_role
-    from planner.plugins.training.graph_transformer.evaluation.benchmark_evidence import publish_summary
-
-    require_storage(planner)
-    contract, manifest, config = entry.contract, dataset.manifest, deepcopy(configuration)
-    outer = benchmark_role(config) == "l1"
-    if outer:
-        from planner.plugins.training.graph_transformer.evaluation.outer_benchmark import (
-            outer_metrics as measure, validate_configuration,
-        )
-        from planner.plugins.outer.optimization.learned import outer_search_contract
-        validate_configuration(config)
-        if entry.state in ("REJECTED", "RETIRED"):
-            raise PlannerError("MODEL_ENTRY_REQUIRED", "Выберите активную модель")
-        variables = [variable for items in config["variables_by_family"].values() for variable in items]
-        config["search_contract"] = outer_search_contract(config["learned_outer"], variables, config)
-        limits = config["split_limits"]
-    else:
-        limits = benchmark.split_limits(config)
-        measure = benchmark.benchmark_metrics
-    config["diagnostics"] = model_diagnostics.diagnostic_configuration(config)
-    previous = prepare_previous(planner, entry, dataset, config)
-    if manifest["dataset_id"] != contract["training_dataset_id"]:
-        raise PlannerError("BENCHMARK_DATASET_MISMATCH", "Выберите набор данных, на котором обучали модель")
-    if "simulator_value_training" not in contract["trained_stages"]:
-        raise PlannerError("MODEL_HEAD_UNTRAINED", "Обучите модель на измеренных результатах симуляции")
-    versions = software_manifest(planner=planner)
-    identity = digest({"model": contract["weights_sha256"], "dataset": manifest["dataset_id"], "config": config, "versions": versions})
-    prefix = "outer-benchmark" if outer else "benchmark"
-    directory = planner.run_directory / (prefix + "-" + identity[:24])
-    directory.mkdir(exist_ok=True)
-    from planner.plugins.training.graph_transformer.inference.engine import ModelBundle
-    started = time.monotonic()
-    bundle = ModelBundle(planner, entry)
-    loading = time.monotonic() - started
-    records, definitions = _compare_pairs(planner, entry, bundle, dataset, config, limits, directory)
     ranking = benchmark.ranking_benchmark(planner, bundle, dataset, config)
     diagnostics = model_diagnostics.evaluate_model_diagnostics(planner, bundle, dataset, config, directory=directory)
     del bundle  # Освободить память перед загрузкой предыдущей модели.
@@ -249,7 +236,7 @@ def benchmark_model(planner, entry, dataset, configuration):
     metrics = measure(records, ranking, definitions, config)
     metrics["model_diagnostics"] = diagnostics
     metrics["previous_production"] = regression_metrics(records, ranking, definitions, config, comparison)
-    methods = ["classical" if outer else "gds", "learned"]
+    methods = [baseline, "learned"]
     if previous is not None:
         methods.append("previous")
         metrics["gates"]["previous_production_noninferiority"] = metrics["previous_production"]["passed"]

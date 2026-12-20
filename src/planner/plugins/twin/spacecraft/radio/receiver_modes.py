@@ -91,7 +91,8 @@ def mode_violations(schedule):
                     if contract is None:
                         raise PlannerError('RECEIVER_MODE_MISMATCH', 'Нет режима выбранного калибратора')
                     expected = {key: contract[key] for key in expected}
-                physical_mode(schedule.scenario, name, {**mode, **expected})
+                    # Только у калибратора есть дополнительные входы поверх проверенного режима.
+                    physical_mode(schedule.scenario, name, {**mode, **expected})
             if any(action.parameters.get(key) != value for key, value in expected.items()):
                 raise PlannerError('RECEIVER_MODE_MISMATCH', 'Физические параметры действия не соответствуют режиму')
         except PlannerError as error:

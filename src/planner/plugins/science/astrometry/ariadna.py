@@ -10,11 +10,18 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import PackageNotFoundError, distribution, version
 import math
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 import threading
 
 from planner.errors import PlannerError
+from planner.plugins.science.astrometry.ariadna_inputs import CATALOGUES
 from planner.ports.schema import finite_number
 
+POLYNOMIAL_REFERENCE = {
+    'station_reference': 'geocentre', 'baseline_convention': 'station_b_minus_station_a',
+    'delay_unit': 's', 'uvw_unit': 's',
+}
 _LOCK = threading.RLock()
 _EPHEMERIS = None
 
@@ -98,12 +105,12 @@ def compute_polynomials(*, cfx_path, ephemeris_path, eop_path, orbit_path=None,
         data = importlib.import_module('ariadna_data')
     except ImportError as error:
         raise PlannerError('DELAY_MODEL_UNAVAILABLE', 'Научный режим требует полного Python-модуля ARIADNA') from error
-    if (not any(str(native.__file__).endswith(suffix) for suffix in EXTENSION_SUFFIXES) or
-            not callable(getattr(native, 'init_ephemeris', None)) or not callable(getattr(native, 'compute_task_polys', None))):
+    if (not str(native.__file__).endswith(tuple(EXTENSION_SUFFIXES)) or
+            not all(callable(getattr(native, method, None)) for method in ('init_ephemeris', 'compute_task_polys'))):
         raise PlannerError('DELAY_MODEL_UNAVAILABLE', 'Импортирован несовместимый модуль ariadna')
     paths = {'cfx': cfx_path, 'ephemeris': ephemeris_path, 'eop': eop_path}
     catalogue = Path(eop_path).expanduser().resolve().parent
-    for name in ('VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat'):
+    for name in CATALOGUES:
         paths[name] = catalogue / name
     if orbit_path is not None:
         paths['orbit'] = orbit_path
@@ -114,8 +121,7 @@ def compute_polynomials(*, cfx_path, ephemeris_path, eop_path, orbit_path=None,
         inputs = {key: file_identity(path) for key, path in paths.items()}
     except (OSError, ValueError) as error:
         raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Не доступны обязательные данные ARIADNA') from error
-    if len(inputs['eop']['path'].encode()) > 255 or any(len(str(catalogue / name).encode()) > 255
-            for name in ('VLBI_ocload_40.cat', 'VLBI_atmload4_12.cat', 'antenna-info.cat')):
+    if len(inputs['eop']['path'].encode()) > 255 or any(len(str(paths[key]).encode()) > 255 for key in CATALOGUES):
         raise PlannerError('DELAY_MODEL_INPUT_INVALID', 'Путь каталога превышает границу API ARIADNA')
     cfx = Path(inputs['cfx']['path']).read_text()
     if ('orb_file' in cfx.lower() or 'rastron' in cfx.lower()) and orbit_path is None:
@@ -154,6 +160,42 @@ def compute_polynomials(*, cfx_path, ephemeris_path, eop_path, orbit_path=None,
         'model': 'Interferometer_Delay_Model', 'upstream_commit': data.UPSTREAM_COMMIT,
         'python_package': version('asc-ariadna-runtime'), 'module': file_identity(native.__file__),
         'inputs': inputs, 'settings': {'block_s': block_s, 'degree': degree, 'sample_s': sample_s, 'tropo': tropo},
-        'station_reference': 'geocentre', 'baseline_convention': 'station_b_minus_station_a',
-        'delay_unit': 's', 'uvw_unit': 's',
+        **POLYNOMIAL_REFERENCE,
     })
+
+
+def calculate_program(cfx_text, configuration, paths, *, eop_rows=None, write_orbit=None):
+    """Отдельный каталог на каждый вызов. Внешняя модель открывает каталоги рядом с EOP."""
+    with TemporaryDirectory(prefix='ariadna-') as temporary:
+        root = Path(temporary)
+        cfx = root / 'execution.cfx'
+        cfx.write_text(cfx_text)
+        orbit = None
+        if write_orbit is not None:
+            orbit = root / 'execution.scf'
+            write_orbit(orbit)
+        eop = paths['eop']
+        if eop_rows is not None or 'file_refs' in configuration:
+            eop = root / 'EOPC04.cat'
+            if eop_rows is None:
+                shutil.copyfile(paths['eop'], eop)
+            else:
+                eop.write_text(''.join(eop_rows))
+            for name in CATALOGUES:
+                (root / name).symlink_to(paths[name])
+        options = {key: configuration[key] for key in ('block_s', 'degree', 'sample_s', 'tropo') if key in configuration}
+        result = compute_polynomials(cfx_path=cfx, ephemeris_path=paths['ephemeris'],
+                                     eop_path=eop, orbit_path=orbit, **options)
+        inputs = {key: dict(value) for key, value in result.provenance['inputs'].items()}
+        inputs['cfx']['path'] = 'generated:execution.cfx'
+        if orbit is not None:
+            inputs['orbit']['path'] = 'generated:execution.scf'
+        if eop_rows is not None:
+            inputs['eop']['path'] = 'generated:EOPC04.cat'
+        for name, ref in configuration.get('file_refs', {}).items():
+            if name == 'eop' and eop_rows is not None:
+                continue  # Производная рассчитана с заданным сдвигом исходных EOP.
+            if inputs[name]['sha256'] != ref['sha256']:
+                raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'Внешний расчёт использовал другой вход', input=name)
+            inputs[name]['path'] = 'sha256:' + ref['sha256']
+        return result, inputs

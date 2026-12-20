@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Контракты и повторяющийся код L1–L5](tasks/2026-12-20-contracts/task.md) · [Измерения](tasks/2026-12-20-contracts/goal-sloc.md) · [Проверка](tasks/2026-12-20-contracts/log.md)
+
 [Рационализация API, плагинов и ошибок](tasks/2026-12-20-rational/task.md) · [Измерения](tasks/2026-12-20-rational/goal-sloc.md) · [Проверка](tasks/2026-12-20-rational/log.md)
 
 [По одной функции на файл](tasks/2026-12-20-one-function/task.md) · [План](tasks/2026-12-20-one-function/plan.md) · [Проверка](tasks/2026-12-20-one-function/log.md)

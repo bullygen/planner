@@ -134,17 +134,17 @@ min gap не применяется к виртуальным точкам 0 и 
             gap = end - begin
             # Только погрешность представления/вычитания binary64, без
             # инженерного запаса или произвольного допуска в секундах.
-            def below(value, limit):
-                return value < limit - 4 * math.ulp(max(abs(begin), abs(end), abs(limit)))
-            def above(value, limit):
-                return value > limit + 4 * math.ulp(max(abs(begin), abs(end), abs(limit)))
-            for code, failed, limit in (
-                ('0066_ANTENNA_REVISIT_MIN', not edge and rule.minimum_s is not None and below(gap, rule.minimum_s), rule.minimum_s),
-                ('0065_ANTENNA_REVISIT_MAX', rule.maximum_s is not None and above(gap, rule.maximum_s), rule.maximum_s)):
+            for code, limit, minimum in (
+                ('0066_ANTENNA_REVISIT_MIN', None if edge else rule.minimum_s, True),
+                ('0065_ANTENNA_REVISIT_MAX', rule.maximum_s, False)):
+                if limit is None:
+                    continue
+                tolerance = 4 * math.ulp(max(abs(begin), abs(end), abs(limit)))
+                failed = gap < limit - tolerance if minimum else gap > limit + tolerance
                 if failed:
                     yield {'rule': rule.name, 'code': code, 'activity_ids': names, 'time_range': [begin, end],
                            'observed': {'value': gap, 'unit': 's'}, 'limit': {'value': limit, 'unit': 's'},
-                           'repair_scope': 'participants' if code.endswith('MIN') else 'members',
+                           'repair_scope': 'participants' if minimum else 'members',
                            'message': f'Правило «{rule.name}»: нарушен интервал между посещениями'}
         if rule.maximum_consecutive is not None:
             run = []

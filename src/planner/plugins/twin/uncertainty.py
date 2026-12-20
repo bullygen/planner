@@ -243,12 +243,13 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
     total_exposure = exposure_seconds(schedule, exposure_model)
     if total_exposure <= 0:
         raise PlannerError("STATISTICS_INVALID", "Нет запланированной экспозиции")
-    sample_cache = {} if _sample_cache is None else _sample_cache
     model = {k: v for k, v in configuration.items() if k not in
              ("samples_per_stratum", "confidence", "cvar_alpha", "quantile_probabilities")}
     model_hash = digest(model)
-    cache_context = digest({"schedule": schedule_hash(schedule), "model": model,
-                            "engines": [engine.spec.to_dict() for engine in engines.values()]})
+    schedule_key = schedule_hash(schedule)
+    if _sample_cache is not None:
+        cache_context = digest({"schedule": schedule_key, "model": model,
+                                "engines": [engine.spec.to_dict() for engine in engines.values()]})
     rows, summaries, comparisons_by_stratum = [], [], []
     new_runs = 0
     interval_low, interval_high, success_probability = 0., 0., 0.
@@ -260,35 +261,40 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         for index in range(count):
             if control:
                 control()
-            # Stream зависит только от protocol seed, stratum и sample, никогда от плана.
-            sample_seed = np.random.SeedSequence([seed, stratum_index, index])
-            parameter_seed, observation_seed = sample_seed.spawn(2)
-            run_seed = int(observation_seed.generate_state(1)[0])
-            changes = deepcopy(stratum.get("changes", []))
-            parameter_sampling = None
-            if parameters:
-                rng = np.random.default_rng(parameter_seed)
-                # JSON-паспорт исходного потока: seed исполнения относится к другой
-                # ветви. Список spawn_key одинаков до и после сохранения в CAS.
-                parameter_sampling = {
-                    'seed_sequence': {**parameter_seed.state,
-                                      'spawn_key': list(parameter_seed.spawn_key)},
-                    'bit_generator': type(rng.bit_generator).__name__,
-                    'numpy_version': np.__version__,
-                    'distribution': 'standard_normal', 'size': len(parameters),
-                }
-                draw = rng.standard_normal(len(parameters)) @ factor.T
-                for parameter, delta in zip(parameters, draw, strict=True):
-                    changes.append({"path": parameter["path"], "value": parameter["mean"] + float(delta)})
-            row = {"stratum": stratum["name"], "sample": index, "weight": stratum["probability"] / count,
-                   "seed": run_seed, "parameter_sampling": parameter_sampling,
-                   "success": False, "execution_success": False, "loss_exposure_fraction": 1.,
-                   "science": None, "margins": {}, "failure_modes": [], "changes": changes, "twin_called": False,
-                   "reference_twin_called": False}
-            cache_key = (cache_context, stratum_index, index)
-            if cache_key in sample_cache:
-                row = deepcopy(sample_cache[cache_key]) | {"weight": stratum["probability"] / count}
+            weight = stratum["probability"] / count
+            cached = None
+            if _sample_cache is not None:
+                cache_key = (cache_context, stratum_index, index)
+                cached = _sample_cache.get(cache_key)
+            if cached is not None:
+                row = deepcopy(cached)
+                row["weight"] = weight
             else:
+                # Stream зависит только от protocol seed, stratum и sample, никогда от плана.
+                sample_seed = np.random.SeedSequence([seed, stratum_index, index])
+                parameter_seed, observation_seed = sample_seed.spawn(2)
+                run_seed = int(observation_seed.generate_state(1)[0])
+                changes = deepcopy(stratum.get("changes", []))
+                parameter_sampling = None
+                if parameters:
+                    rng = np.random.default_rng(parameter_seed)
+                    # JSON-паспорт исходного потока: seed исполнения относится к другой
+                    # ветви. Список spawn_key одинаков до и после сохранения в CAS.
+                    parameter_sampling = {
+                        'seed_sequence': {**parameter_seed.state,
+                                          'spawn_key': list(parameter_seed.spawn_key)},
+                        'bit_generator': type(rng.bit_generator).__name__,
+                        'numpy_version': np.__version__,
+                        'distribution': 'standard_normal', 'size': len(parameters),
+                    }
+                    draw = rng.standard_normal(len(parameters)) @ factor.T
+                    for parameter, delta in zip(parameters, draw, strict=True):
+                        changes.append({"path": parameter["path"], "value": parameter["mean"] + float(delta)})
+                row = {"stratum": stratum["name"], "sample": index, "weight": weight,
+                       "seed": run_seed, "parameter_sampling": parameter_sampling,
+                       "success": False, "execution_success": False, "loss_exposure_fraction": 1.,
+                       "science": None, "margins": {}, "failure_modes": [], "changes": changes, "twin_called": False,
+                       "reference_twin_called": False}
                 new_runs += 1
                 try:
                     variant = fault_variant(schedule, changes, remove_failed_stations=configuration.get("remove_failed_stations", False),
@@ -372,12 +378,13 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
                 if comparisons:
                     if control:
                         control()
-                    row['reference_seed'] = int(observation_seed.generate_state(1)[0])
+                    row['reference_seed'] = run_seed
                     unchanged = not changes and not stratum.get('failures') and not configuration.get('remove_failed_stations', False)
                     if unchanged:
                         row['reference_execution_success'] = row['execution_success']
                     _science_reference(schedule, registry, row['reference_seed'], comparisons, row, unchanged=unchanged, rollout_recorder=rollout_recorder)
-                sample_cache[cache_key] = deepcopy(row)
+                if _sample_cache is not None:
+                    _sample_cache[cache_key] = deepcopy(row)
             row['failures'] = deepcopy(sampling_plan['failures'])
             if sampling_plan['conditional']:
                 row['failure_configuration_ref'] = {'stratum': stratum['name'], 'model_hash': model_hash}
@@ -417,7 +424,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
               "exposure_scope": "L4_selected_observations" if observation is not None else "L3_observation_execution",
               "data_latency": schedule.scenario.config.get("data_latency", {"status": "not_modeled"})}
     from planner.plugins.twin.failures.comparison import report as comparison_report
-    result['failure_comparison'] = comparison_report(schedule_hash(schedule), 'stratified_monte_carlo', comparisons, comparisons_by_stratum)
+    result['failure_comparison'] = comparison_report(schedule_key, 'stratified_monte_carlo', comparisons, comparisons_by_stratum)
     if any(plan['conditional'] for plan in sampling):
         result['sampling_protocol'].update(scheme='stratified_conditional_gaussian_units_v1',
             strata_parameter_transforms=[{'stratum': stratum['name'], 'conditional_override': plan['conditional'],
@@ -441,7 +448,7 @@ def assess_ensemble(schedule, registry, configuration, *, control=None, progress
         result['metric_units'].update(units)
         result['science_degradation'] = details
         result['sampling_protocol']['science_reference'] = {
-            'schedule_hash': schedule_hash(schedule), 'mode': 'paired_unperturbed_plan',
+            'schedule_hash': schedule_key, 'mode': 'paired_unperturbed_plan',
             'same_observation_seed': True, 'nominal_sample_reused': True,
             'coupling_scope': 'Одинаковый seed; соответствие отдельных шумовых компонент определяет L4-плагин'}
     for spec in configuration.get("margins", []):

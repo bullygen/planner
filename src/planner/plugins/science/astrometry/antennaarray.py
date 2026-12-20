@@ -102,24 +102,23 @@ class EopObservationEngine:
         exposure_ids = set(self.exposure_actions(execution.schedule))
         failure_mask = failed_scan_mask(execution.schedule)
         usable_exposure_ids = exposure_ids - failure_mask.keys()
+        scans = [a for a in execution.executed_actions if a.name in usable_exposure_ids]
         failures = [{'scan_id': a.name, 'goal_id': a.goal_id, 'reason': failure_mask[a.name]}
                     for a in execution.executed_actions if a.name in failure_mask]
         participating = {key: 0 for key in station_ids}
         baseline_count = 0
-        for action in execution.executed_actions:
-            if action.name in usable_exposure_ids:
-                count = len(action.resources)
-                baseline_count += count * (count - 1) // 2
-                for key in action.resources:
-                    participating[key] += count - 1
+        for action in scans:
+            count = len(action.resources)
+            baseline_count += count * (count - 1) // 2
+            for key in action.resources:
+                participating[key] += count - 1
         memory = require_eop_memory(baseline_count, participating.values(), len(names), config["science"])
         if scales.shape != (len(names),) or not np.isfinite(scales).all() or np.any(scales <= 0):
             raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Нужны масштабы всех EOP/nuisance параметров")
         eop = eop_values(config)
         native_program = None
         if baseline_count:
-            native_program = AriadnaEopProgram(scenario, [a for a in execution.executed_actions if a.name in usable_exposure_ids],
-                                               artifact_store=self.artifact_store, project_id=self.project_id)
+            native_program = AriadnaEopProgram(scenario, scans, artifact_store=self.artifact_store, project_id=self.project_id)
             reference_model = native_program.calculate()
             positive_models, negative_models = [], []
             for index, step in enumerate(native_program.steps):
@@ -129,10 +128,8 @@ class EopObservationEngine:
                 offsets[index] = -step
                 negative_models.append(native_program.calculate(offsets))
             truth_model = native_program.calculate(physical_truth[:3]) if np.any(physical_truth[:3]) else reference_model
-        records, rows, reference_delays, observation_times = [], [], [], []
-        for action in execution.executed_actions:
-            if action.name not in usable_exposure_ids:
-                continue
+        records, rows = [], []
+        for action in scans:
             source = sources[action.target_id]
             time_s = action.start_s + action.duration_s / 2
             for left, right in itertools.combinations(action.resources, 2):
@@ -154,8 +151,6 @@ class EopObservationEngine:
                                 "station_b": right, "time_s": time_s, "scan_start_s": action.start_s,
                                 "scan_end_s": action.get_end_s(), "reference_delay_s": reference_delay, "usable": True})
                 rows.append(row * scales)
-                reference_delays.append(reference_delay)
-                observation_times.append(time_s)
         count = len(rows)
         quality = antenna_quality(execution, records)
         progress = observation_progress(execution, records)
@@ -181,7 +176,7 @@ class EopObservationEngine:
             if len(active) == 0:
                 continue
             coords = [az_el(sources[records[i]["source_id"]], station, scenario.epoch_utc, records[i]["time_s"], eop) for i in active]
-            active_times = np.array(observation_times)[active]
+            active_times = np.array([records[i]["time_s"] for i in active])
             clock = clock_covariance(active_times, **station["clock_noise"])
             wet = wet_covariance(active_times, coords, **station["wet_turbulence"])
             _, latitude, _ = erfa.gc2gd(1, station["ecef_m"])
@@ -196,18 +191,16 @@ class EopObservationEngine:
             del clock, wet, block
         covariance = covariance_matrix(covariance, positive_definite=True)
         truth = physical_truth / scales
-        if truth.shape != scales.shape:
-            raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Размерность truth не совпадает с параметрами")
         design = np.asarray(rows)
         noise = gaussian_sample(covariance, np.random.default_rng(seed))[0]
         linearized = design @ truth
         expected = np.asarray([native_program.delay(truth_model, r['source_id'], r['station_a'], r['station_b'], r['time_s'])
-                               - reference_delays[index] for index, r in enumerate(records)])
+                               - r['reference_delay_s'] for r in records])
         residual = expected + noise
         for index, record in enumerate(records):
-            record["observed_delay_s"] = reference_delays[index] + float(residual[index])
+            record["observed_delay_s"] = record["reference_delay_s"] + float(residual[index])
             record["sigma_delay_s"] = float(np.sqrt(covariance[index, index]))
-            record['expected_delay_s'] = reference_delays[index] + float(expected[index])
+            record['expected_delay_s'] = record["reference_delay_s"] + float(expected[index])
             record['linearization_remainder_s'] = float(expected[index] - linearized[index])
             record["partials"] = dict(zip(names[:3], (design[index] / scales)[:3].tolist()))
         return SyntheticDataset(name=f"data-{execution.name}", scenario=scenario,
@@ -269,33 +262,30 @@ class FisherScienceEngine:
     def infer(self, data, *, retain_curve=True):
         """Training §20: full-covariance L4 и отдельные геометрические proxy."""
         from planner.plugins.science.label_sources import declare
-        return declare(self._infer(data, retain_curve=retain_curve), data,
-                       producer='antennaarray.eop_gls', kind='validated_science_outcome',
+        speed = data.arrays.get("speed_metrics", {})
+        quality = data.arrays.get("antenna_quality", {})
+        progress = {"observation_progress": data.arrays.get("observation_progress", {})} if retain_curve else {}
+        speed = {**speed, **quality.get("metrics", {})}
+        labels = dict(producer='antennaarray.eop_gls', kind='validated_science_outcome',
                        information=('fisher_effective_scaled', 'fisher_data_scaled', 'fisher_prior_scaled', 'covariance', 'sampling_covariance', 'information_accumulation'),
                        quality=('estimate', 'residuals_s', 'truth', 'parameter_names', 'estimate_errors'),
                        information_metrics=('fisher_eigenvalues', 'fisher_logdet_scaled', 'fisher_condition_number',
                                             'sigma_xp_rad', 'sigma_yp_rad', 'sigma_ut1_s'),
                        quality_metrics=('error_xp_rad', 'error_yp_rad', 'error_ut1_s'),
-                       overrides={name: 'fast_estimate' for name in data.arrays.get('antenna_quality', {}).get('metrics', {})})
-
-    def _infer(self, data, *, retain_curve=True):
-        """GLS; ensemble может не сохранять кривые, не меняя метрики/порог/ошибки."""
-        speed = data.arrays.get("speed_metrics", {})
-        quality = data.arrays.get("antenna_quality", {})
-        progress = {"observation_progress": data.arrays.get("observation_progress", {})} if retain_curve else {}
-        speed = {**speed, **quality.get("metrics", {})}
+                       overrides={name: 'fast_estimate' for name in quality.get('metrics', {})})
+        report = dict(name=f"science-{data.name}", fidelity=data.fidelity, metric_units=dict(self.METRIC_UNITS))
         if not data.records:
             information = eop_information_curve(data, retain_curve=retain_curve)
-            return ScienceEvaluation(name=f"science-{data.name}", metrics={**speed, "observations": 0, "identifiable": False,
+            result = ScienceEvaluation(**report, metrics={**speed, "observations": 0, "identifiable": False,
                                      'data_rank': 0, 'posterior_rank': None, 'data_identifiable': False, 'posterior_identifiable': None,
                                      'science_ready_time_s': None,
                                      "time_to_eop_information_threshold_s": information["time_to_threshold_s"]},
-                                     metric_units=dict(self.METRIC_UNITS),
                                      inference={**progress, "antenna_quality": quality, "information_accumulation": information,
                                                 "data_latency": {"status": "not_modeled"}},
                                      provenance={"eop_information_status": information["status"],
                                                  "model_scope": deepcopy(data.provenance.get("model_scope"))},
-                                     fidelity=data.fidelity, applicability=["Нет пригодных научных задержек"])
+                                     applicability=["Нет пригодных научных задержек"])
+            return declare(result, data, **labels)
         arrays = data.arrays
         design, residual = np.asarray(arrays["design"], dtype=float), np.asarray(arrays["residual"], dtype=float)
         scales = np.asarray(arrays["parameter_scales"], dtype=float)
@@ -360,9 +350,10 @@ class FisherScienceEngine:
         if not solved['identifiable']:
             spectrum = np.asarray(solved['singular_values_scaled'])**2
             metrics['fisher_eigenvalues'] = np.r_[np.zeros(len(scales) - len(spectrum)), np.sort(spectrum)].tolist()
-            return ScienceEvaluation(name=f"science-{data.name}", fidelity=data.fidelity, metric_units=dict(self.METRIC_UNITS),
+            result = ScienceEvaluation(**report,
                 metrics=metrics, inference=inference, provenance=provenance,
                 applicability=[*applicability, 'Неидентифицируемо при объявленных данных/prior и численном допуске'])
+            return declare(result, data, **labels)
         posterior = np.asarray(solved['covariance'])
         estimate = np.asarray(solved['estimate'])
         effective = cho_solve(cho_factor(posterior[:3, :3]), np.eye(3))
@@ -393,5 +384,6 @@ class FisherScienceEngine:
             estimate_errors=errors.tolist() if errors is not None else None,
             expected_bias_given_truth=bias.tolist() if bias is not None else None,
             expected_mse_given_truth=(np.diag(sampling_covariance) + bias**2).tolist() if bias is not None else None)
-        return ScienceEvaluation(name=f"science-{data.name}", fidelity=data.fidelity, metric_units=dict(self.METRIC_UNITS),
+        result = ScienceEvaluation(**report,
                                  metrics=metrics, inference=inference, applicability=applicability, provenance=provenance)
+        return declare(result, data, **labels)

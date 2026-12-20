@@ -23,10 +23,6 @@ SCOPES = ("structural", "model_feasible", "SOAP_dynamic", "science_evaluated")
 SPLITS = ("train", "validation", "test", "ood_test", "hidden_benchmark")
 
 
-def protocol_schema():
-    return deepcopy(packaged_validator(__package__, PROTOCOL_FORMAT).schema)
-
-
 @dataclass(frozen=True)
 class MetricDefinition:
     """Определение скалярного показателя с единицей и необходимым видом проверки."""
@@ -192,11 +188,25 @@ class ExperimentProtocol:
         return type(self).from_dict(data)
 
 
+def _protocol(value):
+    """Внешний объект проходит тот же контроль, что и сохранённый протокол."""
+    return value if type(value) is ExperimentProtocol else ExperimentProtocol.from_dict(value.to_dict())
+
+
+def _cell(definition, case_id, method_id, seed):
+    """Запрос исполнителю и результат должны принадлежать одной матрице."""
+    case = next((row for row in definition["inputs"]["cases"] if row["case_id"] == case_id), None)
+    method = next((row for row in definition["methods"] if row["method_id"] == method_id), None)
+    if case is None or method is None or type(seed) is not int or seed not in definition["uncertainty"]["seeds"]:
+        raise PlannerError("EXPERIMENT_RUN_INVALID", "Ячейка отсутствует в протоколе")
+    return case, method
+
+
 def protocol_product(protocol, *, name="experiment-protocol", provenance=None):
     """Сохранить определение штатным DataProduct; поля конфигурации не исполняются."""
-    protocol = ExperimentProtocol.from_dict(protocol.to_dict())
+    protocol = _protocol(protocol)
     return DataProduct(name=name, format_id=PROTOCOL_FORMAT, data=protocol.to_dict(),
-        data_schema=protocol_schema(), provenance={**deepcopy(provenance or {}),
+        data_schema=deepcopy(packaged_validator(__package__, PROTOCOL_FORMAT).schema), provenance={**deepcopy(provenance or {}),
             "protocol_hash": protocol.content_hash, "validity_scope": "structural"})
 
 
