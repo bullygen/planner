@@ -55,11 +55,6 @@ def _stored_index(items):
     return dict(entries)
 
 
-def publication_index(project):
-    """Only explicit publication records seal immutable results."""
-    return _stored_index(_items(project))
-
-
 def _is_workflow(value):
     from planner.domain import PipelineDefinition
     return value.get('type') == 'PipelineDefinition' if isinstance(value, dict) else isinstance(value, PipelineDefinition)

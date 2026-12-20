@@ -13,7 +13,7 @@ from planner.plugins.twin.antenna.antennaarray import AntennaTwin
 from planner.plugins.experiment.data_transport.reception import receiver_admission
 
 
-def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiver_id="a"):
+def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiver_id="a", abort=None):
     sender = plan_with_clock(step)
     ground, original = receiver_plan()
     station = ground.snapshot.config["stations"][0]
@@ -25,6 +25,12 @@ def reception_case(*, step=2.0, capacity=160.0, end=3.5, channels=("a",), receiv
             for channel in channels
         ],
     )
+    if abort is not None:
+        sender.snapshot.config["wheel_momentum_limits_nms"] = [5.]
+        for action in sender.actions:
+            sender.goals.add(ObservationGoal(name=action.goal_id, kind=action.kind, target_id=action.target_id,
+                duration_s=action.duration_s, parameters=action.parameters | (
+                    {"routine_abort_conditions": [abort]} if action.name == "send" else {})))
     import numpy as np
 
     rotation = earth_matrix(ground.snapshot.epoch_utc, 0.0, *eop_values(ground.snapshot.config)).T

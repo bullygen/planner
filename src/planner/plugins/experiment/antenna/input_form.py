@@ -30,17 +30,15 @@ def instrument_form():
 
 def antenna_input_form(*, program=True):
     """Поля существующего AntennaTwin; ни каталог, ни ПВЗ не берутся из demo."""
-    def vector(title, unit, size):
-        return array(title, number('Компонента', unit), size, maxItems=size)
     station = object_fields('Станция', {
         'station_id': string_field('Идентификатор'),
         'name': {'type': 'string', 'title': 'Название'},
-        'ecef_m': vector('Координаты ECEF: X, Y, Z', 'm', 3),
+        'ecef_m': vector_fields('Координаты ECEF', ['X', 'Y', 'Z'], 'm'),
         'initial_state': required_group('Положение в начале сеанса', {
             'az_deg': number('Азимут', 'deg'), 'el_deg': number('Угол места', 'deg'),
         }),
-        'az_limits_deg': vector('Пределы азимута: нижний, верхний', 'deg', 2),
-        'el_limits_deg': vector('Пределы угла места: нижний, верхний', 'deg', 2),
+        'az_limits_deg': vector_fields('Пределы азимута', ['Нижний', 'Верхний'], 'deg'),
+        'el_limits_deg': vector_fields('Пределы угла места', ['Нижний', 'Верхний'], 'deg'),
         'min_elevation_deg': number('Минимальная высота источника', 'deg', minimum=-90, maximum=90),
         'max_az_speed_deg_s': number('Предельная скорость азимута', 'deg/s', exclusiveMinimum=0),
         'max_el_speed_deg_s': number('Предельная скорость угла места', 'deg/s', exclusiveMinimum=0),
@@ -77,7 +75,7 @@ def antenna_input_form(*, program=True):
         'sources': array('Источники', source, 1 if program else 0, **{'x-unique-key': 'source_id'}),
         'eop': earth_orientation_fields(),
         'minimum_stations_per_science_scan': {'type': 'integer', 'title': 'Минимум станций на скан', 'minimum': 1},
-        'scan_duration_range_s': vector('Длительность скана: минимум, максимум', 's', 2),
+        'scan_duration_range_s': vector_fields('Длительность скана', ['Минимум', 'Максимум'], 's'),
         'geometry_step_s': number('Шаг проверки геометрии', 's', exclusiveMinimum=0),
     }
     if program:

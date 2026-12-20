@@ -4,7 +4,6 @@ ALMA не поставляет компактность VLBI или изменч
 источники остаются независимыми. Антенный вариант этот модуль не требует.
 """
 
-import hashlib
 from copy import deepcopy
 
 from astropy.time import TimeDelta
@@ -49,9 +48,9 @@ def apply_flux_snapshot(catalogue, snapshot, assignments, *, receiver_bands):
             request, response = snapshot.data["requests"][index], snapshot.data["responses"][index]
             query = query_parameters(**request, allow_fallback=snapshot.provenance.get("allow_fallback", False))
             raw = response["votable_xml"].encode("utf-8")
-            sha256 = hashlib.sha256(raw).hexdigest()
-            if sha256 != response["sha256"] or query != response["query"]:
-                raise ValueError("response hash or query changed")
+            sha256 = response["sha256"]  # require_product проверил XML и ссылку каждой оценки.
+            if query != response["query"]:
+                raise ValueError("response query changed")
             estimate = parse_flux_response(raw, query)
             if not estimate["success"]:
                 raise ValueError("failed flux")

@@ -47,15 +47,18 @@ SOLVER_METHOD = {'type': 'string', 'title': 'Алгоритм планировщ
     {'const':'min_conflicts','title':'Минимизация конфликтов'}]}
 
 
-def declare(name, input_type, result_type, properties=None, *, required=(), role='project',
-            execution_kind='interactive', side_effect_class='publish', **options):
+def declare(name, input_type, result_type, properties=None, required=(), *, role='project',
+            provider_id='asc-mission-planner', provider_version=__version__, execution_kind='interactive',
+            side_effect_class='publish', permissions=None, **options):
     """A compact declaration, with schema defaults added only when part of the contract."""
-    return OperationDescriptor(id=name, provider_id='asc-mission-planner', provider_version=__version__,
+    if permissions is None:
+        permissions = ('read',) if side_effect_class == 'read' else ('write',)
+    return OperationDescriptor(id=name, provider_id=provider_id, provider_version=provider_version,
         role=role, input_types=input_type if isinstance(input_type, tuple) else (input_type,),
         result_types=result_type if isinstance(result_type, tuple) else (result_type,),
         parameters_schema=object_schema(properties, required=required),
         execution_kind=execution_kind, side_effect_class=side_effect_class,
-        permissions=('read',) if side_effect_class == 'read' else ('write',), **options)
+        permissions=permissions, **options)
 
 
 def _engines(*kinds):

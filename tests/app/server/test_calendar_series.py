@@ -148,7 +148,9 @@ def test_external_twin_fields_keep_sensor_identity_clock_units_and_discrete_stat
     fields={}
     list(channels.discover(rows,'custom:','Двойник','Исполнение',{'/entry_state/sensor/*/voltage':'V'},fields))
     voltage=('entry_state','sensor',None,'voltage')
-    assert channels.parse_path(channels.identifier(voltage))==voltage
+    identity = fields[voltage, 'number']['id']
+    assert identity == 'custom:number/["entry_state","sensor",null,"voltage"]'
+    assert channels.parse_path(identity.removeprefix('custom:number/')) == voltage
     assert fields[voltage,'number']['unit']=='V' and fields[voltage,'number']['kind']=='number'
     def get(key):
         return channels.sample_channel(rows,('entry_state','sensor',None,key),kind={'voltage':'number','enabled':'switch','mode':'category'}[key],

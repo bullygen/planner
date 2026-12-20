@@ -132,10 +132,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   "JOB_VERSION_CONFLICT": 409, "LOG_CURSOR_INVALID": 409, "EVENT_CURSOR_INVALID": 409, "MEMBERSHIP_CONFLICT": 412,
                   "SUBMISSION_NOT_FOUND": 404, "COMMAND_NOT_FOUND": 404,
                   "ENVIRONMENT_REVISION_CONFLICT": 409, "ENVIRONMENT_NOT_FOUND": 404,
-                  'AGENT_CONFLICT': 409, 'AGENT_CONTEXT_STALE': 409, 'AGENT_SESSION_LIMIT': 409,
-                  'AGENT_CHAT_NOT_FOUND': 404, 'AGENT_TURN_NOT_FOUND': 404, 'OLLAMA_PROFILE_NOT_FOUND': 404, 'OLLAMA_UNREACHABLE': 503, 'OLLAMA_TIMEOUT': 504,
-                  'OLLAMA_PROVIDER_ERROR': 502, 'OLLAMA_PROTOCOL_ERROR': 502, 'OLLAMA_MODEL_CHANGED': 409,
-                  'OLLAMA_PROBE_ACTIVE': 409, 'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
+                  'RESOURCE_REVISION_CONFLICT': 409, 'RESOURCE_CAPACITY_IN_USE': 409,
                   'RESOURCE_MIGRATION_REQUIRED': 409, 'RESOURCE_POOL_NOT_FOUND': 404,
                   'DOC_NOT_FOUND': 404, 'DOC_FULL_READ_REQUIRED': 403,
                   'REFERENCE_NOT_FOUND': 404, 'REFERENCE_UNAVAILABLE': 503, 'REFERENCE_VERSION_CHANGED': 409,
@@ -145,13 +142,20 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                   "PROJECT_NOT_FOUND": 404, "PROJECT_OBJECT_NOT_FOUND": 404, "JOB_NOT_FOUND": 404, "OPERATION_FAILED": 500}.get(error.symbol, 400)
         return JSONResponse(error.to_dict(), status_code=status)
 
+    @app.exception_handler(KeyError)
+    @app.exception_handler(ValueError)
+    @app.exception_handler(FileNotFoundError)
     @app.exception_handler(RequestValidationError)
     @app.exception_handler(HTTPException)
     @app.exception_handler(Exception)
     async def transport_error(_request, error):
         # Keep the HTTP status and protocol headers. Framework details can echo secrets.
         status = error.status_code if isinstance(error, HTTPException) else 422 if isinstance(error, RequestValidationError) else 500
-        if status == 404:
+        if isinstance(error, (KeyError, ValueError)):
+            status, reason = 400, PlannerError('INPUT_INVALID', 'Неверные поля, типы или значения запроса')
+        elif isinstance(error, FileNotFoundError):
+            status, reason = 404, PlannerError('FILE_NOT_FOUND', 'Файл или проект не найден')
+        elif status == 404:
             reason = PlannerError('HTTP_ROUTE_NOT_FOUND', 'Адрес или файл не найден')
         elif status == 405:
             reason = PlannerError('HTTP_METHOD_NOT_ALLOWED', 'Метод запроса не поддерживается по этому адресу')
@@ -161,17 +165,6 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             reason = PlannerError('HTTP_SERVER_FAILURE', 'Ошибка обработки запроса. Проверьте журнал сервера')
         headers = error.headers if isinstance(error, HTTPException) else None
         return JSONResponse(reason.to_dict(), status_code=status, headers={**(headers or {}), 'Cache-Control': 'no-store'})
-
-    @app.exception_handler(KeyError)
-    @app.exception_handler(ValueError)
-    async def invalid_input(_request, _error):
-        """Не выводить введённые значения/системные пути в ответ на malformed input."""
-        return JSONResponse({"code": "0511_INPUT_INVALID", "message": "Неверные поля, типы или значения запроса"}, status_code=400)
-
-    @app.exception_handler(FileNotFoundError)
-    async def missing_file(_request, _error):
-        """Отсутствующий файл не раскрывает абсолютные пути сервера."""
-        return JSONResponse({"code": "0462_FILE_NOT_FOUND", "message": "Файл или проект не найден"}, status_code=404)
 
     @app.middleware("http")
     async def transport_policy(request, call_next):
@@ -256,8 +249,8 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
     install_mcp(app, allowed_hosts=hosts,
         check_paths=partial(check_server_input_paths, allowed_files=input_files, file_keys=input_file_keys))
 
-    from aps_app.adapters.agents.http import install as install_agent_profiles
-    install_agent_profiles(app, project_service, authorize, json_body)
+    from aps_app.adapters.auth.oauth import install as install_oauth
+    install_oauth(app, authorize, json_body)
 
     @app.post('/api/v1/tokens')
     async def issue_token(request: Request):
@@ -266,11 +259,12 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
             optional=('audience', 'ttl_seconds', 'agent_id'), message='Нужны проект и список прав токена', code='1508_TOKEN_POLICY_INVALID')
         return await run_in_threadpool(auth.issue_token, principal, **body)
 
-    @app.post('/api/v1/tokens/desktop')
-    async def issue_desktop_token(request: Request):
+    @app.post('/api/v1/tokens/mcp')
+    async def issue_mcp_token(request: Request):
         principal = authorize(request, mutation=True)
-        body = await json_body(request, 'scopes', message='Укажите права Codex Desktop', code='1508_TOKEN_POLICY_INVALID')
-        return await run_in_threadpool(auth.issue_desktop_token, principal, **body)
+        body = await json_body(request, 'scopes', 'agent_id', optional=('project_id', 'ttl_seconds', 'name'),
+                               message='Укажите клиент и доступ', code='1508_TOKEN_POLICY_INVALID')
+        return await run_in_threadpool(auth.issue_mcp, principal, **body)
 
     @app.get('/api/v1/tokens')
     def list_tokens(request: Request, project_id: str | None = None, audience: str | None = None):

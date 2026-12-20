@@ -47,9 +47,9 @@ def test_two_generators_keep_independent_parameters_and_rerun_only_the_changed_o
     ws = service.read(project, 'owner', ws['id'])
     with pytest.raises(PlannerError, match='SOURCE_PARAMETER_PREPARATION_REQUIRED'):
         validate(service, project, ws)
-    from aps_app.projects.code.project_source import source_paths
+    from aps_app.projects.code.project_manifest import declared_paths
     declaration = embedded.declaration(service.read_file(project, 'owner', ws['id'], 'main.py')['text'])[3]
-    files = {path: service.read_file(project, 'owner', ws['id'], path)['text'] for path in source_paths(declaration)}
+    files = {path: service.read_file(project, 'owner', ws['id'], path)['text'] for path in declared_paths(declaration)}
     prefix = files.pop('left.py').rsplit("\nPath(ctx['outputs']['project']).write_text", 1)[0]
     ws, job = produce(program=prefix, entrypoint='left.py', extra_files=files, binding_expression=BINDING)
     accepted = adopt(service, project, ws, preview(service, project, ws, job, 'second-left'), 'adopt-second-left')

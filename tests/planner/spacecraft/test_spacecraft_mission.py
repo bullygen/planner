@@ -13,11 +13,11 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from planner.domain import Action, DynamicConstraintFeedback, Goals, ScheduleCandidate, TimeWindow, TwinRunResult
-from planner.plugins.science.data_products import calibration_catalogue
+from planner.plugins.science.data_products import CALIBRATION, table_product
 from planner.domain.hierarchy import flatten_node
 from planner.domain.plans import insert_block
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import CalibrationSourceSelector
+from planner.physics.astrometry.calibration import select_calibrator_for_observation
 from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.spacecraft.orientation import attitude_for_target
 from planner.plugins.scheduler.checker import check_schedule
@@ -245,12 +245,12 @@ def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():
                                           "flux_jy": 2., "compact_fraction": .9, "fractional_variability": .01}}}
                for name, ra, role in [("near", .01, "phase"), ("far", .02, "phase"), ("wrong-role", 0., "flux"), ("disabled", 0., "phase")]]
     sources[-1]["enabled"] = False
-    catalogue = calibration_catalogue(name="calibrators", sources=sources)
+    catalogue = table_product(CALIBRATION, name="calibrators", sources=sources)
     probes = []
     def probe(source):
         probes.append(source["source_id"])
         return {"success": True, "duration_s": 30. if source["source_id"] == "far" else 60., "certificate": "test-oracle"}
-    result = CalibrationSourceSelector().select_for_observation({"frame": "ICRF", "ra_rad": 0., "dec_rad": 0.}, catalogue,
+    result = select_calibrator_for_observation({"frame": "ICRF", "ra_rad": 0., "dec_rad": 0.}, catalogue,
         role="phase", transition_probe=probe, bands=["GP2"], max_separation_deg=10., minimum_flux_jy={"GP2": 1.},
         minimum_compactness=.8, max_fractional_variability=.1, epoch_utc="2026-01-02T00:00:00Z",
         max_measurement_age_days=30., visibility_check=lambda s: True)
@@ -260,7 +260,7 @@ def test_calibrator_uses_quality_role_and_certified_slew_not_angular_distance():
     invalid = deepcopy(sources)
     invalid[0]["measurements"]["GP2"]["flux_jy"] = math.nan
     with pytest.raises(PlannerError, match="DATA_CONTENT_INVALID"):
-        calibration_catalogue(name="bad", sources=invalid)
+        table_product(CALIBRATION, name="bad", sources=invalid)
 
 
 def test_survey_search_counts_calibrator_slews_in_the_validated_block(monkeypatch):

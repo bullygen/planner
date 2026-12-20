@@ -360,6 +360,7 @@ def block_violations(schedule, *, revalidate_configuration=False):
     """Независимый checker обнаруживает изменение/пропажу защищённых внутренних действий."""
     errors, seen = [], set()
     actual = {a.name: a for a in schedule.actions}
+    configuration = configuration_hash(schedule.snapshot) if schedule.blocks else None
     for placement in schedule.blocks:
         try:
             _, sources = _validated_node(placement.node)
@@ -389,13 +390,13 @@ def block_violations(schedule, *, revalidate_configuration=False):
                                                  for w in placement.node.bounds):
                 raise PlannerError("BLOCK_BOUNDS", "Размещение нарушает bounds узла")
             receipt = placement.configuration_revalidation
-            renewed = (receipt.get("configuration_hash") == configuration_hash(schedule.snapshot)
+            renewed = (receipt.get("configuration_hash") == configuration
                        and receipt.get("node_hash") == node_hash(placement.node)
                        and receipt.get("start_s") == placement.start_s
                        and bool(receipt.get("telemetry_hash")) and bool(receipt.get("schedule_hash")))
             for contract_placement in contract_placements(placement, realized=realized):
                 contract = contract_placement.node.contract
-                if not revalidate_configuration and not renewed and configuration_hash(schedule.snapshot) not in contract.validated_config_hashes:
+                if not revalidate_configuration and not renewed and configuration not in contract.validated_config_hashes:
                     raise PlannerError("CONFIG_HASH_MISMATCH", "Изменена конфигурация, для которой проверен блок")
                 if contract.start_windows and not any(w.start_s <= contract_placement.start_s < w.end_s for w in contract.start_windows):
                     raise PlannerError("BLOCK_PRECONDITION_UNSATISFIED", "Размещение вышло за start window")

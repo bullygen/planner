@@ -10,8 +10,8 @@ import uuid
 
 from sqlalchemy import delete, insert, select, update
 
+from aps_app.db import wire
 from aps_app.db.schema import events, job_notifications, projects, submissions
-from planner.domain.content import json_bytes
 
 
 def append_event(connection, project_id, kind, branch_id=None, revision=None, *, run_id=None,
@@ -23,7 +23,7 @@ def append_event(connection, project_id, kind, branch_id=None, revision=None, *,
     connection.execute(update(projects).where(projects.c.id == project_id).values(event_cursor=cursor))
     connection.execute(insert(events).values(project_id=project_id, cursor=cursor, kind=kind,
         branch_id=branch_id, revision=revision, run_id=run_id, entity_ref=entity_ref,
-        payload=json_bytes(payload or {}).decode()))
+        payload=wire(payload or {})))
     return cursor
 
 

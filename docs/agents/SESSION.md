@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Протокол агента и физические правила](tasks/2026-12-20-agent11/task.md) · [Исследование](tasks/2026-12-20-agent11/research.md) · [План](tasks/2026-12-20-agent11/plan.md) · [Покрытие](tasks/2026-12-20-agent11/coverage.md) · [Ход проверки](tasks/2026-12-20-agent11/log.md) · [Метрики](tasks/2026-12-20-agent11/goal-sloc.md)
+
 [Упрощение контрактов и проверок](tasks/2026-12-20-simplify/task.md) · [Исследование](tasks/2026-12-20-simplify/research.md) · [План](tasks/2026-12-20-simplify/plan.md) · [Журнал](tasks/2026-12-20-simplify/log.md) · [Измерения](tasks/2026-12-20-simplify/goal-sloc.md)
 
 [Пересмотр классов, полей и тестов](tasks/2026-12-20-reduction-review/task.md) · [Исследование](tasks/2026-12-20-reduction-review/research.md) · [План](tasks/2026-12-20-reduction-review/plan.md) · [Измерения](tasks/2026-12-20-reduction-review/goal-sloc.md) · [Ход проверки](tasks/2026-12-20-reduction-review/log.md)

@@ -4,17 +4,15 @@
 Паспорт допускает иной модельный размер, не удостоверяя реальную аппаратуру.
 """
 
-import math
-
 from planner.errors import PlannerError
-from planner.physics.units import convert_value
-from planner.plugins.parameters import ParameterRegistry
 from planner.plugins.twin.spacecraft.telemetry.units import BATTERY
 from planner.ports.schema import finite_number
 
 
-def validate_battery(snapshot, *, registry=None):
-    """Проверить токовую шину, КПД, начальный заряд и hard bounds до SOAP."""
+def validate_battery(snapshot):
+    """Вернуть проверенные паспорт снимка и АКБ."""
+    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
+    registry = checked_passport(snapshot)
     resources = snapshot.config.get("resources")
     if not isinstance(resources, dict):
         raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужна ресурсная конфигурация")
@@ -31,18 +29,9 @@ def validate_battery(snapshot, *, registry=None):
             or not battery["critical_ah"] <= battery["reserve_ah"] <= capacity
             or battery["initial_charge_ah"] > capacity):
         raise PlannerError("BATTERY_INVALID", "Неверные пределы, начальный заряд, напряжение или КПД АКБ")
-    if registry is None and (raw := snapshot.config.get("parameter_registry")) is not None:
-        registry = ParameterRegistry.from_dict(raw)
     record = registry and next((r for r in registry.parameters if r.parameter_id == "battery.capacity"), None)
     declared = (record is not None and record.source_kind != "unknown"
                 and (record.value is not None or record.parameter_bounds is not None))
     if not declared and capacity > 70 and snapshot.domain in {"spacecraft", "svlbi"}:
         raise PlannerError("BATTERY_INVALID", "Ёмкость выше 70 Ah требует явного паспорта конфигурации")
-    if declared:
-        value = convert_value(capacity, BATTERY["capacity_ah"].unit, record.unit, field="battery.capacity")
-        if record.value is not None and not math.isclose(value, record.value, rel_tol=1e-12, abs_tol=0):
-            raise PlannerError("PARAMETER_CONFLICT", "Ёмкость АКБ не соответствует паспорту")
-        bounds = record.parameter_bounds
-        if bounds and ((bounds[0] is not None and value < bounds[0]) or (bounds[1] is not None and value > bounds[1])):
-            raise PlannerError("PARAMETER_CONFLICT", "Ёмкость АКБ вне паспортного диапазона")
-    return battery
+    return registry, battery

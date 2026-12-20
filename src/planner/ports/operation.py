@@ -212,11 +212,6 @@ class OperationDescriptor:
     def schema_id(self):
         return f'{self.provider_id}/{self.id}/{self.contract_version}'
 
-    def parameters_for(self, subject):
-        """Select declared overload metadata with the same inheritance order as Python."""
-        return deepcopy(next((self.parameter_variants[base.__name__] for base in type(subject).__mro__
-                              if base.__name__ in self.parameter_variants), self.parameters_schema))
-
     def validate_literals(self, attributes, *, deferred=()):
         """Check saved graph parameters whose upstream values do not yet exist.
 
@@ -245,19 +240,28 @@ class OperationDescriptor:
             raise PlannerError('OPERATION_VERSION_UNSUPPORTED', 'Несовместимая версия операции', operation=self.id)
         if not isinstance(subject, self.input_types):
             raise PlannerError('OPERATION_INPUT_UNSUPPORTED', 'Операция не поддерживает этот тип входа', operation=self.id)
-        formats = next((self.input_format_variants[base.__name__] for base in type(subject).__mro__
-                        if base.__name__ in self.input_format_variants), self.input_formats)
+        # Formats and parameters may be declared by different ancestors.
+        formats = schema = None
+        for base in type(subject).__mro__:
+            if formats is None:
+                formats = self.input_format_variants.get(base.__name__)
+            if schema is None:
+                schema = self.parameter_variants.get(base.__name__)
+            if formats is not None and schema is not None:
+                break
+        if formats is None:
+            formats = self.input_formats
         if formats and getattr(subject, 'format_id', None) not in formats:
             raise PlannerError('OPERATION_INPUT_UNSUPPORTED', 'Операция не поддерживает этот формат', operation=self.id)
         if not isinstance(attributes, dict):
             raise PlannerError('OPERATION_PARAMETERS_INVALID', 'Параметры должны быть JSON-объектом')
-        schema = self.parameters_for(subject)
+        schema = self.parameters_schema if schema is None else schema
         normalized = _defaults(attributes, schema, task=self.role == 'task')
         checked = dict(normalized)
         for name, accepts in self.runtime_parameters.items():
             if name in checked and accepts(checked[name]):
                 checked[name] = None
-                schema['properties'][name] = {}
+                schema = {**schema, 'properties': {**schema['properties'], name: {}}}
         _validate(checked, schema, schema.get('x-error-code', '0797_OPERATION_PARAMETERS_INVALID'))
         if self.request_validator is not None:
             self.request_validator(subject, normalized, context)

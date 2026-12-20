@@ -32,24 +32,17 @@ def rows(connection, table):
     return connection.execute(select(table).order_by(*order).execution_options(yield_per=4)).mappings()
 
 
-def encode(row):
-    return json_bytes(
-        [
-            {"sha256": hashlib.sha256(value).hexdigest(), "bytes": len(value)}
-            if isinstance(value, (bytes, memoryview))
-            else value
-            for value in row.values()
-        ]
-    )
-
-
 def fingerprint(connection):
     tables = {}
     for table in metadata.sorted_tables:
         h = hashlib.sha256()
         count = 0
         for item in rows(connection, table):
-            value = encode(item)
+            value = json_bytes([
+                {"sha256": hashlib.sha256(field).hexdigest(), "bytes": len(field)}
+                if isinstance(field, (bytes, memoryview)) else field
+                for field in item.values()
+            ])
             h.update(len(value).to_bytes(8, "big"))
             h.update(value)
             count += 1

@@ -61,3 +61,16 @@ def test_native_initial_tank_and_manual_flow_cannot_conflict():
         parameters={"soap": {"kind": "dump"}, "propellant_flow_kg_s": .1})]
     with pytest.raises(PlannerError, match="удалите ручной"):
         spacecraft_resource_trace(plan)
+
+
+@pytest.mark.parametrize("count,duration", [(2, 1.), (1, 2.)])
+def test_nonfinite_profile_balance_rejected(count, duration):
+    from tests.planner.spacecraft.test_spacecraft_resource_contracts import schedule
+
+    plan = schedule()
+    plan.actions = [Action(name=str(i), goal_id=str(i), target_id="", kind="point", start_s=0.,
+                           duration_s=duration, parameters={"propellant_flow_kg_s": 1e308}) for i in range(count)]
+    emitted = []
+    with pytest.raises(PlannerError, match="1037_RESOURCE_NUMERIC_INVALID"):
+        spacecraft_resource_trace(plan, sample_sink=emitted.append)
+    assert not emitted

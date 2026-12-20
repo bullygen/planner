@@ -164,16 +164,6 @@ def forms(plugins):
     return result
 
 
-def describe_forms(plugins):
-    """Публичное описание для построения полей; возвращаются независимые данные."""
-    return _describe(forms(plugins).items())
-
-
-def _describe(items):
-    return {name: {'title': form.title, 'schema': deepcopy(form.schema), 'draft': deepcopy(form.draft)}
-            for name, form in items}
-
-
 def _input_form(plugins, name):
     available = forms(plugins)
     if not isinstance(name, str) or name not in available:

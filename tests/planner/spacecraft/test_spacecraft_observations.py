@@ -203,12 +203,12 @@ def test_execution_mask_cannot_invent_placements_or_duplicate_goals(mutation):
 
 
 def test_calibration_coordinates_are_read_from_their_catalogue_and_conflicts_rejected():
-    from planner.plugins.science.data_products import calibration_catalogue
+    from planner.plugins.science.data_products import CALIBRATION, table_product
     value=intent();goal=value.goals.get('g0');goal.kind='calibration';goal.target_id='cal'
     source={'source_id':'cal','frame':'ICRF','ra_rad':2.,'dec_rad':.1,'priority':1.,'roles':['flux'],
         'measurements':{'band':{'epoch_utc':value.snapshot.epoch_utc,'evidence_ref':'synthetic-fixture',
             'flux_jy':1.,'compact_fraction':.9,'fractional_variability':.01}}}
-    value.snapshot.config['calibration']={'catalogue':calibration_catalogue(name='cal',sources=[source]).to_dict()}
+    value.snapshot.config['calibration']={'catalogue':table_product(CALIBRATION, name='cal',sources=[source]).to_dict()}
     result=row(value)
     assert result['coords']['ra']==2. and result['coords']['dec']==.1 and result['coords']['frame']=='ICRF'
     value.snapshot.config['sources'].append(source|{'ra_rad':3.})

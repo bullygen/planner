@@ -84,20 +84,23 @@ class ConcurrentResources:
             ConcurrentResources.invalid('compatibility_class должен быть непустой строкой')
         return value
 
-    def compatible(self, first, second):
-        return not self.explicit or tuple(sorted((self.action_class(first), self.action_class(second)))) in self.pairs
+    def compatible(self, first_class, second_class):
+        return tuple(sorted((first_class, second_class))) in self.pairs
+
+    def binding(self, activity):
+        return self.demands(activity), self.action_class(activity)
 
     def available(self, resource, start, end):
         return resource not in self.windows or any(a <= start and end <= b for a, b in self.windows[resource])
 
-    def violations(self, actions):
+    def violations(self, actions, *, _bindings=None):
         """Sweep по границам действий; интервалы полуоткрытые, без временной сетки."""
         from planner.domain import Violation
-        errors, events, demands = [], [], {}
+        errors, events = [], []
+        bindings = [self.binding(a) for a in actions] if _bindings is None else _bindings
         for i, action in enumerate(actions):
-            demands[i] = self.demands(action)
-            self.action_class(action)
-            for resource in demands[i]:
+            needs, _ = bindings[i]
+            for resource in needs:
                 if not self.available(resource, action.start_s, action.get_end_s()):
                     errors.append(Violation(name=f'availability-{i}-{resource}', code='1054_RESOURCE_UNAVAILABLE',
                         message='Ресурс недоступен на всём интервале: ' + resource, activity_ids=[action.name],
@@ -106,23 +109,24 @@ class ConcurrentResources:
         active, loads = set(), {}
         for at, opening, i in sorted(events):
             action = actions[i]
+            demands, category = bindings[i]
             if not opening:
                 active.discard(i)
-                for name, demand in demands[i].items():
+                for name, demand in demands.items():
                     loads[name] -= demand
                 continue
             for other in sorted(active) if self.explicit else ():
-                if not self.compatible(actions[other], action):
+                if not self.compatible(bindings[other][1], category):
                     errors.append(Violation(name=f'compatibility-{other}-{i}', code='0006_ACTION_INCOMPATIBLE',
                         message='Совместное исполнение не разрешено матрицей',
                         activity_ids=[actions[other].name, action.name],
                         time_range=[at, min(action.get_end_s(), actions[other].get_end_s())]))
             active.add(i)
-            for name, demand in demands[i].items():
+            for name, demand in demands.items():
                 loads[name] = loads.get(name, 0.) + demand
                 capacity = self.capacity(name)
                 if loads[name] > capacity + 1e-12 * max(1., capacity):
-                    participants = [actions[j] for j in sorted(active) if name in demands[j]]
+                    participants = [actions[j] for j in sorted(active) if name in bindings[j][0]]
                     errors.append(Violation(name=f'capacity-{i}-{name}', code='1038_RESOURCE_OVERLAP' if name not in self.limits else '1025_RESOURCE_CAPACITY',
                         message='Превышена ёмкость ресурса: ' + name,
                         activity_ids=[a.name for a in participants], time_range=[at, min(a.get_end_s() for a in participants)],

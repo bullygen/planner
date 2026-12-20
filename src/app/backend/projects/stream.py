@@ -31,7 +31,7 @@ async def event_stream(request, read_page, *, after, initial, seconds=25., poll_
         try:
             page = await run_in_threadpool(read_page, after)
         except PlannerError as error:
-            if error.code not in {'0104_AUTH_REQUIRED', '0945_PROJECT_NOT_FOUND', '0942_PROJECT_FORBIDDEN', '1509_TOKEN_SCOPE', '1506_TOKEN_AUDIENCE'}:
+            if error.symbol not in {'AUTH_REQUIRED', 'PROJECT_NOT_FOUND', 'PROJECT_FORBIDDEN', 'TOKEN_SCOPE', 'TOKEN_AUDIENCE'}:
                 raise
             yield 'event: access.revoked\ndata: {}\n\n'
             return

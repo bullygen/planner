@@ -36,8 +36,12 @@ def api_session(output, *flags):
 
 
 @contextmanager
-def credential(session, project_id, scopes, **options):
-    issued = session.post('/api/v1/tokens', json={'project_id': project_id,
+def credential(session, project_id, scopes, *, mcp=False, **options):
+    endpoint = '/api/v1/tokens'
+    if mcp:
+        endpoint += '/mcp'
+        options = {'agent_id': 'other', 'ttl_seconds': 600, **options}
+    issued = session.post(endpoint, json={'project_id': project_id,
                           'scopes': scopes, **options}).raise_for_status().json()
     try:
         yield issued['token']

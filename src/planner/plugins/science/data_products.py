@@ -13,6 +13,7 @@ from planner.errors import PlannerError
 
 ICRF3 = "icrf3-sources-1.0"
 FLUX = "alma-flux-1.0"
+_FLUX_FIELDS = ("requests", "responses", "estimates")
 
 
 def _flux_valid(product):
@@ -30,23 +31,17 @@ def require_product(value, format_id):
         from planner.physics.astrometry.calibration import require_catalogue
         return require_catalogue(value)
     if format_id == FLUX:
-        return require_table(value, FLUX, "requests", "responses", "estimates", validate=_flux_valid)
+        return require_table(value, FLUX, *_FLUX_FIELDS, validate=_flux_valid)
     if format_id == ICRF3:
         return require_table(value, ICRF3, "sources", validate=lambda product: "source" in product.artifacts)
     raise PlannerError("DATA_FORMAT_MISMATCH", "Нужны данные требуемого формата", expected=format_id)
 
 
-def antenna_catalogue(*, name, artifact, sources=None, provenance=None):
-    return require_product(DataProduct(name=name, format_id=ICRF3, data={"sources": deepcopy(sources or [])},
-        data_schema=_schema("sources"), artifacts={"source": artifact}, provenance=provenance or {}), ICRF3)
-
-
-def calibration_catalogue(*, name, sources=None, provenance=None):
-    return require_product(DataProduct(name=name, format_id=CALIBRATION, data={"sources": deepcopy(sources or [])},
-        data_schema=_schema("sources"), provenance=provenance or {}), CALIBRATION)
-
-
-def flux_snapshot(*, name, requests=None, responses=None, estimates=None, provenance=None):
-    return require_product(DataProduct(name=name, format_id=FLUX,
-        data={"requests": deepcopy(requests or []), "responses": deepcopy(responses or []), "estimates": deepcopy(estimates or [])},
-        data_schema=_schema("requests", "responses", "estimates"), provenance=provenance or {}), FLUX)
+def table_product(format_id, *, name, artifact=None, provenance=None, **tables):
+    """Create an independent catalogue or ALMA response and check its physical format."""
+    fields = _FLUX_FIELDS if format_id == FLUX else ('sources',)
+    if not tables.keys() <= set(fields) or (artifact is not None) != (format_id == ICRF3):
+        raise PlannerError("DATA_CONTENT_INVALID", "Проверьте таблицы и файл источников", format_id=format_id)
+    return require_product(DataProduct(name=name, format_id=format_id,
+        data={key: deepcopy(tables.get(key, [])) for key in fields}, data_schema=_schema(*fields),
+        artifacts={'source': artifact} if artifact is not None else {}, provenance=provenance or {}), format_id)

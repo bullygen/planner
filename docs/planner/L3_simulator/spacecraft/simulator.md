@@ -239,10 +239,10 @@ $$
 
 ## `pointing_reference` и контракт прибора
 
-<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_instrument:pointing_reference,InstrumentAdapter.validate -->
+<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_instrument:pointing_reference,validate_instrument -->
 ```python
 pointing_reference(parameters, duration_s)
-InstrumentAdapter.validate(action)
+validate_instrument(action)
 ```
 
 `pointing_reference` возвращает функцию требуемой ориентации по времени

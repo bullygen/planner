@@ -246,9 +246,9 @@ print(rates * duration_s)  # [3e9, 9e9] байт по двум группам п
 
 При `representation='encoded'` задайте `rate_parameter`. `ParameterRegistry` должен содержать положительную скорость в бит/с. При отсутствии записи возвращается `0986_RECORDING_RATE_UNKNOWN`. Накладные расходы протокола учитывайте отдельно. Неверные частоты, разрядность и распределение потока вызывают отказ.
 
-## `FormatterComponentPowerModel(configuration).power(bands)`
+## `formatter_power(configuration, bands)`
 
-Метод возвращает словарь с `power_w`, `status` и `source`. Сначала
+Функция возвращает словарь с `power_w`, `status` и `source`. Сначала
 используется явно заданная мощность комбинации приёмников. Для предусмотренных
 радиогрупп есть исходная таблица комбинаций. Если агрегатной мощности нет,
 нужны состав режима и мощности отдельных устройств:
@@ -265,16 +265,16 @@ $$
 
 <!-- example: runnable formatter_power -->
 ```python
-from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import formatter_power
 
 # Условная группа нагрузки, не паспорт радиоприёмника.
-model = FormatterComponentPowerModel({
+configuration = {
     'receiver_groups': ['camera'], 'idle_power_w': 8.0,
     'component_unit_power_w': {'ADC': 5.0, 'processor': 20.0},
     'component_counts_by_mode': {'camera': {'ADC': 2, 'processor': 1}},
-})
-assert model.power(['camera'])['power_w'] == 30.0
-assert model.power([])['power_w'] == 8.0
+}
+assert formatter_power(configuration, ['camera'])['power_w'] == 30.0
+assert formatter_power(configuration, [])['power_w'] == 8.0
 ```
 
 Форматтер — одна составляющая нагрузки аппарата. Фоновая и дополнительная

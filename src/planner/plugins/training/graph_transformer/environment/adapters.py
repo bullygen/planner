@@ -45,6 +45,9 @@ class BuiltinTrainingDomain:
         from planner.plugins.scheduler.checker import check_schedule
         return check_schedule(schedule)
 
+    def initial_features(self, snapshot):
+        return self.state_features(snapshot.config)
+
     build_graph = staticmethod(common_graph)
     hard_mask = staticmethod(builtin_hard_mask)
 
@@ -52,9 +55,7 @@ class BuiltinTrainingDomain:
 class AntennaTrainingDomain(BuiltinTrainingDomain):
     """Только antennaarray: станции, наземные приводы и checkpoint наблюдений."""
 
-    def initial_features(self, snapshot):
-        """Ресурсы космического аппарата для наземной сети не импортируются."""
-        return antenna.state_features(snapshot.config)
+    state_features = staticmethod(antenna.state_features)
 
     def measured_features(self, snapshot, row):
         """Наземные каналы не интерпретируются как ресурсные каналы КА."""
@@ -70,9 +71,7 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
         """Для spacecraft/svlbi вызов данного twin включает native SOAP."""
         return counted_twin.calls
 
-    def initial_features(self, snapshot):
-        """Известные decoder features ресурсной модели КА."""
-        return spacecraft.state_features(snapshot.config)
+    state_features = staticmethod(spacecraft.state_features)
 
     def measured_features(self, snapshot, row):
         """Преобразование уже сохранённой телеметрии SOAP, без вызова симулятора."""

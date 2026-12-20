@@ -16,7 +16,7 @@ from planner.ports.operation import object_schema
 from planner.ports.tasks import project_task
 from planner.plugins.scheduler.window import event_search
 from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent, propose_scan_intents
-from planner.plugins.science.data_products import antenna_catalogue
+from planner.plugins.science.data_products import ICRF3, table_product
 from planner.storage.local_project_store import safe_path
 
 
@@ -37,7 +37,7 @@ def ImportIcrf3(context, obj, attributes):
     data = path.read_bytes()
     sources = parse_icrf3_sx(data, max_sources=attributes.get("max_sources", 10000))
     artifact = store.put_artifact(project_id, data, role="icrf3-sx", media_type="text/plain")
-    return context.keep(antenna_catalogue(name="icrf3-sx", artifact=artifact, sources=sources,
+    return context.keep(table_product(ICRF3, name="icrf3-sx", artifact=artifact, sources=sources,
         provenance={"source_url": ICRF3_SX_URL, "format": "IERS ICRF3 S/X", "source_sha256": artifact.sha256}))
 
 

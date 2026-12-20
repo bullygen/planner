@@ -164,8 +164,10 @@ class SimulatorResultEnvelope(Entity):
                     {'request_id': self.request_id} if self.request_id is not None else {})
 
 
-def _restore(value, kind, code):
+def restore_envelope(value, kind):
     """Stored evidence must have the declared MSB type, including after JSON transport."""
+    code = {SimulatorRequestEnvelope: 'SIMULATOR_REQUEST_INVALID',
+            SimulatorResultEnvelope: 'SIMULATOR_RESULT_INVALID'}[kind]
     if isinstance(value, kind):
         return value
     if isinstance(value, dict) and value.get('type') == kind.__name__:
@@ -176,16 +178,8 @@ def _restore(value, kind, code):
     raise PlannerError(code, f'Нужен объект {kind.__name__}')
 
 
-def simulator_request(value):
-    return _restore(value, SimulatorRequestEnvelope, '1206_SIMULATOR_REQUEST_INVALID')
-
-
-def simulator_result(value):
-    return _restore(value, SimulatorResultEnvelope, '1207_SIMULATOR_RESULT_INVALID')
-
-
 def native_result_view(value, *, store=None, project_id=None):
     """Read the adapter view when a simulation recorded evidence."""
     if value is None:
         return {}
-    return simulator_result(value).native_dict(store=store, project_id=project_id, metadata_only=True)
+    return restore_envelope(value, SimulatorResultEnvelope).native_dict(store=store, project_id=project_id, metadata_only=True)

@@ -6,9 +6,9 @@ import pytest
 
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.plugins.experiment.runs.results import compare_runs, read_run, validate_run
-from planner.plugins.experiment.experiments import ExperimentProtocol, protocol_product, read_protocol
-from tests.fixtures.experiment import definition, observation
+from planner.plugins.experiment.runs.results import _compare_validated, read_run, validate_run
+from planner.plugins.experiment.experiments import ExperimentProtocol, read_protocol
+from tests.fixtures.experiment import definition, frozen_protocol, observation
 from planner.storage.local_project_store import digest
 
 
@@ -16,7 +16,7 @@ def test_protocol_roundtrip_hash_and_revision_are_immutable():
     source = definition(); original = deepcopy(source)
     protocol = ExperimentProtocol(source)
     assert source == original
-    assert read_protocol(protocol_product(protocol)) == protocol
+    assert read_protocol(frozen_protocol(protocol.to_dict())) == protocol
     exported = protocol.to_dict(); exported["cases"][0]["snapshot"]["literal"] = 999
     assert protocol.to_dict()["cases"][0]["snapshot"]["literal"] == 0
     with pytest.raises(PlannerError, match="EXPERIMENT_INPUT_CHANGED"):
@@ -110,7 +110,7 @@ def test_pairing_uses_family_means_not_correlated_repeats():
         for seed in (1, 2):
             records.extend([observation(protocol, case, "reference", seed),
                             observation(protocol, case, "candidate", seed, value=10. - improvement)])
-    analysis = compare_runs(protocol, records)
+    analysis = _compare_validated(protocol, records)
     comparison = analysis["comparisons"][0]
     assert analysis["matrix_complete"]
     assert comparison["complete_pairs"] == comparison["expected_pairs"] == 6
@@ -118,26 +118,26 @@ def test_pairing_uses_family_means_not_correlated_repeats():
     assert comparison["improvement"]["mean"] == pytest.approx(3.5)  # family a: 2, family b: 5
     assert not analysis["research_conclusion_supported"] and not analysis["manuscript_ready"]
     with pytest.raises(PlannerError, match="EXPERIMENT_DUPLICATE_RUN"):
-        compare_runs(protocol, records + [records[0]])
+        _compare_validated(protocol, records + [records[0]])
 
 
 def test_invalid_and_incomparable_runs_remain_visible_without_conditioned_success():
     protocol = ExperimentProtocol(definition())
     baseline = observation(protocol)
     candidate = observation(protocol, method_id="candidate", status="INVALID")
-    analysis = compare_runs(protocol, [baseline, candidate])
+    analysis = _compare_validated(protocol, [baseline, candidate])
     result = analysis["comparisons"][0]
     assert analysis["run_status_counts"] == {"VALID": 1, "INVALID": 1}
     assert result["complete_pairs"] == 0 and result["improvement"]["mean"] is None
     assert result["excluded"] == {"run_not_valid": 1, "missing_run": 5}
     assert result["conditional_on_joint_validity"]
     candidate = observation(protocol, method_id="candidate", provenance={"model_identity": "different-model"})
-    assert compare_runs(protocol, [baseline, candidate])["comparisons"][0]["excluded"]["model_not_comparable"] == 1
+    assert _compare_validated(protocol, [baseline, candidate])["comparisons"][0]["excluded"]["model_not_comparable"] == 1
 
 
 def test_readers_reject_weakened_user_schema_and_foreign_protocol():
     protocol = ExperimentProtocol(definition())
-    product = protocol_product(protocol)
+    product = frozen_protocol(protocol.to_dict())
     raw = product.to_dict(); raw["data_schema"] = {}; raw["data"]["hypothesis"] = "tampered"
     with pytest.raises(PlannerError, match="EXPERIMENT_PROTOCOL_CHANGED"):
         read_protocol(DataProduct.from_dict(raw))
@@ -153,7 +153,7 @@ def test_extreme_finite_values_do_not_silently_produce_infinite_statistics():
     assert result["mean"] == 0. and result["interval"] is None
     assert result["interval_unavailable_reason"] == "numeric_range_exceeded"
     protocol = ExperimentProtocol(definition())
-    report = compare_runs(protocol, [observation(protocol, value=-1e308),
+    report = _compare_validated(protocol, [observation(protocol, value=-1e308),
                                     observation(protocol, method_id="candidate", value=1e308)])
     assert report["comparisons"][0]["excluded"]["numeric_range_exceeded"] == 1
 
@@ -172,8 +172,7 @@ def test_publish_validated_protocol_only_rechecks_on_read(monkeypatch):
 
     check = Mock(wraps=experiments._validated)
     monkeypatch.setattr(experiments, "_validated", check)
-    protocol = ExperimentProtocol(definition())
-    product = protocol_product(protocol)
+    product = frozen_protocol(definition())
     assert check.call_count == 1
     product.data["hypothesis"] = "Changed after publication"
     with pytest.raises(PlannerError, match="EXPERIMENT_PROTOCOL_CHANGED"):

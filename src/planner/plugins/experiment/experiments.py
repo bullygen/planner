@@ -113,13 +113,6 @@ def _cell(definition, case_id, method_id, seed):
     return case, method
 
 
-def protocol_product(protocol, *, name="experiment-protocol", provenance=None):
-    """Сохранить определение штатным DataProduct; поля конфигурации не исполняются."""
-    return DataProduct(name=name, format_id=PROTOCOL_FORMAT, data=protocol.to_dict(),
-        data_schema=deepcopy(packaged_validator('planner.domain.data', PROTOCOL_FORMAT).schema), provenance={**deepcopy(provenance or {}),
-            "protocol_hash": protocol.content_hash, "validity_scope": "structural"})
-
-
 def read_protocol(product):
     """Повторная проверка не доверяет редактируемой data_schema или названию объекта."""
     if not isinstance(product, DataProduct) or product.format_id != PROTOCOL_FORMAT:

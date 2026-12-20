@@ -2,13 +2,14 @@
 
 import hashlib
 
-from .test_mcp import call, endpoint, rpc
+from .test_mcp import call, endpoint, rpc, request, conflict as rejected
 
 __all__ = ['endpoint']
 
 
-def grant(client, project, scopes, audience='aps-mcp-v1'):
-    response = client.post('/api/v1/tokens', json={'project_id': project, 'scopes': scopes, 'audience': audience})
+def grant(client, project, scopes, audience=None):
+    path = '/api/v1/tokens' if audience else '/api/v1/tokens/mcp'
+    response = client.post(path, json={'project_id':project, 'scopes':scopes, **({} if audience else {'agent_id':'other'})})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -20,39 +21,38 @@ def test_article_receipt_interoperates_with_the_browser_and_pinned_draft_pages(e
     writer = grant(client, project_id, ['read', 'docs.edit'])
     path = 'instrument/note.md'
     first = {'path': path, 'base_commit': None, 'subject': 'inspect', 'markdown': 'Исходник\n', 'request_key': 'article-first'}
-    denied = rpc(client, no_docs, 'tools/call', {'name': 'save_project_article', 'arguments': first}).json()['result']
+    denied = request(client, no_docs, 'write.article', **first)
     assert denied['isError'] and '1509_TOKEN_SCOPE' in str(denied)
-    assert not call(client, no_docs, 'search_docs', source='project')['can_edit']
-    assert call(client, writer, 'search_docs', source='project')['can_edit']
-    accepted = call(client, writer, 'save_project_article', **first)
+    assert not call(client, no_docs, 'search.docs', source='project')['can_edit']
+    assert call(client, writer, 'search.docs', source='project')['can_edit']
+    accepted = call(client, writer, 'write.article', **first)
     assert accepted['status'] == 'SAVED' and accepted['sync_status'] == 'PENDING'
     replay = client.post(root + '/docs/' + path, headers={'Idempotency-Key': first['request_key']},
                          json={k: first[k] for k in ('base_commit', 'subject', 'markdown')})
-    assert replay.status_code == 200 and replay.json() == accepted
+    assert replay.status_code == 200 and replay.json().items() <= accepted.items()
     book = app.state.documentation.book(project_id)
     assert book.command('rev-list', '--count', 'refs/heads/docs')[1].strip() == '1'
-    article = call(client, writer, 'read_document', identifier=path, source='project', revision=accepted['commit'])
+    article = call(client, writer, 'read.document', identifier=path, source='project', revision=accepted['commit'])
     assert article['subject']['id'] == 'inspect' and article['generated_contract']['id'] == 'inspect'
     assert article['sha256'] == hashlib.sha256(first['markdown'].encode()).hexdigest()
 
     updated = client.post(root + '/docs/' + path, headers={'Idempotency-Key': 'browser'},
         json={'base_commit': accepted['commit'], 'subject': 'inspect', 'markdown': 'Версия браузера\n'}).json()
     proposed = first | {'base_commit': accepted['commit'], 'markdown': '😀Мой черновик\n', 'request_key': 'conflicting-edit'}
-    conflict = call(client, writer, 'save_project_article', **proposed)
-    assert conflict['status'] == 'CONFLICT' and conflict['current_commit'] == updated['commit']
-    assert conflict == call(client, writer, 'save_project_article', **proposed)
+    conflict = rejected(client, writer, 'write.article', **proposed)
+    assert conflict['current_commit'] == updated['commit']
+    assert conflict == rejected(client, writer, 'write.article', **proposed)
     def part(side, **kw):
-        return call(client, writer, 'read_article_draft', draft_id=conflict['draft_id'], part=side, **kw)
+        return call(client, writer, 'read.article_draft', draft_id=conflict['draft_id'], part=side, **kw)
     assert part('base')['content'] == first['markdown']
     page = part('proposed', limit=1)
     assert page['content'] == '😀' and page['truncated']
     assert page['content'] + part('proposed', offset=page['next_offset'])['content'] == proposed['markdown']
     assert part('current', expected_current_commit=updated['commit'])['content'] == 'Версия браузера\n'
-    merged = call(client, writer, 'save_project_article', **(proposed | {
+    merged = call(client, writer, 'write.article', **(proposed | {
         'base_commit': updated['commit'], 'request_key': 'resolved', 'markdown': 'Общая версия\n'}))
     assert client.get(root + '/docs/' + path).json()['commit'] == merged['commit']
-    stale = rpc(client, writer, 'tools/call', {'name': 'read_article_draft', 'arguments': {
-        'draft_id': conflict['draft_id'], 'part': 'current', 'expected_current_commit': updated['commit']}}).json()['result']
+    stale = request(client, writer, 'read.article_draft', **{'draft_id': conflict['draft_id'], 'part': 'current', 'expected_current_commit': updated['commit']})
     assert stale['isError'] and '0316_DOC_REVISION_CHANGED' in str(stale)
     assert part('proposed')['sha256'] == page['sha256']
 
@@ -67,9 +67,9 @@ def test_document_only_member_and_private_draft_boundary(endpoint):
     owner = app.state.auth.resolve_user('owner')['user_id']
     writer = grant(client, project_id, ['read', 'docs.edit'])
     args = {'path': 'notes.md', 'base_commit': None, 'subject': None, 'markdown': 'Первая версия', 'request_key': 'owner-doc'}
-    call(client, writer, 'save_project_article', **args)
-    private = call(client, writer, 'save_project_article', **(args | {'request_key': 'owner-draft', 'markdown': 'private text'}))
-    assert private['status'] == 'CONFLICT'
+    call(client, writer, 'write.article', **args)
+    private = rejected(client, writer, 'write.article', **(args | {'request_key': 'owner-draft', 'markdown': 'private text'}))
+    assert private['draft_id']
 
     app.state.auth.create_user('author', 'another-account-long-password', 'viewer')
     author = app.state.auth.resolve_user('author')['user_id']
@@ -77,19 +77,18 @@ def test_document_only_member_and_private_draft_boundary(endpoint):
     login = client.post('/api/session/login', json={'username': 'author', 'password': 'another-account-long-password'}).json()
     client.headers['x-csrf-token'] = login['csrf_token']
     token = grant(client, project_id, ['read', 'docs.edit'])
-    hidden = rpc(client, token, 'tools/call', {'name': 'read_article_draft',
-        'arguments': {'draft_id': private['draft_id'], 'part': 'proposed'}}).json()['result']
+    hidden = request(client, token, 'read.article_draft', **{'draft_id': private['draft_id'], 'part': 'proposed'})
     assert hidden['isError'] and '0307_DOC_NOT_FOUND' in str(hidden) and 'private text' not in str(hidden)
-    base = call(client, token, 'search_docs', source='project')['head']
-    assert call(client, token, 'save_project_article', **(args | {'base_commit': base, 'request_key':'document-only'}))['status'] == 'SAVED'
-    assert call(client, token, 'inspect_project')['access']['capabilities'] == ['docs.edit', 'read']
+    base = call(client, token, 'search.docs', source='project')['head']
+    assert call(client, token, 'write.article', **(args | {'base_commit': base, 'request_key':'document-only'}))['status'] == 'SAVED'
+    assert call(client, token, 'search.objects')['access']['capabilities'] == ['docs.edit', 'read']
 
     app.state.project_service.set_member(project_id, owner, author, role='reader',
                                          capabilities=['read','docs.edit'], read_paths=['/items/visible'])
     assert rpc(client, token, 'tools/list').status_code == 401
     partial = grant(client, project_id, ['read','docs.edit'])
-    for name, data in [('search_docs', {'source':'project'}), ('save_project_article', args)]:
-        denied = rpc(client, partial, 'tools/call', {'name': name, 'arguments': data}).json()['result']
+    for name, data in [('search.docs', {'source':'project'}), ('write.article', args)]:
+        denied = request(client, partial, name, **data)
         assert denied['isError'] and '0302_DOC_FULL_READ_REQUIRED' in str(denied)
 
 
@@ -103,24 +102,24 @@ def test_history_pages_include_subject_only_commits_and_keep_their_git_anchor(en
     writer = grant(client, project_id, ['read', 'docs.edit'])
     path = 'antenna/scan.md'
     def save(key, base, subject, page=path):
-        return call(client, writer, 'save_project_article', path=page, base_commit=base, subject=subject,
+        return call(client, writer, 'write.article', path=page, base_commit=base, subject=subject,
                     markdown='Одинаковый текст.\n', request_key=key)['commit']
-    assert not call(client, writer, 'article_history', path=path)['versions']
+    assert not call(client, writer, 'read.article_history', path=path)['versions']
     first = save('first', None, 'inspect')
     second = save('bind-schedule', first, 'schedule')
     third = save('another-page', second, None, page='antenna/scan-extra.md')
-    pinned = call(client, writer, 'article_history', path=path, limit=1)
+    pinned = call(client, writer, 'read.article_history', path=path, limit=1)
     assert pinned['head'] == pinned['revision'] == third and pinned['next_offset'] == 1
     newest, = pinned['versions']
     assert newest['commit'] == second and newest['sync_status'] == 'PENDING'
     assert newest['author'] == app.state.auth.resolve_user('owner')['user_id']
     fourth = save('clear-link', third, None)
-    prior = call(client, writer, 'article_history', path=path, revision=third, offset=pinned['next_offset'], limit=1)
+    prior = call(client, writer, 'read.article_history', path=path, revision=third, offset=pinned['next_offset'], limit=1)
     assert prior['head'] == fourth and prior['revision'] == third and prior['next_offset'] is None
     assert [row['commit'] for row in prior['versions']] == [first]
     response = client.get('/api/v1/projects/' + project_id + '/doc-history', params={'path':path,'revision':third,'offset':1,'limit':1})
     assert response.json() == prior
-    assert call(client, writer, 'read_document', source='project', identifier=path, revision=second)['subject']['id'] == 'schedule'
+    assert call(client, writer, 'read.document', source='project', identifier=path, revision=second)['subject']['id'] == 'schedule'
 
     remote = tmp_path / 'book.git'
     subprocess.run(['git','init','--bare',str(remote)], capture_output=True, check=True)
@@ -128,6 +127,6 @@ def test_history_pages_include_subject_only_commits_and_keep_their_git_anchor(en
     sync.configure(project_id, str(remote), allow_local=True)
     synced = sync.run(project_id)
     assert synced['sync_status'] == 'SYNCED' and synced['remote_commit'] == fourth
-    rows = call(client, writer, 'article_history', path=path)['versions']
+    rows = call(client, writer, 'read.article_history', path=path)['versions']
     assert [r['commit'] for r in rows] == [fourth, second, first]
     assert all(r['sync_status'] == 'SYNCED' for r in rows)

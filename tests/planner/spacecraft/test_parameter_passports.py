@@ -14,7 +14,6 @@ from planner.plugins.parameters import (
     ParameterRegistry,
     read_registry,
     registry_product,
-    registry_schema,
 )
 from planner.plugins.parameter_passports import attach_passport, capture_existing_registry
 from planner.storage.local_project_store import ProjectStore, digest
@@ -171,8 +170,8 @@ def test_consumer_revalidates_schema_and_hash_after_project_edit():
     wrong = product.to_dict(); wrong["data"]["parameters"][0]["value"] = 21.
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):
         read_registry(DataProduct.from_dict(wrong))
-    schema = registry_schema(); schema.clear()
-    assert registry_schema()["properties"]["schema_version"]["const"] == FORMAT
+    product.data_schema.clear()
+    assert registry_product(registry()).data_schema["properties"]["schema_version"]["const"] == FORMAT
 
 
 def test_attach_keeps_physical_configuration_and_rejects_conflicting_value():

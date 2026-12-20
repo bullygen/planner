@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from aps_app.projects.code.project_source import parse, patch
+from aps_app.projects.code.project_source import parse, patch_parsed
 from aps_app.projects.inputs.examples import EXAMPLES
 
 from planner.errors import PlannerError
@@ -68,14 +68,14 @@ def test_unsupported_or_ambiguous_code_stays_out_of_the_graph(replace):
 
 
 def test_manifest_paths_and_required_symbols_cannot_be_inferred_or_escape():
-    from aps_app.projects.code.project_manifest import source_paths
+    from aps_app.projects.code.project_manifest import declared_paths, manifest as validate
     paths = [f'f{i}.py' for i in range(64)]
-    assert set(source_paths({**manifest(), 'dependencies': paths})) == {'main.py', *paths}
+    assert set(declared_paths(validate({**manifest(), 'dependencies': paths}))) == {'main.py', *paths}
     for invalid in (paths + ['more.py'], paths[:1]*2, ['bad.json']):
         with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
-            source_paths({**manifest(), 'dependencies': invalid})
+            declared_paths(validate({**manifest(), 'dependencies': invalid}))
     with pytest.raises(PlannerError, match='файл') as error:
-        source_paths({**manifest(), 'dependencies': paths[:1]*2 + ['mismatch.txt']})
+        declared_paths(validate({**manifest(), 'dependencies': paths[:1]*2 + ['mismatch.txt']}))
     assert 'повторяется' not in error.value.message
     for symbol in ('../private.py:main', '.aps/key.py:main', '/etc/passwd:main', 'main.py:absent'):
         value = deepcopy(manifest()); value['entrypoint'] = symbol
@@ -85,11 +85,11 @@ def test_manifest_paths_and_required_symbols_cannot_be_inferred_or_escape():
 def test_parameter_edit_keeps_full_builders_free_analysis_comments_and_input_binding():
     text = tutorial().replace("task='compile_experiment_system'", "task='compile_experiment_system',\n        # User seed explanation\n        seed=17")
     parsed = parse(manifest(), {'main.py': text})
-    assert patch(parsed.manifest, parsed.files, parsed.entity).text == text
+    assert patch_parsed(parsed, parsed.entity).text == text
     changed = deepcopy(parsed.entity)
     changed['name'] = 'revised'
     changed['steps']['compile']['attributes']['seed'] = 19
-    result = patch(parsed.manifest, parsed.files, changed)
+    result = patch_parsed(parsed, changed)
     assert 'seed=19' in result.text
     assert '# User seed explanation' in result.text
     assert result.text[:result.text.index('    # aps:region')] == text[:text.index('    # aps:region')]
@@ -109,7 +109,7 @@ def test_wrapped_calls_inline_comments_and_an_independent_script_survive_graph_e
     parsed = parse(declaration, {'main.py': text, 'own_analysis.py': independent})
     changed = json.loads(json.dumps(parsed.entity, sort_keys=True))
     changed['steps']['bind']['attributes']['seed'] = 19
-    result = patch(declaration, parsed.files, changed)
+    result = patch_parsed(parsed, changed)
     assert result.files['own_analysis.py'] == independent
     assert result.text == text.replace('seed=17,', 'seed=19,')
     assert parse(result.manifest, result.files).entity == changed
@@ -121,12 +121,12 @@ def test_control_edges_survive_sorted_json_and_new_steps_without_rewriting_other
     desired = json.loads(json.dumps(parsed.entity, sort_keys=True))
     desired['steps']['report'] = {'operation': 'inspect', 'obj': '@execute',
         'attributes': {'get': 'name'}, 'after': ['execute']}
-    result = patch(parsed.manifest, parsed.files, desired)
+    result = patch_parsed(parsed, desired)
     assert list(result.entity['steps']) == ['bind', 'compile', 'plan', 'execute', 'report']
     assert '# aps:node report' in result.text and 'def analyze_results' in result.text
     assert set(result.source_map) == set(desired['steps'])
     # The added result is not used in free code and can be removed again.
-    back = patch(result.manifest, result.files, parsed.entity)
+    back = patch_parsed(result, parsed.entity)
     assert back.entity == parsed.entity
 
 
@@ -134,10 +134,10 @@ def test_removal_referenced_by_free_code_and_parallel_control_flow_are_not_silen
     parsed = parse(manifest(), {'main.py': tutorial()})
     desired = deepcopy(parsed.entity); desired['steps'].pop('execute')
     with pytest.raises(PlannerError, match='SOURCE_OPAQUE_REFERENCE'):
-        patch(parsed.manifest, parsed.files, desired)
+        patch_parsed(parsed, desired)
     desired = deepcopy(parsed.entity); desired['steps']['execute']['after'] = []
     with pytest.raises(PlannerError, match='SOURCE_ORDER_UNSUPPORTED'):
-        patch(parsed.manifest, parsed.files, desired)
+        patch_parsed(parsed, desired)
 
 
 def _example_sources(example):
@@ -163,7 +163,7 @@ def test_tutorial_source_board_source_roundtrip(example):
     reverse['name'] += '_v2'
     reverse['steps']['execute']['attributes']['seed'] = 23
     bound = {**original.bindings, 'world': original.bindings['world'] + '_v2'}
-    changed = patch(original.manifest, original.files, reverse, bindings=bound)
+    changed = patch_parsed(original, reverse, bindings=bound)
     assert read_manifest(changed.files, changed.files.__getitem__) == changed.manifest
     restored = parse(changed.manifest, changed.files)
     assert restored.entity == reverse and restored.bindings == bound
@@ -242,7 +242,7 @@ def test_board_and_sorted_manifest_keep_untouched_bytes_of_program():
     graph = deepcopy(parsed.entity)
     graph['name'] = 'image-board'
     graph['steps']['measure']['attributes']['seed'] = 43
-    result = patch(manifest, parsed.files, graph)
+    result = patch_parsed(parsed, graph)
     expected = source.replace("'svlbi-image'", "'image-board'", 1).replace(
         'planner.synthesize(execute, seed=42)', 'planner.synthesize(execute, seed=43)')
     assert result.text == expected
@@ -280,7 +280,7 @@ def test_every_example_preserves_all_calls_references_and_parameters(code):
             step['configuration']['inference']['beam_width'] = 3
         if 'parameters' in step and 'updates' in step['parameters']:
             step['parameters']['updates'] += 1
-    reverse = patch(source['manifest'], source['files'], changed)
+    reverse = patch_parsed(parse(source['manifest'], source['files']), changed)
     for name, step in parse(reverse.manifest, reverse.files).entity['steps'].items():
         assert arguments(step) == arguments(changed['steps'][name])
         assert step['obj'] == original['steps'][name]['obj']
@@ -295,7 +295,7 @@ def test_nested_training_edit_keeps_multiline_layout_and_inline_comment():
     parsed = parse(source['manifest'], {**source['files'], 'main.py': text})
     changed = deepcopy(parsed.entity)
     changed['steps']['train']['attributes']['configuration']['max_training_steps'] = 31
-    repaired = patch(parsed.manifest, parsed.files, changed)
+    repaired = patch_parsed(parsed, changed)
     assert repaired.text == text.replace("'max_training_steps': 48,", "'max_training_steps': 31,")
 
 
@@ -372,7 +372,7 @@ def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path)
     verify(source['files'], source['entity'])
     changed = deepcopy(source['entity'])
     changed['steps']['execute']['attributes']['seed'] = 106
-    edited = patch(source['manifest'], source['files'], changed)
+    edited = patch_parsed(parse(source['manifest'], source['files']), changed)
     verify(edited.files, changed)
     for graph in (source['entity'], changed):
         generated = board_program(graph, source['bindings'], read_input=benchmark.__getitem__)

@@ -37,7 +37,7 @@ def test_validated_result_schema_survives_externalization_and_reopen(tmp_path):
 
 
 def test_content_like_name_does_not_publish_an_input():
-    from planner.domain.jobs.publications import publication_index
+    from planner.domain.jobs.publications import validate_publications
     from planner.storage.local_project_store import digest
     from planner.domain import MissionProject, DataProduct
 
@@ -47,7 +47,7 @@ def test_content_like_name_does_not_publish_an_input():
     content.pop('name')
     value.name = 'input-' + digest(content)[:20]
     project.add_item(value)
-    assert publication_index(project) == {}
+    assert validate_publications(project) == {}
 
 
 @pytest.mark.parametrize('remove_index,value', [(False, 99.), (True, 9.)])

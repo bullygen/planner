@@ -10,6 +10,7 @@
 
 import math
 from copy import deepcopy
+from functools import partial
 from heapq import merge
 from itertools import count, groupby, pairwise, takewhile
 
@@ -41,37 +42,31 @@ def _routing(fractions, groups):
     return np.asarray(fractions)
 
 
-class FormatterComponentPowerModel:
-    """Компонентная оценка только по явному количеству включённых устройств."""
-
-    def __init__(self, configuration):
-        self.configuration = configuration
-
-    def power(self, bands):
-        """Известная агрегатная таблица имеет приоритет над суммой одиночных режимов."""
-        key = tuple(sorted(set(bands)))
-        if len(key) != len(bands) or any(band not in declared_receiver_groups(self.configuration) for band in key):
-            raise PlannerError("BAND_INVALID", "Неизвестный или повторный диапазон")
-        explicit = self.configuration.get("authoritative_mode_power_w", {})
-        label = "+".join(key)
-        if label in explicit:
-            return {"power_w": nonnegative(explicit[label], label), "status": "authoritative", "source": "project"}
-        if key in AUTHORITATIVE_MODE_POWER_W:
-            return {"power_w": AUTHORITATIVE_MODE_POWER_W[key], "status": "authoritative",
-                    "source": "vision_svlbi: аппаратные агрегаты; требует flight confirmation"}
-        if not key:
-            return {"power_w": nonnegative(self.configuration["idle_power_w"], "idle_power_w"), "status": "configured", "source": "project"}
-        counts = self.configuration.get("component_counts_by_mode", {}).get(label)
-        if counts is None:
-            raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужен component inventory неизвестного режима", mode=label)
-        unit_power = self.configuration.get("component_unit_power_w", {})
-        if not counts or any(name not in unit_power for name in counts):
-            raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужны состав режима и мощности всех его компонентов", mode=label)
-        if any(type(value) is not int or value < 0 for value in counts.values()):
-            raise PlannerError("PHYSICAL_INPUT_INVALID", "Количество устройств — целое неотрицательное число")
-        power = sum(value * nonnegative(unit_power[name], name) for name, value in counts.items())
-        return {"power_w": nonnegative(power, label),
-                "status": "derived", "source": "component_inventory"}
+def formatter_power(configuration, bands):
+    """Известная агрегатная таблица имеет приоритет над суммой одиночных режимов."""
+    key = tuple(sorted(set(bands)))
+    if len(key) != len(bands) or any(band not in declared_receiver_groups(configuration) for band in key):
+        raise PlannerError("BAND_INVALID", "Неизвестный или повторный диапазон")
+    explicit = configuration.get("authoritative_mode_power_w", {})
+    label = "+".join(key)
+    if label in explicit:
+        return {"power_w": nonnegative(explicit[label], label), "status": "authoritative", "source": "project"}
+    if key in AUTHORITATIVE_MODE_POWER_W:
+        return {"power_w": AUTHORITATIVE_MODE_POWER_W[key], "status": "authoritative",
+                "source": "vision_svlbi: аппаратные агрегаты; требует flight confirmation"}
+    if not key:
+        return {"power_w": nonnegative(configuration["idle_power_w"], "idle_power_w"), "status": "configured", "source": "project"}
+    counts = configuration.get("component_counts_by_mode", {}).get(label)
+    if counts is None:
+        raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужен component inventory неизвестного режима", mode=label)
+    unit_power = configuration.get("component_unit_power_w", {})
+    if not counts or any(name not in unit_power for name in counts):
+        raise PlannerError("PHYSICAL_INPUT_MISSING", "Нужны состав режима и мощности всех его компонентов", mode=label)
+    if any(type(value) is not int or value < 0 for value in counts.values()):
+        raise PlannerError("PHYSICAL_INPUT_INVALID", "Количество устройств — целое неотрицательное число")
+    power = sum(value * nonnegative(unit_power[name], name) for name, value in counts.items())
+    return {"power_w": nonnegative(power, label),
+            "status": "derived", "source": "component_inventory"}
 
 
 def recording_rates(streams, groups, *, parameter_registry=None):
@@ -112,10 +107,17 @@ def resource_intervals(horizon_s, quantum_s, event_edges):
     Дополнительная память сетки O(1), событий O(N_events). Сама выходная
     телеметрия остаётся O(N_samples); общий лимит задания по-прежнему необходим.
     """
+    regular = _regular_times(horizon_s, quantum_s)
+    return _merge_events(horizon_s, regular, event_edges)
+
+
+def _regular_times(horizon_s, quantum_s):
     if not math.isfinite(horizon_s) or horizon_s < 0 or not math.isfinite(quantum_s) or quantum_s <= 0:
         raise PlannerError("TIME_INVALID", "Нужны конечный горизонт ≥ 0 и шаг > 0")
+    return takewhile(lambda instant: instant < horizon_s, (index * quantum_s for index in count()))
 
-    regular = takewhile(lambda instant: instant < horizon_s, (index * quantum_s for index in count()))
+
+def _merge_events(horizon_s, regular, event_edges):
     events = sorted({0., horizon_s, *(t for t in event_edges if 0 <= t <= horizon_s)})
     return pairwise(instant for instant, _ in groupby(merge(regular, events)))
 
@@ -151,10 +153,8 @@ def prepare_resources(snapshot):
     """Проверить привязку и подсистемы до вызова SOAP или возврата UNKNOWN."""
     from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
     from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-    registry = checked_passport(snapshot)
-    return (registry, validate_battery(snapshot, registry=registry), validate_thermal(snapshot),
-            cryocooler_available(snapshot.config))
+    registry, battery = validate_battery(snapshot)
+    return registry, battery, validate_thermal(snapshot), cryocooler_available(snapshot.config)
 
 
 def spacecraft_resource_trace(schedule, **options):
@@ -162,10 +162,36 @@ def spacecraft_resource_trace(schedule, **options):
     return resource_trace(schedule, prepare_resources(schedule.snapshot), **options)
 
 
+def record_violation(summary, violations, limit, sink, violation):
+    """Полные счётчики и поток нарушений независимы от размера страницы."""
+    summary["violation_records"] += 1
+    for counts, key in ((summary["violation_counts"], violation.code),
+                        (summary["violation_severity_counts"], violation.severity)):
+        counts[key] = counts.get(key, 0) + 1
+    if limit is None or len(violations) < limit:
+        violations.append(violation)
+        summary["retained_violation_records"] += 1
+    else:
+        summary["violations_truncated"] = True
+    if sink is not None:
+        sink(violation.clone())
+
+
 def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=None, receiver_admissions=None,
                    retain_trace=True, sample_sink=None, violation_sink=None,
                    max_violation_records=None, control_check=None):
-    """Полный forward pass по событиям и ресурсной сетке на проверенных входах."""
+    """Проверить допуск для полной программы перед расчётом её баланса."""
+    from planner.plugins.twin.spacecraft.radio.reception import checked_admissions
+    reception, bindings = checked_admissions(schedule, receiver_admissions)
+    return _resource_trace(schedule, prepared, reception=reception, bindings=bindings, failed_downlinks=failed_downlinks,
+                           native_telemetry=native_telemetry, retain_trace=retain_trace, sample_sink=sample_sink,
+                           violation_sink=violation_sink, max_violation_records=max_violation_records, control_check=control_check)
+
+
+def _resource_trace(schedule, prepared, *, reception, bindings, failed_downlinks=(), native_telemetry=None,
+                    retain_trace=True, sample_sink=None, violation_sink=None,
+                    max_violation_records=None, control_check=None):
+    """Рассчитать исходную программу или её префикс с уже проверенными допусками."""
     if (type(retain_trace) is not bool
             or any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check))
             or max_violation_records is not None and (type(max_violation_records) is not int or max_violation_records < 1)):
@@ -184,25 +210,21 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
     count = len(capacities)
     if len(used) != count or count == 0 or not np.isfinite(used).all() or not np.isfinite(capacities).all() or np.any(capacities <= 0) or np.any(used < 0) or np.any(used > capacities):
         raise PlannerError("STORAGE_INVALID", "Неверное начальное состояние памяти")
-    formatter = FormatterComponentPowerModel(config["formatter"])
     temperature = float(thermal["initial_temperature_k"]) if thermal else None
     fuel = float(config["initial_propellant_kg"])
     if not math.isfinite(fuel) or not 0 <= config["propellant_reserve_kg"] < math.inf or fuel < 0:
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Топливо и его резерв должны быть конечными и неотрицательными")
     end = schedule.snapshot.horizon_s
-    quantum = float(config["integration_step_s"])
-    if not math.isfinite(quantum) or quantum <= 0:
-        raise PlannerError("TIME_INVALID", "Шаг ресурсного интегратора положителен")
-    from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
-    reception = ReceiverAdmissions(schedule, receiver_admissions) if receiver_admissions is not None else None
+    regular = _regular_times(end, float(config["integration_step_s"]))
+    from planner.plugins.twin.spacecraft.radio.reception import apply_admissions
     from planner.plugins.twin.spacecraft.spacecraft_storage import StorageLineage, stream_band
-    hardware, edges = hardware_timeline(schedule.snapshot, schedule.snapshot.config.get('hardware_failures', []),
-                                        schedule=schedule, prefix=True)
+    hardware, edges, stream_bands = hardware_timeline(schedule.snapshot, schedule.snapshot.config.get('hardware_failures', []),
+                                                    schedule=schedule, prefix=True, bindings=bindings)
     if reception is not None:
-        edges.update(reception.edges)
-    from planner.plugins.twin.spacecraft.radio.links import compile_station_events, channel_states
+        edges.update(t for data in reception.values() for row in data["intervals_s"] for t in row)
+    from planner.plugins.twin.spacecraft.radio.links import CHANNEL_FAULTS, channel_bindings, compile_station_events, channel_states
     stations = compile_station_events(schedule.snapshot, schedule.snapshot.config.get('ground_station_unavailability', []),
-                                      schedule=schedule, prefix=True)
+                                      schedule=schedule, prefix=True, bindings=bindings)
     for event in stations:
         edges.update((event['start_s'], event['end_s']))
     from planner.plugins.twin.spacecraft.radio.delivery_clock import ROUTED_CLOCK, delivery_clock
@@ -219,27 +241,17 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
     for profile in (solar_profile, config["base_power_w"]):
         edges.update(profile_edges(profile, end))
     trace, violations, final_row = [], [], {}
-    sample_count, violation_count, violation_counts = 0, 0, {}
-    severity_counts = {"hard": 0, "soft": 0, "unknown": 0}
+    summary = {"samples": 0, "retained_samples": 0, "violation_records": 0, "retained_violation_records": 0,
+               "violation_counts": {}, "violation_severity_counts": dict.fromkeys(("hard", "soft", "unknown"), 0),
+               "violations_truncated": False}
+    record = partial(record_violation, summary, violations, max_violation_records, violation_sink)
     last_thermal_crossing = None
-
-    def record_violation(violation):
-        """Полный счётчик и поток независимы от ограниченной страницы диагностик."""
-        nonlocal violation_count
-        violation_count += 1
-        violation_counts[violation.code] = violation_counts.get(violation.code, 0) + 1
-        severity_counts[violation.severity] = severity_counts.get(violation.severity, 0) + 1
-        if max_violation_records is None or len(violations) < max_violation_records:
-            violations.append(violation)
-        if violation_sink is not None:
-            violation_sink(violation.clone())
-
     for violation in propulsion["violations"] if propulsion else ():
-        record_violation(violation)
+        record(violation)
 
     def fail(code, message, start, finish, observed, limit, active):
         """Сохранить физическое значение, предел и причинные действия для repair/UI."""
-        record_violation(Violation(name=f"resource-{violation_count}", code=code, message=message,
+        record(Violation(name=f"resource-{summary['violation_records']}", code=code, message=message,
                                     time_range=[start, finish], observed=observed, limit=limit,
                                     activity_ids=[a.name for a in active], causal_tags=["forward_resource_balance"]))
 
@@ -260,33 +272,43 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
             if not math.isfinite(value) or value < 0:
                 raise PlannerError("PHYSICAL_INPUT_INVALID", "Расход и дополнительная мощность должны быть конечными и неотрицательными", field=key)
 
-    for start, finish in resource_intervals(end, quantum, edges):
+    streams, routes = {}, {}
+    faults = {}
+    for event in hardware:
+        faults.setdefault(event['at_s'], []).append(event)
+    fault_load = None
+    unavailable_bands, failed_channels = {}, set()
+    failed_downlinks = set(failed_downlinks)
+    for start, finish in _merge_events(end, regular, edges):
         if control_check is not None:
             control_check()
         middle, dt = (start + finish) / 2, finish - start
         active = [a for a in schedule.actions if a.start_s <= middle < a.get_end_s()]
-        current_events = [event for event in hardware if event['at_s'] <= start]
-        unavailable_bands = disabled_bands(current_events, start, cryogenic=cold_groups)
-        if lineage is not None:
-            for event in current_events:
-                if event['type'] == 'formatter_storage_group_failure':
-                    lineage.fail(event['group_indices'])
-            for group in lineage.disabled:
-                used[group] = 0.
+        for event in faults.get(start, ()):
+            fault_load = event['load_w']
+            for band in disabled_bands((event,), start, cryogenic=cold_groups):
+                unavailable_bands.setdefault(band, start)
+            if event['type'] == 'formatter_storage_group_failure':
+                lineage.fail(event['group_indices'])
+                used[event['group_indices']] = 0.
+            elif event['type'] == 'cryocooler_failure':
+                cryo_available = False
+            elif event['type'] in CHANNEL_FAULTS:
+                failed_channels.add(event['type'].split('_')[1])
         bands = [band for a in active for band in a.parameters.get("bands", [])]
         if len(bands) != len(set(bands)):
             fail("0113_BAND_CONFLICT", "Один приёмник занят несколькими действиями", start, finish, bands, None, active)
-        bands = sorted(set(bands) - unavailable_bands)
+        bands = sorted(set(bands).difference(unavailable_bands))
         if not cryo_available and set(bands) & cold_groups:
             fail("0238_CRYO_UNAVAILABLE", "Выбранные группы требуют работающего криоконтура", start, finish, bands,
                  sorted(set(declared_receiver_groups(config['formatter'])) - cold_groups), active)
-        if current_events:
+        if fault_load is not None:
             # Полная заданная нагрузка уже включает исправные приборы, базу и
             # дополнительные потребители. Слагаемые повторно не прибавляются.
-            load = piecewise_value(current_events[-1]['load_w'], middle)
+            load = piecewise_value(fault_load, middle)
             power = {'power_w': None, 'status': 'included_in_explicit_fault_load'}
         else:
-            power = formatter.power(bands)
+            power = formatter_power(config["formatter"], bands)
             load = piecewise_value(config["base_power_w"], middle) + power["power_w"]
             load += sum(float(a.parameters.get("additional_power_w", 0.)) for a in active)
         solar = piecewise_value(solar_profile, middle)
@@ -309,9 +331,15 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
         recording = np.zeros(count)
         contributors = [[] for _ in range(count)] if lineage is not None else None
         for action in active:
-            for stream in action.parameters.get('recording_streams', []):
-                rates = recording_rates([stream], count, parameter_registry=registry)
-                band = stream_band(action, stream) if lineage is not None else None
+            if id(action) not in streams:
+                streams[id(action)] = []
+                for stream in action.parameters.get('recording_streams', []):
+                    rates = recording_rates([stream], count, parameter_registry=registry)
+                    band = stream_bands.get((id(action), id(stream)))
+                    if lineage is not None and band is None:
+                        band = stream_band(action, stream)
+                    streams[id(action)].append((rates, band))
+            for rates, band in streams[id(action)]:
                 if band in unavailable_bands:
                     continue
                 recording += rates
@@ -320,19 +348,16 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
                         if rate:
                             contributors[group].append((action.name, band, float(rate)))
         downlink = np.zeros(count)
-        unavailable = set(failed_downlinks)
+        unavailable = failed_downlinks.copy()
         downlinks = [action for action in active if action.kind.startswith('downlink')]
-        states = {action.name: channel_states(action, schedule.snapshot.config, middle,
-                                              geometry_failed=action.name in unavailable)
-                  for action in downlinks}
-        # A native orbit pass without ground tracking cannot certify readout from storage.
-        if reception is None and native_telemetry is not None:
-            for channels in states.values():
-                for channel in channels:
-                    if channel['status'] == 'active':
-                        channel.update(status='unavailable', reason='receiver_not_admitted')
-        if reception is not None:
-            for station, rate, capacity in reception.apply(states, middle):
+        states = {}
+        for action in downlinks:
+            if id(action) not in bindings:
+                bindings[id(action)] = channel_bindings(action)
+            states[action.name] = channel_states(bindings[id(action)], failed_channels, stations, middle,
+                                                 geometry_failed=action.name in unavailable)
+        if reception is not None or native_telemetry is not None:
+            for station, rate, capacity in apply_admissions(reception, states, middle):
                 fail("0968_RECEIVER_CAPACITY_EXCEEDED", "Суммарный поток выше объявленной ёмкости наземного приёмника",
                      start, finish, {'station_id': station, 'rate_bps': rate}, capacity,
                      [a for a in downlinks if any(row['station_id'] == station for row in states[a.name])])
@@ -341,7 +366,10 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
                 unavailable.add(name)
         flows = transfer_flows(active, states)
         for flow in flows:
-            flow['rates_bytes_s'] = flow['rate_bytes_s'] * _routing(flow['group_fractions'], count)
+            route = flow['group_fractions']
+            if id(route) not in routes:
+                routes[id(route)] = _routing(route, count)
+            flow['rates_bytes_s'] = flow['rate_bytes_s'] * routes[id(route)]
             downlink += flow['rates_bytes_s']
         generated_bytes = float(recording.sum()) * dt
         if lineage is not None:
@@ -385,10 +413,12 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
             for violation in evolution["violations"]:
                 fail("1496_TEMPERATURE_LIMIT", "Температура вне допуска", start + violation["start_offset_s"],
                      start + violation["end_offset_s"], violation["observed_k"], violation["limits_k"], active)
-        flow = sum(float(a.parameters.get("propellant_flow_kg_s", 0.)) for a in active)
-        if flow < 0:
-            raise PlannerError("PHYSICAL_INPUT_INVALID", "Расход топлива не может быть отрицательным")
-        fuel = propulsion["remaining"](finish) if propulsion else fuel - flow * dt
+        if propulsion:
+            fuel = propulsion["remaining"](finish)
+        else:
+            fuel -= sum(float(a.parameters.get("propellant_flow_kg_s", 0.)) for a in active) * dt
+            if not math.isfinite(fuel):
+                raise PlannerError("RESOURCE_NUMERIC_INVALID", "Баланс топлива вышел за числовую область")
         if fuel is not None and fuel < config["propellant_reserve_kg"]:
             fail("0950_PROPELLANT_RESERVE", "Остаток топлива ниже резерва", start, finish, fuel, config["propellant_reserve_kg"], active)
         free = [capacity - used[i] if lineage is None or i not in lineage.disabled else None
@@ -408,7 +438,7 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
                       "solar_flight_value_confirmed": solar_provenance["flight_value_confirmed"],
                       "temperature_k": temperature,
                       "active_bands": bands, "active_targets": sorted({a.target_id for a in active if a.target_id}),
-                      "cryocooler_available": cryo_available and not any(e['type'] == 'cryocooler_failure' for e in current_events),
+                      "cryocooler_available": cryo_available,
                       "downlink_states": [{"action_id": a.name,
                                            "status": "unavailable" if a.name in unavailable else 'degraded' if
                                                      any(row['status'] != 'active' for row in states[a.name]) else "active",
@@ -420,7 +450,7 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
                       "sent_bytes": memory["sent_bytes"],
                       "curtailed_energy_j": electric["curtailed_energy_j"], "active_actions": [a.name for a in active],
                       **({"thermal_limit_crossings": thermal_crossings} if thermal_crossings else {})}
-        sample_count += 1
+        summary["samples"] += 1
         final_row = row
         if retain_trace:
             trace.append(row)
@@ -428,13 +458,11 @@ def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=
             sample_sink(deepcopy(row))
     final = deepcopy(final_row)
     if reception is not None:
-        final['receiver_admissions'] = reception.provenance()
+        final['receiver_admissions'] = deepcopy(reception)
     if lineage is not None:
         final.update(lineage.snapshot())
         final['data_readout_policy'] = readout_policy
-        final['data_loss_intervals'].extend(data_losses(schedule, hardware))
-    final["resource_trace_summary"] = {"samples": sample_count, "retained_samples": len(trace),
-        "violation_records": violation_count, "retained_violation_records": len(violations),
-        "violation_counts": violation_counts, "violation_severity_counts": severity_counts,
-        "violations_truncated": violation_count > len(violations)}
+        final['data_loss_intervals'].extend(data_losses(schedule, unavailable_bands))
+    summary["retained_samples"] = len(trace)
+    final["resource_trace_summary"] = summary
     return violations, trace, final

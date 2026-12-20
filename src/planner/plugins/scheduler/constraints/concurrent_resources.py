@@ -16,10 +16,10 @@ def add_capacity(problem, name, capacity, *, initial_state=()):
     return problem.add_resource(resource)
 
 
-def goal_action(goal, demands, *, resource=0, duration_s=None):
+def goal_action(goal, demands, *, resource=0):
     mode = gds.Mode()
     mode.resource = resource
-    mode.duration = goal.duration_s if duration_s is None else duration_s
+    mode.duration = goal.duration_s
     mode.demands = demands
     action = gds.Action()
     action.name = goal.name
@@ -51,8 +51,8 @@ def prepare_resources(problem, configuration, goals, primary_names, *, origin_s,
         return [gds.Demand(indices[name], value) for name, value in row.items() if name != primary_name]
 
     def install():
+        classes = [policy.action_class(goal) for goal in goals]
         for i, (goal, demands) in enumerate(zip(goals, needs, strict=True)):
-            policy.action_class(goal)
             if any(resource in policy.windows for resource in demands):
                 def available(placement, goal=goal, demands=demands):
                     start = origin_s + placement.start * quantum_s
@@ -61,7 +61,7 @@ def prepare_resources(problem, configuration, goals, primary_names, *, origin_s,
         if not policy.explicit:
             return
         for i, j in combinations(range(len(goals)), 2):
-            if policy.compatible(goals[i], goals[j]):
+            if policy.compatible(classes[i], classes[j]):
                 continue
             def separated(first, second, a=goals[i], b=goals[j]):
                 t1, t2 = first.start * quantum_s, second.start * quantum_s

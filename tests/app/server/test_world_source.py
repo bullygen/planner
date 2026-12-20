@@ -540,9 +540,18 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
             assert live.project.get_item('spacecraft-demo').to_dict() == models['spacecraft-demo']
 
 
+def test_only_main_can_declare_the_sketch_program():
+    from aps_app.workspaces.editing.sketch import sketch_context
+
+    files = {'board.py': "BOARD = {'revision': 'one', 'manifest': {'entrypoint': 'stale.py:main'}}",
+             'main.py': '# personal comment\nanswer = 42\n'}
+    assert sketch_context(files) == {'revision': 'one'}
+    assert files['main.py'].startswith('# personal comment')
+
+
 def test_private_outline_roundtrip_before_required_fields(tmp_path):
     """The same physical and computation nodes can be completed in the mounted IDE working tree."""
-    from aps_app.workspaces.editing.sketch import files_for_sketch, read_files
+    from aps_app.workspaces.editing.sketch import files_for_sketch, read_files, sketch_context
     from aps_app.workspaces.service import Workspaces
     projects=create_app(tmp_path,allow_insecure_lan=True,allowed_hosts=['testserver']).state.project_service
     ws=Workspaces(projects)
@@ -601,7 +610,7 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
     stem = declaration(files['main.py'])[3]['physical_worlds']['world']
     assert "system_id='array'" in files[stem + '.py']
     assert world_inputs_from_source(files[stem + '.py'])['world_name'] == 'published'
-    assert read_files(files, get)['world'] == current['world']
+    assert read_files(files, sketch_context(files), get)['world'] == current['world']
 
 
 

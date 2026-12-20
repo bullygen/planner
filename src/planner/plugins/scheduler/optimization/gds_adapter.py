@@ -53,6 +53,7 @@ class GdsScheduler:
                             "search_evidence": 'search_view.py',
                             "spacecraft_preferences": '../spacecraft/scoring/preferences.py',
                             "execution_metrics": '../../outer/spacecraft/spacecraft_metrics.py',
+                            "wheel_inputs": '../../twin/spacecraft/equipment/wheels.py',
                             "spacecraft_preference_metrics": '../spacecraft/scoring/metrics.py',
                             "interval_coverage": '../../../physics/data_transport/coverage.py',
                             "spacecraft_preference_policy": '../spacecraft/scoring/contract.py',
@@ -215,8 +216,7 @@ class GdsScheduler:
         # Проверить физический каталог до создания native сетки/состояния GDS.
         astronomical = snapshot.domain in {'antennaarray', 'spacecraft', 'svlbi'}
         source_rows = config['sources'] if astronomical else []
-        for source in source_rows:
-            source_coordinates(source)
+        coordinates = {id(row): source_coordinates(row) for row in source_rows}
         if snapshot.domain == "antennaarray":
             from planner.plugins.twin.antenna.tracking.execution import execution_checkpoint
             checkpoint = execution_checkpoint(snapshot)
@@ -265,14 +265,10 @@ class GdsScheduler:
                 goals.sort(key=lambda g: positions.get(g.name, len(positions)))
         block_members = {key for block in intent.blocks for key in block.goal_map.values()}
         if snapshot.domain == "spacecraft":
-            from planner.physics.astrometry.calibration import calibration_sources
+            from planner.physics.astrometry.calibration import calibration_sources, merge_calibrators
             from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_constraints
             precedences.extend(calibration_constraints(intent.goals))
-            for source in calibration_sources(snapshot):
-                previous = sources.get(source["source_id"])
-                if previous is not None and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
-                    raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом варианта")
-                sources.setdefault(source["source_id"], source)
+            merge_calibrators(sources, calibration_sources(snapshot), replace=False)
         stations = config.get("stations", [])
         preserved_ids = {action.goal_id for action in window.preserved} if window else set()
         required_before = {rule['expression']['before'] for rule in precedences
@@ -285,6 +281,7 @@ class GdsScheduler:
             dynamics_context = self.dynamics_adapter.prepare(snapshot, goals, twin=self.twin,
                 origin_s=origin, prefix=prefix,
                 forecast_end_s=end, constraint_goals=source_goals)
+            coordinates.clear()  # Внешний адаптер мог изменить строки снимка.
             state = getattr(dynamics_context, 'initial_state', None)
             name = getattr(dynamics_context, 'resource_name', None)
             if (not callable(getattr(dynamics_context, 'install', None)) or
@@ -345,22 +342,26 @@ class GdsScheduler:
         bounds = (precedence_bounds(goals, precedences, snapshot.horizon_s, earliest=earliest, deadlines=deadlines)
                   if not window and (config.get('constraints') or precedences or earliest or deadlines) else {})
         limits = window.boundary_limits_for(g.name for g in goals if g.name not in fixed) if window else {}
-        ids = {}
+        ids, directions = {}, {}
         for goal_index, goal in enumerate(goals):
             if astronomical and goal.target_id not in sources and (snapshot.domain == "antennaarray" or goal.parameters.get("produces_observations")):
                 raise PlannerError("SOURCE_UNAVAILABLE", "Источник цели отсутствует в каталоге")
             saved = fixed.get(goal.name)
             auxiliary_goal = goal_index in auxiliaries
             primary = 'spacecraft' if primary_names and not auxiliary_goal else None
+            if saved and dynamics_context is not None:
+                goal.duration_s = saved["duration_s"]
             action = goal_action(goal, demands(goal_index, primary),
-                                 resource=auxiliary_resource if auxiliary_goal else 0,
-                                 duration_s=saved["duration_s"] if saved else goal.duration_s)
+                                 resource=auxiliary_resource if auxiliary_goal else 0)
             # Вставленный блок сохраняет состав даже при optional исходной цели.
             if saved or goal.name in block_members or goal.name in required_before:
                 action.optional = False
             if goal.target_id in sources:
-                source = sources[goal.target_id]
-                action.pointing = unit_direction(*source_coordinates(source)).tolist()
+                if goal.target_id not in directions:
+                    source = sources[goal.target_id]
+                    direction = coordinates.get(id(source)) or source_coordinates(source)
+                    directions[goal.target_id] = unit_direction(*direction).tolist()
+                action.pointing = directions[goal.target_id]
             if saved:
                 fixed_slot = round((saved["start_s"] - origin) / quantum)
                 action.windows = [gds.Window(fixed_slot, fixed_slot + gds.duration_slots(saved["duration_s"], quantum))]
@@ -371,8 +372,7 @@ class GdsScheduler:
                     lower, upper = max(lower, first), min(upper, last + goal.duration_s)
                 lower = max(lower, config.get("past_until_s", 0), earliest.get(goal.name, 0.))
                 upper = min(upper, deadlines.get(goal.name, end))
-                action.windows = grid_windows(goal, lower, upper, quantum, math.ceil(goal.duration_s / quantum),
-                                              origin=origin)
+                action.windows = grid_windows(goal, lower, upper, quantum, origin=origin)
                 if not action.windows:
                     # GDS запрещает Window(0,0); пустой список означает весь
                     # горизонт. Optional omission задаётся нулевой suitability.
@@ -381,7 +381,7 @@ class GdsScheduler:
                     action.windows = [gds.Window(0, horizon)]
                     action.suitability = [0.] * horizon
             if goal.name in forced_omit:
-                if not action.optional or saved:
+                if not action.optional:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
                 action.suitability = [0.] * horizon
             ids[goal.name] = problem.add_action(action)

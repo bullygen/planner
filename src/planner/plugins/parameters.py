@@ -49,11 +49,6 @@ def _schemas():
     return {"registry": schema, "header": validator, "record": validator.evolve(schema=schema["$defs"]["parameter"])}
 
 
-def registry_schema():
-    """Полная независимая JSON Schema для DataProduct и форм плагина."""
-    return deepcopy(_schemas()["registry"])
-
-
 def _finite(value, *, field):
     """Отвергнуть bool/NaN/Inf и слишком большие целые до численной конверсии."""
     if not finite_number(value):
@@ -262,7 +257,7 @@ def _validate_record(record):
 def registry_product(registry, *, name="parameter-passport", provenance=None):
     """Сохранить паспорт через существующий DataProduct; новый MSB класс не нужен."""
     from planner.domain import DataProduct
-    return DataProduct(name=name, format_id=FORMAT, data=registry.to_dict(), data_schema=registry_schema(),
+    return DataProduct(name=name, format_id=FORMAT, data=registry.to_dict(), data_schema=deepcopy(_schemas()["registry"]),
                        provenance={**deepcopy(provenance or {}), "parameter_registry_hash": registry.content_hash,
                                    "demonstration": registry.demonstration, "validity_scope": "structural"})
 

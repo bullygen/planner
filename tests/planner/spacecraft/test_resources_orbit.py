@@ -6,7 +6,7 @@ import pytest
 from planner.errors import PlannerError
 from planner.physics.spacecraft.orbits import OrbitTable
 from planner.plugins.twin.spacecraft import _resource_core as core
-from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import formatter_power
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 
 
@@ -36,11 +36,10 @@ def test_thermal_energy_and_radiative_equilibrium():
 
 def test_formatter_rates_and_authoritative_power():
     """Агрегаты не заменяются суммой режимов; IQ удваивает реальные компоненты."""
-    model = FormatterComponentPowerModel({})
     for bands, expected in ((["GP2"], 640), (["GP3"], 1248), (["GP4"], 1248), (["GP5"], 1248), (["GP2", "GP4", "GP5"], 3060), (["GP3", "GP4", "GP5"], 3624)):
-        assert model.power(bands)["power_w"] == expected
+        assert formatter_power({}, bands)["power_w"] == expected
     with pytest.raises(PlannerError, match="INPUT_MISSING"):
-        model.power(["GP2", "GP3"])
+        formatter_power({}, ["GP2", "GP3"])
     real = {"sample_rate_hz": 4e9, "bits_per_sample": 2, "streams": 2,
             "representation": "real", "group_fractions": [.5, .5]}
     np.testing.assert_equal(recording_rates([real], 2), [1e9, 1e9])

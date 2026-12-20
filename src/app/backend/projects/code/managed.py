@@ -119,19 +119,21 @@ class Parsed:
                 'entity': self.entity, 'source_map': self.source_map, 'opaque_ranges': self.opaque_ranges}
 
 
-def parse_module(text):
+def parse_module(text, *, path=None):
     try:
         module = cst.parse_module(text)
         module.visit(Budget())
     except (cst.ParserSyntaxError, cst.CSTValidationError, RecursionError, ValueError) as error:
-        raise PlannerError('SOURCE_SYNTAX', 'Python содержит синтаксическую ошибку') from error
+        raise PlannerError('SOURCE_SYNTAX', 'Python содержит синтаксическую ошибку',
+                           file=path, line=getattr(error, 'editor_line', None), column=getattr(error, 'editor_column', None),
+                           expected='Корректный модуль Python', actual=type(error).__name__) from error
     return module
 
 
 def parse(text):
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_BYTES:
         fail('Исходник должен быть текстом не более 512 KiB', '1277_SOURCE_LIMIT')
-    module = parse_module(text)
+    module = parse_module(text, path='workflow.py')
     wrapper = MetadataWrapper(module, unsafe_skip_copy=True)
     positions = wrapper.resolve(PositionProvider)
     markers = []

@@ -5,6 +5,7 @@ import re
 
 from sqlalchemy import func, insert, select, update
 
+from aps_app.db import wire
 from aps_app.db.schema import (
     job_leases,
     job_resource_requests,
@@ -16,11 +17,7 @@ from aps_app.db.schema import (
 )
 from aps_app.jobs import CONTAINER_EXECUTORS, WORKER_EXECUTORS, executor_matches
 from planner.errors import PlannerError, error_code
-from planner.domain.content import digest, json_bytes
-
-
-def encoded(value):
-    return json_bytes(value).decode()
+from planner.domain.content import digest
 
 
 def validate_capacity(value):
@@ -105,8 +102,8 @@ class ResourceStore:
                 raise PlannerError('RESOURCE_CAPACITY_IN_USE', 'Нельзя менять тип executor при действующих reservations')
             if any(usage[key] > value for key, value in values.items()):
                 raise PlannerError('RESOURCE_CAPACITY_IN_USE', 'Нельзя уменьшить пул ниже действующих reservations')
-            payload = {'revision': expected_revision + 1, 'enabled': int(enabled), 'capacity': encoded(values),
-                       'kinds': encoded(sorted(kinds)), 'environments': encoded(environments), 'executor': executor}
+            payload = {'revision': expected_revision + 1, 'enabled': int(enabled), 'capacity': wire(values),
+                       'kinds': wire(sorted(kinds)), 'environments': wire(environments), 'executor': executor}
             if row:
                 connection.execute(update(resource_pools).where(resource_pools.c.id == pool_id).values(**payload))
             else:
@@ -131,7 +128,7 @@ class ResourceStore:
             usage = self.usage(connection, owner_column == subject)
             if any(usage[key] > value for key, value in values.items()):
                 raise PlannerError('RESOURCE_CAPACITY_IN_USE', 'Нельзя уменьшить квоту ниже действующих reservations')
-            payload = {'revision': expected_revision + 1, 'capacity': encoded(values)}
+            payload = {'revision': expected_revision + 1, 'capacity': wire(values)}
             connection.execute((update(resource_quotas).where(condition).values(**payload)) if row else
                                insert(resource_quotas).values(scope=scope, subject=subject, **payload))
         return {'scope': scope, 'subject': subject, 'revision': expected_revision + 1, 'capacity': values}

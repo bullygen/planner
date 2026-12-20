@@ -3,6 +3,7 @@
 import inspect
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 
 from planner.errors import PlannerError, error_code
 from planner.ports.execution.context import EngineContext, EngineFactory, claim_engine, copy_engine
@@ -110,17 +111,18 @@ class EngineRegistry:
 
     def describe_inputs(self, plugins):
         """Описать все входы по одному набору расширений, без запуска вычислений."""
-        from planner.runtime.catalogue.input_forms import _describe, describe_forms
+        from planner.runtime.catalogue.input_forms import forms
         from planner.runtime.system.inputs import adapters
         # validate_plugins уже проверил декларации и уникальность имён в этом снимке.
         if plugins is _plugin_scope.get():
-            descriptions = _describe(item for plugin in plugins for item in plugin.input_forms.items())
+            items = (item for plugin in plugins for item in plugin.input_forms.items())
             inputs = (adapter for plugin in plugins for adapter in plugin.system_inputs)
         else:
-            descriptions = describe_forms(plugins)
+            items = forms(plugins).items()
             inputs = adapters(plugins).values()
         return {
-            'input_forms': descriptions,
+            'input_forms': {name: {'title': form.title, 'schema': deepcopy(form.schema), 'draft': deepcopy(form.draft)}
+                            for name, form in items},
             'system_inputs': {item.name: {'input_type': item.input_type.__name__, 'domains': list(item.domains),
                                           'formats': list(item.formats), 'prepare_program': item.prepare is not None}
                               for item in inputs},

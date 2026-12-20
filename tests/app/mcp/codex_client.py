@@ -19,8 +19,8 @@ from urllib.parse import urlsplit
 async def native_client(executable, endpoint, token, *, configuration=None, reload=False):
     target = urlsplit(endpoint)
     desktop = configuration is not None
-    if (target.scheme != 'http' or target.hostname != '127.0.0.1'
-            or target.path != ('/mcp/desktop/' if desktop else '/mcp/')):
+    if (target.scheme != 'http' or target.hostname != '127.0.0.1' or target.username
+            or target.password or target.query or target.fragment or target.path != '/mcp/'):
         raise ValueError('Expected a private loopback APS fixture')
     with tempfile.TemporaryDirectory(prefix='aps-native-mcp-') as temporary:
         root = Path(temporary)
@@ -104,14 +104,15 @@ async def check_desktop(executable, supplied):
     for reload in (False, True):
         async with native_client(executable, supplied['endpoint'], supplied['token'],
                                  configuration=supplied['configuration'], reload=reload) as (_, call):
-            index = await call({'method': 'tools/call', 'name': 'list_projects'})
-            visible = {p['project_id'] for p in index['structuredContent']['projects']}
+            index = await call({'method': 'tools/call', 'name': 'get_context'})
+            visible = {p['project_id'] for p in index['structuredContent']['data']['projects']}
             assert set(supplied['projects']) <= visible
             for chat in (0, 1, 0):
                 pid = supplied['projects'][chat]
-                result = await call({'method': 'tools/call', 'name': 'operator_guide', 'chat': chat,
-                                     'arguments': {'project_id': pid}})
-                assert result['structuredContent']['project_id'] == pid
+                result = await call({'method': 'tools/call', 'name': 'get_context', 'chat': chat,
+                                     'arguments': {'project_id': pid, 'branch_id': 'main'}})
+                assert result['structuredContent']['data']['project_id'] == pid
+                assert result['structuredContent']['trace_id']
             print('Codex Desktop two chats OK, reload =', reload, flush=True)
 
 
@@ -126,11 +127,11 @@ async def check_browser_connection():
     endpoint = supplied['endpoint']
     assert entry == {'mcp_servers': {'aps': {'url': endpoint, 'bearer_token_env_var': 'APS_MCP_TOKEN'}}}
     async with native_client(Path(sys.argv[1]), endpoint, supplied['token']) as (identity, call):
-        answer = await call({'method': 'tools/call', 'name': 'inspect_project',
-                             'arguments': {'branch_id': supplied['branch'], 'revision': supplied['revision']}})
+        answer = await call({'method': 'tools/call', 'name': 'get_context',
+                             'arguments': {'branch_id': supplied['branch']}})
         if answer.get('isError'):
             raise RuntimeError('Native client could not inspect the selected project')
-        document = answer['structuredContent']
+        document = answer['structuredContent']['data']
         assert document['project_id'] == supplied['project_id'] and document['revision'] == supplied['revision']
         result = {'client': identity, 'project_id': document['project_id'], 'revision': document['revision']}
         if 'requests' in supplied:
@@ -138,10 +139,11 @@ async def check_browser_connection():
             assert isinstance(requests, list) and len(requests) <= 12
             replies = []
             for request in requests:
+                request['arguments']['ref'] = document['project_ref']
                 reply = await call(request)
                 if reply.get('isError'):
                     raise RuntimeError('Native MCP call failed: ' + request.get('name', request['method']))
-                replies.append(reply['structuredContent'])
+                replies.append(reply['structuredContent']['data'])
             result['replies'] = replies
         encoded = json.dumps(result, ensure_ascii=False)
         if supplied['token'] in encoded:

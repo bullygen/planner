@@ -97,10 +97,6 @@ def manifest(value):
     return deepcopy(value)
 
 
-def source_paths(value):
-    return declared_paths(manifest(value))
-
-
 def declared_paths(value):
     """List the sources of a validated project, including editable physical inputs."""
     paths = {symbol(value['entrypoint'])[0], *value.get('dependencies', [])}

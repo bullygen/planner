@@ -10,9 +10,9 @@ import pytest
 
 from planner.plugins.science.astrometry.flux.alma_flux import refresh_flux
 from planner.domain import MissionProject, ScheduleCandidate
-from planner.plugins.science.data_products import calibration_catalogue
+from planner.plugins.science.data_products import CALIBRATION, table_product
 from planner.errors import PlannerError
-from planner.physics.astrometry.calibration import CalibrationSourceSelector
+from planner.physics.astrometry.calibration import select_calibrators
 from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import measurement_evidence
 from planner.physics.astrometry.calibration import measurement_interval
@@ -31,7 +31,7 @@ def inputs(monkeypatch):
     snapshot = refresh_flux([REQUEST])
     measurement = {"epoch_utc": "2015-05-02T00:00:00Z", "evidence_ref": "synthetic-quality",
                    "flux_jy": .5, "compact_fraction": .9, "fractional_variability": .03}
-    catalogue = calibration_catalogue(name="quality-before", sources=[{
+    catalogue = table_product(CALIBRATION, name="quality-before", sources=[{
         "source_id": "local-oj287", "ra_rad": 1., "dec_rad": .2, "frame": "ICRF",
         "roles": ["flux"], "priority": 1., "measurements": {"GP4": measurement}}])
     return catalogue, snapshot
@@ -59,7 +59,7 @@ def test_merge_preserves_dates_roundtrip_and_reparses_derived_flux(inputs):
 def test_selector_cannot_refresh_old_quality_with_new_flux(inputs):
     catalogue, snapshot = inputs
     result = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
-    quality = CalibrationSourceSelector().select(result.data["sources"][0], result.data["sources"], bands=["GP4"],
+    quality = select_calibrators(result.data["sources"][0], result.data["sources"], bands=["GP4"],
         max_separation_deg=1., minimum_flux_jy={"GP4": 1.}, minimum_compactness=.8,
         max_fractional_variability=.1, epoch_utc="2015-06-01T00:00:01Z",
         max_measurement_age_days=30., visibility_check=lambda source: True)

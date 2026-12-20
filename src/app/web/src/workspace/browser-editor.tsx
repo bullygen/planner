@@ -1,4 +1,5 @@
 import {GitHistory} from '../projects/git-history.ts';
+import {Display} from '../knowledge/display.ts';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { basicSetup, EditorView } from 'codemirror';
@@ -101,7 +102,9 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
   const [data,setData]=useState(true), [sidebar,setSidebar]=useState(true);
   const [ignored,ignore]=useState(0);
   const [editingBoard,setEditingBoard]=useState<{path:string;cursor:number}>();
-  const [path,activate] = useState(paths.find(p=>p in changes) ?? (paths.includes('main.py') ? 'main.py' : paths[0]??''));
+  const link=useContext(Display);
+  const [path,activate] = useState(paths.find(p=>p in changes) ?? (link?.workspace_id===initial.id&&link.path&&paths.includes(link.path)
+    ?link.path:paths.includes('main.py')?'main.py':paths[0]??''));
   const [tabs,setTabs]=useState(path?[path]:[]);
   function setPath(name:string){
     activate(name);select(undefined);
@@ -183,7 +186,7 @@ export default function BrowserEditor({ project, branch, initial, onClose }: {
       return {line:line.number-1,character:pos-line.from};
     };
     try{
-      await request(base+'/selection',{version,base_revision,path,sha256:file.data!.sha256,
+      await request(base+'/selection',{version,base_revision,path,sha256:file.data!.sha256,share:true,
         range:{start:point(span.from),end:point(span.to)}},requestId());
       setStatus('Выделение доступно помощнику проекта.');setError('');
     }catch(reason){setError(String(reason));}

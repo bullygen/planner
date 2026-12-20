@@ -18,7 +18,7 @@ def receiver_mode(snapshot, name):
 def physical_mode(snapshot, name, configuration_mode):
     """Validate explicit science or calibrator recording/power against the same hardware."""
     from planner.physics.instrumentation.instrument_bands import validate_receiver_bands
-    from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel, recording_rates
+    from planner.plugins.twin.spacecraft.spacecraft_resources import formatter_power, recording_rates
     configuration = snapshot.config
     try:
         mode = deepcopy(configuration_mode)
@@ -58,7 +58,7 @@ def physical_mode(snapshot, name, configuration_mode):
             seen.add(band)
         if streams and seen != set(bands):
             raise ValueError('some selected bands have no declared stream')
-        FormatterComponentPowerModel(resources['formatter']).power(bands)
+        formatter_power(resources['formatter'], bands)
     except (KeyError, TypeError, ValueError, OverflowError) as error:
         if isinstance(error, PlannerError):
             raise

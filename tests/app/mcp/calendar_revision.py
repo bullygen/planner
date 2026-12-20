@@ -9,23 +9,22 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE),str(HERE.parent/'web')]
 from codex_client import native_client
+from route_client import action
 from fixture_api import api_session, credential
 from planner.client import RemotePlanner
 
 
 async def execute(url, token, client_path, branch, base, job):
     async with native_client(client_path, url+'/mcp/', token) as (_, client):
-        async def call(name, **payload):
-            row=await client({'method':'tools/call','name':name,'arguments':payload})
-            if row.get('isError'):
-                raise RuntimeError(str(row['content']))
-            return row['structuredContent']
-        outputs=await call('get_run',job_id=job,calendar='outputs')
+        context=await client({'method':'tools/call','name':'get_context','arguments':{'branch_id':branch}})
+        refs=context['structuredContent']['data']
+        run=refs['project_ref']+'/job/'+job
+        outputs=await action(client,'monitor.job',run,calendar='outputs')
         assert any(row['step']=='check' for row in outputs['outputs'])
-        page=await call('get_run',job_id=job,calendar='window',step='check',start_s=0,end_s=100,limit=1)
+        page=await action(client,'monitor.job',run,calendar='window',step='check',start_s=0,end_s=100,limit=1)
         assert [a['id'] for a in page['actions']]==['scan-a']
         source=page['source']
-        result=await call('propose_patch',branch_id=branch,base_revision=base,request_key='verified-calendar',
+        result=await action(client,'write.configuration',refs['branch_ref'],base_revision=base,request_id='verified-calendar',
                           entity={'type':'ScheduleCandidate','name':'agent-placement','from_run':source,
                                   'changes':[{'action_id':'scan-a','patch':{'start_s':60.}}]})
         assert result['status']=='accepted'
@@ -42,7 +41,7 @@ def main(args):
                 assert handle.calendar_outputs()['revision']==original['revision']
                 page=handle.calendar(step='check',start_s=0,end_s=100,limit=1)
                 assert page['source']==original
-        with credential(session,project,['read','edit'],audience='aps-mcp-v1',agent_id='codex-calendar') as token:
+        with credential(session,project,['read','edit'],mcp=True,agent_id='codex-desktop') as token:
             source,changed=asyncio.run(execute(url,token,args.client,args.branch,original['revision'],original['job']))
         with credential(session,project,['read','edit']) as sdk:
             with RemotePlanner(url,project_id=project,token=sdk,allow_insecure=True) as remote:

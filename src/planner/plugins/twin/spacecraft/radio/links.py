@@ -42,7 +42,7 @@ def channel_bindings(action, *, required=False, stations_required=False):
     return result
 
 
-def compile_station_events(snapshot, events, *, schedule=None, prefix=False):
+def compile_station_events(snapshot, events, *, schedule=None, prefix=False, bindings=None):
     """Интервалы внешней недоступности не меняют мощность и состояние борта."""
     if not isinstance(events, list):
         raise PlannerError('STATION_FAULT_INVALID', 'События недоступности станций должны быть списком')
@@ -50,6 +50,7 @@ def compile_station_events(snapshot, events, *, schedule=None, prefix=False):
         return []
     known = {station['station_id'] for station in snapshot.config.get('stations', [])}
     if schedule is not None:
+        bindings = {} if bindings is None else bindings
         # Миссия сохраняет каталог baseline в неизменяемом контексте сеанса.
         for placement in schedule.blocks:
             contract = placement.node.contract
@@ -60,7 +61,9 @@ def compile_station_events(snapshot, events, *, schedule=None, prefix=False):
                 known.update(station['station_id'] for station in config.get('stations', []))
         for action in schedule.actions:
             if action.kind.startswith('downlink'):
-                known.update(row['station_id'] for row in channel_bindings(action, stations_required=True))
+                if id(action) not in bindings:
+                    bindings[id(action)] = channel_bindings(action, stations_required=True)
+                known.update(row['station_id'] for row in bindings[id(action)])
     for event in events:
         if not isinstance(event, dict) or set(event) != {'type', 'station_ids', 'start_s', 'end_s'} or event['type'] != STATION_FAULT:
             raise PlannerError('STATION_FAULT_INVALID', 'Нужны type, station_ids, start_s, end_s')
@@ -92,12 +95,9 @@ def station_intervals(config, station_id, start, end):
     return result
 
 
-def channel_states(action, config, time_s, *, geometry_failed=False):
+def channel_states(bindings, failed, stations, time_s, *, geometry_failed=False):
     """Раздельный статус каналов; геометрический запрет продолжает иметь приоритет."""
-    hardware = [event for event in config.get('hardware_failures', []) if event['type'] in CHANNEL_FAULTS]
-    stations = config.get('ground_station_unavailability', [])
-    states = channel_bindings(action, required=bool(hardware), stations_required=bool(stations))
-    failed = {event['type'].split('_')[1] for event in hardware if event['at_s'] <= time_s}
+    states = [row.copy() for row in bindings]
     for row in states:
         reason = 'geometry_unconfirmed' if geometry_failed else 'transmitter_powered_off' if row['channel_id'] in failed else None
         if reason is None and any(row['station_id'] in event['station_ids'] and event['start_s'] <= time_s < event['end_s'] for event in stations):

@@ -23,7 +23,6 @@ def main():
     parser.add_argument('--offline-pool', action='store_true', help='Register the separate one-job process pool for snapshot calculations')
     parser.add_argument('--script-environment', action='store_true')
     parser.add_argument('--docker-image', help='Publish the installed environment for a separate local Docker script worker')
-    parser.add_argument('--resume-chat', action='store_true', help='Reopen an existing real browser chat fixture')
     parser.add_argument('--ready-file', type=Path, help='Write this invocation’s loopback URL to a private file')
     parser.add_argument('--resume', action='store_true', help='Resume this fixture database without changing accounts, environments or policy')
     args = parser.parse_args()
@@ -32,10 +31,6 @@ def main():
             parser.error('Use --docker-image with --no-worker, without the simulated script environment')
         os.environ['APS_SCRIPT_EXECUTOR'] = 'docker'
     args.output.mkdir(parents=True, exist_ok=True)
-    if args.resume_chat:
-        if not (args.output / 'chat-answered.json').is_file():
-            raise RuntimeError('No persisted browser chat to restore')
-        args.resume = True
     if args.resume and not (args.output / 'data/system/jobs.sqlite').is_file():
         raise RuntimeError('Resume requires the existing fixture database')
     os.environ['APS_DATABASE_URL'] = str(URL.create('sqlite', database=str((args.output / 'data/system/jobs.sqlite').absolute())))

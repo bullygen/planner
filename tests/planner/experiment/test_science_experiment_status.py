@@ -10,7 +10,7 @@ from tests.planner.spacecraft.test_solar_observation import generate
 from tests.planner.spacecraft.test_solar_observation import solar_plan
 
 from planner.domain import ScienceEvaluation
-from planner.plugins.experiment.runs.results import compare_runs
+from planner.plugins.experiment.runs.results import _compare_validated
 from planner.plugins.experiment.experiments import ExperimentProtocol
 from planner.plugins.experiment.intent_experiment import science_check
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
@@ -32,7 +32,7 @@ def test_known_solar_count_does_not_hide_an_unknown_detector_in_comparison():
         checks={'science': check}, metrics={'detections': {'value': result.metrics['known_detections'],
             'unit': '1', 'source_ref': 'synthetic-solar-result'}}) for method in ('reference', 'candidate')]
     assert all(row['status'] == 'UNKNOWN' for row in records)
-    report = compare_runs(protocol, records)
+    report = _compare_validated(protocol, records)
     assert report['run_status_counts']['UNKNOWN'] == 2
     assert all(row['complete_pairs'] == 0 for row in report['comparisons'])
     assert any(row['excluded'].get('run_not_valid') == 1 for row in report['comparisons'])

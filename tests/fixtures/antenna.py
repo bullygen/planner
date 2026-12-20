@@ -157,13 +157,13 @@ def linear_data(*, thresholds=False):
 
 
 def progress_fixture():
-    from planner.plugins.science.antenna.antenna_progress import observation_progress
+    from planner.plugins.science.antenna.antenna_progress import scan_activity, scan_progress
 
     snapshot=correlated_data().snapshot
     actions=[Action(name=str(i),goal_id=str(i),target_id='source-'+str(i),kind='science_scan',
         resources=['A','B','C'],start_s=10.*i,duration_s=5.) for i in range(3)]
-    execution=NS(schedule=NS(snapshot=snapshot,actions=actions),executed_actions=actions[:2])
-    return observation_progress(execution,[{'scan_id':'0'}]*3)
+    execution = NS(executed_actions=actions[:2])
+    return scan_progress(snapshot, actions, **scan_activity(execution, [{'scan_id': '0'}] * 3))
 
 
 def error_summary():

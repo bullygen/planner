@@ -68,9 +68,9 @@ def action_duration_feedback(schedule, native):
 
 def native_evidence(result):
     """Читать фактический hash binary из паспорта вызова, а не из имени установки."""
-    from planner.domain.simulation import simulator_result
+    from planner.domain.simulation import SimulatorResultEnvelope, restore_envelope
     source = result.provenance.get('soap_result')
-    saved = simulator_result(source) if source is not None else None
+    saved = restore_envelope(source, SimulatorResultEnvelope) if source is not None else None
     native = saved.native_dict(metadata_only=True) if saved is not None else {}
     evidence = {"status": native.get("status"), "run_id": native.get("run_id"),
                 "issues": list(native.get("issues", [])), "artifacts": dict(native.get("artifacts", {})),

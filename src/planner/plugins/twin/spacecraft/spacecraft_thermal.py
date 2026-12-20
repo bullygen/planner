@@ -5,6 +5,7 @@
 """
 
 from planner.errors import PlannerError
+from planner.plugins.twin.spacecraft.telemetry.units import THERMAL
 from planner.ports.schema import finite_number
 
 
@@ -18,23 +19,25 @@ def validate_thermal(snapshot):
         if not snapshot.sandbox:
             raise PlannerError("PHYSICAL_INPUT_MISSING", "Production требует входов тепловой модели")
         return None
-    fields = ("initial_temperature_k", "min_temperature_k", "max_temperature_k",
-              "sink_temperature_k", "heat_capacity_j_k", "emissivity", "radiator_area_m2",
+    temperatures = ("initial_temperature_k", "min_temperature_k", "max_temperature_k")
+    fields = (*temperatures, "sink_temperature_k", "heat_capacity_j_k", "emissivity", "radiator_area_m2",
               "external_heat_w", "electrical_heat_fraction", "tolerance_k", "max_step_s")
     if not isinstance(thermal, dict):
         raise PlannerError("THERMAL_INPUT_INVALID", "thermal должен содержать параметры теплового узла")
     for field in fields:
         if not finite_number(thermal.get(field)):
             raise PlannerError("THERMAL_INPUT_INVALID", "Нужен конечный числовой параметр тепловой модели", field=field)
-    for field in ("initial_temperature_k", "min_temperature_k", "max_temperature_k",
-                  "heat_capacity_j_k", "tolerance_k", "max_step_s"):
-        if thermal[field] <= 0:
+    # Модель требует T > 0, разрешает нулевую площадь радиатора и знаковый внешний поток.
+    for field in (*temperatures, "heat_capacity_j_k", "tolerance_k", "max_step_s"):
+        valid = thermal[field] > 0 if field in temperatures else THERMAL[field].accepts(thermal[field])
+        if not valid:
             raise PlannerError("THERMAL_INPUT_INVALID", "Параметр должен быть положительным", field=field)
     for field in ("sink_temperature_k", "radiator_area_m2"):
-        if thermal[field] < 0:
+        valid = thermal[field] >= 0 if field == "radiator_area_m2" else THERMAL[field].accepts(thermal[field])
+        if not valid:
             raise PlannerError("THERMAL_INPUT_INVALID", "Параметр не может быть отрицательным", field=field)
     for field in ("emissivity", "electrical_heat_fraction"):
-        if not 0 <= thermal[field] <= 1:
+        if not THERMAL[field].accepts(thermal[field]):
             raise PlannerError("THERMAL_INPUT_INVALID", "Доля должна лежать от 0 до 1", field=field)
     if thermal["min_temperature_k"] > thermal["max_temperature_k"]:
         raise PlannerError("THERMAL_INPUT_INVALID", "Минимальная температура не превышает максимальную")

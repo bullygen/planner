@@ -32,7 +32,7 @@ import { Background, Controls, Handle, MarkerType, Panel, Position, ReactFlow } 
 import type { Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import { useQuery } from '@tanstack/react-query';
 import type { RJSFSchema } from '@rjsf/utils';
-import { ApiError, branchUrl, projectUrl, request } from './api.ts';
+import { ApiError, branchUrl, projectUrl, request, useBranchRuns } from './api.ts';
 import type { ArticleTarget, Branch, Catalogue, Entity, Job } from './api.ts';
 import { appendOperation, removeBlock, missingBindings, editParameters, graphPageSize, graphWindow, newPipeline, projection, workflowOverview } from './workflow/graph.ts';
 import type { Pipeline, Positions, Saved, Step } from './workflow/graph.ts';
@@ -63,7 +63,8 @@ import type { World, WorldSelection } from './world/world.ts';
 import GoalsTable from './world/goals-table.tsx';
 import { goalRows, hasGoalCollection, syncSourceRules } from './world/goals.ts';
 
-const AgentAccess = lazy(() => import('./knowledge/agent-access.tsx'));
+import AgentAccess from './knowledge/agent-access.tsx';
+import {Display} from './knowledge/display.ts';
 const Knowledge = lazy(() => import('./knowledge/knowledge.tsx'));
 const Calendar = lazy(() => import('./calendar/calendar.tsx'));
 const SourceView = lazy(() => import('./workspace/source-view.tsx'));
@@ -613,10 +614,25 @@ function PipelineInspector() {
   </section>;
 }
 
-function Execution({jobKey,onPublished}:{jobKey:string;onPublished:(revision:string)=>void}) {
+function BranchQueue({open}:{open:(id:string)=>void}) {
+  const {branch,jobId}=useWork();
+  const entries=useBranchRuns(branch);
+  const runs=entries.data?.pages.flatMap(page=>page.runs)??[];
+  return <>
+    <label>Задания ветви<select value={jobId??''} onChange={event=>open(event.target.value)}>
+      <option value="" disabled>{entries.isPending?'Проверяем очередь…':runs.length?'Выберите задание':'Нет заданий'}</option>
+      {runs.map(job=><option key={job.id} value={job.id}>{readableName(job.object_name)} · {job.created_at} · {job.id}</option>)}
+    </select></label>
+    {entries.hasNextPage&&<button disabled={entries.isFetching} onClick={()=>void entries.fetchNextPage()}>Ещё задания</button>}
+    {entries.error&&<p role="alert">{String(entries.error)}</p>}
+  </>;
+}
+
+function Execution({jobKey,onPublished,choose}:{jobKey:string;onPublished:(revision:string)=>void;choose?:(id:string)=>void}) {
   const work = useWork();
   const saved = work.result as Saved | undefined;
   return <section className="panel-content">
+    {choose&&<BranchQueue open={choose}/>}
     {!!work.pending.length && <section className="pending-submissions"><h2>Нет подтверждения отправки</h2>
       <p>Эти заявки сохраняют выбранные данные, окружение и бюджет. Сначала проверьте приём или повторите ту же заявку.</p>
       {work.pending.map(item => <div key={item.key} className="pending-submission">
@@ -625,7 +641,7 @@ function Execution({jobKey,onPublished}:{jobKey:string;onPublished:(revision:str
         <button disabled={work.busy || !work.canRun} onClick={() => void work.retry(item)}>Повторить исходную заявку</button>
       </div>)}
     </section>}
-    {!work.jobId ? <p>Сохраните вычисления и запустите задание.</p> : work.job?.status === 'DELETED' ? <p role="status">Результат удалён</p> : <>
+    {!work.jobId ? !choose&&<p>Сохраните вычисления и запустите задание.</p> : work.job?.status === 'DELETED' ? <p role="status">Результат удалён</p> : <>
       <p role="status"><strong>{work.job?.phase ?? 'Получение состояния…'}</strong></p>
       {work.job?.error != null && <pre role="alert">{typeof work.job.error === 'string' ? readableName(work.job.error) : shownJson(work.job.error)}</pre>}
       {work.job?.status === 'FAILED' && <JobLog project={work.branch.project_id} job={work.jobId}/>}
@@ -648,11 +664,24 @@ type WorkbenchProps = {project:string; projectTitle?:string; branchName:string; 
 
 export function Workbench(props: WorkbenchProps) {
   const {project,branchName,onBack} = props;
+  const link=useContext(Display);
+  const linkedJob=useQuery({queryKey:['linked-run',project,link?.run_id],enabled:!!link?.run_id,staleTime:Infinity,
+    queryFn:()=>request<Job>(projectUrl(project)+'/jobs/'+link!.run_id)});
+  const checked=useRef(false);
   const connected = useProjectEvents(project);
   const query = useQuery({ queryKey: ['branch', project, branchName], queryFn: () => request<Branch>(branchUrl(project, branchName)),
     gcTime: 0, refetchInterval: 5000 });
   if (query.error) return <section><p role="alert">{String(query.error)}</p><button onClick={onBack}>К проектам</button></section>;
   if (!query.data) return <p role="status">Загрузка проекта…</p>;
+  if(link&&!checked.current){
+    if(link.run_id&&linkedJob.isPending)return <p role="status">Проверяем задание…</p>;
+    const ref=link.run_id?linkedJob.data:query.data;
+    if(linkedJob.error||ref?.branch_id!==branchName||ref.revision!==link.revision||
+        (link.view!=='document'&&!query.data.access.read_paths.includes('')))
+      return <section><p role="alert">{linkedJob.error?String(linkedJob.error):diagnosticText('2685_UI_MCP_LINK_INVALID: Нет доступа к указанному состоянию ветви. Проверьте проект и запросите новую ссылку.')}</p>
+        <button onClick={onBack}>К проектам</button></section>;
+    checked.current=true;
+  }
   const paths = query.data.access.read_paths;
   const scope = paths.includes('') ? '' : JSON.stringify([...new Set(paths)].sort());
   return <BranchWorkbench key={JSON.stringify([props.user,project,branchName,scope])} {...props}
@@ -662,6 +691,8 @@ export function Workbench(props: WorkbenchProps) {
 function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpenModel, onCopy, onBranch, branch, scope, connected, refreshBranch}:
     WorkbenchProps & {branch:Branch; scope:string; connected:boolean; refreshBranch:()=>Promise<{data?:Branch}>}) {
   const gitHistory = useState(false);
+  const link=useContext(Display);
+  const initialPanel=link?.view==='queue'||link?.view==='table'?'execution':link?.node?'inspector':null;
   const base = branchUrl(project, branchName);
   const catalogue = useQuery({ queryKey: ['catalogue'], staleTime:60000, queryFn: () => request<Catalogue>('/api/catalogue') });
   const runtime = useQuery({ queryKey: ['runtime-catalogue', project], staleTime:60000, queryFn: () => request<RuntimeCatalogue>(projectUrl(project) + '/runtime-catalogue') });
@@ -691,9 +722,10 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [pipeline, changePipeline] = useState<Pipeline>(() => initial?.pipeline ?? newPipeline('workflow'));
   const [bindings, changeBindings] = useState<Record<string, string>>(() => initial?.bindings ?? {});
   const [positions, setPositions] = useState<Positions>(() => initial?.positions ?? {});
-  const [selected, select] = useState<string | null>(null);
+  const [selected, select] = useState<string | null>(link?.node??null);
   const [goalsName,setGoalsName]=useState<string>();
-  const [boardMode, setBoardMode] = useState<BoardMode>((initial?.boardMode === 'calendar' || initial?.boardMode === 'spatial') && !branch.access.read_paths.includes('') ? 'world' : initial?.boardMode ?? 'world');
+  const [boardMode, setBoardMode] = useState<BoardMode>(link?.view==='gantt'?'calendar':link?.view==='graph'?'pipeline':
+    (initial?.boardMode === 'calendar' || initial?.boardMode === 'spatial') && !branch.access.read_paths.includes('') ? 'world' : initial?.boardMode ?? 'world');
   const [world, changeWorld] = useState<World | null>(initial?.world ?? null);
   const [inlineModel,previewModel]=useState<Entity>();
   const [worldDirty, setWorldDirty] = useState(initial?.worldDirty ?? false);
@@ -701,16 +733,18 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [worldSelection, setWorldSelection] = useState<WorldSelection | null>(null);
   const [worldPositions, setWorldPositions] = useState<Positions>(initial?.worldPositions ?? {});
   const [visibleModels, setVisibleModels] = useState<string[]>(initial?.visibleModels ?? []);
-  const [activePanel, setActivePanel] = useState<EdgePanel | null>(null);
+  const [activePanel, setActivePanel] = useState<EdgePanel | null>(initialPanel);
   const [showCode, setShowCode] = useState(false);
-  const [visitedPanels, setVisitedPanels] = useState<EdgePanel[]>([]);
+  const [visitedPanels, setVisitedPanels] = useState<EdgePanel[]>(initialPanel?[initialPanel]:[]);
   const showPanel = useCallback((panel: EdgePanel | null) => {
     if (panel) setVisitedPanels(previous => previous.includes(panel) ? previous : [...previous, panel]);
     setActivePanel(panel);
   }, []);
   const selectNode = (id: string | null) => { select(id); if (id) { setBoardMode('pipeline'); showPanel('inspector'); } };
-  const [space, setSpace] = useState<'constructor' | 'knowledge' | 'code'>('constructor');
-  const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(null);
+  const [space, setSpace] = useState<'constructor' | 'knowledge' | 'code'>(link?.view==='document'?'knowledge':
+    link?.view==='ide'||link?.view==='analysis'?'code':'constructor');
+  const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(link?.view==='document'&&link.path&&link.commit?
+    {path:link.path,commit:link.commit}:null);
   const [knowledgeContext, setKnowledgeContext] = useState<Record<string, unknown>>({});
   const [codeContext, setCodeContext] = useState<Record<string, unknown>>({});
   const [baseRevision, setBaseRevision] = useState<string | null>(() => initial?.baseRevision ?? null);
@@ -722,7 +756,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
   const [activity, setActivity] = useState<'saving' | 'submitting' | null>(null);
   const busy = !!activity;
   const [message, setMessage] = useState(initial ? 'Восстановлен черновик этой вкладки.' : '');
-  const [jobId, setJobId] = useState<string | null>(() => sessionStorage.getItem(jobKey));
+  const [jobId, setJobId] = useState<string | null>(() => link?link.run_id??null:sessionStorage.getItem(jobKey));
   const [pending, setPending] = useState<Submission[]>(() => pendingSubmissions(localStorage, receiptPrefix));
   const [budget, setBudget] = useState<Budget | null>(initial?.budget ?? null);
   const [environment, setEnvironment] = useState<EnvironmentChoice>(initial?.environment ?? null);
@@ -1463,7 +1497,7 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
         panels={{ ...(space==='constructor' && ['world','pipeline'].includes(boardMode) ? {palette:<Palette/>,inspector:<Inspector/>} : {}),
           ...(space === 'constructor' ? {
           run: <RunSettings queue={queue} options={options.data} budget={budget} environment={environment} disabled={busy || !canRun} onBudget={setBudget} onEnvironment={setEnvironment} />,
-          execution: <Execution jobKey={jobKey} onPublished={revision=>{
+          execution: <Execution jobKey={jobKey} choose={link?.view==='queue'&&!link.run_id?setJobId:undefined} onPublished={revision=>{
             // Publishing a script adds one result definition. It leaves the board and its drafts intact.
             setBaseRevision(base=>base===branch.revision?revision:base);
             setSaved(step=>step?.revision===branch.revision?{...step,revision}:step);
@@ -1476,11 +1510,9 @@ function BranchWorkbench({project, projectTitle, branchName, user, onBack, onOpe
             } : undefined}
             onOpen={name => {showPanel(null); if (name !== branchName) onBranch(name);}}
             onBack={() => showPanel(null)}/>,
-          agent: activePanel === 'agent' && <Suspense fallback={<p>Загрузка…</p>}>
-            <AgentAccess onArticle={target => { setArticleTarget(target); setSpace('knowledge'); showPanel(null); }}
-              project={project} user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'
+          agent: activePanel === 'agent' && <AgentAccess user={user} branch={branch} space={space} selection={!branch.access.read_paths.includes('') ? undefined : space === 'constructor'
               ? boardMode === 'world' ? { world: world?.name, selected: worldSelection } : { graph: pipeline.name, node: selected, draft: dirty }
-              : space === 'knowledge' ? knowledgeContext : codeContext} /></Suspense> }}
+              : space === 'knowledge' ? knowledgeContext : codeContext} /> }}
         canvas={space === 'constructor' ? <MainBoard />
           : space === 'code' ? <Suspense fallback={<p role="status">Загрузка исходника…</p>}><GitHistory.Provider value={gitHistory}><SourceView project={project} branch={branch} user={user} onContext={setCodeContext}
           saving={busy} selected={selected} onSelect={id => { selectNode(id); setSpace('constructor'); }} /></GitHistory.Provider></Suspense>

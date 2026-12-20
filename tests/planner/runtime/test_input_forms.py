@@ -2,7 +2,8 @@
 import pytest
 
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
-from planner.runtime.catalogue.input_forms import InputForm, describe_forms, prepare_input, validate_input
+from planner.runtime.catalogue.input_forms import InputForm, prepare_input, validate_input
+from planner.runtime.registry import EngineRegistry
 from planner.errors import PlannerError
 
 
@@ -12,7 +13,7 @@ def test_another_domain_can_supply_a_form_without_core_domain_branches():
     plugin = ApplicationPlugin(name='detector', input_forms={'detector': form})
     validate_plugins((plugin,))
     validate_input((plugin,), 'detector', {'counts': 3})
-    published = describe_forms((plugin,))
+    published = EngineRegistry().describe_inputs((plugin,))['input_forms']
     published['detector']['draft']['counts'] = 7
     assert form.draft == {}
     with pytest.raises(PlannerError, match='INPUT_FORM_INVALID'):

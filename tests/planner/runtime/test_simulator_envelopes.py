@@ -6,7 +6,7 @@ import json
 import pytest
 
 from planner.domain import MissionProject, SimulatorRequestEnvelope, SimulatorResultEnvelope
-from planner.domain.simulation import native_result_view, simulator_request
+from planner.domain.simulation import native_result_view, restore_envelope
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -29,6 +29,20 @@ def test_native_request_roundtrips_through_msb_without_a_simulator(tmp_path):
     assert restored.payload['value'] is None
     changed = raw['payload']['unit'] = 'ms'
     assert changed == 'ms' and value.payload['unit'] == 's'
+
+
+def test_stored_envelope_is_restored_only_as_the_expected_kind():
+    from planner.errors import PlannerError
+
+    sent = SimulatorRequestEnvelope.from_native(request())
+    received = SimulatorResultEnvelope.from_native(
+        {'ok': False, 'status': 'UNKNOWN', 'run_id': 'answer'}, simulator='laboratory')
+    for expected, other, code in ((sent, received, '1206_SIMULATOR_REQUEST_INVALID'),
+                                  (received, sent, '1207_SIMULATOR_RESULT_INVALID')):
+        restored = restore_envelope(expected.to_dict(), type(expected))
+        assert restored.to_dict() == expected.to_dict()
+        with pytest.raises(PlannerError, match=code):
+            restore_envelope(other.to_dict(), type(expected))
 
 
 def test_native_result_preserves_status_and_missing_measurements():
@@ -81,7 +95,7 @@ def test_canonical_request_rejects_unknown_controls(field, value):
     raw = SimulatorRequestEnvelope.from_native(request()).to_dict()
     raw[field] = value
     with pytest.raises(PlannerError, match='1206_SIMULATOR_REQUEST_INVALID'):
-        simulator_request(raw)
+        restore_envelope(raw, SimulatorRequestEnvelope)
 
 
 def test_job_artifacts_exclude_opaque_simulator_fields():
@@ -214,4 +228,4 @@ def test_saved_evidence_requires_the_msb_envelope():
     with pytest.raises(PlannerError, match='SIMULATOR_RESULT_INVALID'):
         native_result_view({'ok': True, 'status': 'SUCCESS', 'run_id': 'raw'})
     with pytest.raises(PlannerError, match='SIMULATOR_REQUEST_INVALID'):
-        simulator_request(request())
+        restore_envelope(request(), SimulatorRequestEnvelope)

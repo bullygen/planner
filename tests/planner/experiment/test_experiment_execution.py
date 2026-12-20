@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from tests.fixtures.experiment import definition, protocol_definition
+from tests.fixtures.experiment import definition, frozen_protocol, protocol_definition
 
 from planner.runtime.compute_budget import RuntimeBudget, resolve_limits
 from planner.errors import PlannerError
@@ -56,10 +56,9 @@ def test_method_cannot_override_declared_pairing_seed():
 def test_worker_checks_one_cell_and_respects_custom_limits(tmp_path):
     from types import SimpleNamespace
     from unittest.mock import patch
-    from planner.plugins.experiment.experiments import ExperimentProtocol, protocol_product
     from planner.plugins.experiment.runs import execution
 
-    product = protocol_product(ExperimentProtocol(definition()))
+    product = frozen_protocol(definition())
     cell = dict(case_id='a1', method_id='candidate', seed=1)
     task = execution.RunExperimentCase
     planner = SimpleNamespace(run_directory=tmp_path, materialize=lambda p: p,

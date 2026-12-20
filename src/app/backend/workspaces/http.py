@@ -85,11 +85,11 @@ def install_routes(app, projects, authorize, json_body, check_paths):
     @app.post(prefix + '/{workspace_id}/selection')
     async def share_selection(project_id: str, workspace_id: str, request: Request):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
-        body = await json_body(request, 'version', 'base_revision', 'path', 'sha256', 'range',
+        body = await json_body(request, 'version', 'base_revision', 'path', 'sha256', 'range', optional=('share',),
             message='Нужны версия, ревизия, файл, SHA-256 и диапазон')
         result = await run_in_threadpool(service.share_selection, project_id, actor, workspace_id,
             version=body['version'], base_revision=body['base_revision'], path=body['path'], sha256=body['sha256'],
-            selection_range=body['range'], request_key=request.headers.get('idempotency-key'))
+            selection_range=body['range'], share=body.get('share', False), request_key=request.headers.get('idempotency-key'))
         return JSONResponse(result, status_code={'shared': 200, 'invalid': 400, 'conflict': 409}[result['status']])
 
     @app.get(prefix + '/{workspace_id}/file')

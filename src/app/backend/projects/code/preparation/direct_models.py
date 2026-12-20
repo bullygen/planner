@@ -5,7 +5,8 @@ import ast
 import libcst as cst
 
 from aps_app.projects.code.managed import literal, orphaned_comments, patch_literal
-from aps_app.projects.code.project_source import function, module
+from aps_app.projects.code.embedded import module
+from aps_app.projects.code.project_source import function
 from planner.domain import ExperimentIntent, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.world.modules import selection

@@ -27,10 +27,10 @@ def test_schema_standard_keywords_and_no_external_references():
 @pytest.mark.parametrize("snapshot", ["antennaarray", "spacecraft", "svlbi"])
 def test_instantiation_is_a_new_snapshot_and_uses_explicit_models(snapshot):
     intent, definition, engines = fixture(snapshot)
-    from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+    from planner.plugins.twin.spacecraft import soap_twin
 
     original = intent.to_dict()
-    with patch.object(InstrumentAdapter, "validate", wraps=InstrumentAdapter.validate) as validate:
+    with patch.object(soap_twin, "validate_instrument", wraps=soap_twin.validate_instrument) as validate:
         result = instantiate(intent, definition, engines)
     assert validate.call_count == (0 if snapshot == "antennaarray" else 1)
     assert intent.to_dict() == original

@@ -133,7 +133,7 @@ def test_builtin_units_keep_domains_separate_and_cover_hardware_and_science():
 
 def test_formatter_parameter_targets_the_actual_power_model():
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+    from planner.plugins.twin.spacecraft.spacecraft_resources import formatter_power
     plan, _, _ = objects()
     plan.snapshot.config["resources"] = {"formatter": {"authoritative_mode_power_w": {"GP2": 600.}}}
     twin = object.__new__(SoapTwin)
@@ -142,7 +142,7 @@ def test_formatter_parameter_targets_the_actual_power_model():
                               "mean": .6, "unit": "kW"}], "parameter_covariance": [[.0001]]}
     parameters, covariance, _ = prepare_parameters(config, plan.snapshot, registry)
     assert parameters[0]["mean"] == 600. and covariance[0, 0] == 100.
-    assert FormatterComponentPowerModel(plan.snapshot.config["resources"]["formatter"]).power(["GP2"])["power_w"] == parameters[0]["mean"]
+    assert formatter_power(plan.snapshot.config["resources"]["formatter"], ["GP2"])["power_w"] == parameters[0]["mean"]
 
 
 def ensemble_fixture(monkeypatch):

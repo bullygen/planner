@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation, TimeWindow
-from planner.plugins.science.data_products import calibration_catalogue
+from planner.plugins.science.data_products import CALIBRATION, table_product
 from planner.domain.hierarchy import configuration_hash
 from planner.domain.plans import edit_schedule, require_checked
 from planner.errors import PlannerError
@@ -34,7 +34,7 @@ def program(*, optional=False):
                 "pointing_tolerance_rad": 1e-4, "partial_science_allowed": False,
                 "instrument": {"name": "fixture", "provenance": {"synthetic": True}, "exclusive_resources": ["receiver"],
                                "bands": ["GP2"], "recording_streams": [], "additional_power_w": 20.}}
-    intent.snapshot.config["calibration"] = {"catalogue": calibration_catalogue(name="catalogue", sources=[cal]).to_dict(),
+    intent.snapshot.config["calibration"] = {"catalogue": table_product(CALIBRATION, name="catalogue", sources=[cal]).to_dict(),
         "contracts": {"cal": contract}, "selection_order": ["omitted_priority", "slew_s"], "max_combinations": 10}
     return intent
 

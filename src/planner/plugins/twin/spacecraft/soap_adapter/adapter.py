@@ -10,7 +10,7 @@ from soap_adapter.contracts import SimulationResult as NativeResult, SimulationS
 from soap_adapter.errors import SoapAdapterError
 
 from planner.errors import PlannerError, error_code, error_name
-from planner.domain.simulation import SimulatorRequestEnvelope, SimulatorResultEnvelope, simulator_request
+from planner.domain.simulation import SimulatorRequestEnvelope, SimulatorResultEnvelope, restore_envelope
 from planner.ports.runtime_budget import consume_simulator_call
 from planner.plugins.twin.spacecraft.soap_storage import native_tables
 from planner.storage.local_project_store import digest
@@ -56,7 +56,6 @@ class SoapAdapter:
     simulator_id = 'soap'
     IMPLEMENTATION_FILES = {'request': '../../../../domain/simulation/__init__.py'}
     IMPLEMENTATION_PACKAGES = ('asc-soap-adapter',)
-    install = staticmethod(NativeSoapAdapter.install)
 
     def __init__(self, simulator=None, *, root=None, data_root=None):
         if simulator is not None and (root is not None or data_root is not None):
@@ -92,10 +91,6 @@ class SoapAdapter:
             result = getattr(NativeSoapAdapter(_BackendBoundary(self.simulator)), method)(*args, **kwargs)
         except SoapUnavailableError as error:
             raise PlannerError(error.code, error.message) from error
-        except KeyError as error:
-            if method == 'replay' and str(error.args[0]).startswith('2255_SOAP_RUN_NOT_FOUND'):
-                raise PlannerError('SOAP_RUN_NOT_FOUND', 'Указанный запуск SOAP отсутствует') from error
-            raise
         except SoapAdapterError as error:
             raise PlannerError(error.code, error.message, **error.details) from error
         if isinstance(result, NativeResult):
@@ -108,7 +103,7 @@ class SoapAdapter:
 
     def run(self, request, *, cancelled=None):
         if isinstance(request, SimulatorRequestEnvelope) or isinstance(request, dict) and 'type' in request:
-            request = simulator_request(request).native_dict()
+            request = restore_envelope(request, SimulatorRequestEnvelope).native_dict()
         return self._call('run', request, cancelled=cancelled)
 
     def capture_result(self, result, *, store=None, project_id=None):
@@ -143,29 +138,14 @@ class SoapAdapter:
         result.provenance.update(evidence)
         return result
 
-    def status(self):
-        return self._call('status')
-
     def capabilities(self):
         return self._call('capabilities')
-
-    def ensure_ready(self):
-        return self._call('ensure_ready')
 
     def validate(self, payload, **options):
         return self._call('validate', payload, **options)
 
     def propagate(self, payload, **options):
         return self._call('propagate', payload, **options)
-
-    def history(self):
-        return self._call('history')
-
-    def replay(self, run_id, *, cancelled=None):
-        return self._call('replay', run_id, cancelled=cancelled)
-
-    def rollback(self):
-        return self._call('rollback')
 
 
 def propagation_request(payload, actions, *, timeout_seconds):

@@ -11,7 +11,8 @@ import ChartLine from 'lucide-react/icons/chart-line';
 import GraduationCap from 'lucide-react/icons/graduation-cap';
 import { requestId } from '../request-id.ts';
 import {diagnosticText,readableName, shownJson} from '../presentation.ts';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {Display} from './display.ts';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -71,7 +72,8 @@ export default function Knowledge({ project, branch, onOpenModel, graph, catalog
     catch { return null; }
   }, [draftKey, branch.access.read_paths]);
   const [search, setSearch] = useState('');
-  const [reference, setReference] = useState<ReferenceTarget | null>(null);
+  const link=useContext(Display);
+  const [reference, setReference] = useState<ReferenceTarget | null>(link?.document_id?{id:link.document_id}:null);
   const [contextOpen, setContextOpen] = useState(false);
   const [docSearch, setDocSearch] = useState('');
   useEffect(() => { const timer = setTimeout(() => setDocSearch(search), 250); return () => clearTimeout(timer); }, [search]);

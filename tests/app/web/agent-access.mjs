@@ -1,312 +1,469 @@
-// One named user connects the installed native Codex client from the workbench.
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { chromium, expect } from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+// Browser checks of the APS access panel and explicit handoff to an external client.
+import {spawnSync} from 'node:child_process';
+import {createHash,randomBytes} from 'node:crypto';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {resolve,sep,join} from 'node:path';
+import {chromium,expect} from '../../../src/app/web/node_modules/@playwright/test/index.mjs';
+import {startServer} from './browser-server.mjs';
+import {readJson} from './browser-read.mjs';
 
-const [interpreter, executable, destination] = process.argv.slice(2);
-const python = path.resolve(interpreter), output = path.resolve(destination);
-await mkdir(output, { recursive: true });
-const fixtureMode = process.argv.includes('--ollama-fixture');
-let provider;
-const profiles = path.join(output, 'profiles.json');
-if (fixtureMode) {
-  provider = spawn(python, ['-I', 'tests/app/server/ollama_fixture.py', profiles], { stdio: 'ignore' });
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (provider.exitCode !== null) throw new Error('Ollama fixture exited');
-    try { JSON.parse(await readFile(profiles, 'utf8')); ready = true; break; } catch { /* Wait for its socket. */ }
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  if (!ready) { provider.kill(); throw new Error('Ollama fixture did not publish its origin'); }
-}
-const child = spawn(python, ['-I', 'tests/app/web/server.py', '--no-worker', '--output', output],
-  { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, APS_OLLAMA_PROFILES: fixtureMode ? profiles : '' } });
-let browser, serverLog = '', secret;
-child.stderr.on('data', bytes => { serverLog += bytes; });
+const [python,executable,output,stage='all']=process.argv.slice(2);
+await mkdir(output,{recursive:true});
+const issuer='https://aps.example',callback='https://webui.example/oauth/clients/mcp:aps/callback';
+const clientSecret=randomBytes(32).toString('hex');
+if(stage==='layout')process.env.APS_PUBLIC_URL='https://aps.invalid/'+'p'.repeat(260);
+if(stage==='oauth')Object.assign(process.env,{APS_PUBLIC_URL:issuer,APS_OAUTH_CALLBACK:callback,
+  APS_OAUTH_CLIENT_ID:'aps',APS_OAUTH_CLIENT_SECRET:clientSecret});
+const receipt=join(output,'tutorial-run.json');
+const calendar=stage==='gantt'?JSON.parse(await readFile(join(output,'compiled-job.json'),'utf8')):null;
+const previous=calendar?{...calendar,project_id:calendar.project,branch_id:calendar.branch}
+  :stage==='runs'?JSON.parse(await readFile(receipt,'utf8')):null;
+const host=startServer(python,output,previous?['--no-worker','--resume']:['--no-worker']);
+const errors=[];
+const modes=['Codex Desktop','Claude Code','Open WebUI','Другой MCP-клиент'];
+const button=(node,name)=>node.getByRole('button',{name,exact:true});
+const prompt='Вызови get_context в APS. Покажи доступные проекты и мои права. Если проект уже выбран, назови его ветвь и ревизию. Ничего не изменяй.';
+let browser;
 try {
-  let url;
-  for (let i = 0; i < 120; i++) {
-    if (child.exitCode !== null) throw new Error('API startup failed');
-    try { url = JSON.parse(await readFile(path.join(output, 'server.json'), 'utf8')).url;
-      if ((await fetch(url + '/health')).ok) break;
-    } catch { /* Wait for this private API. */ }
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  browser = await chromium.launch({ args: ['--disable-dev-shm-usage','--host-resolver-rules=MAP 192.0.2.1 127.0.0.1'] });
-  const context = await browser.newContext({ viewport:{width:1366,height:768}, permissions: ['clipboard-read', 'clipboard-write'] });
-  const page = await context.newPage(), errors = [];
-  page.on('pageerror', error => errors.push(error.name));
-  await page.goto(url + '/workbench/');
+  const url=await host.ready();
+  browser=await chromium.launch({args:['--disable-dev-shm-usage']});
+  const context=await browser.newContext({viewport:{width:1366,height:768},permissions:['clipboard-read','clipboard-write']});
+  const page=await context.newPage();
+  const dist=process.env.APS_WEB_DIST;
+  if(dist&&new URL(url).hostname==='127.0.0.1')await context.route(url+'/workbench/**',route=>{
+    const file=resolve(dist,new URL(route.request().url()).pathname.slice('/workbench/'.length)||'index.html');
+    return file.startsWith(resolve(dist)+sep)?route.fulfill({path:file}):route.abort();
+  });
+  page.on('pageerror',error=>errors.push(error.name));
+  page.on('request',req=>{
+    if(req.url().includes('/agents/')||new URL(req.url()).port==='11434')errors.push('Unexpected model request');
+  });
+  page.setDefaultTimeout(7500);
+  const home=url+'/workbench/';
+  await page.goto(home);
   await page.getByLabel('Имя пользователя').fill('route-owner');
-  await page.getByLabel('Пароль', { exact: true }).fill('bounded-browser-route-password');
-  await page.getByRole('button', { name: 'Войти', exact: true }).click();
-  await page.getByLabel('Название проекта').fill('MCP access');
-  await page.getByRole('button', { name: 'Создать проект', exact: true }).click();
-  const desktop = page.getByRole('dialog',{name:'Codex Desktop'});
-  const desktopButton = page.getByRole('button',{name:'Codex Desktop',exact:true});
-  await expect(desktopButton).toBeVisible();
-  await desktopButton.click();
-  await expect(desktop.getByLabel('Права Codex')).toHaveValue('read');
-  const createDesktop = page.waitForResponse(r=>r.url().endsWith('/api/v1/tokens/desktop')&&r.request().method()==='POST');
-  await desktop.getByRole('button',{name:'Создать подключение'}).click();
-  const key = await (await createDesktop).json();
-  expect(key.scopes).toEqual(['read']);
-  expect(key.audience).toBe('aps-desktop-v1');
-  await desktop.getByRole('button',{name:'Скопировать настройку'}).click();
-  const clipboard = ()=>page.evaluate(()=>navigator.clipboard.readText());
-  const config = await clipboard();
-  if (!key.token || !config.includes('Bearer '+key.token) || !config.includes(url+'/mcp/desktop/') || !config.includes('[mcp_servers.aps]'))
-    throw Error('Wrong Desktop configuration');
-  if (await desktop.evaluate((el,token)=>el.outerHTML.includes(token),key.token)) throw Error('Desktop key visible in DOM');
-  for(const width of [1920,1366]){
-    await page.setViewportSize({width,height:width===1366 ? 768 : 1080});
-    const check = await desktop.getByRole('button',{name:'Проверить доступ к MCP'}).boundingBox();
-    const firstQuery = await desktop.getByRole('button',{name:'Скопировать первый запрос'}).boundingBox();
-    if(firstQuery.x<check.x+check.width+4 && firstQuery.y<check.y+check.height+4)
-      throw Error('Adjacent Desktop buttons need a visible gap');
-    await page.mouse.move(0,0);
-    await page.screenshot({path:path.join(output,'mcp-'+width+'.png')});
-  }
-  const first = await page.locator('.project-list [data-project-id]').getAttribute('data-project-id');
-  const session = await (await context.request.get(url+'/api/session')).json();
-  const headers = {'X-CSRF-Token':session.csrf_token};
-  const added = await context.request.post(url+'/api/v1/projects',{headers,data:{title:'Second chat'}});
-  expect(added.ok()).toBe(true);
-  const second = (await added.json()).project_id;
-  const desktopClient = spawnSync(python,['-I','tests/app/mcp/codex_client.py',path.resolve(executable)],{
-    encoding:'utf8',timeout:25000,
-    input:JSON.stringify({desktop:true,token:key.token,configuration:config,endpoint:url+'/mcp/desktop/',projects:[first,second]})});
-  if(desktopClient.status!==0) throw Error(('Desktop client: '+desktopClient.stderr).replaceAll(key.token,'[redacted]'));
-  expect((await context.request.delete(url+'/api/v1/projects/'+second,{headers})).ok()).toBe(true);
-  await desktop.getByText('Настроить через Add server',{exact:true}).click();
-  await desktop.getByRole('button',{name:'Скопировать адрес'}).click();
-  if ((await clipboard())!==url+'/mcp/desktop/') throw Error('Wrong Desktop address');
-  await desktop.getByRole('button',{name:'Скопировать заголовок'}).click();
-  if ((await clipboard())!=='Bearer '+key.token) throw Error('Wrong Desktop header');
-  await desktop.getByRole('button',{name:'Проверить доступ к MCP'}).click();
-  await expect(desktop.getByRole('status')).toContainText('Браузер получил список проектов');
-  await desktop.getByRole('button',{name:'Скопировать первый запрос'}).click();
-  const desktopPrompt = await clipboard();
-  if (!desktopPrompt.includes('list_projects') || desktopPrompt.includes(key.token)) throw Error('Wrong Desktop prompt');
-  if ((await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).includes(key.token)) throw Error('Persisted key');
-  await page.reload();
-  await desktopButton.click();
-  await expect(desktop.getByRole('button',{name:'Отозвать доступ'})).toBeVisible();
-  await expect(desktop.getByRole('button',{name:'Скопировать настройку'})).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Создать мой вариант', exact: true }).click();
-  const tab = page.getByRole('tab', { name: 'Агент', exact: true });
-  const panel = page.getByRole('tabpanel', { name: 'Агент', exact: true });
-  await tab.click();
-  await expect(panel.getByLabel('Способ подключения')).toHaveValue('desktop');
-  await expect(panel.getByRole('combobox',{name:'Терминал',exact:true})).toHaveCount(0);
-  await panel.getByRole('button',{name:'Отозвать доступ'}).click();
-  await expect(panel.getByRole('status')).toHaveText('Доступ отозван.');
-  await panel.getByLabel('Способ подключения').selectOption('external');
-  await expect(panel.getByRole('combobox',{name:'Терминал',exact:true})).toHaveValue('bash');
-  await panel.getByLabel('Доступ к проекту').selectOption('custom');
-  await panel.getByLabel('Редактировать', { exact: true }).check();
-  const created = page.waitForResponse(r => r.url().endsWith('/api/v1/tokens') && r.request().method() === 'POST');
-  await panel.getByRole('button', { name: 'Создать токен клиента' }).click();
-  const granted = await (await created).json(); secret = granted.token;
-  if (!secret || granted.audience !== 'aps-mcp-v1' || granted.scopes.sort().join(',') !== 'edit,read') throw new Error('Wrong grant');
-  await expect(panel.getByRole('button',{name:'Скопировать команду',exact:true})).toBeVisible();
-  if(await panel.evaluate((node,secret)=>node.outerHTML.includes(secret),secret))throw Error('CLI secret visible');
-  const checks=[];
-  page.on('request',req=>{if(req.url().endsWith('/mcp/') && req.method()==='POST') checks.push(req.postDataJSON());});
-  await panel.getByRole('button', { name: 'Проверить доступ к MCP' }).click();
-  await expect(panel.getByRole('status')).toContainText('Браузер прочитал ветвь work');
-  expect(checks.map(r=>r.method)).toEqual(['initialize','notifications/initialized','tools/list','tools/call']);
-  expect(checks.at(-1).params.name).toBe('inspect_project');
-  expect(checks.at(-1).params.arguments.branch_id).toBe('work');
-  await panel.getByRole('button',{name:'Скопировать команду',exact:true}).click();
-  const command=await page.evaluate(()=>navigator.clipboard.readText());
-  if(command.includes(secret)||!command.includes('read -rs')||!command.includes('codex -c'))throw Error('Unsafe or missing Codex command');
-  const bin=path.join(output,'cli');
-  await mkdir(bin,{recursive:true});
-  await symlink(path.resolve(executable),path.join(bin,'codex'));
-  const probeCli=spawnSync('bash',['-c',command+' mcp get aps --json'],{encoding:'utf8',input:'fake-only\n',
-    env:{PATH:bin+':'+process.env.PATH,HOME:bin,CODEX_HOME:bin},timeout:8000});
-  expect(probeCli.status).toBe(0);
-  const parsed=JSON.parse(probeCli.stdout);
-  expect(parsed.transport.url).toBe(url+'/mcp/');
-  expect(parsed.transport.bearer_token_env_var).toBe('APS_MCP_TOKEN');
-  await panel.getByRole('button',{name:'Скопировать первый запрос'}).click();
-  const prompt=await page.evaluate(()=>navigator.clipboard.readText());
-  if(prompt.includes(secret)||!prompt.includes('work')||!prompt.includes('inspect_project'))throw Error('Missing active branch');
-  await panel.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('powershell');
-  await panel.getByRole('button',{name:'Скопировать команду',exact:true}).click();
-  const powershell=await page.evaluate(()=>navigator.clipboard.readText());
-  if(powershell.includes(secret)||!powershell.includes('Read-Host')||!powershell.includes('-AsSecureString'))throw Error('Unsafe PowerShell command');
-  await panel.getByText('Ручная настройка',{exact:true}).click();
-  await panel.getByRole('button', { name: 'Скопировать настройку Codex' }).click();
-  const configuration = await page.evaluate(() => navigator.clipboard.readText());
-  if (configuration.includes(secret)) throw new Error('Credential in configuration');
-  await panel.getByText('Контекст проекта', { exact: true }).click();
-  await panel.getByRole('button', { name: 'Скопировать контекст' }).click();
-  const selected = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()));
-  if (selected.project_id !== granted.project_id || selected.branch_id !== 'work' || selected.space !== 'constructor') throw new Error('Wrong selected project');
-  const native = spawn(python, ['-I', 'tests/app/mcp/codex_client.py', path.resolve(executable)], { stdio: ['pipe', 'pipe', 'pipe'] });
-  let identity = '', error = '';
-  native.stdout.on('data', bytes => { identity += bytes; }); native.stderr.on('data', bytes => { error += bytes; });
-  native.stdin.end(JSON.stringify({ configuration, token: secret, endpoint: url + '/mcp/', project_id: selected.project_id,
-    branch: selected.branch_id, revision: selected.revision }));
-  if (await new Promise(resolve => native.on('close', resolve))) throw new Error(error.replaceAll(secret, '[redacted]'));
-  await page.getByRole('button', { name: 'Документация', exact: true }).click();
-  await page.getByRole('button', { name: 'Туториалы planner', exact: true }).click();
-  await expect(panel.locator('pre')).toContainText('docs/planner/TUTORIALS.md');
-  await page.getByRole('button', { name: 'IDE', exact: true }).click();
-  await expect(panel.locator('pre')).toContainText('"space": "code"');
-  await panel.getByLabel('Способ подключения').selectOption('external');
-  await panel.getByRole('combobox', { name: /^Внешний клиент/ }).selectOption('Claude Code');
-  await expect(panel.getByLabel('APS_MCP_TOKEN', { exact: true })).toHaveCount(0);
-  const manual = panel.getByRole('button', { name: 'Скопировать настройку Claude Code' });
-  if(!await manual.isVisible())await panel.getByText('Ручная настройка',{exact:true}).click();
-  await panel.getByRole('button', { name: 'Скопировать настройку Claude Code' }).click();
-  const claude = await page.evaluate(async () => JSON.parse(await navigator.clipboard.readText()));
-  if (claude.mcpServers.aps.headers.Authorization !== 'Bearer ${APS_MCP_TOKEN}' || claude.mcpServers.aps.url !== url + '/mcp/') throw new Error('Unexpected Claude configuration');
-  await panel.getByRole('button', { name: 'Отозвать доступ', exact:true }).click();
-  await expect(panel.getByRole('status')).toHaveText('Токен отозван.');
-  const probe = await fetch(url + '/mcp/', { method: 'POST', headers: { Authorization: 'Bearer ' + secret,
-    'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
-  if (probe.status !== 401) throw new Error('Revoked credential still accepted');
-  if ((await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).includes(secret) || errors.length) throw new Error('Browser acceptance failed');
-  await panel.getByLabel('Способ подключения').selectOption('ollama');
-  let toolReport, chatReport;
-  if (fixtureMode) {
-    if (await panel.getByLabel('Сервер Ollama').isVisible()) await panel.getByLabel('Сервер Ollama').selectOption('lab');
-    await panel.getByLabel('Модель Ollama').selectOption('test:small');
-    const completed = page.waitForResponse(r => r.url().endsWith('/agents/ollama/lab/check'));
-    await panel.getByText('Проверка подключения', { exact: true }).click();
-    await panel.getByRole('button', { name: 'Проверить вызов инструмента' }).click();
-    toolReport = await (await completed).json();
-    if (toolReport.status !== 'VERIFIED_TOOL_ROUNDTRIP' || toolReport.calls.length !== 2) throw new Error('Provider probe failed');
-    await expect(panel.getByRole('status')).toContainText('Содержимое проверено');
-    const download = page.waitForEvent('download');
-    await panel.getByRole('button', { name: 'Скачать протокол проверки' }).click();
-    await (await download).saveAs(path.join(output, 'ollama-check.json'));
-    const exported = JSON.parse(await readFile(path.join(output, 'ollama-check.json'), 'utf8'));
-    if (exported.tool.sha256 !== toolReport.tool.sha256 || exported.format_id !== 'aps-ollama-tool-check-1.0') throw new Error('Wrong exported check');
-    await panel.getByText('Новый диалог', { exact: true }).click();
-    await panel.getByRole('button', { name: 'Начать диалог', exact: true }).click();
-    const question = 'Какой SHA-256 у списка туториалов?';
-    await panel.getByLabel('Вопрос модели').fill(question);
-    const writes = [];
-    await page.route('**/agents/chats/*/turns', async route => {
-      if (route.request().method() !== 'POST') return route.continue();
-      writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
-      if (writes.length > 1) return route.continue();
-      const reply = await route.fetch();
-      if (!reply.ok()) throw new Error('Initial chat question failed');
-      await route.abort();
-    });
-    await panel.getByRole('button', { name: 'Отправить', exact: true }).click();
-    const retry = panel.getByRole('button', { name: 'Повторить неподтверждённый запрос' });
-    await expect(retry).toBeVisible();
-    await panel.getByLabel('Вопрос модели').fill('Следующий вопрос');
-    const recovered = page.waitForResponse(r => r.url().endsWith('/turns') && r.request().method() === 'POST');
-    await retry.click();
-    const chat = await (await recovered).json();
-    if (JSON.stringify(writes[0]) !== JSON.stringify(writes[1]) || chat.turns.length !== 1) throw new Error('Chat replay changed the original intent');
-    const turn = chat.turns[0];
-    if (turn.status !== 'COMPLETE' || turn.context.space !== 'code' || turn.prompt !== question ||
-        turn.tools[0].tool !== 'read_document' || turn.answer !== toolReport.tool.sha256) throw new Error('Lost persisted context/tool result');
-    await expect(panel.getByLabel('Вопрос модели')).toHaveValue('Следующий вопрос');
-    await page.unroute('**/agents/chats/*/turns');
-    await tab.click(); await tab.click();
-    await panel.getByLabel('Способ подключения').selectOption('ollama');
-    await expect(panel.locator('.chat-reply')).toHaveText(turn.answer);
-    await panel.getByRole('button', { name: 'Закрыть диалог' }).click();
-    await expect(panel.getByLabel('Вопрос модели')).toHaveCount(0);
-    chatReport = { id: chat.id, turn_id: turn.id, context: turn.context, calls: turn.tools, usage: turn.usage,
-      answer_sha256: turn.answer, request_count: writes.length, accepted_turns: chat.turns.length };
-  } else await expect(panel).toContainText('Администратор ещё не настроил LAN-профиль');
-  await page.screenshot({ path: path.join(output, 'agent-panel.png') });
-  // An HTTP origin on the LAN has no Clipboard API. Use the actual keyboard clipboard.
-  const lan = await browser.newPage({viewport:{width:1920,height:1080}});
-  const root=url.replace('127.0.0.1','192.0.2.1');
-  lan.on('pageerror',error=>errors.push(error.name));
-  await lan.goto(root+'/workbench/');
-  expect(await lan.evaluate(()=>!!navigator.clipboard)).toBe(false);
-  await lan.getByLabel('Имя пользователя').fill('route-owner');
-  await lan.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
-  await lan.getByRole('button',{name:'Войти',exact:true}).click();
-  await lan.getByRole('button',{name:'Codex Desktop',exact:true}).click();
-  const dialog=lan.getByRole('dialog',{name:'Codex Desktop'});
-  await dialog.getByLabel('Права Codex').selectOption('all');
-  const post=lan.waitForResponse(r=>r.url().endsWith('/api/v1/tokens/desktop')&&r.request().method()==='POST');
-  await dialog.getByRole('button',{name:'Создать подключение'}).click();
-  const linked=await (await post).json();
-  expect(linked.scopes.sort()).toEqual(['docs.edit','edit','fork','fork.project','read','run']);
-  await dialog.getByRole('button',{name:'Скопировать настройку'}).click();
-  await dialog.evaluate(el=>{const box=document.createElement('textarea');box.id='desktop-paste';el.appendChild(box);});
-  const box=dialog.locator('#desktop-paste');
-  await box.press('Control+v');
-  const lanConfig=await box.inputValue();
-  await box.evaluate(el=>el.remove());
-  if(!lanConfig.includes('Bearer '+linked.token)||!lanConfig.includes(root+'/mcp/desktop/')) throw Error('Desktop clipboard on LAN');
-  await dialog.getByRole('button',{name:'Отозвать доступ'}).click();
-  await expect(dialog.getByRole('status')).toHaveText('Доступ отозван.');
-  await lan.keyboard.press('Escape');
-  await lan.getByLabel('Рабочая ветвь').fill('work');
-  await lan.getByRole('button',{name:'Открыть рабочую ветвь',exact:true}).click();
-  await lan.getByRole('button',{name:'IDE',exact:true}).click();
-  await lan.getByRole('tab',{name:'Агент',exact:true}).click();
-  const access=lan.getByRole('tabpanel',{name:'Агент',exact:true});
-  await expect(access.getByLabel('Способ подключения')).toHaveValue('desktop');
-  await access.getByLabel('Способ подключения').selectOption('external');
-  await access.getByRole('combobox',{name:'Внешний клиент'}).selectOption('Claude Code');
-  await access.getByLabel('Доступ к проекту').selectOption('all');
-  await access.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('bash');
-  const issued=lan.waitForResponse(r=>r.url().endsWith('/api/v1/tokens')&&r.request().method()==='POST');
-  await access.getByRole('button',{name:'Создать токен клиента'}).click();
-  const grant=await (await issued).json();
-  expect(grant.scopes.sort()).toEqual(['docs.edit','edit','fork','fork.project','read','run']);
-  await lan.evaluate(()=>{const box=document.createElement('textarea');box.id='paste-test';document.body.appendChild(box);});
-  const paste=async label=>{
-    await access.getByRole('button',{name:label,exact:true}).click();
-    const box=lan.locator('#paste-test');
-    await box.fill('');await box.press('Control+v');
-    return box.inputValue();
+  await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+  await button(page,'Войти').click();
+  const quick=button(page,'Codex Desktop');
+  const dialog=page.getByRole('dialog',{name:'Codex Desktop'});
+  const tab=page.getByRole('tab',{name:'Агент',exact:true});
+  const panel=page.getByRole('tabpanel',{name:'Агент',exact:true});
+  const select=node=>node.getByLabel('Способ подключения');
+  const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
+  const post=path=>page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(path));
+  const mcp=async(token,params)=>{
+    const response=await fetch(url+'/mcp/',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',
+      Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:params?'tools/call':'tools/list',params:params||{}})});
+    if(!response.ok)return {status:response.status};
+    return (await response.json()).result;
   };
-  const launch=await paste('Скопировать команду');
-  if(launch.includes(grant.token)||!launch.includes('claude --mcp-config')||!launch.includes(root+'/mcp/'))throw Error('Wrong LAN command');
-  await access.getByRole('combobox',{name:'Терминал',exact:true}).selectOption('powershell');
-  const win=await paste('Скопировать команду');
-  if(win.includes(grant.token)||!win.includes('claude --mcp-config')||!win.includes('-AsSecureString'))throw Error('Unsafe Claude command');
-  if(await paste('Скопировать токен')!==grant.token)throw Error('Could not copy the LAN token');
-  await access.getByText('Контекст проекта',{exact:true}).click();
-  const data=await paste('Скопировать контекст');
-  if(data.includes(grant.token)||JSON.parse(data).branch_id!=='work')throw Error('Could not copy LAN context');
-  await access.getByRole('button',{name:'Проверить доступ к MCP'}).click();
-  await expect(access.getByRole('status')).toContainText('Браузер прочитал ветвь work');
-  await access.getByLabel('Срок токена').selectOption('600');
-  await expect(access.getByLabel('APS_MCP_TOKEN',{exact:true})).toHaveCount(0);
-  await access.getByRole('button',{name:'Отозвать доступ',exact:true}).click();
-  await expect(access.getByRole('status')).toHaveText('Токен отозван.');
-  await access.getByRole('button',{name:'Создать токен клиента'}).click();
-  await expect(access.getByRole('button',{name:'Скопировать токен'})).toBeVisible();
-  await lan.getByRole('button',{name:'Сменить проект',exact:true}).click();
-  await lan.getByLabel('Название проекта').fill('Second MCP project');
-  await lan.getByRole('button',{name:'Создать проект',exact:true}).click();
-  await lan.getByRole('listitem').filter({hasText:'Second MCP project'}).getByRole('button',{name:'Создать мой вариант',exact:true}).click();
-  await lan.getByRole('tab',{name:'Агент',exact:true}).click();
-  await access.getByLabel('Способ подключения').selectOption('external');
-  await expect(access.getByLabel('Доступ к проекту')).toHaveValue('read');
-  await expect(access.getByRole('button',{name:'Отозвать доступ',exact:true})).toHaveCount(0);
-  await expect(access.getByRole('button',{name:'Скопировать токен'})).toHaveCount(0);
+  const connection=(node,id)=>node.locator('li').filter({hasText:id});
+  const showList=async node=>{
+    const summary=node.locator('summary').filter({hasText:'Мои подключения'});
+    if(!await button(node,'Обновить список').isVisible())await summary.click();
+    await button(node,'Обновить список').click();
+  };
+  async function revoke(node,id){
+    const row=connection(node,id);
+    await button(row,'Отозвать доступ').click();
+    await expect(row).toHaveCount(0);
+  }
+  const run=name=>stage==='all'||stage===name;
+  if(run('clients')){
+    await quick.click();
+    await expect(select(dialog).locator('option')).toHaveText(modes);
+    await expect(select(dialog)).toHaveValue('codex-desktop');
+    await expect(dialog.getByLabel('Действия',{exact:true})).toHaveValue('read');
+    await page.keyboard.press('Escape');
+    await expect(quick).toBeFocused();
+  }
+  async function example(){
+    await button(page,'Открыть учебный пример').click();
+    const creating=post('/api/v1/projects');
+    await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
+    const result=await (await creating).json();
+    await expect(page.locator('.world-node-component').first()).toBeVisible({timeout:17000});
+    return result;
+  }
+  await expect(quick).toBeVisible();
+  const {project_id,branch_id,revision}=previous??await example();
+  const root='/api/v1/projects/'+project_id;
+  if(run('clients')){
+    await tab.click();
+    await expect(panel.locator('.window-close')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(select(panel)).toBeFocused();
+    await expect(select(panel).locator('option')).toHaveText(modes);
+    for(const [index,value] of ['codex-desktop','claude-code','open-webui','other'].entries()){
+      await select(panel).selectOption(value);
+      await expect(panel.getByLabel('Действия',{exact:true})).toHaveValue('read');
+      await expect(panel.getByLabel('Терминал',{exact:true})).toHaveCount(value==='claude-code'?1:0);
+      await expect(panel.getByLabel('Вопрос модели')).toHaveCount(0);
+      await expect(panel.getByLabel('Модель Ollama')).toHaveCount(0);
+      for(const width of [1366,1920]){
+        await page.setViewportSize({width,height:width===1366?768:1080});
+        await expect(panel).toHaveCSS('width','450px');
+        await page.screenshot({path:join(output,value+'-'+width+'.png')});
+        expect(await panel.locator('.agent-access').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+      }
+    }
+    await page.keyboard.press('Escape');
+    await expect(tab).toBeFocused();
+  }
+  if(stage==='layout'){
+    // A long reverse-proxy prefix, a maximum-length name and the closed network diagnostic.
+    await context.route('https://aps.invalid/**',route=>route.abort());
+    await tab.click();
+    const name='Connection'.repeat(8);
+    await panel.getByLabel('Имя подключения').fill(name);
+    const issue=post('/tokens/mcp');
+    await button(panel,'Создать подключение').click();
+    const device=await (await issue).json();
+    expect(device.name===name).toBe(true);
+    await showList(panel);
+    await expect(connection(panel,device.id)).toContainText(name);
+    const remote=await context.newCDPSession(page);
+    for(const mode of ['codex-desktop','claude-code','open-webui','other']){
+      await select(panel).selectOption(mode);
+      if(mode==='claude-code')await button(panel,'Показать команду').click();
+      if(mode==='other')await panel.getByLabel('Действия',{exact:true}).selectOption('custom');
+      for(const row of await panel.locator('details').all())if(!await row.evaluate(el=>el.open))await row.locator('summary').click();
+      await button(panel,'Проверить адрес MCP').click();
+      await expect(panel.getByText('Проверьте сеть и сертификат сервера APS.')).toBeVisible();
+      await button(panel,'Скопировать адрес').click();
+      expect(await clipboard()).toBe(process.env.APS_PUBLIC_URL+'/mcp/');
+      for(const [width,height,ratio] of [[1366,768,1],[1366,768,1.25],[1920,1080,1],[1920,1080,1.25]]){
+        await remote.send('Emulation.setDeviceMetricsOverride',{width:Math.ceil(width/ratio),height:Math.ceil(height/ratio),
+          deviceScaleFactor:ratio,mobile:false});
+        await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))});
+        const overflow=await panel.evaluate(el=>[el,...el.querySelectorAll('.agent-access,fieldset,label,button,summary,li,details')]
+          .filter(v=>v.clientWidth&&v.scrollWidth>v.clientWidth+1).map(v=>v.tagName+'.'+v.className));
+        expect(overflow,mode+' '+width+' '+ratio).toEqual([]);
+        expect((await page.content()).includes(device.token)).toBe(false);
+      }
+    }
+    await revoke(panel,device.id);
+    await page.keyboard.press('Escape');
+    await expect(tab).toBeFocused();
+  }
+  if(run('access')){
+    await tab.click();
+    await expect(panel.getByLabel('Область доступа')).toBeVisible();
+    await expect(panel.getByLabel('Действия',{exact:true})).toHaveValue('read');
+    await expect(button(panel,'Создать подключение')).toBeEnabled();
+    const issue=async()=>{
+      const request=post('/tokens/mcp');
+      await button(panel,'Создать подключение').click();
+      const response=await request;
+      expect(response.status()).toBe(200);
+      const key=await response.json();
+      await expect(button(panel,'Настроить другое подключение')).toBeVisible();
+      expect((await page.content()).includes(key.token)).toBe(false);
+      return key;
+    };
+    const account=await issue();
+    expect(account.scopes).toEqual(['read']);
+    expect(account.project_id).toBe('');
+    expect(account.expires-account.created).toBe(7776000);
+    await button(panel,'Скопировать адрес').click();
+    expect(await clipboard()).toBe(url+'/mcp/');
+    await button(panel,'Скопировать заголовок').click();
+    expect(await clipboard()==='Bearer '+account.token).toBe(true);
+    await panel.getByText('Вариант с личным config.toml').click();
+    await button(panel,'Скопировать настройку').click();
+    const configuration=await clipboard();
+    expect(configuration.includes(account.token)).toBe(true);
+    await button(panel,'Скопировать первый запрос').click();
+    expect(await clipboard()).toBe(prompt);
+    await panel.getByText('Диагностика',{exact:true}).click();
+    await button(panel,'Проверить адрес MCP').click();
+    await expect(panel.getByText('Сервер доступен из браузера.')).toBeVisible();
+    await showList(panel);
+    const desktop=connection(panel,account.id);
+    await expect(desktop).toContainText('Обращений пока нет');
+    await expect(desktop).not.toContainText('Клиент подключён');
+    await select(panel).selectOption('other');
+    await expect(panel.getByLabel('Область доступа')).toHaveValue(project_id);
+    await panel.getByLabel('Срок',{exact:true}).selectOption('300');
+    const other=await issue();
+    expect(other.project_id).toBe(project_id);
+    expect(other.expires-other.created).toBe(300);
+    await button(panel,'Скопировать ключ').click();
+    expect(await clipboard()===other.token).toBe(true);
+    await button(panel,'Скопировать заголовок').click();
+    expect(await clipboard()==='Bearer '+other.token).toBe(true);
+    await page.evaluate(()=>navigator.clipboard.writeText(''));
+    const tools=await mcp(other.token);
+    expect(tools.tools).toHaveLength(11);
+    await showList(panel);
+    const row=connection(panel,other.id);
+    await expect(row).toContainText('Клиент подключён');
+    await expect(row).not.toContainText('Получен вызов');
+    const details=(await mcp(other.token,{name:'get_context',arguments:{branch_id}})).structuredContent;
+    expect(details.data.project_id).toBe(project_id);
+    expect(details.data.access.capabilities).not.toContain('edit');
+    const denied=await mcp(other.token,{name:'write',arguments:{op:'write.workspace.v1',
+      ref:details.data.branch_ref,request_id:'blocked-workspace',args:{revision}}});
+    expect(denied.structuredContent.code).toMatch(/TOKEN_SCOPE$/);
+    await showList(panel);
+    await expect(row).toContainText('Получен вызов get_context');
+    await expect(row).toContainText(details.trace_id);
+    await expect(desktop).not.toContainText('Получен вызов');
+    await revoke(panel,other.id);
+    expect((await mcp(other.token)).status).toBe(401);
+    const actions=panel.getByLabel('Действия',{exact:true});
+    await actions.selectOption('custom');
+    await panel.getByLabel('Редактировать',{exact:true}).check();
+    const scoped=await issue();
+    expect(scoped.scopes.sort()).toEqual(['edit','read']);
+    await showList(panel);
+    await revoke(panel,scoped.id);
+    await actions.selectOption('all');
+    await expect(panel.getByText(/Разрешено читать/)).toBeVisible();
+    for(const mode of ['open-webui','claude-code']){
+      await select(panel).selectOption(mode);
+      const temporary=await issue();
+      await button(panel,'Скопировать ключ').click();
+      expect(await clipboard()===temporary.token).toBe(true);
+      if(mode==='claude-code'){
+        await button(panel,'Скопировать команду').click();
+        const command=await clipboard();
+        expect(command.includes(temporary.token)).toBe(false);
+        expect(command.includes('APS_MCP_TOKEN')).toBe(true);
+      }
+      await showList(panel);
+      await revoke(panel,temporary.id);
+      if(mode==='open-webui'){
+        await panel.getByLabel('Установка Open WebUI').selectOption('shared');
+        await expect(button(panel,'Создать подключение')).toHaveCount(0);
+        await expect(panel.getByText(/должен настроить персональный OAuth/)).toBeVisible();
+      }
+    }
+    await page.evaluate(()=>navigator.clipboard.writeText(''));
+    expect(await page.evaluate(token=>JSON.stringify([localStorage,sessionStorage]).includes(token),account.token)).toBe(false);
+    await page.goto(home);
+    await button(page,'Открыть учебный пример').click();
+    const create=post('/api/v1/projects');
+    await page.getByRole('dialog').getByRole('button',{name:/^S02\./}).click();
+    const second=await (await create).json();
+    expect(second.project_id).not.toBe(project_id);
+    const result=spawnSync(python,['-I','tests/app/mcp/codex_client.py',resolve(executable)],{
+      input:JSON.stringify({desktop:true,token:account.token,configuration,endpoint:url+'/mcp/',projects:[project_id,second.project_id]}),
+      timeout:22000,encoding:'utf8'});
+    expect(result.status,'Codex app-server with browser configuration').toBe(0);
+    expect(result.stdout.includes('reload = True')).toBe(true);
+    await tab.click();
+    await expect(button(panel,'Скопировать заголовок')).toHaveCount(0);
+    await showList(panel);
+    await expect(desktop).toContainText('Получен вызов get_context');
+    await revoke(panel,account.id);
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}));
+    const manual=await issue();
+    await button(panel,'Скопировать заголовок').click();
+    const fallback=panel.getByLabel('заголовок',{exact:true});
+    expect(await fallback.inputValue()==='Bearer '+manual.token).toBe(true);
+    await button(panel,'Скрыть заголовок').click();
+    await expect(fallback).toHaveCount(0);
+    await revoke(panel,manual.id);
+    await page.evaluate(()=>Reflect.deleteProperty(navigator,'clipboard'));
+    await page.keyboard.press('Escape');
+  }
+  if(run('selection')){
+    await button(page,'IDE').click();
+    const editor=page.locator('.cm-content[contenteditable=true]').first();
+    await editor.click();
+    await page.keyboard.press('Control+a');
+    const pending=post('/selection');
+    await button(page,'Передать выбранные строки помощнику').click();
+    const reply=await pending;
+    expect(reply.request().postDataJSON().share).toBe(true);
+    expect(reply.ok()).toBe(true);
+    await tab.click();
+    await panel.getByText('Контекст проекта',{exact:true}).click();
+    await expect(panel.getByText('Сохранённое выделение передано.')).toBeVisible();
+    await button(panel,'Скопировать контекст').click();
+    expect(JSON.parse(await clipboard()).selection_id).toBe((await reply.json()).request_id);
+    await page.keyboard.press('Escape');
+    await editor.click();
+    await page.keyboard.type('# сохраните этот черновик');
+    await tab.click();
+    await page.keyboard.press('Escape');
+    await expect(editor).toContainText('сохраните этот черновик');
+  }
+  // Run the unmodified S02 tutorial separately, with the tutorial-only worker time budget.
+  if(stage==='submit-run'){
+    const opening=post('/workspaces');
+    await button(page,'IDE').click();
+    const workspace=await (await opening).json();
+    const launched=post(root+'/workspaces/'+workspace.id+'/jobs');
+    await button(page,'Запустить расчёт').click();
+    const reply=await launched;
+    if(!reply.ok())throw Error('Job submission HTTP '+reply.status());
+    const {job_id}=await reply.json();
+    await writeFile(receipt,JSON.stringify({project_id,branch_id,revision,workspace_id:workspace.id,job_id}));
+  }
+  if(previous){
+    const {workspace_id,job_id:job}=previous;
+    const endpoint=root+'/workspaces/'+workspace_id;
+    const state=await readJson(page,root+'/jobs/'+job);
+    expect(state.status).toBe('COMPLETE');
+    const headers={'X-CSRF-Token':(await readJson(page,'/api/session')).csrf_token};
+    const grant=await context.request.post(url+'/api/v1/tokens/mcp',{headers,data:{project_id,
+      agent_id:'other',scopes:['read'],ttl_seconds:300}});
+    expect(grant.status()).toBe(200);
+    const {id,token}=await grant.json();
+    const ref='aps://projects/'+project_id+'/job/'+job;
+    async function openView(view,args={}){
+      const result=(await mcp(token,{name:'display',arguments:{ref,args:{view,...args}}})).structuredContent;
+      expect(result.code).toBeUndefined();
+      expect(result.data.switched).toBe(false);
+      const target=new URL(result.data.url);
+      expect(target.origin+target.pathname).toBe(home);
+      const params=new URLSearchParams(target.hash.slice(1));
+      expect(Object.fromEntries(params)).toMatchObject({project_id,branch_id,revision:state.revision,view,run_id:job});
+      console.log(view,result.trace_id);
+      await page.goto('about:blank');
+      await page.goto(target.href);
+    }
+    try{
+      if(calendar){
+        const {outputs}=await readJson(page,root+'/jobs/'+job+'/calendar/outputs');
+        const chosen=outputs.find(row=>row.available!==false);
+        expect(!!chosen).toBe(true);
+        await openView('gantt',{...(chosen.step?{step:chosen.step}:{}),...(chosen.variant?{variant:chosen.variant}:{})});
+        await expect(page.getByLabel('Задание ветви')).toHaveValue(job);
+        await expect(page.locator('.aps-calendar-figure').first()).toBeVisible({timeout:10000});
+      }else{
+        await openView('queue');
+        await expect(page.getByTestId('job-result')).toBeVisible();
+        await openView('table');
+        await expect(page.getByTestId('job-result')).toBeVisible();
+        const read=page.waitForResponse(r=>r.url().endsWith(endpoint+'/jobs/'+job+'?result=true'));
+        await openView('analysis');
+        await expect(button(page,'Вывод')).toHaveAttribute('aria-pressed','true');
+        expect((await read).ok()).toBe(true);
+        await expect(page.locator('.analysis-report')).toBeVisible();
+      }
+    }finally{
+      expect((await context.request.delete(url+'/api/v1/tokens/'+id,{headers})).ok()).toBe(true);
+    }
+  }
+  if(run('display')){
+    const target={project_id,branch_id,revision};
+    const goto=async values=>{
+      await page.goto('about:blank');
+      await page.goto(home+'#'+new URLSearchParams({...target,...values}));
+    };
+    await goto({view:'document',document_id:'docs/planner/TUTORIALS.md'});
+    await expect(page.locator('.reference-reader')).toBeVisible();
+    await goto({view:'graph'});
+    await expect(button(page,'Вычисления')).toHaveAttribute('aria-pressed','true');
+    await goto({view:'queue'});
+    await expect(page.getByLabel('Задания ветви')).toHaveValue('');
+    await goto({view:'graph',revision:'missing'});
+    await expect(page.getByRole('alert')).toBeVisible();
+    await goto({view:'graph'});
+    const opening=post('/workspaces');
+    await button(page,'IDE').click();
+    const workspace=await (await opening).json();
+    const fresh={view:'ide',workspace_id:workspace.id,commit:workspace.head_commit,path:'world.py'};
+    let mutations=0;
+    page.on('request',req=>{
+      if(req.method()!=='GET'&&new URL(req.url()).pathname.startsWith(root+'/workspaces'))mutations++;
+    });
+    await goto(fresh);
+    await expect(page.locator('.cm-content').first()).toBeVisible();
+    await goto({...fresh,commit:'missing'});
+    await expect(page.getByRole('alert').filter({hasText:'Файл или состояние'})).toBeVisible();
+    expect(mutations).toBe(0);
+    await goto({view:'unknown'});
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(button(page,'Запустить')).toHaveCount(0);
+  }
+  if(run('oauth')){
+    await page.goto('about:blank');
+    await page.goto(home+'#oauth=missing');
+    await expect(page.getByRole('heading',{name:'Доступ к APS'})).toBeVisible();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(button(page,'Разрешить доступ')).toHaveCount(0);
+    await page.goto('about:blank');
+    await page.goto(home+'#oauth=..');
+    await expect(page.getByRole('alert')).toContainText('Ссылка');
+  }
+  if(stage==='oauth'){
+    // Both endpoints are served by the real loopback fixture. Substitute only the external callback recipient.
+    let code;
+    await page.route(callback+'**',async route=>{
+      code=new URL(route.request().url()).searchParams;
+      await route.fulfill({status:200,body:'Return to chat',contentType:'text/plain'});
+    });
+    const secret=()=>randomBytes(32).toString('base64url');
+    async function grant(allow,username,scope='read edit'){
+      code=undefined;
+      const state=secret(),verifier=secret();
+      const params={client_id:'aps',redirect_uri:callback,response_type:'code',...(scope?{scope}:{}),resource:issuer+'/mcp/',
+        state,code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')};
+      const start=await context.request.get(url+'/oauth/authorize',{params,maxRedirects:0});
+      expect(start.status()).toBe(303);
+      const link=new URL(start.headers().location);
+      expect(link.origin+link.pathname).toBe(issuer+'/workbench/');
+      if(username)await context.clearCookies();
+      await page.goto('about:blank');
+      await page.goto(home+link.hash);
+      if(username){
+        await page.getByLabel('Имя пользователя').fill(username);
+        await page.getByLabel('Пароль',{exact:true}).fill('bounded-browser-route-password');
+        await button(page,'Войти').click();
+      }
+      await expect(page.getByText(callback,{exact:true})).toBeVisible();
+      await expect(page.getByText(username||'route-owner',{exact:true})).toBeVisible();
+      await expect(page.getByLabel('Действия',{exact:true})).toHaveValue('read');
+      await page.getByLabel('Действия',{exact:true}).selectOption('custom');
+      if(scope)await expect(page.getByRole('checkbox')).toHaveCount(2);
+      else await expect(page.getByLabel('Запускать задания',{exact:true})).not.toBeChecked();
+      await button(page,allow?'Разрешить доступ':'Отклонить').click();
+      await expect(page.getByText('Return to chat')).toBeVisible();
+      expect(code.get('state')===state).toBe(true);
+      await page.goto(home+link.hash);
+      await expect(page.getByRole('alert')).toBeVisible();
+      if(!allow){
+        expect(code.get('error')).toBe('access_denied');
+        expect(code.has('code')).toBe(false);
+        return;
+      }
+      const form={client_id:'aps',client_secret:clientSecret,redirect_uri:callback,grant_type:'authorization_code',
+        resource:issuer+'/mcp/',code_verifier:verifier,code:code.get('code')};
+      const answer=await context.request.post(url+'/oauth/token',{form});
+      expect(answer.status()).toBe(200);
+      const token=await answer.json();
+      expect(token.scope).toBe('read');
+      expect((await context.request.post(url+'/oauth/token',{form})).status()).toBe(400);
+      return token.access_token;
+    }
+    await grant(false);
+    const owner=await grant(true,'route-owner','');
+    const other=await grant(true,'route-other');
+    const available=async token=>(await mcp(token,{name:'get_context',arguments:{}})).structuredContent.data.projects;
+    expect((await available(owner)).some(p=>p.project_id===project_id)).toBe(true);
+    expect((await available(other)).some(p=>p.project_id===project_id)).toBe(false);
+    await page.goto(home);
+    await quick.click();
+    await select(dialog).selectOption('open-webui');
+    await dialog.getByLabel('Установка Open WebUI').selectOption('shared');
+    await expect(button(dialog,'Создать подключение')).toHaveCount(0);
+    await expect(dialog.getByLabel('адрес возврата',{exact:true})).toHaveValue(callback);
+    await showList(dialog);
+    await expect(dialog.locator('li')).toHaveCount(1);
+    await expect(dialog.locator('li')).toContainText('OAuth');
+    await button(dialog,'Отозвать доступ').click();
+    await expect(dialog.locator('li')).toHaveCount(0);
+    expect((await mcp(other)).status).toBe(401);
+    expect((await available(owner)).some(p=>p.project_id===project_id)).toBe(true);
+  }
   expect(errors).toEqual([]);
-  await lan.close();
-  await writeFile(path.join(output, 'report.json'), JSON.stringify({ status: 'PASS', native: JSON.parse(identity), selected,
-    scopes: granted.scopes, revoked_status: probe.status, claude_configuration_checked: true, claude_client_run: false, ollama_protocol_fixture: fixtureMode, ollama_live_model: false, toolReport, chatReport,
-    browser: browser.version(), errors }, null, 2));
-} finally {
-  if (browser) await browser.close();
-  if (provider) provider.kill();
-  try { process.kill(-child.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  if (child.exitCode === null) await Promise.race([new Promise(resolve => child.once('close', resolve)), new Promise(resolve => setTimeout(resolve, 2000))]);
-  if (child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
-  await writeFile(path.join(output, 'api.log'), secret ? serverLog.replaceAll(secret, '[redacted]') : serverLog);
+  console.log('APS browser',stage,'OK');
+}finally{
+  await browser?.close();
+  await host.stop();
 }

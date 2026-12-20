@@ -1,33 +1,32 @@
-.agent-clipboard { position:fixed; left:-10000px; top:0; }
 .agent-access { color:#1e384d; font-size:13px; overflow-wrap:anywhere; }
-.agent-access > label:first-child, .mcp-setup label { margin:0; min-width:0; }
-.agent-access > label:first-child, .mcp-row { margin-bottom:10px; }
-.agent-access select, .mcp-setup input, .mcp-setup textarea { border-color:#bacbd8; border-radius:4px; padding:6px; }
-.agent-access summary { cursor:pointer; padding:6px 0; color:#215780; font-weight:500; }
-.agent-access > details, .mcp-setup > details, .mcp-setup h3 { margin:10px 0 0; padding-top:5px; border-top:1px solid #d5e0e8; }
+.agent-access label { margin:8px 0 0; min-width:0; }
+.mcp-setup > label:first-child { margin:0; }
+.agent-access fieldset { border:0; padding:0; margin:0; }
+.agent-access select,.agent-access input,.agent-access textarea { border-color:#bacbd8; border-radius:4px; padding:6px; }
+.agent-access textarea { display:block; font-family:ui-monospace,monospace; overflow:auto; max-width:100%; }
+.agent-access pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.agent-access summary { display:flex; align-items:center; gap:5px; cursor:pointer; padding:6px 0; color:#215780; font-weight:500; list-style:none; }
+.agent-access summary svg { flex:none; }
+.agent-access details:not([open]) summary svg { transform:rotate(-90deg); }
+.agent-access details,.mcp-setup h3 { margin:10px 0 0; padding-top:5px; border-top:1px solid #d5e0e8; }
+.mcp-setup h3 { font-size:14px; padding-top:9px; }
 .mcp-row { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:8px; }
-.mcp-setup small, .mcp-setup p { line-height:1.45; margin:5px 0; }
-.mcp-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(158px,1fr)); gap:6px; margin-bottom:8px; }
-.mcp-options label, .mcp-buttons, .mcp-setup ul li { display:flex; align-items:center; gap:5px; font-weight:400; }
+.agent-access small,.agent-access p { line-height:1.45; margin:5px 0; }
+.agent-access small svg { vertical-align:middle; margin-right:4px; }
+.mcp-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(158px,1fr)); gap:6px; }
+.mcp-options label,.mcp-buttons,.mcp-setup ul li { display:flex; align-items:center; gap:5px; font-weight:400; }
+.mcp-buttons { flex-wrap:wrap; }
 .mcp-options input { width:auto; }
-.mcp-setup .menu-command { margin-top:5px; }
-.mcp-setup .mcp-primary { background:#185786; color:white; border-color:#185786; }
-.mcp-setup .mcp-primary:hover:not(:disabled) { background:#113f62; }
-.mcp-setup ol { padding:9px 10px 5px 30px; border-radius:5px; background:#f3f7fb; }
-.mcp-setup ol li { line-height:1.4; margin:0 0 9px; }
-.mcp-setup ol li::marker { font-weight:600; color:#185786; }
-.mcp-setup ol li>.menu-command { display:flex; }
+.agent-access .menu-command { margin-top:5px; max-width:100%; }
+.agent-access .mcp-primary { background:var(--accent); color:white; border-color:var(--accent); }
+.agent-access .mcp-primary:hover:not(:disabled) { background:#113f62; }
 .mcp-setup ul { list-style:none; padding:0; margin:0; }
-.mcp-setup ul li { justify-content:space-between; }
-.mcp-setup [role=status] { color:#185786; background:#edf5fa; padding:6px 8px; }
+.mcp-setup ul li { justify-content:space-between; margin-top:8px; border-top:1px solid #d5e0e8; padding-top:6px; }
+.mcp-setup ul li button { flex:none; }
+.mcp-copy { margin:5px 0; }
+.mcp-setup [role=status] { color:#185786; }
 .desktop-dialog { width:min(550px,95vw); max-height:92vh; padding:20px 24px; border:1px solid #bacbd8; border-radius:8px; box-shadow:0 12px 45px #14355330; }
 .desktop-dialog::backdrop { background:#17344955; }
 .desktop-title { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
 .desktop-title h2 { margin:0; font-size:18px; }
-.desktop-access small { display:block; font-size:12px; color:#465f74; }
-.desktop-access .mcp-buttons { flex-wrap:wrap; }
-.desktop-access .mcp-options { margin-top:8px; }
-.desktop-access > label { margin:12px 0; }
-.desktop-access h3 { font-size:14px; }
-.desktop-access ul li + li { border-top:1px solid #d5e0e8; padding-top:6px; }
-.desktop-access textarea { margin-top:8px; }
+.mcp-consent { max-width:460px; }

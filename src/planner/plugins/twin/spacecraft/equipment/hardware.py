@@ -6,7 +6,6 @@
 """
 
 from planner.errors import PlannerError
-from planner.physics.instrumentation.instrument_bands import cryogenic_groups
 from planner.physics.instrumentation.instrument_bands import declared_receiver_groups
 from planner.plugins.twin.spacecraft.radio.links import CHANNEL_FAULTS
 from planner.plugins.twin.spacecraft.radio.links import channel_bindings
@@ -71,9 +70,9 @@ def cryocooler_available(configuration):
     return value
 
 
-def hardware_timeline(snapshot, failures, *, schedule=None, prefix=False):
-    """Return ordered events and the integration boundaries of their power profiles."""
-    times, edges = {}, set()
+def hardware_timeline(snapshot, failures, *, schedule=None, prefix=False, bindings=None):
+    """События, границы нагрузки и проверенные полосы потоков исходных действий."""
+    times, edges, bands = {}, set(), {}
     groups = len(snapshot.config['resources']['storage']['capacity_bytes'])
     receiver_groups = declared_receiver_groups(snapshot.config['resources'].get('formatter', {}))
     for event in failures:
@@ -102,15 +101,18 @@ def hardware_timeline(snapshot, failures, *, schedule=None, prefix=False):
         edges.update(fault_profile(event['load_w'], snapshot.horizon_s))
     if schedule is not None and failures:
         from planner.plugins.twin.spacecraft.spacecraft_storage import stream_band
+        need_stations = bindings is not None and bool(snapshot.config.get('ground_station_unavailability'))
+        bindings = {} if bindings is None else bindings
+        channel_faults = any(event['type'] in CHANNEL_FAULTS for event in failures)
         for action in schedule.actions:
-            if action.kind.startswith('downlink') and any(event['type'] in CHANNEL_FAULTS for event in failures):
-                channel_bindings(action, required=True)
+            if channel_faults and action.kind.startswith('downlink') and id(action) not in bindings:
+                bindings[id(action)] = channel_bindings(action, required=True, stations_required=need_stations)
             if (action.parameters.get('produces_observations') or action.kind in ('calibration', 'calibration_scan')) and 'recording_streams' not in action.parameters:
                 raise PlannerError('STORAGE_LINEAGE_INPUT_MISSING', 'Для аппаратного отказа наблюдение требует явной модели recording_streams; [] означает явно заданное отсутствие записи в SSD', action_id=action.name)
             for stream in action.parameters.get('recording_streams', []):
-                stream_band(action, stream)
+                bands[id(action), id(stream)] = stream_band(action, stream)
     edges.update(times)
-    return sorted(failures, key=lambda event: event['at_s']), edges
+    return sorted(failures, key=lambda event: event['at_s']), edges, bands
 
 
 def disabled_bands(events, time_s, *, cryogenic=('GP4', 'GP5')):
@@ -125,16 +127,13 @@ def disabled_bands(events, time_s, *, cryogenic=('GP4', 'GP5')):
     return result
 
 
-def data_losses(schedule, events):
+def data_losses(schedule, outages):
     """Отсутствие данных отключённого приёмника не отменяет движение корпуса."""
     result = []
-    cold = cryogenic_groups(schedule.snapshot.config['resources']) if any(event['type'] == 'cryocooler_failure' for event in events) else ()
     for action in schedule.actions:
+        end = min(action.get_end_s(), schedule.snapshot.horizon_s)
         for band in action.parameters.get('bands', []):
-            starts = [event['at_s'] for event in events if band in disabled_bands([event], event['at_s'], cryogenic=cold)]
-            if starts:
-                start, end = max(action.start_s, min(starts)), min(action.get_end_s(), schedule.snapshot.horizon_s)
-                if start < end:
-                    result.append({'action_id': action.name, 'band': band, 'start_s': start, 'end_s': end,
-                                   'reason': 'receiver_powered_off'})
+            if band in outages and (start := max(action.start_s, outages[band])) < end:
+                result.append({'action_id': action.name, 'band': band, 'start_s': start, 'end_s': end,
+                               'reason': 'receiver_powered_off'})
     return result

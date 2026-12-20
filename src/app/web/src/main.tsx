@@ -25,6 +25,9 @@ import { ApiError, request, setCsrf, projectUrl } from './api.ts';
 import {requestId} from './request-id.ts';
 import {AccountDialog} from './admin/account-dialog.tsx';
 import {DesktopButton} from './knowledge/desktop-access.tsx';
+import {ConsentScreen} from './knowledge/access-grant.tsx';
+import {Display} from './knowledge/display.ts';
+import {displayTarget,type DisplayTarget} from './knowledge/mcp.ts';
 import ProjectHistory, { branchPattern } from './projects/project-history.tsx';
 import ProjectMembers from './projects/project-members.tsx';
 import ProjectInputs from './projects/project-inputs.tsx';
@@ -81,7 +84,19 @@ function Application() {
     initialPageParam: 0, queryFn: ({ pageParam }) => request<{ id: string; title: string; is_owner: boolean; can_read_inputs: boolean; source_project?: string; source_revision?: string }[]>(
       '/api/v1/projects?' + new URLSearchParams({ offset: String(pageParam), group: filter, search: term })), getNextPageParam: (page, _, offset) => page.length === 100 ? offset + 100 : undefined });
   const listed = distinctTitles(projects.data?.pages.flat() ?? []);
-  const [opened, setOpened] = useState<{ id: string; branch: string } | null>(null);
+  const [link]=useState(()=>displayTarget(location.hash));
+  const [consent]=useState(()=>{
+    const params=new URLSearchParams(location.hash.slice(1));
+    if(!params.has('oauth'))return;
+    const id=params.get('oauth')!;
+    return params.size===1&&/^[A-Za-z0-9_-]{1,128}$/.test(id)?id:null;
+  });
+  const [opened, open] = useState<{id:string;branch:string;target?:DisplayTarget}|null>(()=>
+    link&&!consent?{id:link.project_id,branch:link.branch_id,target:link}:null);
+  function setOpened(next:{id:string;branch:string}|null) {
+    if(opened?.target)window.history.replaceState(null,'',location.pathname);
+    open(next);
+  }
   const [history, setHistory] = useState<{ id: string; title: string; is_owner: boolean } | null>(null);
   const [members, setMembers] = useState<{ id: string; title: string } | null>(null);
   const [inputProject, setInputProject] = useState('');
@@ -106,18 +121,24 @@ function Application() {
   if (session.isPending) return <p role="status">Проверка сеанса…</p>;
   if (!session.data) return <Login onLogin={value => {
     setAdmin(value.user.role==='admin' && value.user.username==='admin'); setPassword(false);
-    setOpened(null); setHistory(null); setMembers(null); setInputProject(''); setPublication(null);
+    if(!opened?.target)setOpened(null);
+    setHistory(null); setMembers(null); setInputProject(''); setPublication(null);
     queries.removeQueries({predicate: query => query.queryKey[0] !== 'session'}); queries.setQueryData(['session'], value);
   }} />;
   const user = session.data.user;
+  if(link===null||consent===null)return <main className="login">
+    <p role="alert">{diagnosticText('2685_UI_MCP_LINK_INVALID: Ссылка на объект APS неполна. Запросите новую ссылку.')}</p>
+    <a href={location.pathname}>К проектам</a></main>;
+  if(consent)return <ConsentScreen key={user.user_id} id={consent} user={user}/>;
   function openModel(value: CreatedExample) {
     setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] });
     setOpened({ id: value.project_id, branch: value.branch_id });
   }
   function openCopy(id: string, branch: string) { setFilter('own'); setSearch(''); void queries.invalidateQueries({ queryKey: ['projects'] }); setPublication(null); setHistory(null); setOpened({ id, branch }); }
   if (opened) return <Suspense fallback={<p role="status">Открывается проект…</p>}>
-    <Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
+    <Display.Provider value={opened.target}><Workbench key={opened.id + opened.branch} project={opened.id} projectTitle={listed.find(p => p.id === opened.id)?.title} branchName={opened.branch}
       user={user.user_id} onOpenModel={openModel} onCopy={openCopy} onBranch={branch=>setOpened({id:opened.id,branch})} onBack={() => setOpened(null)} />
+    </Display.Provider>
   </Suspense>;
   if (history) return <ProjectHistory key={user.user_id + history.id} project={history.id} title={history.title} user={user.user_id}
     canPublish={history.is_owner} onCopy={openCopy}

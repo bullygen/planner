@@ -15,7 +15,7 @@ from planner.domain import TimeWindow, Violation
 from planner.errors import PlannerError
 from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import (
-    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector,
+    CALIBRATION_ROLES, QUALITY_FIELDS, _select_calibrators,
     measurement_windows,
     saved_catalogue, validate_calibration_requirements,
 )
@@ -36,6 +36,10 @@ def calibration_request(goal):
     return request
 
 
+def _ordered_pair(request, science, calibration):
+    return (science, calibration) if request["position"] == "after" else (calibration, science)
+
+
 def calibration_constraints(goals):
     """Производные L2 precedence, без записи новых ограничений в физический config."""
     rules = []
@@ -44,7 +48,7 @@ def calibration_constraints(goals):
         if not goal.parameters.get("flag_is_calibration_needed") or not cal_id:
             continue
         request = calibration_request(goal)
-        before, after = (goal.name, cal_id) if request["position"] == "after" else (cal_id, goal.name)
+        before, after = _ordered_pair(request, goal.name, cal_id)
         rules.append({"name": f"calibration-link-{goal.name}", "kind": "hard", "approval_state": "released",
                       "expression": {"kind": "precedence", "before": before, "after": after,
                                      "min_gap_s": request["min_gap_s"], "max_gap_s": request["max_gap_s"]}})
@@ -53,11 +57,11 @@ def calibration_constraints(goals):
 
 def calibration_options(snapshot, science_goal):
     """Качество каталога и точные окна возраста измерений; видимость проверяет L3."""
-    return _options(snapshot, science_goal, calibration_request(science_goal))
+    request = calibration_request(science_goal)
+    return _options(snapshot, science_goal, request, saved_catalogue(snapshot, "calibration"))
 
 
-def _options(snapshot, science_goal, request):
-    catalogue = saved_catalogue(snapshot, "calibration")
+def _options(snapshot, science_goal, request, catalogue):
     source = next((s for s in snapshot.config["sources"] if s["source_id"] == science_goal.target_id), None)
     if source is None:
         raise PlannerError("SOURCE_UNAVAILABLE", "Нет научного источника в каталоге")
@@ -92,8 +96,7 @@ def _options(snapshot, science_goal, request):
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band"]})
             continue
-        quality = CalibrationSourceSelector().select(source, [calibrator],
-            **{k: request[k] for k in QUALITY_FIELDS},
+        quality = _select_calibrators(source, [calibrator], request,
             epoch_utc=(epoch + TimeDelta(windows[0][0], format="sec")).utc.isot + "Z",
             visibility_check=lambda s: s.get("enabled", True))
         if not quality["candidates"]:
@@ -124,6 +127,7 @@ def calibration_violations(schedule, *, allow_pending=False):
     if schedule.snapshot.domain != "spacecraft":
         return []
     errors = []
+    catalogue = None
     by_goal = {a.goal_id: a for a in schedule.actions}
     for goal in schedule.goals.get_items():
         if not goal.parameters.get("flag_is_calibration_needed") or goal.name not in by_goal:
@@ -138,13 +142,15 @@ def calibration_violations(schedule, *, allow_pending=False):
                 if allow_pending:
                     continue
                 raise PlannerError("CALIBRATION_MISSING", "Калибровочное действие отсутствует")
-            options, _ = _options(schedule.snapshot, goal, request)
+            if catalogue is None:
+                catalogue = saved_catalogue(schedule.snapshot, "calibration")
+            options, _ = _options(schedule.snapshot, goal, request, catalogue)
             expected = next((o["goal"] for o in options if o["source"]["source_id"] == calibration.target_id), None)
             if (expected is None or calibration.kind != "calibration" or calibration.duration_s < expected.duration_s
                     or calibration.parameters != expected.parameters or set(calibration.resources) != set(expected.resources)
                     or expected.windows and not any(w.start_s <= calibration.start_s and calibration.get_end_s() <= w.end_s for w in expected.windows)):
                 raise PlannerError("CALIBRATION_QUALITY_INVALID", "Калибровка не соответствует каталогу, сроку измерений или контракту прибора")
-            before, after = (action, calibration) if request["position"] == "after" else (calibration, action)
+            before, after = _ordered_pair(request, action, calibration)
             gap = after.start_s - before.get_end_s()
             if not request["min_gap_s"] - 1e-8 <= gap <= request["max_gap_s"] + 1e-8:
                 raise PlannerError("CALIBRATION_GAP", "Калибровка нарушает заданный порядок или допустимый разрыв")

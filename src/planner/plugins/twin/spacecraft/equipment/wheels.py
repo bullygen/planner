@@ -33,15 +33,18 @@ def validated_wheel_limits(config):
     return limits, count
 
 
+def initial_wheel_momenta(groups):
+    """Начальные моменты роторов в Н·м·с по порядку групп, со знаком скорости."""
+    return [group["inertia"][2] * speed for group in groups for speed in group["initial_speed"]]
+
+
 def initial_wheel_violations(payload, limits, horizon_s):
     """Нельзя исправить уже нарушенный hard limit действием в будущем."""
     try:
         wheels = payload["control_systems"]["reaction_wheels"]
-        values = []
-        for group in wheels["parameters"]:
-            if len(group["initial_speed"]) != 4:
-                raise ValueError("four rotor speeds required")
-            values.extend(group["inertia"][2] * speed for speed in group["initial_speed"])
+        if any(len(group["initial_speed"]) != 4 for group in wheels["parameters"]):
+            raise ValueError("four rotor speeds required")
+        values = initial_wheel_momenta(wheels["parameters"])
         if len(values) != wheels["count"] or len(values) != len(limits) or not all(math.isfinite(v) for v in values):
             raise ValueError("wheel count or finite state")
     except (KeyError, TypeError, ValueError) as error:

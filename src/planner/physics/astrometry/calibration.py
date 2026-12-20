@@ -19,82 +19,81 @@ QUALITY_FIELDS = ("bands", "max_separation_deg", "minimum_flux_jy", "minimum_com
                   "max_fractional_variability", "max_measurement_age_days")
 
 
-class CalibrationSourceSelector:
-    """Stable не выводится из имени источника; нужны измерения и provenance."""
+def select_calibrators(science_source, catalogue, *, epoch_utc, visibility_check, **requirements):
+    """Проверить пороги и выбрать кандидатов в порядке углового расстояния."""
+    validate_calibration_requirements(**requirements)
+    return _select_calibrators(science_source, catalogue, requirements, epoch_utc, visibility_check)
 
-    def select(self, science_source, catalogue, *, bands, max_separation_deg,
-               minimum_flux_jy, minimum_compactness, max_fractional_variability,
-               epoch_utc, max_measurement_age_days, visibility_check):
-        """Вернуть подходящих кандидатов в порядке углового расстояния и их evidence."""
-        validate_calibration_requirements(bands=bands, max_separation_deg=max_separation_deg,
-            minimum_flux_jy=minimum_flux_jy, minimum_compactness=minimum_compactness,
-            max_fractional_variability=max_fractional_variability, max_measurement_age_days=max_measurement_age_days)
-        target = unit_direction(*source_coordinates(science_source))
-        epoch = utc_time(epoch_utc)
-        candidates, rejected = [], []
-        for source in catalogue:
-            if source.get("enabled", True) is not True:
-                rejected.append({"source_id": source["source_id"], "reasons": ["disabled"]})
+
+def _select_calibrators(science_source, catalogue, request, epoch_utc, visibility_check):
+    """Применить уже проверенные пороги к каждой записи каталога."""
+    target = unit_direction(*source_coordinates(science_source))
+    epoch = utc_time(epoch_utc)
+    candidates, rejected = [], []
+    for source in catalogue:
+        if source.get("enabled", True) is not True:
+            rejected.append({"source_id": source["source_id"], "reasons": ["disabled"]})
+            continue
+        reason = []
+        angle = math.degrees(math.acos(float(np.clip(target @ unit_direction(*source_coordinates(source)), -1, 1))))
+        if angle > request["max_separation_deg"]:
+            reason.append("angular_separation")
+        evidence = source.get("measurements", {})
+        for band in request["bands"]:
+            measurement = evidence.get(band)
+            if not measurement:
+                reason.append(f"missing_band:{band}")
                 continue
-            reason = []
-            angle = math.degrees(math.acos(float(np.clip(target @ unit_direction(*source_coordinates(source)), -1, 1))))
-            if angle > max_separation_deg:
-                reason.append("angular_separation")
-            evidence = source.get("measurements", {})
-            for band in bands:
-                measurement = evidence.get(band)
-                if not measurement:
-                    reason.append(f"missing_band:{band}")
-                    continue
-                begin, end = measurement_interval(measurement, max_measurement_age_days)
-                if not begin <= epoch <= end:
-                    reason.append(f"measurement_age:{band}")
-                if not measurement.get("evidence_ref"):
-                    reason.append(f"missing_evidence:{band}")
-                if measurement["flux_jy"] < minimum_flux_jy[band]:
-                    reason.append(f"flux:{band}")
-                if measurement["compact_fraction"] < minimum_compactness:
-                    reason.append(f"compactness:{band}")
-                if measurement["fractional_variability"] > max_fractional_variability:
-                    reason.append(f"variability:{band}")
-            if not visibility_check(source):
-                reason.append("visibility")
-            record = {"source_id": source["source_id"], "separation_deg": angle, "evidence": evidence}
-            if reason:
-                rejected.append(record | {"reasons": reason})
-            else:
-                candidates.append(record)
-        return {"candidates": sorted(candidates, key=lambda value: value["separation_deg"]), "rejected": rejected}
+            begin, end = measurement_interval(measurement, request["max_measurement_age_days"])
+            if not begin <= epoch <= end:
+                reason.append(f"measurement_age:{band}")
+            if not measurement.get("evidence_ref"):
+                reason.append(f"missing_evidence:{band}")
+            if measurement["flux_jy"] < request["minimum_flux_jy"][band]:
+                reason.append(f"flux:{band}")
+            if measurement["compact_fraction"] < request["minimum_compactness"]:
+                reason.append(f"compactness:{band}")
+            if measurement["fractional_variability"] > request["max_fractional_variability"]:
+                reason.append(f"variability:{band}")
+        if not visibility_check(source):
+            reason.append("visibility")
+        record = {"source_id": source["source_id"], "separation_deg": angle, "evidence": evidence}
+        if reason:
+            rejected.append(record | {"reasons": reason})
+        else:
+            candidates.append(record)
+    return {"candidates": sorted(candidates, key=lambda value: value["separation_deg"]), "rejected": rejected}
 
-    def select_for_observation(self, science_source, catalogue, *, role, transition_probe, **requirements):
-        """Quality filter, фактический transition oracle, выбор по длительности.
+
+def select_calibrator_for_observation(science_source, catalogue, *, role, transition_probe, **requirements):
+    """Quality filter, фактический transition oracle, выбор по длительности.
 
 transition_probe(source) должен вернуть success, duration_s и certificate
 своего L3 rollout в текущем состоянии. Угловое расстояние не заменяет slew.
 Выбор оптимален только среди рассмотренных допустимых калибраторов при этом
 входном состоянии; после изменения prefix сертификат нужно получить заново.
 """
-        catalogue = require_catalogue(catalogue)
-        if role not in CALIBRATION_ROLES:
-            raise PlannerError("CALIBRATION_CATALOGUE_INVALID", "Нужны каталог калибраторов и допустимая роль")
-        sources = {s["source_id"]: s for s in catalogue.data["sources"]}
-        accepted = [s for s in catalogue.data["sources"] if role in s["roles"]]
-        result = self.select(science_source, accepted, **requirements)
-        result["rejected"].extend({"source_id": s["source_id"], "reasons": ["role"]}
-                                  for s in catalogue.data["sources"] if role not in s["roles"])
-        ranked = []
-        for candidate in result["candidates"]:
-            source = sources[candidate["source_id"]]
-            probe = transition_probe(source)
-            if probe.get("success") is not True:
-                result["rejected"].append(candidate | {"reasons": ["transition_unconfirmed"], "transition": probe})
-                continue
-            duration = probe.get("duration_s")
-            if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not 0 <= duration < math.inf or not probe.get("certificate"):
-                raise PlannerError("CALIBRATION_PROBE_INVALID", "L3 должен подтвердить длительность и сертификат перехода")
-            ranked.append(candidate | {"transition": probe, "priority": source["priority"]})
-        ranked.sort(key=lambda s: (s["transition"]["duration_s"], -s["priority"], s["source_id"]))
-        return {"selected": ranked[0] if ranked else None, "candidates": ranked, "rejected": result["rejected"]}
+    catalogue = require_catalogue(catalogue)
+    if role not in CALIBRATION_ROLES:
+        raise PlannerError("CALIBRATION_CATALOGUE_INVALID", "Нужны каталог калибраторов и допустимая роль")
+    sources = {s["source_id"]: s for s in catalogue.data["sources"]}
+    accepted = [s for s in catalogue.data["sources"] if role in s["roles"]]
+    result = select_calibrators(science_source, accepted, **requirements)
+    result["rejected"].extend({"source_id": s["source_id"], "reasons": ["role"]}
+                              for s in catalogue.data["sources"] if role not in s["roles"])
+    ranked = []
+    for candidate in result["candidates"]:
+        source = sources[candidate["source_id"]]
+        probe = transition_probe(source)
+        if probe.get("success") is not True:
+            result["rejected"].append(candidate | {"reasons": ["transition_unconfirmed"], "transition": probe})
+            continue
+        duration = probe.get("duration_s")
+        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not 0 <= duration < math.inf or not probe.get("certificate"):
+            raise PlannerError("CALIBRATION_PROBE_INVALID", "L3 должен подтвердить длительность и сертификат перехода")
+        ranked.append(candidate | {"transition": probe, "priority": source["priority"]})
+    ranked.sort(key=lambda s: (s["transition"]["duration_s"], -s["priority"], s["source_id"]))
+    return {"selected": ranked[0] if ranked else None, "candidates": ranked, "rejected": result["rejected"]}
 
 
 QUALITY_QUANTITIES = ("flux_jy", "compact_fraction", "fractional_variability")
@@ -230,17 +229,24 @@ def calibration_sources(snapshot):
     return saved_catalogue(snapshot, "calibration").data["sources"] if snapshot.domain == "spacecraft" and snapshot.config.get("calibration") else []
 
 
+def merge_calibrators(sources, calibrators, *, replace):
+    """Совпадение ID требует одинаковых координат независимо от приоритета каталога."""
+    for source in calibrators:
+        key = source["source_id"]
+        previous = sources.get(key)
+        if previous is not None and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
+            raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом модели")
+        if previous is None or replace:
+            sources[key] = source
+
+
 def svlbi_sources(snapshot):
     """Общие для L2/L4 координаты; физический snapshot модели не изменяется."""
     sources = {s["source_id"]: s for s in snapshot.config["sources"]}
     calibrators = None
     if snapshot.domain == "svlbi" and snapshot.config.get("svlbi_calibration"):
         calibrators = saved_catalogue(snapshot, "svlbi_calibration").data["sources"]
-        for source in calibrators:
-            previous = sources.get(source["source_id"])
-            if previous and any(previous.get(k) != source[k] for k in ("frame", "ra_rad", "dec_rad")):
-                raise PlannerError("CALIBRATION_SOURCE_CONFLICT", "Координаты калибратора расходятся с каталогом модели")
-            sources[source["source_id"]] = source
+        merge_calibrators(sources, calibrators, replace=True)
     return sources, calibrators
 
 

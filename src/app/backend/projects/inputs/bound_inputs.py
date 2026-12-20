@@ -1,6 +1,7 @@
 """Check the project inputs against the source and parameters that produced them."""
 
 import json
+from functools import cache
 
 from aps_app.projects.code.preparation.collection_overrides import load_bases
 from aps_app.projects.code.preparation.generators import matches_generator, parameter_ids, selected
@@ -31,6 +32,8 @@ def _verify_values(store, project, snapshot, origin, entries, **details):
 
 def _sources(store, project, origin, *, required):
     bundle = load_bundle(store, project, origin['code_ref'])
+
+    @cache
     def code(path):
         return store.read_artifact(project, ArtifactRef.from_dict(bundle['files'][path])).decode('utf-8')
 

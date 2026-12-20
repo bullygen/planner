@@ -8,6 +8,7 @@ import math
 
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, metric_converter
+from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_momenta
 
 
 UNITS = {
@@ -60,7 +61,7 @@ def wheel_statistics(execution):
     snapshot = execution.schedule.snapshot
     payload = snapshot.config["soap_payload"]
     groups = payload["control_systems"]["reaction_wheels"]["parameters"]
-    previous = [abs(group["inertia"][2] * speed) for group in groups for speed in group["initial_speed"]]
+    previous = [abs(value) for value in initial_wheel_momenta(groups)]
     if len(previous) != len(snapshot.config["wheel_momentum_limits_nms"]):
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Начальные моменты и пределы маховиков не согласованы")
     maxima = previous.copy()

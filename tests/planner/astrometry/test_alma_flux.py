@@ -67,6 +67,21 @@ def test_explicit_refresh_retries_mirror_and_roundtrips_original_bytes(monkeypat
     assert not snapshot.provenance["quality_complete"]
 
 
+def test_flux_product_checks_original_response_and_keeps_its_own_copy():
+    import hashlib
+    from planner.plugins.science.data_products import FLUX, table_product
+
+    checksum = hashlib.sha256(XML).hexdigest()
+    estimate = {'response_sha256': checksum}
+    tables = {'requests': [REQUEST], 'estimates': [estimate],
+              'responses': [{'votable_xml': XML.decode(), 'sha256': checksum}]}
+    snapshot = table_product(FLUX, name='flux', **tables)
+    estimate['response_sha256'] = '0' * 64
+    assert snapshot.data['estimates'][0]['response_sha256'] == checksum
+    with pytest.raises(PlannerError, match='DATA_CONTENT_INVALID'):
+        table_product(FLUX, name='changed', **tables)
+
+
 def test_invalid_requests_never_make_network_calls(monkeypatch):
     def unexpected(*args, **kwargs):
         raise AssertionError("network should not run")
@@ -87,10 +102,10 @@ def test_xml_entities_and_multiple_rows_are_rejected():
 def test_msb_operation_preserves_catalogue_and_records_parent(monkeypatch):
     from planner import MissionPlanner
     from planner.domain import MissionProject
-    from planner.plugins.science.data_products import calibration_catalogue
+    from planner.plugins.science.data_products import CALIBRATION, table_product
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: BytesIO(XML))
     project = MissionProject(name="catalogue-test")
-    catalogue = calibration_catalogue(name="before")
+    catalogue = table_product(CALIBRATION, name="before")
     project.add_item(catalogue)
     before = catalogue.to_dict()
     planner = MissionPlanner(project)

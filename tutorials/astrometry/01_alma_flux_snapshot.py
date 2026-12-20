@@ -6,13 +6,13 @@ from pathlib import Path
 
 from planner import MissionPlanner
 from planner.domain import MissionProject
-from planner.plugins.science.data_products import calibration_catalogue
+from planner.plugins.science.data_products import CALIBRATION, table_product
 from planner.storage.local_project_store import atomic_json
 
 
 def main(source_name, date_utc, frequency_hz, output, allow_fallback):
     project = MissionProject(name="alma-example")
-    catalogue = calibration_catalogue(name="catalogue-to-refresh")
+    catalogue = table_product(CALIBRATION, name="catalogue-to-refresh")
     project.add_item(catalogue)
     planner = MissionPlanner(project)
     snapshot = planner.run_task(catalogue,

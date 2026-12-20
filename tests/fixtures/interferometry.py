@@ -15,7 +15,7 @@ def catalogue_demo_intent(*, seed=42):
     Короткая интеграционная задача; не каталог ALMA и не параметры реальных AGN.
     Окна науки фиксированы, обслуживание/калибровку размещает GDS с native slew.
     """
-    from planner.plugins.science.data_products import calibration_catalogue
+    from planner.plugins.science.data_products import CALIBRATION, table_product
 
     intent = demo_intent(seed=seed, scan_count=3)
     snapshot, horizon = intent.snapshot, 180.
@@ -47,7 +47,7 @@ def catalogue_demo_intent(*, seed=42):
         contracts[candidate["source_id"]] = {"duration_s": 10., "windows_s": [[38., horizon - 2.]],
             "roll_rad": 0., "pointing_tolerance_rad": 1e-4, "additional_power_w": 20., "bands": ["GP3"],
             "recording_streams": deepcopy(calibration.parameters["recording_streams"]), "provenance": {"synthetic": True}}
-    snapshot.config["svlbi_calibration"] = {"catalogue": calibration_catalogue(name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
+    snapshot.config["svlbi_calibration"] = {"catalogue": table_product(CALIBRATION, name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
         "contracts": contracts, "selection_order": ["slew_s"], "max_combinations": 4}
     intent.name = "svlbi-catalogue-demo"
     return intent

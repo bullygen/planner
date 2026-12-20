@@ -34,7 +34,7 @@ def build_calibration_input(*, seed=42):
     """
     import math
     from copy import deepcopy
-    from planner.plugins.science.data_products import calibration_catalogue
+    from planner.plugins.science.data_products import CALIBRATION, table_product
 
     intent = build_interferometry_input(seed=seed, scan_count=3)
     snapshot, horizon = (intent.snapshot, 180.0)
@@ -93,7 +93,7 @@ def build_calibration_input(*, seed=42):
             "provenance": {"synthetic": True},
         }
     snapshot.config["svlbi_calibration"] = {
-        "catalogue": calibration_catalogue(name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
+        "catalogue": table_product(CALIBRATION, name="synthetic-svlbi-calibrators", sources=sources).to_dict(),
         "contracts": contracts,
         "selection_order": ["slew_s"],
         "max_combinations": 4,

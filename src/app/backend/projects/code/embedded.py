@@ -10,8 +10,8 @@ from aps_app.workspaces.source.git import text_file
 from planner.errors import PlannerError
 
 
-def module(text):
-    return parse_module(text_file(text))
+def module(text, path=None):
+    return parse_module(text_file(text), path=path)
 
 
 def _arguments(call, *, fields=False):
@@ -128,7 +128,7 @@ def _experiment(mod, versioned):
 def declaration(text):
     if not isinstance(text, str) or ('PROJECT_CODE' not in text and 'run_experiment' not in text):
         return None
-    mod = module(text)
+    mod = module(text, path='main.py')
     found = []
     versioned = False
     for line in mod.body:

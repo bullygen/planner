@@ -34,10 +34,11 @@ def last_start_slot(finish, duration, quantum, *, origin=0., latest=math.inf):
     return slot
 
 
-def grid_windows(goal, lower, upper, quantum, length, *, origin=0., latest=math.inf,
+def grid_windows(goal, lower, upper, quantum, *, origin=0., latest=math.inf,
                  last_allowed=math.inf, horizon=None):
     """Пересечь окна со сроками, затем округлить последний старт и прибавить длину в слотах."""
     import gds
+    length = gds.duration_slots(goal.duration_s, quantum)
     windows = []
     intervals = [(w.start_s, w.end_s) for w in goal.windows] or [(0., upper)]
     for begin, end in intervals:

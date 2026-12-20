@@ -34,6 +34,23 @@ def test_contact_edges_preserve_storage_and_fifo_at_any_integration_step():
     assert results[0] == results[1]
 
 
+@pytest.mark.parametrize("stop,remaining", [(4., 10.), (3.25, 15.)])
+def test_abort_preserves_admitted_transfer(stop, remaining):
+    from planner.domain import DynamicConstraintFeedback, TwinRunResult
+    from planner.plugins.twin.spacecraft.telemetry.routine_monitor import monitor_spacecraft
+    from tests.planner.runtime.test_routine_conditions import rule
+
+    plan, admission, _, _ = reception_case(abort=rule(f"elapsed >= {stop - 2}"))
+    native = [{"table": "telemetry", "time_s": t} for t in (2., 3., stop)]
+    _, rows, final = spacecraft_resource_trace(plan, native_telemetry=native, receiver_admissions={"a": admission})
+    result = TwinRunResult(name="forecast", schedule=plan.clone(), success=True, telemetry=[*native, *rows],
+        feedback=DynamicConstraintFeedback(name="feedback", resource_profiles=rows), final_state={"resources": final})
+    cut = monitor_spacecraft(plan, result).final_state
+    assert cut["time_s"] == stop
+    assert sum(cut["resources"]["storage_used_bytes"]) == remaining
+    assert sum(row["bytes"] for row in cut["resources"]["data_delivery_events"]) == 20. - remaining
+
+
 def test_missing_delivery_clock_remains_unknown_after_admission():
     plan, admission, ground, orbit = reception_case()
     del plan.snapshot.config["resources"]["storage"]["delivery_clock"]

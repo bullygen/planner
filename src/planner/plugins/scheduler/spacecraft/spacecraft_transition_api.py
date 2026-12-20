@@ -15,6 +15,7 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.time import utc_time
 from planner.physics.units import convert_value, physical_unit
 from planner.plugins.scheduler.spacecraft.dynamics.callbacks import SpacecraftCallbacks
+from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_momenta
 from planner.ports.schema import finite_number, packaged_validator, validate_science_data
 from planner.storage.local_project_store import digest
 
@@ -147,8 +148,7 @@ def _initial_state(model_state):
     wheels = payload.get("control_systems", {}).get("reaction_wheels", {})
     if wheels.get("parameters"):
         try:
-            state["wheel_momenta_nms"] = [group["inertia"][2] * speed for group in wheels["parameters"]
-                                           for speed in group["initial_speed"]]
+            state["wheel_momenta_nms"] = initial_wheel_momenta(wheels["parameters"])
         except (KeyError, TypeError, IndexError):
             state["wheel_momenta_nms"] = None
     resources = model_state.config.get("resources", {})

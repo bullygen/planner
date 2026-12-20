@@ -142,14 +142,14 @@ def test_common_domain_does_not_name_builtin_domains_or_import_their_models():
 
 def test_condition_selector_is_opaque_to_common_domain():
     from planner.domain import Action, ConstraintSpec
-    from planner.domain.simulation.routine_conditions import condition_value
+    from planner.domain.simulation.routine_conditions import condition_spec, sample_value
 
     rule = ConstraintSpec(name='temperature', kind='hard', expression={
         'kind': 'formula', 'source': 'temperature > 300', 'state_source': 'laboratory_sensor',
         'state_selector': {'channel': 'detector-7'}, 'state_fields': {'temperature': 'measured_k'}},
         units={'temperature': 'K'})
     action = Action(name='read', goal_id='read', kind='measurement', target_id='sample', start_s=0., duration_s=1.)
-    result, context = condition_value(rule, action, {'time_s': 0., 'values': {'measured_k': 301.}, 'units': {'measured_k': 'K'}})
+    result, context = sample_value(condition_spec(rule), action, {'time_s': 0., 'values': {'measured_k': 301.}, 'units': {'measured_k': 'K'}})
     assert result and context == {'temperature': 301.}
 
 

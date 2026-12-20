@@ -80,7 +80,7 @@ def test_token_expiry_audience_revocation_and_no_plaintext_in_storage(auth):
     assert observed['user_id'] == identity and observed['role'] == 'viewer'
     assert observed['credential_id'] == issued['id'] and observed['agent_id'] == 'test-agent'
     with pytest.raises(PlannerError, match='TOKEN_AUDIENCE'):
-        store.authenticate_token(issued['token'], audience='aps-mcp-v1')
+        store.authenticate_token(issued['token'], audience='aps-mcp-v2')
     with pytest.raises(PlannerError, match='AUTH_REQUIRED'):
         store.authenticate(issued['token'])
     with pytest.raises(PlannerError, match='AUTH_REQUIRED'):

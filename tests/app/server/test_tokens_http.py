@@ -57,7 +57,7 @@ def test_token_route_scope_audience_confused_credentials_and_revocation(server):
         assert mixed.status_code == 401
         assert owner.delete('/api/v1/tokens/' + issued['id']).status_code == 200
         assert remote.get(url + '/branches/main').status_code == 401
-    mcp = issue(owner, project['project_id'], ['read'], audience='aps-mcp-v1')
+    mcp = owner.post('/api/v1/tokens/mcp', json={'project_id':project['project_id'],'scopes':['read'],'agent_id':'other'}).raise_for_status().json()
     with TestClient(app, headers={'Authorization': 'Bearer ' + mcp['token']}) as remote:
         assert remote.get(url + '/branches/main').json()['code'] == '1506_TOKEN_AUDIENCE'
     listed = owner.get('/api/v1/tokens').json()

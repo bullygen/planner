@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from sqlalchemy import and_, delete, insert, select, update
 
 from aps_app.db.database import Database
+from aps_app.db import wire
 from aps_app.db.schema import (
     job_envelopes,
     job_execution,
@@ -23,9 +24,8 @@ from aps_app.db.schema import (
     resource_reservations,
     resource_waits,
 )
-from aps_app.jobs.queue.resources import ResourceStore, encoded, request_resources
+from aps_app.jobs.queue.resources import ResourceStore, request_resources
 from planner.errors import PlannerError
-from planner.domain.content import json_bytes
 
 STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLED',
                     'COMPLETE', 'FAILED', 'UNKNOWN_EXTERNAL_OUTCOME'})
@@ -82,12 +82,12 @@ class SQLQueueStore:
             self.resources.admit(active, request, kind, resources)
             active.execute(insert(jobs).values(id=job_id, project_id=request['project_id'], owner=request['owner'],
                 operation=request['operation'], object_name=request['object_name'], status='QUEUED',
-                attributes=json_bytes(request['attributes']).decode(), progress='{}',
+                attributes=wire(request['attributes']), progress='{}',
                 created_at=stamp, updated_at=stamp, fingerprint=request['project_fingerprint']))
             active.execute(insert(job_execution).values(job_id=job_id, execution_kind=kind))
             active.execute(insert(job_envelopes).values(job_id=job_id, sha256=resources['request_sha256'],
                 idempotency_key=content_key))
-            active.execute(insert(job_resource_requests).values(job_id=job_id, document=encoded(resources)))
+            active.execute(insert(job_resource_requests).values(job_id=job_id, document=wire(resources)))
 
     def envelope_identity(self, job_id):
         with self.database.transaction() as connection:
@@ -134,12 +134,12 @@ class SQLQueueStore:
                     chosen = candidate
                     break
                 previous = connection.execute(select(resource_waits.c.reason).where(resource_waits.c.job_id == candidate['id'])).scalar_one_or_none()
-                values = {'reason': encoded(reason), 'checked_at': self.clock()}
+                values = {'reason': wire(reason), 'checked_at': self.clock()}
                 if previous is None:
                     connection.execute(insert(resource_waits).values(job_id=candidate['id'], **values))
                 else:
                     connection.execute(update(resource_waits).where(resource_waits.c.job_id == candidate['id']).values(**values))
-                if candidate['status'] != 'WAITING_RESOURCE' or previous != encoded(reason):
+                if candidate['status'] != 'WAITING_RESOURCE' or previous != values['reason']:
                     connection.execute(update(jobs).where(jobs.c.id == candidate['id']).values(status='WAITING_RESOURCE', updated_at=self._stamp()))
                     self._changed(connection, candidate['id'], 'WAITING_RESOURCE', candidate['requested'])
             if chosen is None:
@@ -173,14 +173,15 @@ class SQLQueueStore:
     def _release_stopped(self, connection, job_id, generation, lease, receipt, status, requested):
         condition = (resource_reservations.c.job_id == job_id) & (resource_reservations.c.generation == generation)
         reserved = connection.execute(select(resource_reservations).where(condition)).mappings().first()
+        stop_receipt = wire(receipt)
         if lease is not None and lease['executor_stopped_at'] is None:
             connection.execute(update(job_leases).where(job_leases.c.job_id == job_id).values(
-                executor_stopped_at=self._stamp(), stop_receipt=encoded(receipt)))
+                executor_stopped_at=self._stamp(), stop_receipt=stop_receipt))
             connection.execute(update(jobs).where(jobs.c.id == job_id).values(pid=None))
         if reserved is None or reserved['released_at'] is not None:
             return False
         connection.execute(update(resource_reservations).where(condition).values(
-            released_at=self._stamp(), stop_receipt=encoded(receipt)))
+            released_at=self._stamp(), stop_receipt=stop_receipt))
         self._changed(connection, job_id, status, requested)
         return True
 
@@ -251,7 +252,7 @@ class SQLQueueStore:
         if 'status' in changes and changes['status'] not in STATES:
             raise PlannerError('JOB_UPDATE_INVALID', 'Неизвестное состояние задания')
         if 'progress' in changes:
-            changes['progress'] = json_bytes(changes['progress']).decode()
+            changes['progress'] = wire(changes['progress'])
         with self.database.transaction(write=True) as connection:
             row, lease = self._locked(connection, job_id)
             self._owner(row, lease, token, allow_expired=allow_expired)

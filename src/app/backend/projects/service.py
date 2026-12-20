@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, func, insert, select, update
 
 from aps_app.projects.code import board_workflow, managed, physical_sources, project_source, storage
+from aps_app.db import wire
 from aps_app.db.schema import (
     accounts,
     auth_tokens,
@@ -24,6 +25,7 @@ from aps_app.db.schema import (
     drafts,
     events,
     job_commands,
+    jobs,
     members,
     projects,
     project_forks,
@@ -44,11 +46,7 @@ from planner.errors import PlannerError
 from planner.domain.content import digest, json_bytes
 
 MANAGED_PREFIX = 'aps_'
-
-
-def wire(value):
-    return json_bytes(value).decode()
-
+MAX_AGENT_JOBS = 50
 
 
 class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReviews):
@@ -87,6 +85,10 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if row is None:
             raise PlannerError('REVISION_NOT_FOUND', 'Ревизия не найдена')
         return row
+
+    def _branch_revision(self, connection, project_id, branch_id, revision):
+        branch = self._branch(connection, project_id, branch_id)
+        return branch, self._revision(connection, project_id, revision or branch['head_revision'])
 
     def _snapshot(self, project_id, row):
         reference = ArtifactRef.from_dict(json.loads(row['snapshot_ref']))
@@ -233,8 +235,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read')
-            branch = self._branch(connection, project_id, branch_id)
-            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            branch, row = self._branch_revision(connection, project_id, branch_id, revision)
             project = self._snapshot(project_id, row)
             document = project.to_dict()
             workflow = self._active_workflow(connection, row, document)
@@ -572,8 +573,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path=encode(('items', object_name)))
-            branch = self._branch(connection, project_id, branch_id)
-            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            _, row = self._branch_revision(connection, project_id, branch_id, revision)
             raw = json.loads(row['source_refs']).get(object_name)
             bindings = {}
             if raw is not None:
@@ -688,8 +688,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def read_source(self, project_id, branch_id, actor, *, object_name, revision=None):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
-            branch = self._branch(connection, project_id, branch_id)
-            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            _, row = self._branch_revision(connection, project_id, branch_id, revision)
             source = storage.read_source(self, project_id, row, self._snapshot(project_id, row), access, object_name, connection=connection)
             # Lineage is service metadata. A graph-scoped reader must not learn
             # names of other configurations through a source sidecar.
@@ -700,8 +699,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
-            branch = self._branch(connection, project_id, branch_id)
-            row = self._revision(connection, project_id, revision or branch['head_revision'])
+            _, row = self._branch_revision(connection, project_id, branch_id, revision)
             reference = json.loads(row['prepared_refs']).get(object_name)
             if reference is None:
                 return {'status': 'not_prepared', 'object_name': object_name, 'revision': row['id']}
@@ -788,6 +786,13 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 if publication is not None:
                     return publication.reused(connection, previous)
                 return {'job_id': previous['job_id'], 'revision': previous['revision'], 'reused': True}
+            if attribution.get('agent_id'):
+                active = select(func.count()).select_from(submissions.join(jobs, submissions.c.job_id == jobs.c.id)).where(
+                    submissions.c.project_id == project_id, submissions.c.user_id == actor,
+                    jobs.c.status.in_(['QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED']))
+                if connection.scalar(active) >= MAX_AGENT_JOBS:
+                    raise PlannerError('RESOURCE_REQUEST_EXCEEDS_QUOTA', 'Дождитесь завершения активных заданий',
+                                       scope='project', limit=MAX_AGENT_JOBS)
             if publication is not None:
                 publication.check(connection, capability='run')
             row = self._revision(connection, project_id, revision)
@@ -855,7 +860,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 self._published_view = key, data
             return data
 
-    def read_job(self, project_id, job_id, actor, *, result=False, field=None, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8, line_context=False, solver_section='both', constraint_goal=None, constraint_action=None, cursor_s=None, resource_id=None, dataset=None, station_a=None, station_b=None):
+    def read_job(self, project_id, job_id, actor, *, result=False, field=None, describe=False, step=None, calendar=False, variant=None, offset=0, limit=50, plot_field=None, start_s=None, end_s=None, group_offset=0, group_limit=8, line_context=False, solver_section='both', constraint_goal=None, constraint_action=None, cursor_s=None, resource_id=None, dataset=None, station_a=None, station_b=None):
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -864,7 +869,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if submission is None:
                 raise PlannerError('JOB_NOT_FOUND', 'Задание не найдено')
             job = self.jobs.queue.get(job_id, connection=connection)
-            if not result and field is None and not calendar:
+            if not result and field is None and not describe and not calendar:
                 return self._job_state(job, submission)
             if job['status'] == 'DELETED':
                 raise PlannerError('JOB_NOT_FOUND', 'Результат удалён')
@@ -937,16 +942,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     return project_series(project.name, streams, plan, plot_field, start_s, end_s,
                                           store=self.store, world=world, group_offset=group_offset, group_limit=group_limit, line_context=line_context, constraint_goal=constraint_goal, constraint_action=constraint_action)
                 return plan, source
-            if field is not None:
+            if field is not None or describe:
                 from aps_app.projects.results.run_value import recorded_value
                 return {'revision': submission['revision'], 'job_id': job_id,
                         **recorded_value(project, publications, output, operation=job['operation'], step=step, path=field)}
             return {'revision': submission['revision'], 'manifest': project.get_item(job_id).to_dict(),
                     'result': output.to_dict() if output is not None else None}
-
-    def calendar_window(self, project_id, job_id, actor, *, step=None, variant=None, start_s=None, end_s=None, offset=0, limit=100):
-        return self.read_job(project_id,job_id,actor,calendar='window',step=step,variant=variant,
-                             start_s=start_s,end_s=end_s,offset=offset,limit=limit)
 
     def calendar_version(self, project_id, branch_id, actor, *, job, step, base_revision, name, changes=None, request_key,
                          variant=None, expected_source=None, source_guard, movable=None, content=None):

@@ -5,7 +5,7 @@ import pytest
 
 from aps_app.projects.code.preparation.generator_inputs import validate, verify
 from aps_app.projects.code.preparation.generators import signature
-from aps_app.projects.code.project_source import manifest, parse, patch
+from aps_app.projects.code.project_source import manifest, parse, patch_parsed
 from aps_app.jobs.execution.receipt import require_environment, require_executor
 from aps_app.scripts.bundle import declaration
 from planner.errors import PlannerError
@@ -24,7 +24,7 @@ def test_text_data_is_preserved_as_data_and_only_invalidates_its_declared_genera
     parsed = parse(description, files)
     assert parsed.files['catalogue.csv'] == files['catalogue.csv'] and 'catalogue.csv' not in parsed.modules
     entity = deepcopy(parsed.entity); entity['steps']['left_data']['attributes']['get'] = 'name'
-    assert patch(description, files, entity).files['catalogue.csv'] == files['catalogue.csv']
+    assert patch_parsed(parsed, entity).files['catalogue.csv'] == files['catalogue.csv']
     changed = {**files, 'catalogue.csv': 'ID,coordinate\nsource-1,2.5\n'}
     assert signature(description, changed, 'left') != signature(description, files, 'left')
     assert signature(description, changed, 'right') == signature(description, files, 'right')

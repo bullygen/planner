@@ -159,9 +159,9 @@ def install_routes(app, projects, authorize, json_body):
     @app.post('/api/v1/projects/{project_id}/connections/check')
     async def check(project_id: str, request: Request):
         actor = authorize(request, capability='read')['user_id']
-        return await check_connection(project_id, actor, await json_body(request))
+        return await run_in_threadpool(check_connection, project_id, actor, await json_body(request))
 
-    async def check_connection(project_id, actor, body):
+    def check_connection(project_id, actor, body):
         access(project_id, actor)
         if 'target_operation' not in body or ('source_operation' in body) == ('source_entity' in body) or set(body) - {
                 'source_operation', 'source_entity', 'target_operation', 'environment'}:
@@ -170,7 +170,7 @@ def install_routes(app, projects, authorize, json_body):
             raise PlannerError('CONNECTION_INPUT_INVALID', 'ID операций должны быть строками')
         environment = body.get('environment')
         if environment is None:
-            selected = await run_in_threadpool(local_catalogue)
+            selected = local_catalogue()
         else:
             if not isinstance(environment, dict) or set(environment) != {'id', 'revision'}:
                 raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны id/revision окружения')
@@ -183,7 +183,7 @@ def install_routes(app, projects, authorize, json_body):
             if (not isinstance(reference, dict) or set(reference) != {'branch_id', 'revision', 'object_name'}
                     or any(not isinstance(value, str) or not value for value in reference.values())):
                 raise PlannerError('CONNECTION_INPUT_INVALID', 'Нужны branch_id/revision/object_name источника')
-            snapshot = await run_in_threadpool(projects.read, project_id, reference['branch_id'], actor,
+            snapshot = projects.read(project_id, reference['branch_id'], actor,
                                                revision=reference['revision'])
             entity = snapshot['project'].get('items', {}).get(reference['object_name'], {})
             # Only the authorized projection is available, never the hidden object.

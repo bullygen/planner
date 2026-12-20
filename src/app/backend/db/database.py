@@ -90,9 +90,18 @@ class Database:
                 connection.execute(schema.resource_control.insert(), {'id': 1})
                 connection.execute(schema.installation_settings.insert(), {'name': 'resource-policy'})
                 connection.execute(schema.version.insert(), {'version_num': schema.SERVICE_REVISION})
-            elif (tables != schema.metadata.tables.keys() | {schema.version.name}
-                  or connection.scalars(select(schema.version)).all() != [schema.SERVICE_REVISION]):
-                raise PlannerError('METADATA_LAYOUT_INVALID', 'Укажите пустую базу или базу текущей версии APS')
+            else:
+                revision = connection.scalars(select(schema.version)).all() if schema.version.name in tables else []
+                current = set(schema.metadata.tables) | {schema.version.name}
+                # Preserve the old conversations on disk. A new installation never creates them.
+                added = (schema.mcp_connections, schema.mcp_requests)
+                if (revision == ['0025_session_projects'] and
+                        tables == (current - {item.name for item in added}) | {'agent_chats'}):
+                    for table in added:
+                        table.create(connection)
+                    connection.execute(schema.version.update().values(version_num=schema.SERVICE_REVISION))
+                elif tables - {'agent_chats'} != current or revision != [schema.SERVICE_REVISION]:
+                    raise PlannerError('METADATA_LAYOUT_INVALID', 'Укажите пустую базу или базу текущей версии APS')
         if self.dialect == 'sqlite':
             with self.engine.connect() as connection:
                 connection.exec_driver_sql('PRAGMA journal_mode=WAL')

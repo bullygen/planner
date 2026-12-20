@@ -222,8 +222,7 @@ class SystemScheduler:
         for goal in goals:
             low, high = bounds.get(goal.name, (starts.get(goal.name, 0.), math.inf))
             windows = grid_windows(goal, low, deadlines.get(goal.name, scene.horizon_s), quantum,
-                                   gds.duration_slots(goal.duration_s, quantum), latest=high,
-                                   last_allowed=contact_starts.get(goal.name, math.inf), horizon=horizon)
+                                   latest=high, last_allowed=contact_starts.get(goal.name, math.inf), horizon=horizon)
             if not windows and not goal.optional:
                 return schedule(
                     "no-system-window",

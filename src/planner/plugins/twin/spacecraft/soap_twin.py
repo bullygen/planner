@@ -31,7 +31,7 @@ from planner.domain import DynamicConstraintFeedback, TwinRunResult, Violation
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError, error_code
 from planner.storage.local_project_store import digest
-from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+from planner.plugins.twin.spacecraft.spacecraft_instrument import validate_instrument
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import violation_affects_observation
@@ -53,7 +53,7 @@ def candidate_sequences():
 
 def soap_action(action, start_s):
     """Проверить цель или назначенное действие и получить одну команду SOAP."""
-    InstrumentAdapter.validate(action)
+    validate_instrument(action)
     adapter = action.parameters.get("soap")
     if adapter is None:
         raise PlannerError("ROUTINE_ADAPTER_MISSING", "Для routine нужно отображение на SoapAction", action=action.name)
@@ -374,10 +374,9 @@ class SoapTwin:
         """Непрерывный rollout: вывод SOAP и hard resource violations определяют execution masks."""
         self.last_native_result = None
         require_checked(schedule)
-        from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
-        reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
-                     if self.receiver_admissions is not None else None)
-        from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, resource_trace
+        from planner.plugins.twin.spacecraft.radio.reception import checked_admissions
+        reception, bindings = checked_admissions(schedule, self.receiver_admissions)
+        from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, _resource_trace
         prepared = prepare_resources(schedule.snapshot)
         config = schedule.snapshot.config
         from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
@@ -415,13 +414,17 @@ class SoapTwin:
         if reception is not None and result.ok and not output_errors:
             from planner.plugins.twin.spacecraft.ephemerides import trajectory_from_telemetry
             from planner.plugins.experiment.data_transport.reception import trajectory_geometry_hash
-            for data in reception.receivers.values():
-                orbit = trajectory_from_telemetry(schedule, telemetry, units, max_gap_s=data['max_gap_s'])
-                if trajectory_geometry_hash(orbit) != data['geometry_hash']:
+            geometry = {}
+            for data in reception.values():
+                gap = data['max_gap_s']
+                if gap not in geometry:
+                    orbit = trajectory_from_telemetry(schedule, telemetry, units, max_gap_s=gap)
+                    geometry[gap] = trajectory_geometry_hash(orbit)
+                if geometry[gap] != data['geometry_hash']:
                     raise PlannerError("RECEIVER_TRAJECTORY_MISMATCH", "Повторный расчёт аппарата дал другую траекторию; сопровождение нужно пересчитать")
-        resource_errors, samples, resource_state = resource_trace(
+        resource_errors, samples, resource_state = _resource_trace(
             schedule, prepared, failed_downlinks=failed_links, native_telemetry=telemetry,
-            receiver_admissions=self.receiver_admissions, control_check=self.resource_control_check)
+            reception=reception, bindings=bindings, control_check=self.resource_control_check)
         errors.extend(resource_errors)
         from planner.plugins.twin.spacecraft.faults.dump_feedback import confirm_recovery_execution
         from planner.plugins.twin.spacecraft.faults.dump_feedback import dump_feedback

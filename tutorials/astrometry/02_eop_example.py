@@ -90,7 +90,7 @@ def catalogue_experiment(store, project, *, ephemeris, eop, catalogue_file, prog
     from planner.plugins.scheduler.antenna.antenna_candidates import candidate_intent
     from planner.plugins.science.astrometry.ariadna_cfx import eop_window
     from planner.plugins.science.astrometry.ariadna_inputs import pin_files
-    from planner.plugins.science.data_products import antenna_catalogue
+    from planner.plugins.science.data_products import ICRF3, table_product
     from planner.domain import ArtifactRef
 
     refs = pin_files(store, project.name, ephemeris=ephemeris, eop=eop)
@@ -121,7 +121,7 @@ def catalogue_experiment(store, project, *, ephemeris, eop, catalogue_file, prog
         raise PlannerError('ICRF3_INPUT_INVALID', 'Таблица ICRF3 S/X превышает допустимый размер 8 MB')
     sources = parse_icrf3_sx(store.read_artifact(project.name, table))
     ids = {entry['source_id'] for entry in programme['scan_intents']}
-    catalogue = antenna_catalogue(name='selected-ICRF3', artifact=table, sources=[s for s in sources if s['source_id'] in ids],
+    catalogue = table_product(ICRF3, name='selected-ICRF3', artifact=table, sources=[s for s in sources if s['source_id'] in ids],
         provenance={'url': ICRF3_SX_URL, 'sha256': table.sha256, 'source_count_in_table': len(sources)})
     intent = candidate_intent(template, catalogue, programme['scan_intents'])
     intent.name = template.name

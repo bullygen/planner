@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 
-from planner.plugins.science.data_products import flux_snapshot
+from planner.plugins.science.data_products import FLUX, table_product
 from planner.errors import PlannerError
 
 ENDPOINTS = ("https://almascience.org/sc/flux", "https://asa.alma.cl/sc/flux")
@@ -140,6 +140,6 @@ def refresh_flux(requests, *, timeout_s=30., allow_fallback=False, endpoints=END
         else:
             raise PlannerError("ALMA_UNAVAILABLE", "Не удалось получить проверяемый ответ ALMA; прежний каталог сохранён", errors=errors)
     identity = hashlib.sha256(repr([(r["sha256"], r["retrieved_at_utc"]) for r in responses]).encode()).hexdigest()[:16]
-    return flux_snapshot(name="alma-flux-" + identity, requests=requests, responses=responses, estimates=estimates,
+    return table_product(FLUX, name="alma-flux-" + identity, requests=requests, responses=responses, estimates=estimates,
         provenance={"provider": "ALMA Flux Service", "refresh_is_explicit": True, "quality_complete": False,
                     "documentation": DOCUMENTATION_URL, "allow_fallback": allow_fallback})

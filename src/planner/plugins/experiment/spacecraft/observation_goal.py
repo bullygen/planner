@@ -9,7 +9,7 @@ from planner.physics.astrometry.geometry import unit_direction
 from planner.physics.spacecraft.orientation import attitude_for_target
 from planner.physics.spacecraft.sky_field import POSITION_ANGLE_FRAME
 from planner.physics.spacecraft.sky_field import field_axis_body
-from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+from planner.plugins.twin.spacecraft.spacecraft_instrument import validate_instrument
 from planner.plugins.twin.spacecraft.spacecraft_instrument import pointing_reference
 
 
@@ -98,5 +98,5 @@ scientific_value, priority, urgency независимы; partial science явн
                            resources=list(dict.fromkeys(["spacecraft", *resources])), priority=source["priority"],
                            optional=optional, parameters=params, provenance=goal_catalogue_provenance(source))
     pointing_reference(params, duration_s)
-    InstrumentAdapter.validate(goal)
+    validate_instrument(goal)
     return goal

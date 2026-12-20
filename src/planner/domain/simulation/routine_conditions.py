@@ -85,11 +85,6 @@ def _convert(source, target):
     return metric_converter(source, target, field="routine_condition")
 
 
-def condition_value(rule, action, sample, *, sandbox=True):
-    """Вычислить bool по одному фактическому отсчёту выбранного источника."""
-    return sample_value(condition_spec(rule, sandbox=sandbox), action, sample)
-
-
 def clock_origin(parameters):
     origin = parameters.get("routine_clock_origin_s", 0.0)
     if type(origin) not in (int, float) or not math.isfinite(origin):

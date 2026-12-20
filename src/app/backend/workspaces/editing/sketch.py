@@ -4,10 +4,9 @@ import ast
 from pprint import pformat
 from functools import cache
 
-from aps_app.projects.code.embedded import read_manifest
 from aps_app.projects.code.managed import parse as parse_literal, source_hash
 from aps_app.projects.code.physical_sources import board_source, model_rows
-from aps_app.projects.code.project_source import ProjectSource, parse
+from aps_app.projects.code.project_source import ProjectSource, patch_parsed, read_project
 from planner.errors import PlannerError
 from planner.world_source import render_world, read_world_source, refresh_world_source
 
@@ -72,20 +71,18 @@ def sketch_context(files):
     context = ast.literal_eval(statements[0].value)
     if not isinstance(context, dict):
         raise PlannerError("BOARD_SKETCH_INVALID", "В BOARD нужен словарь параметров эскиза")
-    if description := read_manifest(files, files.__getitem__):
-        context["manifest"] = description
+    # Only main.py can declare an executable project.
+    context.pop("manifest", None)
     return context
 
 
-def read_files(files, get):
-    context = sketch_context(files)
+def read_files(files, context, get):
     stem = context["stem"]
     # Partial drawings may omit the epoch, pose, and native endpoint. Strict validation runs when the world is saved.
     base = {**context["world_header"], "data": {}}
     models = {name: item for name in context["model_names"] if (item := get(name)) is not None}
     edited = read_world_source(files[stem + ".py"], base, models, partial=True, templates=files)
-    if "manifest" in context:
-        parsed = parse(context["manifest"], {name: files[name] for name in files if name != "board.py"})
+    if parsed := read_project(files.keys() - {"board.py"}, files.__getitem__):
         entity = parsed.entity
         bindings = {
             key: context["bindings"].get(key, "") if context["resolved"].get(key) == name else name
@@ -110,8 +107,9 @@ def preserve_edits(previous, changes):
         return
     if "sketch/board.py" not in previous:
         raise PlannerError("WORKSPACE_CONFLICT", "В рабочей области уже есть личная папка sketch")
-    old = sketch_context({name.removeprefix("sketch/"): text for name, text in previous.items()})
-    new = sketch_context({name.removeprefix("sketch/"): text for name, text in changes.items()})
+    original = {name.removeprefix("sketch/"): text for name, text in previous.items()}
+    target = {name.removeprefix("sketch/"): text for name, text in changes.items()}
+    old, new = sketch_context(original), sketch_context(target)
     world = new["stem"] + ".py"
     if world == old["stem"] + ".py":
         path = "sketch/" + world
@@ -119,21 +117,17 @@ def preserve_edits(previous, changes):
     before = previous["sketch/main.py"]
     if source_hash(before) == old.get("generated_program"):
         return
-    if old.get("manifest") and new.get("manifest"):
-        from aps_app.projects.code.project_source import patch, source_paths
-
-        desc = old["manifest"]
+    parsed = read_project(original, original.__getitem__)
+    graph = read_project(target, target.__getitem__)
+    if parsed and graph:
         if old["resolved"].keys() != new["resolved"].keys():
             raise PlannerError(
                 "WORKSPACE_CONFLICT",
                 "Состав входов изменился. Сохраните имеющийся Python эскиза перед заменой.",
             )
-        original = {name: previous["sketch/" + name] for name in source_paths(desc)}
-        target = {name: changes["sketch/" + name] for name in source_paths(new["manifest"])}
-        graph = parse(new["manifest"], target)
-        merged = patch(desc, original, graph.entity, bindings=graph.bindings)
+        merged = patch_parsed(parsed, graph.entity, bindings=graph.bindings)
         changes["sketch/main.py"] = merged.files["main.py"]
-    elif not old.get("manifest") and not new.get("manifest"):
+    elif not parsed and not graph:
         from aps_app.projects.code.managed import patch
 
         changes["sketch/main.py"] = patch(before, parse_literal(changes["sketch/main.py"]).entity).text

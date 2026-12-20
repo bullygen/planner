@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from planner.runtime.extensions import ApplicationPlugin, SystemInputAdapter, validate_plugins
-from planner.runtime.system.inputs import describe_system_input
+from planner.runtime.system.inputs import adapters, describe_input
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 
@@ -21,11 +21,11 @@ def provider(function=describe_catalogue):
 
 def test_unknown_format_has_explicit_objects_and_no_clock_for_static_data():
     source = DataProduct(name='catalogue',format_id='laboratory-1.0',data={'wavelength_m':1e-6})
-    result = describe_system_input((provider(),),source)
+    result = describe_input(adapters((provider(),)), source)
     assert result['clock'] is None and result['objects'][0]['identity']==source.data
     assert result['adapter']=='catalogue'
     with pytest.raises(PlannerError,match='SYSTEM_INPUT_ADAPTER_UNAVAILABLE'):
-        describe_system_input((provider(),),DataProduct(name='wrong',format_id='different'))
+        describe_input(adapters((provider(),)), DataProduct(name='wrong',format_id='different'))
 
 
 def test_mutating_callback_is_rejected_and_original_is_unchanged():
@@ -35,7 +35,7 @@ def test_mutating_callback_is_rejected_and_original_is_unchanged():
         value.data['value'] = 2
         return describe_catalogue(value)
     with pytest.raises(PlannerError,match='SYSTEM_INPUT_CHANGED'):
-        describe_system_input((provider(changing),),source)
+        describe_input(adapters((provider(changing),)), source)
     assert source.to_dict()==before
 
 
@@ -54,7 +54,7 @@ def test_stateful_object_cannot_omit_its_clock():
         result['objects'][0]['stateful'] = True
         return result
     with pytest.raises(PlannerError,match='SYSTEM_INPUT_DESCRIPTION_INVALID'):
-        describe_system_input((provider(missing_clock),),DataProduct(name='x',format_id='laboratory-1.0'))
+        describe_input(adapters((provider(missing_clock),)), DataProduct(name='x',format_id='laboratory-1.0'))
 
 
 def test_adapter_uses_the_same_input_envelopes_as_the_http_task():
@@ -69,8 +69,8 @@ def test_public_notebook_and_package_helpers_accept_the_same_description():
     from planner.integration import notebook_plugins, plugin
     adapter=PublicAdapter('laboratory-catalogue',DataProduct,describe_catalogue,formats=('laboratory-1.0',))
     source=DataProduct(name='x',format_id='laboratory-1.0',data={'value':1})
-    notebook=describe_system_input(notebook_plugins(system_inputs=(adapter,)),source)
-    packaged=describe_system_input((plugin(name='laboratory',system_inputs=(adapter,)),),source)
+    notebook=describe_input(adapters(notebook_plugins(system_inputs=(adapter,))), source)
+    packaged=describe_input(adapters((plugin(name='laboratory',system_inputs=(adapter,)),)), source)
     assert notebook==packaged
 
 

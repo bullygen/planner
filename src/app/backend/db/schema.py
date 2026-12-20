@@ -20,7 +20,7 @@ job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=Tr
     Column('executor_stopped_at', Text), Column('stop_receipt', Text))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0025_session_projects'
+SERVICE_REVISION = '0026_mcp'
 version = Table('alembic_version', MetaData(), Column('version_num', String(32), primary_key=True))
 
 resource_control = Table('resource_control', metadata, Column('id', Integer, primary_key=True))
@@ -175,13 +175,15 @@ workspace_runs = Table('workspace_runs', metadata,
     Column('job_id', Text, primary_key=True), Column('workspace_id', Text, nullable=False),
     Column('code_commit', Text, nullable=False), Column('source_ref', Text, nullable=False))
 
-agent_chats = Table('agent_chats', metadata,
-    Column('id', Text, primary_key=True), Column('project_id', Text, nullable=False),
-    Column('user_id', Text, nullable=False), Column('branch_id', Text, nullable=False),
-    Column('settings', Text, nullable=False), Column('turns', Text, nullable=False),
-    Column('version', Integer, nullable=False), Column('created_at', Float, nullable=False),
-    Column('expires', Float, nullable=False))
-Index('ix_agent_chat_owner', agent_chats.c.project_id, agent_chats.c.user_id, agent_chats.c.branch_id)
+mcp_connections = Table('mcp_connections', metadata,
+    Column('id', Text, ForeignKey('auth_tokens.id', ondelete='CASCADE'), primary_key=True),
+    Column('name', Text), Column('last_used', Float), Column('connected_at', Float),
+    Column('context_at', Float), Column('context_trace_id', Text), Column('oauth', Integer, nullable=False))
+
+mcp_requests = Table('mcp_requests', metadata,
+    Column('id', Text, primary_key=True), Column('request_hash', Text, nullable=False),
+    Column('expires', Float), Column('response', Text))
+Index('ix_mcp_expiry', mcp_requests.c.expires)
 
 Index('auth_tokens_owner', auth_tokens.c.account_id, auth_tokens.c.created)
 Index('ix_workspace_owner_branch', workspaces.c.project_id, workspaces.c.branch_id, workspaces.c.user_id, unique=True)

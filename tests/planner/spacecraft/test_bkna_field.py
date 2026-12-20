@@ -13,7 +13,7 @@ from planner.domain import Goals, TimeWindow
 from planner.errors import PlannerError
 from planner.physics.spacecraft.sky_field import field_axis_body
 from planner.plugins.outer.optimization.nsga import DecisionCodec
-from planner.plugins.twin.spacecraft.spacecraft_instrument import InstrumentAdapter
+from planner.plugins.twin.spacecraft.spacecraft_instrument import validate_instrument
 from tests.fixtures.spacecraft import demo_intent
 from planner.plugins.scheduler.spacecraft.spacecraft_mission import observation_goal
 from tests.planner.spacecraft.test_spacecraft_mission import contract
@@ -61,7 +61,7 @@ def test_roll_preserves_bkna_sky_field_and_rejects_stale_body_axis():
     for offset in (.3, -.9, math.pi):
         candidate = DecisionCodec(intent, [spec]).decode([offset])
         goal = candidate.goals.get(name)
-        InstrumentAdapter.validate(action_for(goal))
+        validate_instrument(action_for(goal))
         after = goal.parameters
         scan = after['instrument_contract']['scan']
         assert {k: v for k, v in scan.items() if k != 'field_axis_body'} == {
@@ -75,7 +75,7 @@ def test_roll_preserves_bkna_sky_field_and_rejects_stale_body_axis():
         assert repeated.goals.get(name).parameters == after
         scan['field_axis_body'] = original['field_axis_body']
         with pytest.raises(PlannerError, match='INSTRUMENT_CONTRACT_INVALID'):
-            InstrumentAdapter.validate(action_for(goal))
+            validate_instrument(action_for(goal))
     assert intent.to_dict() == initial
 
 
@@ -84,7 +84,7 @@ def test_raw_bkna_requires_explicit_sky_frame():
     goal = intent.goals.get(name)
     goal.parameters['instrument_contract']['scan']['position_angle_frame'] = 'body'
     with pytest.raises(PlannerError, match='INSTRUMENT_CONTRACT_INVALID'):
-        InstrumentAdapter.validate(action_for(goal))
+        validate_instrument(action_for(goal))
 
 
 def test_observation_report_carries_celestial_frame_and_units():

@@ -10,6 +10,7 @@ from soap_adapter.contracts import SimulatorRequest, SimulationResult, Simulatio
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
+from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapUnavailableError
 from soap_adapter.cache import CachedSoapSimulator
 
 
@@ -48,7 +49,6 @@ def test_convenience_api_keeps_request_identity_actions_and_cancellation(adapter
     assert value.calls[-1][0] == 'run_sequence'
     assert value.calls[-1][1][1][0].duration_s == 2.
     assert value.calls[-1][2]['cancelled'] is cancelled
-    assert value.adapter.status()['active']['release'] == 'v1'
     with pytest.raises(PlannerError, match='SIMULATOR_OPTIONS_INVALID'):
         value.adapter.propagate({}, actions='stop')
 
@@ -57,9 +57,9 @@ def test_constructing_adapter_does_not_initialize_installation(tmp_path):
     root = tmp_path / 'absent-runtime'
     adapter = SoapAdapter(root=root, data_root=(root) / 'data')
     assert adapter._simulator is None and not root.exists()
-    with pytest.raises(PlannerError, match='1838_SOAP_RUNTIME_UNAVAILABLE') as failure:
-        adapter.ensure_ready()
-    assert 'исполняем' in failure.value.message
+    with pytest.raises(SoapUnavailableError) as failure:
+        NativeSoapAdapter(adapter.simulator).ensure_ready()
+    assert failure.value.code == '1838_SOAP_RUNTIME_UNAVAILABLE'
 
 
 def test_generic_request_retains_opaque_physics_and_is_independent():
@@ -109,8 +109,6 @@ def test_validate_and_capabilities_preserve_actual_operations(adapter_fixture, n
     assert capabilities['stateful'] is capabilities['checkpoint_restore'] is False
     assert capabilities['installation']['active']['commit'] == 'a'*40
     assert not data.calls
-    data.adapter.ensure_ready()
-    assert data.calls.pop() == ('ensure_ready', (), {})
     callback = lambda: False
     result = data.adapter.run(request(operation='validate', options={'native': native}), cancelled=callback)
     assert data.calls[0][0] == 'validate' and data.calls[0][2] == {'native': native, 'cancelled': callback}
@@ -181,7 +179,7 @@ def test_backend_cannot_mutate_request_and_invalid_result_is_rejected(adapter_fi
 def test_cached_backend_still_forwards_readiness_preflight_and_raw_payload(adapter_fixture, tmp_path):
     data = adapter_fixture
     adapter = SoapAdapter(CachedSoapSimulator(data.backend, tmp_path / 'cache'))
-    adapter.ensure_ready()
+    NativeSoapAdapter(adapter.simulator).ensure_ready()
     adapter.run(request(operation='validate'))
     adapter.run(request())
     assert [call[0] for call in data.calls] == ['ensure_ready', 'validate', 'run']

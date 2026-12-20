@@ -1,5 +1,5 @@
 """Представление общего состава через существующий MSB run_task."""
-from planner.runtime.system.inputs import describe_system_input
+from planner.runtime.system.inputs import adapters, describe_input
 from planner.runtime.system.programs import compile_system_program
 from planner.domain import DataProduct, ExperimentIntent, PipelineDefinition, PlanEvaluation
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, _system_data, system_view
@@ -42,8 +42,8 @@ def InspectExperimentSystem(context, obj, attributes):
     parameters_schema=object_schema({'adapter': {'type': ['string', 'null'], 'minLength': 1}}))
 def InspectSystemInput(context, obj, attributes):
     """Показать объекты подготовленного входа без вызова его физической модели."""
-    return describe_system_input(context.planner.registry.application_plugins(),
-        context.planner.materialize(obj), adapter_id=attributes.get('adapter'))
+    available = adapters(context.planner.registry.application_plugins())
+    return describe_input(available, context.planner.materialize(obj), attributes.get('adapter'))
 
 
 @project_task('bind_experiment_system', (DataProduct,), (DataProduct,),

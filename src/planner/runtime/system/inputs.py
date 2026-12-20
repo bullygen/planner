@@ -115,11 +115,6 @@ def validated_description(value):
     return deepcopy(value)
 
 
-def describe_system_input(plugins, source, *, adapter_id=None):
-    """Получить каталог объектов, сохраняя исходный объект и физические неизвестные."""
-    return describe_input(adapters(plugins), source, adapter_id)
-
-
 def describe_with_adapter(adapter, source):
     """Verify compatibility for both a selected adapter and a restored binding."""
     if adapter is None or not _matches(adapter, source):

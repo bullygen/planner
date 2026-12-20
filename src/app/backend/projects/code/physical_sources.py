@@ -60,6 +60,19 @@ def draft_inputs(snapshot):
     return get
 
 
+def snapshot_inputs(snapshot, *, prepared=False):
+    """Reuse the accepted inputs of one immutable revision during a single operation."""
+    @cache
+    def get(name):
+        item = snapshot.get_item(name)
+        if item is None:
+            if prepared:
+                raise PlannerError("SOURCE_PREPARATION_STALE", "Примените изменения входов к проекту")
+            raise PlannerError("PROJECT_OBJECT_NOT_FOUND", "Укажите существующий объект проекта")
+        return item.to_dict()
+    return get
+
+
 def model_rows(entity, get, *, partial=False):
     rows = entity["data"].get("model_bindings", [])
     if partial:
@@ -413,10 +426,7 @@ def verify_worlds(description, files, bindings, snapshot):
     additional = {}
     worlds = description.get("physical_worlds", {})
 
-    @cache
-    def get(name):
-        return snapshot.get_item(name).to_dict()
-
+    get = snapshot_inputs(snapshot, prepared=True)
     try:
         for alias, stem in worlds.items():
             current = get(bindings[alias])

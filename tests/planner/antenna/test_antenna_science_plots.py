@@ -8,7 +8,7 @@ from planner.domain import Action, EnsembleResult, ScienceEvaluation
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
 from planner.plugins.science.antenna.antenna_metrics import eop_information_curve, observation_speed
-from planner.plugins.science.antenna.antenna_progress import observation_progress
+from planner.plugins.science.antenna.antenna_progress import planned_scans, scan_activity, scan_progress
 from tests.fixtures.antenna import linear_data, progress_fixture, error_summary
 
 
@@ -90,7 +90,7 @@ def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity(gap)
                  telemetry=[{'action_id':'0','slew_start_s':0.,'slew_duration_s':5.},
                             {'action_id':'0','slew_start_s':0.,'slew_duration_s':3.}])
     records = [{'scan_id': '0'}] * 3
-    progress = observation_progress(execution, records)
+    progress = scan_progress(snapshot, actions, **scan_activity(execution, records))
     speed = observation_speed(execution, records)
     assert speed['science_duty_cycle'] == 5 / 20
     assert speed['idle_fraction'] == pytest.approx(9 / 20)
@@ -116,7 +116,9 @@ def test_progress_includes_completed_history_once_and_rejects_unknown_measuremen
     future=Action(name='future',goal_id='future',target_id='s',kind='science_scan',start_s=10.,duration_s=5.,resources=['A','B','C'])
     monkeypatch.setattr(module,'completed_history_actions',lambda snapshot:[past])
     execution=NS(schedule=NS(snapshot=snapshot,actions=[future]),executed_actions=[past,future])
-    report=observation_progress(execution,[{'scan_id':'past'}]*3+[{'scan_id':'future'}]*3)
+    planned = planned_scans(execution.schedule)
+    records = [{'scan_id': 'past'}] * 3 + [{'scan_id': 'future'}] * 3
+    report = scan_progress(snapshot, planned, **scan_activity(execution, records))
     assert [r['scan_id'] for r in report['scans']]==['past','future']
     with pytest.raises(PlannerError,match='ANTENNA_PROGRESS_INVALID'):
-        observation_progress(execution,[{'scan_id':'not-executed'}])
+        scan_progress(snapshot, planned, **scan_activity(execution, [{'scan_id': 'not-executed'}]))

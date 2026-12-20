@@ -27,8 +27,9 @@ def test_pinned_delay_files_are_project_scoped_and_use_the_same_content_identity
     intent.snapshot.config['science'] = {'delay_model': config}
     assert evaluation_inputs(intent)['delay_model']['ephemeris']['sha256'] == refs['ephemeris']['sha256']
     assert input_paths(config, store=store, project_id='a')['eop'].read_bytes() == b'c04 input bytes'
-    with pytest.raises(PlannerError, match='DELAY_MODEL_INPUT_INVALID'):
+    with pytest.raises(PlannerError, match='0085_ARTIFACT_CORRUPTED') as missing:
         input_paths(config, store=store, project_id='b')
+    assert missing.value.details['sha256'] in {ref['sha256'] for ref in refs.values()}
     with pytest.raises(PlannerError, match='DELAY_MODEL_CONFIG_INVALID'):
         input_paths(config | {'ephemeris_path': str(tmp_path / 'binary')}, store=store, project_id='a')
     for change in ({'relative_path': 'files/private'}, {'sha256': 'x' * 64}, {'size_bytes': 0}):

@@ -14,11 +14,11 @@ import libcst as cst
 from libcst.metadata import MetadataWrapper, PositionProvider
 
 from aps_app.projects.code import population
-from aps_app.projects.code.embedded import _get_item, experiment_description, module, project_header, replace
-from aps_app.projects.code.managed import comments, expression, literal, orphaned_comments, patch_literal, source_hash
+from aps_app.projects.code.embedded import _get_item, experiment_description, project_header, replace
+from aps_app.projects.code.managed import comments, expression, literal, orphaned_comments, parse_module, patch_literal, source_hash
 from aps_app.projects.code.project_manifest import (
     FORMAT as FORMAT, IDENTITY, declared_paths, fail, identifier,
-    manifest, source_paths as source_paths, symbol,
+    manifest, symbol,
 )
 from aps_app.workspaces.source.git import text_file
 from planner.domain import PipelineDefinition
@@ -247,10 +247,11 @@ def parse(value, files, *, graph_name=None, main=None):
     description = manifest(value) if main is None else value
     paths = declared_paths(description)
     if not isinstance(files, dict) or any(path not in files for path in paths): fail('Не хватает объявленных файлов проекта')
-    selected = {path: text_file(files[path]) for path in paths}
+    # project_header already checked the text of main.py before parsing its declaration.
+    selected = {path: files[path] if path == 'main.py' and main is not None else text_file(files[path]) for path in paths}
     if sum(len(text.encode()) for text in selected.values()) > 4 * 1024**2: fail('Объявленные исходники превышают 4 MiB', '1277_SOURCE_LIMIT')
     world_paths = {name+'.py' for name in description.get('physical_worlds', {}).values()}
-    modules = {path: main if path == 'main.py' and main is not None else module(text)
+    modules = {path: main if path == 'main.py' and main is not None else parse_module(text, path=path)
                for path, text in selected.items() if path.endswith('.py') and path not in world_paths}
     for row in [*description['sections'].values(), {'symbol': description['entrypoint']}]:
         path, name = symbol(row['symbol']); function(modules[path], name)
@@ -513,10 +514,6 @@ def rewrite_inputs(parsed, bindings, desc, files):
     for alias, name in bindings.items():
         program['inputs'][alias]['entity'] = name
     files[parsed.path] = parsed.modules[parsed.path].visit(Rename()).code
-
-
-def patch(value, files, entity, *, bindings=None):
-    return patch_parsed(parse(value, files), entity, bindings=bindings)
 
 
 def patch_parsed(parsed, entity, *, bindings=None):

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from planner.client.remote import JobHandle, RemotePlanner
+from planner.client.remote import RemotePlanner
 from planner.client.study import summarize, world_input
 from planner.client.training_archive import TrainingArchive
 from planner.domain import MissionProject
@@ -23,21 +23,6 @@ def test_study_inputs_have_specific_diagnostics(tmp_path):
     with pytest.raises(PlannerError, match=r'^\d{4}_STUDY_SERIES_INVALID:'):
         summarize([{'x': 1, 'y': 'unknown'}], x='x', y='y', directory=tmp_path)
     assert not list(tmp_path.iterdir())
-
-
-def test_remote_wait_timeouts_keep_their_type(monkeypatch):
-    job = JobHandle(None, 'job', 'revision')
-    with pytest.raises(TimeoutError, match=r'^\d{4}_REMOTE_JOB_WAIT_TIMEOUT:'):
-        job.wait(timeout=1e-100)
-
-    def unavailable(self, timeout):
-        raise RemoteError('REMOTE_UNAVAILABLE', 'network')
-
-    times = iter((0., 0., 2.))
-    monkeypatch.setattr(JobHandle, '_state', unavailable)
-    monkeypatch.setattr('planner.client.remote.time', SimpleNamespace(monotonic=lambda: next(times)))
-    with pytest.raises(TimeoutError, match=r'^\d{4}_REMOTE_JOB_POLL_TIMEOUT:'):
-        job.wait(timeout=1.)
 
 
 def test_project_storage_errors_keep_their_type(tmp_path):

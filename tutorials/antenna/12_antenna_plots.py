@@ -8,7 +8,7 @@ import numpy as np
 
 from planner.domain import Action, EngineProfile, EnsembleResult, ModelSnapshot, SyntheticDataset
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from planner.plugins.science.antenna.antenna_progress import observation_progress
+from planner.plugins.science.antenna.antenna_progress import scan_activity, scan_progress
 from planner.plugins.science.antenna.antenna_statistics import summarize_eop_errors
 
 
@@ -21,7 +21,8 @@ def example():
     actions=[Action(name=f'scan-{i}',goal_id=f'g-{i}',kind='science_scan',target_id=f'source-{i}',
                     start_s=5.+10*i,duration_s=5.,resources=['A','B','C']) for i in range(2)]
     records=[{'scan_id':a.name,'scan_end_s':a.get_end_s()} for a in actions for _ in range(3)]
-    progress=observation_progress(SimpleNamespace(schedule=SimpleNamespace(snapshot=snapshot,actions=actions),executed_actions=actions),records)
+    activity = scan_activity(SimpleNamespace(executed_actions=actions), records)
+    progress = scan_progress(snapshot, actions, **activity)
     data=SyntheticDataset(name='linear-data',snapshot=snapshot,schedule_hash='analytic-example',records=records,
         arrays={'design':np.vstack((np.eye(3),np.eye(3))).tolist(),'covariance':(np.eye(6)*.8+.2).tolist(),
                 'residual':[0.]*6,'truth_scaled':[0.]*3,'parameter_names':['xp_rad','yp_rad','ut1_s'],

@@ -1,4 +1,4 @@
-"""A Desktop connection outlives the browser, but never a revocation or 90 idle days."""
+"""A Desktop connection outlives the browser, but never a revocation or its explicit lifetime."""
 
 import pytest
 from aps_app.adapters.web.api import create_app
@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from planner.errors import PlannerError
 from sqlalchemy import insert, select
 
-AUDIENCE = 'aps-desktop-v1'
+AUDIENCE = 'aps-mcp-v2'
 URL = '/api/v1/tokens'
 DAY = 86400
 PASSWORD = 'desktop-fixture-long-password'
@@ -27,7 +27,7 @@ def desktop(tmp_path):
 
 
 def issue(client):
-    response = client.post(URL + '/desktop', json={'scopes': ['read', 'edit']})
+    response = client.post(URL + '/mcp', json={'scopes':['read','edit'],'agent_id':'codex-desktop','ttl_seconds':90*DAY})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -38,21 +38,21 @@ def test_desktop_requires_session_csrf_and_fixed_audience(desktop):
     assert issued['audience'] == AUDIENCE and issued['agent_id'] == 'codex-desktop'
     assert issued['project_id'] == '' and issued['expires'] == now[0] + 90 * DAY
     for extra in ({'scopes': ['run']}, {'scopes': ['read', 'members']}, {'scopes': 'read'},
-                  {'project_id': 'any'}, {'agent_id': 'codex'}, {'ttl_seconds': 60}, {'audience': 'aps-api-v1'}):
-        bad = client.post(URL + '/desktop', json={'scopes': ['read'], **extra})
+                  {'agent_id': 'codex'}, {'ttl_seconds': 60}, {'audience': 'aps-api-v1'}):
+        bad = client.post(URL + '/mcp', json={'agent_id':'codex-desktop','scopes':['read'], **extra})
         assert bad.json()['code'] == '1508_TOKEN_POLICY_INVALID'
     forged = client.post(URL, json={'scopes': ['read'], 'project_id': 'any', 'audience': AUDIENCE})
     assert forged.json()['code'] == '1508_TOKEN_POLICY_INVALID'
-    assert client.post(URL + '/desktop', headers={'x-csrf-token': ''}, json={'scopes': ['read']}).status_code == 403
-    for audience in ('aps-api-v1', 'aps-mcp-v1'):
+    assert client.post(URL + '/mcp', headers={'x-csrf-token': ''}, json={'scopes': ['read']}).status_code == 403
+    for audience in ('aps-api-v1', 'unknown'):
         with pytest.raises(PlannerError, match='TOKEN_AUDIENCE'):
             auth.authenticate_token(issued['token'], audience=audience)
     assert auth.tokens(user, audience=AUDIENCE)[0]['last_used'] is None
     client.cookies.clear()
-    assert client.post(URL + '/desktop', json={'scopes': ['read']}).status_code == 401
+    assert client.post(URL + '/mcp', json={'scopes': ['read']}).status_code == 401
 
 
-def test_desktop_renews_on_use_only_and_expires_after_inactivity(desktop):
+def test_mcp_expires_at_declared_time(desktop):
     client, auth, user, now = desktop
     issued = issue(client)
     assert client.post('/api/session/logout', json={}).is_success
@@ -60,10 +60,8 @@ def test_desktop_renews_on_use_only_and_expires_after_inactivity(desktop):
     who = auth.authenticate_token(issued['token'], audience=AUDIENCE)
     assert who['user_id'] == user and who['scopes'] == ['edit', 'read']
     active = auth.tokens(user, audience=AUDIENCE)[0]
-    assert active['expires'] == now[0] + 90 * DAY and active['last_used'] == now[0]
-    now[0] += 89 * DAY
-    auth.authenticate_token(issued['token'], audience=AUDIENCE)
-    now[0] += 90 * DAY
+    assert active['expires'] == now[0] + DAY and active['last_used'] is None
+    now[0] += DAY
     with pytest.raises(PlannerError, match='AUTH_REQUIRED'):
         auth.authenticate_token(issued['token'], audience=AUDIENCE)
     assert auth.tokens(user, audience=AUDIENCE)[0]['expires'] == now[0]
@@ -80,7 +78,7 @@ def test_desktop_listing_and_immediate_revocation(desktop):
         db.execute(insert(auth_tokens), [dict(row, id=str(i), token_hash=str(i), revoked=1, created=now[0]) for i in range(201)])
     listing = client.get(URL, params={'audience': AUDIENCE})
     assert issued['token'] not in listing.text and 'token_hash' not in listing.text
-    assert any(item['id'] == issued['id'] and item['last_used'] == now[0] for item in listing.json())
+    assert any(item['id'] == issued['id'] and item['last_used'] is None for item in listing.json())
     with pytest.raises(PlannerError, match='TOKEN_NOT_FOUND'):
         auth.revoke_token('somebody-else', issued['id'])
     assert client.delete(URL + '/' + issued['id']).is_success

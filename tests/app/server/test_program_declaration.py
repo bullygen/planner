@@ -78,7 +78,7 @@ PROJECT_CODE = project_program("survey", inputs={"world": "dish", "reference": "
 
 def test_unmarked_python_calls_are_the_board_and_the_executable_program():
     from aps_app.projects.code.embedded import read_manifest
-    from aps_app.projects.code.project_source import patch
+    from aps_app.projects.code.project_source import patch_parsed
     from types import SimpleNamespace
     text = '''def run_experiment(planner, project):
     world = project.get_item("dish")
@@ -94,7 +94,7 @@ def test_unmarked_python_calls_are_the_board_and_the_executable_program():
     assert list(parsed.entity['steps']) == ['proposal', 'checked']
     graph = deepcopy(parsed.entity)
     graph['steps']['checked']['attributes']['seed'] = 7
-    changed = patch(description, files, graph)
+    changed = patch_parsed(parsed, graph)
     assert changed.text == text.replace('seed=3', 'seed=7')
     assert read_manifest(changed.files, changed.files.__getitem__) == changed.manifest
     scope = {}
@@ -103,7 +103,7 @@ def test_unmarked_python_calls_are_the_board_and_the_executable_program():
                                      SimpleNamespace(get_item=lambda x: x))
     assert result == ('dish', 7)
     graph['name'] = 'edited'
-    revision = patch(description, files, graph)
+    revision = patch_parsed(parsed, graph)
     assert declaration(revision.text)[3] == revision.manifest
     assert 'PROJECT_CODE' not in revision.text and '# aps:' not in revision.text
 

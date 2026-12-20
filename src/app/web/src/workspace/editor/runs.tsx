@@ -1,5 +1,6 @@
 import {PopulationRun} from '../../forms/l1-run.tsx';
-import {useEffect, useRef, useState} from 'react';
+import {useContext,useEffect, useRef, useState} from 'react';
+import {Display} from '../../knowledge/display.ts';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {ApiError,request,uploadInput} from '../../api.ts';
 import {requestId} from '../../request-id.ts';
@@ -83,7 +84,9 @@ export function useRuns({base,workspace,project,branch,path,source,blocked,chose
   base:string;workspace:Workspace;project:string;branch:string;path:string;source?:string;blocked:boolean;
   chosen:Record<string,Input>;bytes:number;refresh:()=>Promise<void>;lock:(value:boolean)=>void;
 }){
-  const [pane,show]=useState<'result'|'jobs'|'local'|null>(null);
+  const link=useContext(Display);
+  const analysisRun=link?.view==='analysis'&&workspace.id===link.workspace_id?link.run_id:undefined;
+  const [pane,show]=useState<'result'|'jobs'|'local'|null>(analysisRun?'result':null);
   const local=useLocalPython(base);
   const last=local.last;
   function preview(){
@@ -100,7 +103,7 @@ export function useRuns({base,workspace,project,branch,path,source,blocked,chose
     void queries.invalidateQueries({queryKey:['script-files',project]});
     void queries.invalidateQueries({queryKey:['script-outputs',base]});
   }
-  const [job,setJob]=useState(''),[error,setError]=useState('');
+  const [job,setJob]=useState(analysisRun??''),[error,setError]=useState('');
 
   const pending=useRef<{url:string;key:string;body:Launch}|null>(null);
   const history=useQuery({queryKey:['editor-jobs',base],queryFn:()=>request<{jobs:Job[]}>(base+'/jobs')});

@@ -12,6 +12,7 @@ from sqlalchemy import insert, select, update
 from aps_app.projects.code import physical_sources
 from aps_app.projects.code.managed import parse, source_hash
 from aps_app.projects.code.storage import read_source
+from aps_app.db import wire
 from aps_app.db.schema import jobs, workspace_requests, workspace_runs, workspaces
 from aps_app.projects.access import require
 from aps_app.workspaces.source.git import CodeRepository, file_path
@@ -27,10 +28,6 @@ from planner.domain.content import digest, json_bytes
 EMPTY_PROGRAM = '# Пользовательская программа APS\n'
 
 
-def wire(value):
-    return json_bytes(value).decode()
-
-
 class Workspaces(SourceMerges, PreparedInputs):
     def __init__(self, projects):
         self.projects, self.database = projects, projects.database
@@ -38,7 +35,8 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     def _access(self, connection, project, actor, workspace=None, *, capability='read', lock=False):
         _, access = self.projects._access(connection, project, actor, lock=lock)
-        require(access, capability)
+        if capability != 'read':
+            require(access, capability)
         require(access, 'read', path='')
         if workspace is None:
             return access
@@ -255,9 +253,10 @@ class Workspaces(SourceMerges, PreparedInputs):
             if 'board.py' not in files:
                 raise PlannerError('DRAFT_NOT_FOUND','В рабочей области нет эскиза доски')
             try:
-                revision = sketch_context(files)['revision']
-                snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
-                return {**read_files(files, physical_sources.draft_inputs(snapshot)), 'version': row['version']}
+                context = sketch_context(files)
+                revision = self.projects._revision(connection, project, context['revision'])
+                snapshot = self.projects._snapshot(project, revision)
+                return {**read_files(files, context, physical_sources.draft_inputs(snapshot)), 'version': row['version']}
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
                 raise PlannerError('BOARD_SKETCH_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
 
@@ -271,12 +270,15 @@ class Workspaces(SourceMerges, PreparedInputs):
                 workspace_requests.c.user_id == actor)).scalar_one()
             selected = json.loads(response)['selection']
             branch = self.projects._branch(connection, project, row['branch_id'])
-            return {'selection': selected, 'current': selected['code_commit'] == row['head_commit']
+            return {'selection': selected, 'current': selected['version'] == row['version']
+                    and selected['code_commit'] == row['head_commit']
                     and selected['revision'] == branch['head_revision']}
 
-    def share_selection(self, project, actor, workspace, *, version, base_revision, path, sha256, selection_range, request_key):
+    def share_selection(self, project, actor, workspace, *, version, base_revision, path, sha256, selection_range, request_key, share=False):
         from aps_app.workspaces.source.selection import source_range
-        payload = {'kind': 'share_selection', 'version': version, 'base_revision': base_revision,
+        if type(share) is not bool:
+            raise PlannerError('SELECTION_INVALID', 'Подтвердите передачу выделения внешнему клиенту')
+        payload = {'kind': 'share_selection', 'share': share, 'version': version, 'base_revision': base_revision,
                    'path': path, 'sha256': sha256, 'range': selection_range}
 
         def selection(connection, row, record):
@@ -295,6 +297,8 @@ class Workspaces(SourceMerges, PreparedInputs):
                 return self._finish(connection, record, {'status': 'conflict' if error.code in {
                     '1061_REVISION_CONFLICT', '1645_WORKSPACE_CONFLICT', '1189_SELECTION_STALE'} else 'invalid',
                     'code': error.code, 'message': error.message, 'request_id': record['id']})
+            if share:
+                selected['selection_id'] = record['id']
             connection.execute(update(workspaces).where(workspaces.c.id == workspace).values(selection_id=record['id']))
             return self._finish(connection, record, {'status': 'shared', 'selection': selected, 'request_id': record['id']})
 

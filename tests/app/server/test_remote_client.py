@@ -47,6 +47,54 @@ def client(api, handler=None):
                          transport=httpx.MockTransport(handler or forward))
 
 
+def test_log_reader_preserves_utf8_across_page_boundaries():
+    import base64
+    import codecs
+    from planner.client import JobHandle
+
+    raw = 'Я'.encode()
+    def logs(request):
+        offset = int(request.url.params['offset'])
+        return httpx.Response(200, json={'offset': offset, 'next_offset': offset + 1,
+            'data_base64': base64.b64encode(raw[offset:offset+1]).decode(), 'size_bytes': len(raw),
+            'available': True, 'at_end': offset + 1 == len(raw), 'terminal': True})
+
+    with RemotePlanner('https://aps.example.org', project_id='project', token='test',
+                       transport=httpx.MockTransport(logs)) as remote:
+        handle = JobHandle(remote, 'job', 'expected')
+        decoder = codecs.getincrementaldecoder('utf-8')()
+        first = handle.logs(limit=1)
+        assert decoder.decode(first.data, final=first.at_end and first.terminal) == ''
+        last = handle.logs(offset=first.next_offset, limit=1)
+        assert decoder.decode(last.data, final=last.at_end and last.terminal) == 'Я'
+
+
+def test_status_limits_poll_time_and_checks_revision(monkeypatch):
+    from types import SimpleNamespace
+
+    from planner.client import JobHandle
+
+    def poll(request):
+        if request.extensions['timeout']['read'] == 1.:
+            raise httpx.ReadTimeout('no response')
+        assert request.extensions['timeout']['read'] == .125
+        return httpx.Response(200, json={'id': 'job', 'revision': 'other'})
+
+    with RemotePlanner('https://aps.example.org', project_id='project', token='test',
+                       transport=httpx.MockTransport(poll)) as remote:
+        handle = JobHandle(remote, 'job', 'expected')
+        with pytest.raises(RemoteError, match='REMOTE_REVISION_MISMATCH'):
+            handle.status(timeout=.125)
+        with pytest.raises(RemoteError, match='REMOTE_INPUT_INVALID'):
+            handle.status(timeout=float('nan'))
+        times = iter((0., 2., 0., 0., 2.))
+        monkeypatch.setattr('planner.client.remote.time', SimpleNamespace(monotonic=lambda: next(times)))
+        with pytest.raises(TimeoutError, match='^1925_REMOTE_JOB_WAIT_TIMEOUT:'):
+            handle.wait(timeout=1.)
+        with pytest.raises(TimeoutError, match='^1924_REMOTE_JOB_POLL_TIMEOUT:'):
+            handle.wait(timeout=1.)
+
+
 def test_sdk_recovers_accepted_submit_controls_job_and_reads_worker_result(api):
     app, _, project, revision, issued, forward = api
     attempts = []
@@ -63,13 +111,13 @@ def test_sdk_recovers_accepted_submit_controls_job_and_reads_worker_result(api):
         assert len(app.state.jobs.list(project)) == 1
         assert remote.recover_submission('recover').job_id == handle.job_id
         assert issued['token'] not in repr(handle) + repr(remote) + str(handle.to_dict())
-        assert handle.pause(request_key='pause-once')['phase'] == 'PAUSED'
+        assert handle.control('pause', request_key='pause-once')['phase'] == 'PAUSED'
         assert handle.command_receipt('pause-once')['phase'] == 'PAUSED'
         assert handle.wait(timeout=.1)['status'] == 'PAUSED'
         assert handle.logs().available is False
         with pytest.raises(RemoteError, match='JOB_VERSION_CONFLICT'):
-            handle.cancel(expected_version=0, request_key='stale')
-        handle.resume()
+            handle.control('cancel', expected_version=0, request_key='stale')
+        handle.control('resume')
         with pytest.raises(TimeoutError):
             handle.wait(timeout=.03, poll_interval=.01)
         assert handle.status()['status'] == 'QUEUED'
@@ -136,7 +184,7 @@ def test_receipts_recover_after_all_mutation_replies_are_lost(api):
         handle = remote.recover_submission('lost')
         assert len(app.state.jobs.list(project)) == 1
         with pytest.raises(RemoteError) as failed:
-            handle.pause(request_key='lost-control')
+            handle.control('pause', request_key='lost-control')
         assert failed.value.details['expected_version'] == 0
         assert handle.command_receipt('lost-control')['status'] == 'PAUSED'
         assert handle.status()['version'] == 1
@@ -182,8 +230,8 @@ def test_sdk_uses_actual_loopback_http_and_preserves_new_intent(api):
             assert app.state.jobs.get(first.job_id)['owner'] == operator_id
             assert app.state.jobs.get(second.job_id)['owner'] == owner_id
             with pytest.raises(RemoteError, match='PROJECT_FORBIDDEN'):
-                second.cancel()
-            assert first.cancel()['status'] == 'CANCELLED'
+                second.control('cancel')
+            assert first.control('cancel')['status'] == 'CANCELLED'
             assert second.status()['status'] == 'QUEUED'
             assert remote.job(first.job_id).wait(timeout=1)['status'] == 'CANCELLED'
     finally:

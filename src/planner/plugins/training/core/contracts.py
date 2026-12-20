@@ -4,6 +4,7 @@ Algorithms remain in their providers. The shared MSB catalogue consumes the
 same signatures for dataset generation, training, inference and admission.
 """
 
+from functools import partial
 from typing import NamedTuple
 
 from planner.runtime import __version__
@@ -22,7 +23,8 @@ from planner.domain import (
     TrainingRun,
 )
 from planner.errors import PlannerError
-from planner.ports.operation import OperationDescriptor, object_schema
+from planner.operations.contracts import declare as declare_operation
+from planner.ports.operation import object_schema
 
 
 def validate_teacher(restarts, physical_checks=False):
@@ -89,13 +91,8 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
     mapping, array = {'type': 'object'}, {'type': 'array'}
     reference = {'type': ['string', 'object']}
 
-    def declare(name, source, result, properties=None, required=(), **options):
-        return OperationDescriptor(id=name, provider_id=provider_id, provider_version=provider_version, role='training',
-            input_types=source if isinstance(source, tuple) else (source,),
-            result_types=result if isinstance(result, tuple) else (result,),
-            parameters_schema=object_schema(properties, required=required),
-            execution_kind='worker' if name == 'propose' else 'trainer',
-            permissions=('admin',) if name == 'promote_model' else ('write',), **options)
+    declare = partial(declare_operation, role='training', provider_id=provider_id,
+                      provider_version=provider_version, execution_kind='trainer')
 
     return (
         declare('generate_training_instances', GenerationConfig, TrainingInstances),
@@ -111,12 +108,13 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
         declare('register_model', TrainingRun, ModelRegistryEntry,
                 {'benchmarks': array}),
         declare('propose', ExperimentIntent, (PlanEvaluation, OptimizationResult, ScheduleCandidate, DataProduct),
-                {'request': mapping, 'model_entry': reference, 'training_run': reference, 'configuration': mapping, 'sandbox': _BOOL}),
+                {'request': mapping, 'model_entry': reference, 'training_run': reference, 'configuration': mapping, 'sandbox': _BOOL},
+                execution_kind='worker'),
         declare('benchmark', (TrainingRun, ModelRegistryEntry), BenchmarkRun,
                 {'dataset': reference, 'configuration': mapping}, ('dataset', 'configuration')),
         declare('promote_model', ModelRegistryEntry, ModelRegistryEntry,
                 {'state': {'enum': ['VALIDATED', 'REJECTED', 'PRODUCTION', 'RETIRED']},
-                 'benchmarks': array}, ('state',)),
+                 'benchmarks': array}, ('state',), permissions=('admin',)),
         declare('collect_model_plans', TrainingInstances, TeacherPlans,
                 {'models': array, 'configuration': mapping}, ('models', 'configuration')),
         declare('merge_datasets', DatasetManifest, DatasetManifest, {'delta': reference}, ('delta',)),

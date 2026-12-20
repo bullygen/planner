@@ -7,9 +7,9 @@ from contextlib import nullcontext
 from sqlalchemy import insert, select, update
 
 from aps_app.projects.catalogue.manifest import validate_environment
+from aps_app.db import wire
 from aps_app.db.schema import compute_environments, environment_manifests
 from planner.errors import PlannerError
-from planner.domain.content import json_bytes
 
 
 class EnvironmentStore:
@@ -30,7 +30,7 @@ class EnvironmentStore:
             row = connection.execute(select(compute_environments).where(compute_environments.c.id == identifier)).mappings().first()
             if (row['revision'] if row else 0) != expected_revision:
                 raise PlannerError('ENVIRONMENT_REVISION_CONFLICT', 'Настройка окружения уже изменилась')
-            document = json_bytes(manifest).decode()
+            document = wire(manifest)
             saved = connection.execute(select(environment_manifests.c.document).where(environment_manifests.c.digest == manifest['digest'])).scalar_one_or_none()
             if saved is None:
                 connection.execute(insert(environment_manifests).values(digest=manifest['digest'], document=document))

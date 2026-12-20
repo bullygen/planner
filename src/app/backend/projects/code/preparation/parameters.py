@@ -11,7 +11,8 @@ from planner.domain.content import digest
 
 
 def parse(description, files, *, selected=None):
-    from aps_app.projects.code.project_source import module, function, writes
+    from aps_app.projects.code.embedded import module
+    from aps_app.projects.code.project_source import function, writes
     description = manifest(description)
     modules, result = {}, {}
     for identity, spec in description.get('parameters', {}).items():

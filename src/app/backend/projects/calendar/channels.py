@@ -26,11 +26,6 @@ def _number(value):
     return type(value) in (int,float) and math.isfinite(value)
 
 
-def identifier(path):
-    # Keys with dots, slashes or numeric spellings stay distinct from array indices.
-    return json.dumps(path,ensure_ascii=False,separators=(',',':'))
-
-
 def label(path):
     return ' / '.join(LABELS.get(k,k) for k in path if isinstance(k,str))
 
@@ -118,7 +113,8 @@ def discover(rows, prefix, source, role, units, descriptors):
                 continue
             if kind=='category' and (len(value)>128 or not value.strip()):
                 continue
-            key=identifier(path)
+            # Keep dotted keys, slashes and numeric strings distinct from array indices.
+            key = json.dumps(path, ensure_ascii=False, separators=(',', ':'))
             # A nested channel may declare a unit by its full path. Leaf-only units
             # apply only to top-level fields, so unrelated modules cannot share units.
             pointer='/'+ '/'.join('*' if k is None else k.replace('~','~0').replace('/','~1') for k in path)

@@ -151,8 +151,8 @@ def run_local_experiment(project, calculate, *, data_root=None, project_id=None,
     """Run on this project's own objects and keep the outputs available for inspection."""
     from uuid import uuid4
 
-    from planner import MissionPlanner
     from planner.domain.jobs import artifact_references
+    from planner.runtime.runs.manipulator import MissionPlanner
     from planner.storage.local_project_store import ProjectStore, file_digest
     from planner.plugins.twin.spacecraft.soap_storage import catalogue_root, pin_inputs, requires_soap
 

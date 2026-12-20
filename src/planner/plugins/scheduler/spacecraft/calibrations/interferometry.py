@@ -16,7 +16,7 @@ from planner.physics.antenna.antenna import visibility
 from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
 from planner.physics.astrometry.time import utc_time
 from planner.physics.astrometry.calibration import (
-    CALIBRATION_ROLES, QUALITY_FIELDS, CalibrationSourceSelector,
+    CALIBRATION_ROLES, QUALITY_FIELDS, _select_calibrators,
     resolved_sources as resolved_sources, svlbi_sources, measurement_windows,
     saved_catalogue, validate_calibration_requirements,
 )
@@ -41,11 +41,6 @@ def receiver_contract(contract, mode=None):
             not isinstance(variant['provenance'], dict) or not variant['provenance']):
         raise PlannerError('SVLBI_CALIBRATION_CONTRACT_INVALID', 'Нужны физические поля режима калибратора', mode=mode)
     return {key: value for key, value in contract.items() if key != 'receiver_modes'} | deepcopy(variant)
-
-
-def catalogue(snapshot):
-    """Читать сохранённую версию; сетевых запросов внутри планирования нет."""
-    return saved_catalogue(snapshot, "svlbi_calibration")
 
 
 def calibration_request(goal, snapshot):
@@ -100,7 +95,7 @@ def _options(snapshot, by_goal, original, request, catalogue_data):
     epoch = utc_time(snapshot.epoch_utc)
     options, rejected = [], []
     if calibrators is None:
-        calibrators = catalogue(snapshot).data["sources"]
+        calibrators = saved_catalogue(snapshot, "svlbi_calibration").data["sources"]
     for source in calibrators:
         sid = source["source_id"]
         if request.get("source_id", sid) != sid or request["role"] not in source["roles"] or not source.get("enabled", True):
@@ -131,8 +126,7 @@ def _options(snapshot, by_goal, original, request, catalogue_data):
         if not windows:
             rejected.append({"source_id": sid, "reasons": ["measurement_time_or_band_or_window"]})
             continue
-        qualities = [CalibrationSourceSelector().select(science, [source],
-            **{k: request[k] for k in QUALITY_FIELDS},
+        qualities = [_select_calibrators(science, [source], request,
             epoch_utc=(epoch + TimeDelta(windows[0][0], format="sec")).utc.isot + "Z",
             visibility_check=lambda s: True) for science in science_sources.values()]
         if any(not quality["candidates"] for quality in qualities):

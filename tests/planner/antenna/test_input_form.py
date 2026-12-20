@@ -21,6 +21,20 @@ def test_empty_form_has_no_catalogue_or_eop_and_cannot_be_saved():
     assert project.to_dict() == before
 
 
+def test_station_vectors_have_ordered_labels_and_units():
+    from planner.plugins.experiment.antenna.input_form import antenna_input_form
+
+    scene = antenna_input_form().schema['properties']['snapshot']['properties']
+    fields = scene['config']['properties']['stations']['items']['properties']
+    for name, labels, unit in (('ecef_m', ['X', 'Y', 'Z'], 'm'),
+                               ('az_limits_deg', ['Нижний', 'Верхний'], 'deg'),
+                               ('el_limits_deg', ['Нижний', 'Верхний'], 'deg')):
+        spec = fields[name]
+        assert spec['minItems'] == spec['maxItems'] == len(labels)
+        assert [(part['title'], part['x-unit']) for part in spec['prefixItems']] == [
+            (label, unit) for label in labels]
+
+
 def test_new_physical_input_uses_msb_and_real_l2_l3():
     project = MissionProject(name='own-project')
     planner = MissionPlanner(project)

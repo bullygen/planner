@@ -3,7 +3,8 @@
 import libcst as cst
 
 from aps_app.projects.code.managed import orphaned_comments, literal, patch_literal
-from aps_app.projects.code.project_source import module, symbol
+from aps_app.projects.code.embedded import module
+from aps_app.projects.code.project_source import symbol
 from planner.errors import PlannerError
 from planner.client.project_inputs import version_changes, version_data
 

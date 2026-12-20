@@ -6,19 +6,14 @@ from aps_app.projects.code import managed, project_source
 from aps_app.projects.code.embedded import read_manifest
 from aps_app.projects.code.preparation import direct_models
 from aps_app.workspaces.source.sync import synchronized_changes
-from aps_app.projects.code.physical_sources import model_rows, preserve_json_numbers, refresh
+from aps_app.projects.code.physical_sources import model_rows, preserve_json_numbers, refresh, snapshot_inputs
 from aps_app.workspaces.source.git import MAX_FILES, MAX_TREE, text_file
 from planner.errors import PlannerError
 from planner.world_source import edited_models, read_world_source
 
 
-def private_worlds(parsed, snapshot):
+def private_worlds(parsed, get):
     worlds = {}
-    def get(name):
-        item = snapshot.get_item(name)
-        if item is None:
-            raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Укажите существующий объект проекта')
-        return item.to_dict()
     for alias, stem in getattr(parsed, 'manifest', {}).get('physical_worlds', {}).items():
         world = get(parsed.bindings[alias])
         models = model_rows(world, get)
@@ -49,7 +44,7 @@ def editor_projection(service, row, edits, snapshot, bindings):
     parsed = service.projection(row, edits=edits)
     path = getattr(parsed, 'path', 'workflow.py')
     files = getattr(parsed, 'files', {path:parsed.text})
-    worlds = private_worlds(parsed, snapshot)
+    worlds = private_worlds(parsed, snapshot_inputs(snapshot))
     direct = direct_models.read(parsed.manifest, files, parsed.bindings) if hasattr(parsed, 'manifest') else None
     visible = {path, *edits, *(role['path'] for role in worlds.values())}
     return {'graph':parsed.entity, 'bindings':getattr(parsed, 'bindings', bindings), 'graph_path':path,
@@ -108,17 +103,16 @@ def board_projection(service, row, board, snapshot, base_bindings):
         raise PlannerError('WORLD_MODULE_SELECTION', 'Выберите мир или эталон из этой программы')
     prior = dict(parsed.bindings)
     entities = {}
-    private = private_worlds(parsed, snapshot) if overrides else {}
+    accepted_input = snapshot_inputs(snapshot)
+    private = private_worlds(parsed, accepted_input) if overrides else {}
     for alias, value in overrides.items():
         name = bindings[alias]
         world, models = value['world'], value['models']
         if not isinstance(world, dict) or not isinstance(models, dict):
             raise PlannerError('WORLD_DEFINITION_REQUIRED', 'Заполните описание мира и его моделей')
         if name == parsed.bindings[alias]:
-            base = snapshot.get_item(name).to_dict()
-            def model(key):
-                return snapshot.get_item(key).to_dict()
-            initial_models = model_rows(base, model)
+            base = accepted_input(name)
+            initial_models = model_rows(base, accepted_input)
             world = preserve_json_numbers(base, world)
             drafts = {**initial_models, **preserve_json_numbers(initial_models, models, physical_models=True)}
             drafts.update(edited_models(base, world, drafts.__getitem__))
@@ -133,10 +127,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
     def get(name):
         if name in entities:
             return entities[name]
-        obj = snapshot.get_item(name)
-        if obj is None:
-            raise PlannerError('PROJECT_OBJECT_NOT_FOUND', 'Укажите существующий объект модели')
-        return obj.to_dict()
+        return accepted_input(name)
     if any(prior.get(alias) != bindings.get(alias) for alias in roles):
         desired = refresh(desired, prior, bindings, get, partial=True)
     if board.get('inputs') or (not roles and bindings != parsed.bindings):

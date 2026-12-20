@@ -1,6 +1,6 @@
 """L3 spacecraft/svlbi: контракты приборов, отдельно от динамики корпуса.
 
-БКНА не имеет собственного симулятора в SOAP. InstrumentAdapter проверяет
+БКНА не имеет собственного симулятора в SOAP. validate_instrument проверяет
 объявленные длительность/эксклюзивные ресурсы/геометрию; физическую точность
 сканирования не обещает. Корпус при этом действительно удерживается SOAP.
 """
@@ -63,50 +63,46 @@ def pointing_reference(parameters, duration_s):
         raise PlannerError("POINTING_CONTRACT_INVALID", "Нужны единичные кватернионы, полный интервал траектории и положительный допуск") from exc
 
 
-class InstrumentAdapter:
-    """Контракты Single Dish и граница криовосстановления; не для antennaarray."""
-
-    @staticmethod
-    def validate(action):
-        """Не заменять физику прибора одной командой ориентации SOAP."""
-        if action.kind == 'cooling_recovery':
-            raise PlannerError('COOLING_RECOVERY_UNSUPPORTED',
-                'Встроенный SOAP twin не моделирует восстановление криосистемы: '
-                'нужны отдельная модель теплового состояния, мощности и допуска приёмников')
-        params = action.parameters
-        if action.kind not in {"scan_bkna", "scan_spacecraft"}:
-            return
-        if not action.duration_s > 3600:
-            raise PlannerError("SCAN_DURATION_INVALID", "Сканирование должно длиться более 60 min")
-        pointing_reference(params, action.duration_s)
-        if action.kind == "scan_spacecraft":
-            try:
-                rate = np.asarray(params["soap"]["velocity_rad_s"], dtype=float)
-                limits = np.asarray(params["max_angular_rate_rad_s"], dtype=float)
-                valid = (params["soap"]["kind"] == "scan" and params.get("attitude_trajectory") is not None
-                         and rate.shape == limits.shape == (3,) and np.isfinite(rate).all()
-                         and np.isfinite(limits).all() and np.all(limits > 0) and np.any(rate != 0)
-                         and np.all(abs(rate) <= limits))
-            except (KeyError, TypeError, ValueError):
-                valid = False
-            if not valid:
-                raise PlannerError("SCAN_CONTRACT_INVALID", "Нужны SOAP scan, опорная траектория и пределы угловой скорости корпуса")
-            return
+def validate_instrument(action):
+    """Не заменять физику прибора одной командой ориентации SOAP."""
+    if action.kind == 'cooling_recovery':
+        raise PlannerError('COOLING_RECOVERY_UNSUPPORTED',
+            'Встроенный SOAP twin не моделирует восстановление криосистемы: '
+            'нужны отдельная модель теплового состояния, мощности и допуска приёмников')
+    params = action.parameters
+    if action.kind not in {"scan_bkna", "scan_spacecraft"}:
+        return
+    if not action.duration_s > 3600:
+        raise PlannerError("SCAN_DURATION_INVALID", "Сканирование должно длиться более 60 min")
+    pointing_reference(params, action.duration_s)
+    if action.kind == "scan_spacecraft":
         try:
-            contract = params["instrument_contract"]
-            scan = contract["scan"]
-            limits = contract["duration_range_s"]
-            valid = (contract["model"] == "duration_resource_contract" and bool(contract["provenance"])
-                     and bool(contract["exclusive_resources"]) and "bkna" in contract["exclusive_resources"]
-                     and set(contract["exclusive_resources"]) <= set(action.resources)
-                     and len(limits) == 2 and all(math.isfinite(x) for x in limits)
-                     and limits[0] <= action.duration_s <= limits[1]
-                     and scan["trajectory"] and all(math.isfinite(scan[k]) for k in
-                                                   ("height_rad", "width_rad", "position_angle_rad", "rate_rad_s"))
-                     and scan["height_rad"] > 0 and scan["width_rad"] > 0 and scan["rate_rad_s"] > 0
-                     and params["soap"]["kind"] == "stop" and params.get("attitude_trajectory") is None)
+            rate = np.asarray(params["soap"]["velocity_rad_s"], dtype=float)
+            limits = np.asarray(params["max_angular_rate_rad_s"], dtype=float)
+            valid = (params["soap"]["kind"] == "scan" and params.get("attitude_trajectory") is not None
+                     and rate.shape == limits.shape == (3,) and np.isfinite(rate).all()
+                     and np.isfinite(limits).all() and np.all(limits > 0) and np.any(rate != 0)
+                     and np.all(abs(rate) <= limits))
         except (KeyError, TypeError, ValueError):
             valid = False
         if not valid:
-            raise PlannerError("INSTRUMENT_CONTRACT_INVALID", "БКНА требует отдельный duration/resource contract и удержание корпуса")
-        validate_bkna_field(params)
+            raise PlannerError("SCAN_CONTRACT_INVALID", "Нужны SOAP scan, опорная траектория и пределы угловой скорости корпуса")
+        return
+    try:
+        contract = params["instrument_contract"]
+        scan = contract["scan"]
+        limits = contract["duration_range_s"]
+        valid = (contract["model"] == "duration_resource_contract" and bool(contract["provenance"])
+                 and bool(contract["exclusive_resources"]) and "bkna" in contract["exclusive_resources"]
+                 and set(contract["exclusive_resources"]) <= set(action.resources)
+                 and len(limits) == 2 and all(math.isfinite(x) for x in limits)
+                 and limits[0] <= action.duration_s <= limits[1]
+                 and scan["trajectory"] and all(math.isfinite(scan[k]) for k in
+                                               ("height_rad", "width_rad", "position_angle_rad", "rate_rad_s"))
+                 and scan["height_rad"] > 0 and scan["width_rad"] > 0 and scan["rate_rad_s"] > 0
+                 and params["soap"]["kind"] == "stop" and params.get("attitude_trajectory") is None)
+    except (KeyError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise PlannerError("INSTRUMENT_CONTRACT_INVALID", "БКНА требует отдельный duration/resource contract и удержание корпуса")
+    validate_bkna_field(params)

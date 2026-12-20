@@ -35,27 +35,34 @@ async def compare_readers(url, member, project, revision, workspace, *, full):
     else:
         assert direct['project']=={'items':{'receiver':{'data':{'duration_s':25}}}}
     with credential(member, project, ['read']) as sdk_token, credential(
-            member, project, ['read'], audience='aps-mcp-v1', agent_id='local-access-check') as mcp_token:
+            member, project, ['read'], mcp=True) as mcp_token:
         with RemotePlanner(url, project_id=project, token=sdk_token, allow_insecure=True) as remote:
             remote_view=remote.revision(branch, revision=revision)
             assert remote_view['project']==direct['project']
             publication=member.get(base+'/published/'+revision).raise_for_status().json()
             assert remote.published_revision(revision)==publication and publication['project']==direct['project']
             async with mcp_session(url,mcp_token) as mcp:
-                listed = await mcp.call_tool('inspect_project', {'branch_id':branch, 'revision':revision})
+                current = await mcp.call_tool('get_context', {'branch_id':branch})
+                assert not current.is_error
+                context = current.structured_content['data']
+                assert context['revision'] == revision
+                listed = await mcp.call_tool('search', {'ref':context['branch_ref'], 'op':'search.objects.v1',
+                    'query':'', 'args':{'revision':revision}})
                 assert not listed.is_error, listed.content
-                assert listed.structured_content['access']==remote_view['access']
-                published=await mcp.call_tool('read_published_revision', {'revision':revision})
-                assert not published.is_error and json.loads(published.structured_content['content'])==publication
-                assert {row['name'] for row in listed.structured_content['objects']}==set(direct['project']['items'])
-                obj = await mcp.call_tool('read_object', {'branch_id':branch, 'revision':revision, 'object_name':'receiver'})
-                assert not obj.is_error and json.loads(obj.structured_content['content'])==expected
-                file = await mcp.call_tool('read_workspace_file', {'workspace_id':workspace, 'path':'notes.py'})
+                assert listed.structured_content['data']['access']==remote_view['access']
+                published=await mcp.call_tool('read', {'ref':context['project_ref'], 'op':'read.snapshot.v1','args':{'revision':revision}})
+                assert not published.is_error and json.loads(published.structured_content['data']['content'])==publication
+                assert {row['name'] for row in listed.structured_content['data']['objects']}==set(direct['project']['items'])
+                obj = await mcp.call_tool('read', {'ref':context['branch_ref'], 'op':'read.object.v1',
+                    'args':{'revision':revision, 'object_name':'receiver'}})
+                assert not obj.is_error and json.loads(obj.structured_content['data']['content'])==expected
+                ref=context.get('workspace_ref') or context['project_ref']+'/workspace/'+workspace
+                file = await mcp.call_tool('read', {'ref':ref,'op':'read.file.v1','args':{'path':'notes.py'}})
                 if full:
                     assert not file.is_error
                     sdk_file = WorkspaceHandle(remote,workspace,branch).read_file('notes.py')
                     direct_file = member.get(base+'/workspaces/'+workspace+'/file',params={'path':'notes.py'}).raise_for_status().json()
-                    assert file.structured_content['content']==sdk_file['text']==direct_file['text']=='# Receiver notes\n'
+                    assert file.structured_content['data']['content']==sdk_file['text']==direct_file['text']=='# Receiver notes\n'
                     assert remote.inputs()['inputs']==member.get(base+'/inputs').raise_for_status().json()['inputs']
                 else:
                     assert file.is_error and '0942_PROJECT_FORBIDDEN' in str(file.content)
@@ -92,7 +99,7 @@ def verify(directory):
             ws=remote.open_workspace(branch,revision)
             ws.save_files(ws.state()['version'],{'notes.py':'# Receiver notes\n'},request_key='note')
         asyncio.run(compare_readers(url,member,project,revision,ws.workspace_id,full=True))
-        with credential(member,project,['read']) as first, credential(member,project,['read'],audience='aps-mcp-v1') as second:
+        with credential(member,project,['read']) as first, credential(member,project,['read'],mcp=True) as second:
             # The browser applies the field grant while another tab has the file list open.
             node=Path('build/tools/node-v26.13.1-linux-x64/bin/node')
             subprocess.run([node,Path(__file__).with_suffix('.mjs'),url,project],check=True)
@@ -104,9 +111,11 @@ def verify(directory):
         assert not member.get('/api/v1/public-projects').raise_for_status().json()['projects']
         async def check_unpublished(token):
             async with mcp_session(url,token) as client:
-                reply=await client.call_tool('read_published_revision', {'revision':revision})
+                current=await client.call_tool('get_context',{'branch_id':branch})
+                reply=await client.call_tool('read', {'ref':current.structured_content['data']['project_ref'],
+                    'op':'read.snapshot.v1','args':{'revision':revision}})
                 assert reply.is_error and '0945_PROJECT_NOT_FOUND' in str(reply.content)
-        with credential(member,project,['read'],audience='aps-mcp-v1') as mcp_token:
+        with credential(member,project,['read'],mcp=True) as mcp_token:
             asyncio.run(check_unpublished(mcp_token))
         with credential(member,project,['read']) as old:
             with RemotePlanner(url,project_id=project,token=old,allow_insecure=True) as limited:

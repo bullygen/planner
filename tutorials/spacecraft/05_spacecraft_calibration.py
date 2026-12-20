@@ -13,7 +13,7 @@ from copy import deepcopy
 from pathlib import Path
 from planner import MissionPlanner
 from planner.domain import BlockContract, Goals, MissionProject, ScheduleCandidate
-from planner.plugins.science.data_products import calibration_catalogue
+from planner.plugins.science.data_products import CALIBRATION, table_product
 from planner.domain.hierarchy import configuration_hash, node_hash
 from planner.domain.plans import freeze_selection, insert_block, require_checked
 from planner.plugins.scheduler.checker import check_schedule
@@ -75,7 +75,7 @@ def calibrated_intent():
         },
     }
     snapshot.config["calibration"] = {
-        "catalogue": calibration_catalogue(
+        "catalogue": table_product(CALIBRATION,
             name="synthetic-calibrators", sources=[calibrator, rejected]
         ).to_dict(),
         "contracts": {calibrator["source_id"]: deepcopy(contract), rejected["source_id"]: deepcopy(contract)},

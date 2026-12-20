@@ -59,14 +59,16 @@ def monitor_spacecraft(schedule, result):
                  for source, rows in sources.items()}
     # Ресурсная сетка может быть реже native output. Получаем её точное
     # состояние на отсечке тем же интегратором, без повторного SOAP.
-    has_lineage = 'storage_lineage' in result.final_state.get('resources', {})
-    if (snapshots["spacecraft_resources"].get("time_s") != at_s or has_lineage) and at_s > 0:
-        from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+    resources = result.final_state.get('resources', {})
+    if (snapshots["spacecraft_resources"].get("time_s") != at_s or 'storage_lineage' in resources) and at_s > 0:
+        from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, _resource_trace
         prefix = schedule.clone()
         prefix.snapshot.horizon_s = at_s
         prefix.actions = [a for a in prefix.actions if a.start_s < at_s]
         native = [row for row in result.telemetry if row.get("table") in ("telemetry", "ephemeris") and row["time_s"] <= at_s]
-        _, _, state = spacecraft_resource_trace(prefix, native_telemetry=native,
+        # Допуск относится к полной программе. Границы контактов обрезает горизонт префикса.
+        _, _, state = _resource_trace(prefix, prepare_resources(prefix.snapshot), native_telemetry=native,
+            reception=resources.get('receiver_admissions'), bindings={}, retain_trace=False,
             failed_downlinks=result.provenance.get('failed_downlinks', []))
         snapshots["spacecraft_resources"] = state
     missing = [key for key, row in snapshots.items() if row.get("time_s") != at_s]

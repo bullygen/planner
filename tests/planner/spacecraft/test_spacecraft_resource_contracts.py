@@ -9,7 +9,7 @@ from planner.domain import Action, EngineProfile, Goals, ModelSnapshot, Schedule
 from planner.errors import PlannerError
 from planner.physics.spacecraft.solar import solar_array_power
 from planner.plugins.twin.spacecraft.equipment.hardware import profile_edges
-from planner.plugins.twin.spacecraft.spacecraft_resources import FormatterComponentPowerModel
+from planner.plugins.twin.spacecraft.spacecraft_resources import formatter_power
 from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
 from planner.plugins.twin.spacecraft.spacecraft_resources import resource_intervals
 from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
@@ -283,18 +283,18 @@ def test_battery_charge_and_reserve_crossing_between_samples():
 
 
 def test_component_inventory_is_explicit_and_aggregate_table_is_preserved():
-    model = FormatterComponentPowerModel({"component_counts_by_mode": {"GP2+GP3": {"SSD": 2, "ADC": 1}},
-        "component_unit_power_w": {"SSD": 11., "ADC": 5.}, "authoritative_mode_power_w": {"GP2+GP4+GP5": 3000.}})
-    assert model.power(["GP2", "GP3"]) == {"power_w": 27., "status": "derived", "source": "component_inventory"}
-    assert model.power(["GP2", "GP4", "GP5"])["power_w"] == 3000.
+    configuration = {"component_counts_by_mode": {"GP2+GP3": {"SSD": 2, "ADC": 1}},
+        "component_unit_power_w": {"SSD": 11., "ADC": 5.}, "authoritative_mode_power_w": {"GP2+GP4+GP5": 3000.}}
+    assert formatter_power(configuration, ["GP2", "GP3"]) == {"power_w": 27., "status": "derived", "source": "component_inventory"}
+    assert formatter_power(configuration, ["GP2", "GP4", "GP5"])["power_w"] == 3000.
     for value in (float("nan"), -1., True):
-        bad = deepcopy(model.configuration)
+        bad = deepcopy(configuration)
         bad["authoritative_mode_power_w"]["GP2+GP4+GP5"] = value
         with pytest.raises(PlannerError, match="PHYSICAL_INPUT_INVALID"):
-            FormatterComponentPowerModel(bad).power(["GP2", "GP4", "GP5"])
-    model.configuration["component_counts_by_mode"]["GP2+GP3"]["ADC"] = .5
+            formatter_power(bad, ["GP2", "GP4", "GP5"])
+    configuration["component_counts_by_mode"]["GP2+GP3"]["ADC"] = .5
     with pytest.raises(PlannerError, match="PHYSICAL_INPUT_INVALID"):
-        model.power(["GP2", "GP3"])
+        formatter_power(configuration, ["GP2", "GP3"])
 
 
 @pytest.mark.parametrize("change", [{"streams": 1.5}, {"streams": True}, {"sample_rate_hz": float("nan")},
@@ -379,7 +379,7 @@ def test_model_and_authoring_form_check_field_boundary(group, key, value, accept
     validate, code = ((validate_battery, 'BATTERY_INVALID') if group == 'battery'
                       else (validate_thermal, 'THERMAL_INPUT_INVALID'))
     if accepted:
-        assert validate(snapshot) == section
+        assert validate(snapshot) == ((None, section) if group == 'battery' else section)
     else:
         with pytest.raises(PlannerError, match=code):
             validate(snapshot)

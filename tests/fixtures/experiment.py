@@ -4,6 +4,14 @@ from planner.plugins.experiment.runs.results import run_record, run_product
 from tests.fixtures.antenna import demo_intent
 
 
+def frozen_protocol(value):
+    from planner import MissionPlanner
+    from planner.domain import MissionProject
+
+    with MissionPlanner(MissionProject(name="protocol-test")) as planner:
+        return planner.run_task(planner.project, task="freeze_experiment_protocol", protocol=value)
+
+
 def definition():
     return {"schema_version": "experiment-protocol-1.0", "protocol_id": "laboratory-study", "revision": 1,
         "parent_protocol_hash": None, "hypothesis": "Literal candidate reduces declared duration",

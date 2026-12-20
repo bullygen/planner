@@ -1,9 +1,10 @@
 """Common protocol, comparison and publication tasks on the existing MSB surface."""
 
-from planner.domain import MissionProject
 import mimetypes
+from copy import deepcopy
 from datetime import UTC, datetime
-from planner.domain import DataProduct
+
+from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.runs.export import archive_export, export_saved
 from planner.plugins.experiment.runs.results import (
@@ -15,10 +16,10 @@ from planner.plugins.experiment.runs.results import (
 from planner.plugins.experiment.experiments import (
     PROTOCOL_FORMAT,
     ExperimentProtocol,
-    protocol_product,
     read_protocol,
 )
 from planner.ports.operation import object_schema
+from planner.ports.schema import packaged_validator
 from planner.ports.tasks import project_task
 from planner.storage.local_project_store import artifact_staging
 
@@ -35,8 +36,11 @@ def _freeze(task, protocol, *, initial=False):
                 if existing.content_hash != protocol.content_hash:
                     raise PlannerError("EXPERIMENT_REVISION_CONFLICT", "Версия протокола уже заморожена; создайте следующую")
                 return item
-    return task.keep(protocol_product(protocol, provenance={"frozen_at_utc": datetime.now(UTC).isoformat(),
-        "registration_scope": "project", "scientific_acceptance": "not_assessed"}))
+    return task.keep(DataProduct(name="experiment-protocol", format_id=PROTOCOL_FORMAT, data=definition,
+        data_schema=deepcopy(packaged_validator("planner.domain.data", PROTOCOL_FORMAT).schema),
+        provenance={"frozen_at_utc": datetime.now(UTC).isoformat(), "registration_scope": "project",
+                    "scientific_acceptance": "not_assessed", "protocol_hash": protocol.content_hash,
+                    "validity_scope": "structural"}))
 
 
 @project_task("freeze_experiment_protocol", (MissionProject,), (DataProduct,),

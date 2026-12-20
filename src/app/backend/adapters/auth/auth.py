@@ -23,6 +23,7 @@ from aps_app.db.schema import (
     auth_control,
     auth_sessions,
     auth_tokens,
+    mcp_connections,
     members,
     projects,
     workspaces,
@@ -32,9 +33,7 @@ from planner.storage.local_project_store import json_bytes
 
 ROLE_LEVEL = {'viewer': 0, 'member': 1, 'planner': 2, 'admin': 3}
 TOKEN_SCOPES = frozenset({'read', 'edit', 'run', 'fork', 'fork.project', 'docs.edit'})
-TOKEN_AUDIENCES = frozenset({'aps-api-v1', 'aps-mcp-v1'})
-DESKTOP_AUDIENCE = 'aps-desktop-v1'
-DESKTOP_IDLE = 90 * 86400
+MCP_AUDIENCE = 'aps-mcp-v2'
 SESSION_KEY_SECRET = Path('/run/secrets/session_key')
 ADMIN_SECRET = Path('/run/secrets/bootstrap_admin_password')
 
@@ -320,21 +319,26 @@ class AuthStore:
             connection.execute(delete(auth_sessions).where(auth_sessions.c.token_hash == self.token_hash(token)))
 
     def issue_token(self, principal, *, project_id, scopes, audience='aps-api-v1', ttl_seconds=3600, agent_id=None):
-        if (not isinstance(audience, str) or audience not in TOKEN_AUDIENCES
+        if (audience != 'aps-api-v1'
                 or type(ttl_seconds) is not int or not 60 <= ttl_seconds <= 30 * 86400
                 or agent_id is not None and (not isinstance(agent_id, str) or not 1 <= len(agent_id) <= 128)):
             raise PlannerError('TOKEN_POLICY_INVALID', 'Нужны разрешённые scope, audience и срок от минуты до 30 дней')
         return self._issue_token(principal, project_id=project_id, scopes=scopes, audience=audience,
             ttl_seconds=ttl_seconds, agent_id=agent_id)
 
-    def issue_desktop_token(self, principal, *, scopes):
-        """Scopes cap access. Desktop checks current membership for each selected project."""
-        if not isinstance(principal.get('session_hash'), str):
-            raise PlannerError('AUTH_REQUIRED', 'Для подключения Codex Desktop войдите в APS')
-        return self._issue_token(principal, project_id='', scopes=scopes, audience=DESKTOP_AUDIENCE,
-            ttl_seconds=DESKTOP_IDLE, agent_id='codex-desktop')
+    def issue_mcp(self, principal, *, scopes, agent_id, project_id='', ttl_seconds=3600, name='', oauth=False):
+        if (not principal.get('session_hash') or not isinstance(project_id, str)
+                or agent_id not in ('codex-desktop', 'claude-code', 'open-webui', 'other')
+                or type(ttl_seconds) is not int or not 300 <= ttl_seconds <= 90 * 86400
+                or not isinstance(name, str) or len(name) > 128):
+            raise PlannerError('TOKEN_POLICY_INVALID', 'Проверьте клиент, проект, имя и срок доступа от 5 минут до 90 дней')
+        connection = dict(name=name.strip() or agent_id, oauth=int(oauth), connected_at=None,
+                          last_used=None, context_at=None, context_trace_id=None)
+        return self._issue_token(principal, project_id=project_id, scopes=scopes, audience=MCP_AUDIENCE,
+            ttl_seconds=ttl_seconds, agent_id=agent_id, device=connection) | connection
 
-    def _issue_token(self, principal, *, project_id, scopes, audience, ttl_seconds, agent_id, check=None, parent_session=None):
+    def _issue_token(self, principal, *, project_id, scopes, audience, ttl_seconds, agent_id, check=None,
+                     parent_session=None, device=None):
         if (not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes)
                 or not set(scopes) <= TOKEN_SCOPES or 'read' not in scopes):
             raise PlannerError('TOKEN_POLICY_INVALID', 'Выберите разрешённые действия, включая чтение')
@@ -344,10 +348,10 @@ class AuthStore:
             user = self._account(connection, principal['user_id'], lock=True)
             if not user['active'] or user['deleted'] or user['auth_epoch'] != principal['auth_epoch']:
                 raise PlannerError('AUTH_REQUIRED', 'Сессия отозвана; войдите снова')
-            if audience == DESKTOP_AUDIENCE:
+            if device is not None:
                 # Require a live session at setup, without binding later use to the browser.
                 self._parent_session(connection, principal['session_hash'], user['id'], user['auth_epoch'])
-            else:
+            if device is None or project_id:
                 if not isinstance(project_id, str) or not 1 <= len(project_id) <= 80:
                     raise PlannerError('TOKEN_POLICY_INVALID', 'Укажите проект для токена')
                 project_query = select(projects.c.id).where(projects.c.id == project_id)
@@ -367,8 +371,10 @@ class AuthStore:
                 auth_epoch=user['auth_epoch'], project_id=project_id, scopes=json_bytes(sorted(set(scopes))).decode(),
                 audience=audience, agent_id=agent_id, parent_session_hash=parent_session,
                 created=now, expires=now + ttl_seconds, revoked=0))
+            if device is not None:
+                connection.execute(insert(mcp_connections).values(id=identifier, **device))
             self._audit(connection, user['username'], 'issue_token', identifier, actor_id=user['id'])
-        return {'id': identifier, 'token': secret, 'expires': now + ttl_seconds, 'project_id': project_id,
+        return {'id': identifier, 'token': secret, 'created': now, 'revoked': 0, 'expires': now + ttl_seconds, 'project_id': project_id,
                 'scopes': sorted(set(scopes)), 'audience': audience, 'agent_id': agent_id}
 
     @staticmethod
@@ -409,12 +415,9 @@ class AuthStore:
     def authenticate_token(self, token, *, audience):
         if not isinstance(token, str) or not token or len(token) > 256:
             raise PlannerError('AUTH_REQUIRED', 'Нужен токен доступа')
-        desktop = audience == DESKTOP_AUDIENCE
-        with self.database.transaction(write=desktop) as connection:
+        with self.database.transaction() as connection:
             query = select(auth_tokens, accounts.c.username, accounts.c.active, accounts.c.deleted,
                 accounts.c.auth_epoch.label('current_epoch')).join(accounts, accounts.c.id == auth_tokens.c.account_id)
-            if desktop and self.database.dialect == 'postgresql':
-                query = query.with_for_update(of=auth_tokens)
             row = connection.execute(query.where(auth_tokens.c.token_hash == self.token_hash(token))).mappings().first()
             now = self.clock()
             if (row is None or row['revoked'] or row['expires'] <= now or not row['active']
@@ -424,14 +427,13 @@ class AuthStore:
                 raise PlannerError('TOKEN_AUDIENCE', 'Токен предназначен для другого сервиса')
             if row['parent_session_hash'] is not None:
                 self._parent_session(connection, row['parent_session_hash'], row['account_id'], row['current_epoch'])
-            if desktop and now + DESKTOP_IDLE > row['expires']:
-                connection.execute(update(auth_tokens).where(auth_tokens.c.id == row['id']).values(expires=now + DESKTOP_IDLE))
             return {'user_id': row['account_id'], 'username': row['username'], 'role': 'viewer',
                     'credential_id': row['id'], 'agent_id': row['agent_id'], 'project_id': row['project_id'],
                     'scopes': json.loads(row['scopes'])}
 
     def tokens(self, user_id, *, project_id=None, audience=None):
-        query = select(auth_tokens).where(auth_tokens.c.account_id == user_id)
+        extra = [c for c in mcp_connections.c if c.name != 'id']
+        query = select(auth_tokens, *extra).outerjoin(mcp_connections).where(auth_tokens.c.account_id == user_id)
         if project_id is not None:
             query = query.where(auth_tokens.c.project_id == project_id)
         if audience is not None:
@@ -443,8 +445,8 @@ class AuthStore:
             for row in connection.execute(query).mappings():
                 item = {key: row[key] for key in ('id', 'project_id', 'audience', 'agent_id', 'created', 'expires', 'revoked')}
                 item['scopes'] = json.loads(row['scopes'])
-                if row['audience'] == DESKTOP_AUDIENCE:
-                    item['last_used'] = row['expires'] - DESKTOP_IDLE if row['expires'] > row['created'] + DESKTOP_IDLE else None
+                if row['audience'] == MCP_AUDIENCE:
+                    item.update({c.name: row[c.name] for c in extra})
                 result.append(item)
             return result
 

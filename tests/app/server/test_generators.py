@@ -81,12 +81,13 @@ def test_parameter_rename_preserves_ownership_and_other_generators():
 
 
 def test_graph_roundtrip_preserves_generator_ownership_without_changing_builders():
-    from aps_app.projects.code.project_source import patch as patch_graph
+    from aps_app.projects.code.project_source import patch_parsed
     description, files = source()
-    entity = deepcopy(parse(description, files).entity)
+    parsed = parse(description, files)
+    entity = deepcopy(parsed.entity)
     entity['name'] = 'changed-graph'
     entity['steps']['left_data']['attributes']['get'] = 'name'
-    updated = patch_graph(description, files, entity)
+    updated = patch_parsed(parsed, entity)
     assert updated.manifest['generators'] == description['generators']
     assert updated.manifest['sections']['program']['inputs'] == description['sections']['program']['inputs']
     assert updated.files['left.py'] == files['left.py'] and updated.files['right.py'] == files['right.py']

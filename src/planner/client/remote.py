@@ -23,6 +23,11 @@ def _identifier(value, *, response=False):
     return value
 
 
+def _check_timeout(value):
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен конечный положительный timeout')
+
+
 def _request_key(key):
     return uuid.uuid4().hex if key is None else key
 
@@ -47,11 +52,6 @@ class LogChunk:
     at_end: bool
     terminal: bool
 
-    @property
-    def text(self):
-        """Convenient display; use data with a streaming decoder across UTF-8 chunk boundaries."""
-        return self.data.decode('utf-8', errors='replace')
-
 
 @dataclass(frozen=True)
 class JobHandle:
@@ -60,20 +60,19 @@ class JobHandle:
     revision: str
     request_key: str | None = None
 
-    def _state(self, timeout=None):
+    def status(self, *, timeout=None):
+        if timeout is not None:
+            _check_timeout(timeout)
         value = self.client._request('GET', '/jobs/' + _identifier(self.job_id), timeout=timeout)
         if value.get('id') != self.job_id or value.get('revision') != self.revision:
             raise RemoteError('REMOTE_REVISION_MISMATCH', 'Ответ не принадлежит закреплённому заданию и ревизии')
         return value
 
-    def status(self):
-        return self._state()
-
     def wait(self, timeout=60., *, poll_interval=.25):
         """Wait for completion or a state requiring intervention; timeout does not cancel."""
         RemoteError.require_client()
-        if (type(timeout) not in (float, int) or not math.isfinite(timeout) or timeout <= 0
-                or type(poll_interval) not in (float, int) or not math.isfinite(poll_interval) or poll_interval <= 0):
+        _check_timeout(timeout)
+        if type(poll_interval) not in (float, int) or not math.isfinite(poll_interval) or poll_interval <= 0:
             raise RemoteError('REMOTE_INPUT_INVALID', 'Нужны конечные положительные timeout и poll_interval')
         deadline = time.monotonic() + timeout
         while True:
@@ -81,7 +80,7 @@ class JobHandle:
             if remaining <= 0:
                 raise TimeoutError(f"{error_code('REMOTE_JOB_WAIT_TIMEOUT')}: Ожидание задания истекло, само задание не отменено")
             try:
-                state = self._state(timeout=remaining)
+                state = self.status(timeout=remaining)
             except RemoteError as error:
                 if error.code == '1008_REMOTE_UNAVAILABLE' and time.monotonic() >= deadline:
                     raise TimeoutError(f"{error_code('REMOTE_JOB_POLL_TIMEOUT')}: Ожидание ответа истекло, состояние задания неизвестно") from error
@@ -91,6 +90,7 @@ class JobHandle:
             time.sleep(min(poll_interval, max(0., deadline - time.monotonic())))
 
     def control(self, action, *, expected_version=None, request_key=None):
+        """Pause, resume or cancel this job using the queue's current version and request key."""
         if action == 'resume':
             RemoteError.require_client()
         version = self.status()['version'] if expected_version is None else expected_version
@@ -106,15 +106,6 @@ class JobHandle:
     def command_receipt(self, request_key):
         return self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/commands',
                                      params={'request_key': request_key})
-
-    def cancel(self, **options):
-        return self.control('cancel', **options)
-
-    def pause(self, **options):
-        return self.control('pause', **options)
-
-    def resume(self, **options):
-        return self.control('resume', **options)
 
     def logs(self, *, offset=0, limit=65536):
         value = self.client._request('GET', '/jobs/' + _identifier(self.job_id) + '/logs',
@@ -214,8 +205,7 @@ class RemotePlanner:
             raise RemoteError('REMOTE_URL_INVALID', 'Нужен HTTPS URL сервера; локальный HTTP разрешается явно')
         if not isinstance(token, str) or not token or not token.isascii() or len(token) > 256 or '\r' in token or '\n' in token:
             raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен отдельный токен проекта')
-        if type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0:
-            raise RemoteError('REMOTE_INPUT_INVALID', 'Нужен конечный положительный timeout')
+        _check_timeout(timeout)
         try:
             import httpx
         except ModuleNotFoundError as error:

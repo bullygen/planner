@@ -87,7 +87,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
         if checkpoint and checkpoint["resume_s"] > snapshot.horizon_s:
             fail("0063_ANTENNA_RECOVERY_OUTSIDE_HORIZON", "Управляемое торможение заканчивается за горизонтом плана")
 
-    by_name, activities = {}, {}
+    by_name, activities, bindings = {}, {}, []
     locked = snapshot.config.get("locked_actions", [])
     fixed_names = {a["name"] for a in locked}
     for index, action in enumerate(result.actions):
@@ -108,6 +108,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
         if abs(action.start_s / snapshot.time_quantum_s - round(action.start_s / snapshot.time_quantum_s)) > 1e-6:
             fail("1504_TIME_GRID", "Начало действия не совпадает с временной сеткой", action)
         goal = goals.get(action.goal_id)
+        bindings.append(resource_policy.binding(action))
         if goal is None:
             fail("0477_GOAL_UNKNOWN", "Действие не связано с зарегистрированной целью", action)
         else:
@@ -120,8 +121,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
                 fail("0474_GOAL_MISMATCH", "Действие не соответствует цели", action)
             if set(goal.resources) != set(action.resources) or len(action.resources) != len(set(action.resources)):
                 fail("1036_RESOURCE_MISMATCH", "Состав ресурсов не соответствует цели", action)
-            if (resource_policy.demands(goal) != resource_policy.demands(action)
-                    or resource_policy.action_class(goal) != resource_policy.action_class(action)):
+            if resource_policy.binding(goal) != bindings[index]:
                 fail('1036_RESOURCE_MISMATCH', 'Изменены потребление ресурсов или класс совместимости цели', action)
             if action.duration_s < goal.duration_s - 1e-8:
                 fail("0354_DURATION", "Наблюдение короче требуемой экспозиции", action)
@@ -136,7 +136,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
             fail("0475_GOAL_MISSING", f"Не выполнена обязательная цель {goal.name}")
         if len(activities.get(goal.name, [])) > 1:
             fail("0473_GOAL_DUPLICATE", f"Цель {goal.name} исполнена несколько раз")
-    errors.extend(resource_policy.violations(result.actions))
+    errors.extend(resource_policy.violations(result.actions, _bindings=bindings))
     if snapshot.domain in {'spacecraft', 'svlbi'}:
         from planner.plugins.twin.spacecraft.radio.downlink import duplicate_groups
         try:

@@ -14,7 +14,8 @@ import Undo from 'lucide-react/icons/undo';
 import Upload from 'lucide-react/icons/upload';
 import Wrench from 'lucide-react/icons/wrench';
 import { requestId } from '../request-id.ts';
-import { Activity, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {Display} from '../knowledge/display.ts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, branchUrl, projectUrl, request, useBranchRuns } from '../api.ts';
 import type { Branch, Job } from '../api.ts';
@@ -392,8 +393,10 @@ export default function Calendar(props: Props) {
   const { project, branch, user } = props, root = projectUrl(project);
   const storage = JSON.stringify(['aps-calendar-source', user, project, branch.branch_id]);
   const cache=useQueryClient();
-  const [job,setJob]=useState(()=>props.progress ? sessionStorage.getItem(storage)??'' : '');
-  const [mode,setMode]=useState<'manual'|'auto'>('auto');
+  const link=useContext(Display);
+  const [target,setTarget]=useState(!props.progress&&link?.view==='gantt'?link:undefined);
+  const [job,setJob]=useState(()=>target?.run_id??(props.progress ? sessionStorage.getItem(storage)??'' : ''));
+  const [mode,setMode]=useState<'manual'|'auto'>(target?'manual':'auto');
   const [editing,setEditing]=useState(false);
   const [lookup,setLookup]=useState(true);
   // Activity reconnects effects when returning to the board. Map and calendar share one Activity.
@@ -401,8 +404,9 @@ export default function Calendar(props: Props) {
   const [allBranches, setAllBranches] = useState(false);
   type Choice = { step: string | null; operation?:string; name: string; variant?: string; available?: boolean; objectives?: Record<string, number>; units?: Record<string,string> };
   const choiceKey = (row: Choice) => row.variant === undefined ? row.step ?? '' : JSON.stringify([row.step,row.variant]);
-  const [selection, setSelection] = useState<string | null>(() => sessionStorage.getItem(storage + ':output'));
+  const [selection, setSelection] = useState<string | null>(() => target?null:sessionStorage.getItem(storage + ':output'));
   function openJob(id:string, automatic=false) {
+    setTarget(undefined);
     setJob(id);
     setMode(automatic ? 'auto' : 'manual');
     setLookup(false);
@@ -434,7 +438,7 @@ export default function Calendar(props: Props) {
   const state = useQuery({ queryKey:['calendar-job',project,job], enabled:!!job, queryFn:()=>request<Job>(root+'/jobs/'+job),
     refetchInterval:q=>['COMPLETE','FAILED','CANCELLED','INTERRUPTED','DELETED'].includes(q.state.data?.status ?? '') ? false : 1200 });
   useEffect(()=>{
-    if (state.data?.status !== 'DELETED') return;
+    if (state.data?.status !== 'DELETED'||target) return;
     sessionStorage.removeItem(storage);sessionStorage.removeItem(storage+':output');
     setSelection(null);setJob('');setEditing(false);setLookup(true);setMode('auto');
   },[state.data?.status,storage]);
@@ -442,7 +446,9 @@ export default function Calendar(props: Props) {
     initialPageParam: 0, queryFn:({pageParam})=>readOutputs(job,pageParam),
     getNextPageParam:page=>page.next_offset ?? undefined });
   const choices=outputs.data?.pages.flatMap(page=>page.outputs) ?? [];
-  const chosen=choices.find(row=>row.available!==false && choiceKey(row)===selection)
+  const exact=target&&(target.step!==undefined||target.variant!==undefined);
+  const chosen=exact ? choices.find(row=>row.available!==false&&(target.step===undefined||row.step===target.step)
+    &&(target.variant===undefined||row.variant===target.variant)):choices.find(row=>row.available!==false && choiceKey(row)===selection)
     ?? choices.find(row=>row.variant===undefined && row.available!==false)
     ?? choices.find(row=>row.available!==false);
   useEffect(()=>{
@@ -488,7 +494,7 @@ export default function Calendar(props: Props) {
       {job && state.data?.status==='COMPLETE' &&
         <MenuButton icon={FileChartColumn} label="Открыть результат" onClick={()=>props.openResult(job)}/>}
       {(choices.length>1 || choices.some(row=>row.variant!==undefined)) && <label>Этап расчёта<select aria-label="Этап расчёта"
-        value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
+        value={chosen ? choiceKey(chosen) : ''} onChange={e=>{ setTarget(undefined); setSelection(e.target.value); sessionStorage.setItem(storage+':output',e.target.value); }}>
         {!chosen && <option value="">Выберите вариант L1</option>}
         {choices.map(row=><option key={choiceKey(row)} value={choiceKey(row)} disabled={row.available===false}>
           {choiceTitle(row,choices)}</option>)}</select></label>}
@@ -515,6 +521,7 @@ export default function Calendar(props: Props) {
     {state.data?.error != null && <pre role="alert">{shownJson(state.data.error)}</pre>}
     {(jobs.error || state.error || outputs.error) && <p role="alert">{String(jobs.error ?? state.error ?? outputs.error)}</p>}
     {outputs.data && !choices.length && <p>В этом результате нет отдельного расписания.</p>}
+    {exact&&outputs.data&&!chosen&&!outputs.hasNextPage&&<p role="alert">{diagnosticText('2687_UI_MCP_SCHEDULE_UNAVAILABLE: Указанный в ссылке этап или вариант недоступен.')}</p>}
     {props.progress && !job && !jobs.isFetching && !latest.isFetching && <p>Выберите завершённый расчёт с расписанием.</p>}
     {props.progress && chosen && !state.error && !outputs.error &&
       <ObservationReport key={job+':'+choiceKey(chosen)} url={root+'/jobs/'+job+'/calendar/catalogue?'+

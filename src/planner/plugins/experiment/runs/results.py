@@ -183,11 +183,6 @@ def read_run(protocol, product):
     return value
 
 
-def compare_runs(protocol, records):
-    """Парные оценки, раздельные splits, явная условность при неполных исходах."""
-    return _compare_validated(protocol, (validate_run(protocol, record) for record in records))
-
-
 def _compare_validated(protocol, records):
     from planner.physics.statistics.statistics import family_interval
     definition = protocol.to_dict()
@@ -267,7 +262,7 @@ def analysis_product(report, *, protocol_name, run_sources):
 
 
 def read_analysis(product):
-    """Read frozen statistics; opening an analysis never reruns compare_runs or models."""
+    """Read frozen statistics; opening an analysis never reruns comparisons or models."""
     if not isinstance(product, DataProduct) or product.format_id != "experiment-analysis-1.0" or not isinstance(product.data, dict):
         raise PlannerError("EXPERIMENT_ANALYSIS_INVALID", "Нужен сохранённый анализ")
     value = deepcopy(product.data)

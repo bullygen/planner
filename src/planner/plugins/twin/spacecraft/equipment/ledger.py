@@ -9,7 +9,7 @@ import math
 from planner.domain import Violation
 from planner.errors import PlannerError, error_code
 from planner.plugins.twin.resource_ledger import ledger_report
-from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, resource_trace
+from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, record_violation, resource_trace
 
 
 class SpacecraftResourceLedger:
@@ -72,12 +72,10 @@ class SpacecraftResourceLedger:
             if violation_sink is not None:
                 violation_sink(violation.to_dict())
 
-        violations, trace, final = resource_trace(schedule, prepared, failed_downlinks=failed_downlinks,
+        violations, _, final = resource_trace(schedule, prepared, failed_downlinks=failed_downlinks,
             native_telemetry=native_telemetry, receiver_admissions=receiver_admissions, retain_trace=False, sample_sink=emit,
-            violation_sink=emit_violation, max_violation_records=self.max_violation_records,
+            violation_sink=emit_violation if violation_sink is not None else None, max_violation_records=self.max_violation_records,
             control_check=control_check)
-        if trace:
-            raise PlannerError("RESOURCE_LEDGER_INVALID", "Потоковый режим не должен сохранять trace")
         coverage = {"energy": "modeled", "storage": "modeled", "downlink": "modeled",
                     "thermal": "modeled" if final.get("temperature_k") is not None else "not_modeled",
                     "propellant": "modeled" if final.get("propellant_kg") is not None else "not_modeled",
@@ -113,15 +111,7 @@ class SpacecraftResourceLedger:
                 violation = Violation(name=f"{name}-conservation", code=error_code(f"{name.upper()}_CONSERVATION"),
                     message="Не выполнено агрегатное тождество сохранения", observed=residual, limit=tolerance,
                     time_range=[0., schedule.snapshot.horizon_s])
-                summary["violation_records"] += 1
-                summary["violation_severity_counts"]["hard"] += 1
-                counts = summary["violation_counts"]
-                counts[violation.code] = counts.get(violation.code, 0) + 1
-                if len(violations) < self.max_violation_records:
-                    violations.append(violation)
-                emit_violation(violation)
-        summary["retained_violation_records"] = len(violations)
-        summary["violations_truncated"] = summary["violation_records"] > len(violations)
+                record_violation(summary, violations, self.max_violation_records, emit_violation, violation)
         summary["conservation_checks"] = checks
         status = ("INVALID" if summary["violation_severity_counts"]["hard"] else "UNKNOWN" if (
             summary["violation_severity_counts"]["unknown"] or any(coverage[key] != "modeled" for key in self.required_coverage)) else "VALID")

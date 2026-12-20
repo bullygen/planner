@@ -147,8 +147,7 @@ def test_offline_flux_uses_supplied_band_limits_and_preserves_them(inputs):
 def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, snapshot_name):
     from tests.fixtures.spacecraft import demo_intent as sd
     from tests.fixtures.interferometry import demo_intent as vlbi
-    from planner.physics.astrometry.calibration import calibration_sources
-    from planner.plugins.scheduler.spacecraft.calibrations.interferometry import catalogue as vlbi_catalogue
+    from planner.physics.astrometry.calibration import calibration_sources, svlbi_sources
     catalogue, snapshot = inputs
     updated = apply_flux_snapshot(catalogue, snapshot, [ASSIGNMENT], receiver_bands=receiver_bands())
     intent = (sd if snapshot_name == 'spacecraft' else vlbi)()
@@ -160,7 +159,7 @@ def test_catalogue_is_revalidated_against_current_instrument_before_l2(inputs, s
     accepted = with_calibration_catalogue(intent, updated)
     accepted.snapshot.config['receiver_bands']['GP4']['rf_range_ghz'][0] = 234.
     with pytest.raises(PlannerError, match='BAND_INVALID'):
-        (calibration_sources if snapshot_name == 'spacecraft' else vlbi_catalogue)(accepted.snapshot)
+        (calibration_sources if snapshot_name == 'spacecraft' else svlbi_sources)(accepted.snapshot)
 
 
 def test_new_receiver_names_use_explicit_frequency_limits():

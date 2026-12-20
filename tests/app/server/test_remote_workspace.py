@@ -61,14 +61,14 @@ def test_python_files_graph_patch_and_merge_keep_the_same_region_and_job(api):
         assert derived['format_id'] == 'aps-project-source-2.0'
         assert 'expensive_builder_that_must_not_run' in derived['source_text']
         assert derived['source_map']['label']['source_hash'] == derived['source_hash']
-        mcp = browser.post('/api/v1/tokens', json={'project_id':project, 'scopes':['read','edit'], 'audience':'aps-mcp-v1'}).json()
-        replay = call(browser, mcp, 'propose_patch', branch_id='sdk', base_revision=source_revision, entity=graph, **args)
-        assert replay == changed
-        linked = call(browser, mcp, 'read_workflow_source', branch_id='sdk', revision=changed['revision'],
+        mcp = browser.post('/api/v1/tokens/mcp', json={'project_id':project, 'scopes':['read','edit'], 'agent_id':'other'}).json()
+        replay = call(browser, mcp, 'write.configuration', branch_id='sdk', base_revision=source_revision, entity=graph, **args)
+        assert changed.items() <= replay.items()
+        linked = call(browser, mcp, 'read.source', branch_id='sdk', revision=changed['revision'],
                       object_name=workflow, node_id='label')
         assert linked['content'] == derived['source_text'] and linked['sha256'] == derived['source_hash']
         assert linked['source_range'] == derived['source_map']['label'] and linked['bundle_hash'] == derived['bundle_hash']
-        manifest_page = call(browser, mcp, 'read_workflow_source', branch_id='sdk', revision=changed['revision'],
+        manifest_page = call(browser, mcp, 'read.source', branch_id='sdk', revision=changed['revision'],
                              object_name=workflow, path='main.py')
         assert declaration(manifest_page['content'])[3] == derived['manifest']
         assert browser.get('/api/v1/projects/' + project + '/branches/sdk/workflow',

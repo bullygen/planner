@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from planner.domain import Action, ConstraintSpec, DynamicConstraintFeedback, Goals, ObservationGoal, ScheduleCandidate, TwinRunResult
-from planner.domain.simulation.routine_conditions import condition_value, first_termination
+from planner.domain.simulation.routine_conditions import condition_spec, first_termination, sample_value
 from planner.errors import PlannerError
 
 
@@ -77,9 +77,10 @@ def test_units_and_non_boolean_scores_are_rejected():
     action = Action(name="a", goal_id="a", kind="observe", target_id="target", start_s=0., duration_s=2.)
     sample = {"time_s": 0., "values": {"charge": 2.}, "units": {"charge": "A h"}}
     with pytest.raises(PlannerError, match="UNIT_INCOMPATIBLE"):
-        condition_value(rule("x > 1", fields={"x": "charge"}, units={"x": "J"}, state_source="spacecraft_resources"), action, sample)
+        spec = condition_spec(rule("x > 1", fields={"x": "charge"}, units={"x": "J"}, state_source="spacecraft_resources"))
+        sample_value(spec, action, sample)
     with pytest.raises(PlannerError, match="ROUTINE_CONDITION_INVALID"):
-        condition_value(rule("elapsed + 1"), action, sample)
+        sample_value(condition_spec(rule("elapsed + 1")), action, sample)
 
 
 def test_factory_rejects_other_snapshot_state_and_unknown_station():

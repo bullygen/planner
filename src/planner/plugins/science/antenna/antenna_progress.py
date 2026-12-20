@@ -28,10 +28,6 @@ def scan_activity(execution, records):
     return dict(physical=physical, counts=Counter(r['scan_id'] for r in records), busy=busy, slew=slew)
 
 
-def observation_progress(execution, records):
-    return scan_progress(execution.schedule.snapshot, planned_scans(execution.schedule), **scan_activity(execution, records))
-
-
 def scan_progress(snapshot, planned, *, physical, counts, busy, slew):
     """Неисполненные сканы привязаны к времени плана, а не измеренному моменту отказа."""
     if len({a.name for a in planned}) != len(planned) or not counts.keys() <= physical.keys():

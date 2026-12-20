@@ -225,9 +225,9 @@ class SpacecraftCallbacks:
             result = self.twin.simulate_nominal(checked, snapshot.seed)
             from planner.plugins.twin.spacecraft.faults.recovery import data_violations
             data_errors = data_violations(result)
-            from planner.domain.simulation import simulator_result
+            from planner.domain.simulation import SimulatorResultEnvelope, restore_envelope
             native = result.provenance.get("soap_result")
-            computation = simulator_result(native).status if native is not None else ("SUCCESS" if result.success else "INFEASIBLE")
+            computation = restore_envelope(native, SimulatorResultEnvelope).status if native is not None else ("SUCCESS" if result.success else "INFEASIBLE")
             missing_evidence = {"1225_SOAP_OUTPUT_INVALID", "1230_SOAP_TRACE_INCOMPLETE", "1495_TELEMETRY_MISSING",
                                 "0353_DUMP_TELEMETRY_MISSING", "1314_STABILIZATION_TELEMETRY_MISSING",
                                 "0742_MOUNT_DYNAMICS_UNKNOWN", "1195_SHIELD_GEOMETRY_UNCONFIRMED"}

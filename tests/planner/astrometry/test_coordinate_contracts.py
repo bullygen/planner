@@ -91,10 +91,10 @@ def test_svlbi_l4_rejects_frame_before_orbit_interpolation():
 
 @pytest.mark.parametrize("bad_science", [False, True])
 def test_calibration_selection_checks_both_catalogue_frames(bad_science):
-    from planner.physics.astrometry.calibration import CalibrationSourceSelector
+    from planner.physics.astrometry.calibration import select_calibrators
     bad = source(frame="GCRS")
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
-        CalibrationSourceSelector().select(bad if bad_science else source(), [source() if bad_science else bad],
+        select_calibrators(bad if bad_science else source(), [source() if bad_science else bad],
             bands=["K"], max_separation_deg=5., minimum_flux_jy={"K": 1.}, minimum_compactness=.9,
             max_fractional_variability=.1, epoch_utc="2020-01-01T00:00:00Z", max_measurement_age_days=1.,
             visibility_check=lambda _: pytest.fail("Visibility must not run for an invalid catalogue frame"))

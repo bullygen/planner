@@ -15,7 +15,8 @@ let report;
 const errors = [];
 let droppedSave = false;
 function command(program, args) {
-  const result = spawnSync(program, args, { encoding: 'utf8', timeout: 10000 });
+  const env = {...process.env, APS_DATABASE_URL:'sqlite:///'+path.join(output,'data','system','jobs.sqlite')};
+  const result = spawnSync(program, args, { encoding: 'utf8', timeout: 10000, env });
   if (result.status !== 0) throw new Error(result.stderr || String(result.error));
   return result.stdout;
 }
@@ -75,8 +76,8 @@ try {
     if (otherSession.user.user_id === session.user.user_id) throw new Error('Expected distinct authors');
     let activeCommit = article.commit, issued, nativeIdentity, agentRead;
     if (codex) {
-      const grant = await other.request.post(url + '/api/v1/tokens', { headers: { 'X-CSRF-Token': otherSession.csrf_token },
-        data: { project_id: project, scopes: ['read', 'docs.edit'], audience: 'aps-mcp-v1', agent_id: 'knowledge-author' } });
+      const grant = await other.request.post(url + '/api/v1/tokens/mcp', { headers: { 'X-CSRF-Token': otherSession.csrf_token },
+        data: { project_id: project, scopes: ['read', 'docs.edit'], ttl_seconds:600, agent_id: 'codex-desktop' } });
       if (!grant.ok()) throw new Error('Cannot issue documentation grant');
       issued = await grant.json();
     }
@@ -92,15 +93,15 @@ try {
       return result.replies;
     }
     async function nativeSave(key, base, markdown, subject) {
-      const args = { path: 'antenna.md', base_commit: base, markdown, subject, request_key: key };
-      const replies = await nativeCalls([{ method: 'tools/call', name: 'save_project_article', arguments: args },
-        { method: 'tools/call', name: 'save_project_article', arguments: args }]);
+      const args = { path: 'antenna.md', base_commit: base, markdown, subject };
+      const save = {method:'tools/call',name:'write',arguments:{op:'write.article.v1',request_id:key,args}};
+      const replies = await nativeCalls([save,save]);
       if (replies[0].commit !== replies[1].commit || replies[0].draft_id !== replies[1].draft_id) throw new Error('Native retry duplicated a save');
       return replies[0];
     }
     if (codex) {
-      [agentRead] = await nativeCalls([{ method: 'tools/call', name: 'read_document',
-        arguments: { identifier: 'antenna.md', source: 'project', revision: article.commit } }]);
+      [agentRead] = await nativeCalls([{ method: 'tools/call', name: 'read',
+        arguments: {op:'read.document.v1',args:{identifier:'antenna.md',source:'project',revision:article.commit}} }]);
       if (agentRead.content !== article.markdown || agentRead.sha256 !== article.sha256) throw new Error('Readers disagree');
       const updated = await nativeSave('agent-edit', article.commit, 'Обновление из агента.\n', 'schedule');
       activeCommit = updated.commit;
@@ -171,7 +172,7 @@ try {
       const later = article.markdown + '\nПоздняя заметка автора.\n';
       await page.getByLabel('Markdown', { exact: true }).fill(later);
       await page.reload();
-      await page.locator('.project-list li').filter({ hasText: project }).getByRole('button', { name: 'Открыть рабочую ветвь' }).click();
+      await page.locator('[data-project-id="'+project+'"]').getByRole('button', { name: 'Открыть рабочую ветвь' }).click();
       await page.getByRole('button', { name: 'Документация', exact: true }).click();
       await page.getByRole('button', { name: 'Повторить отправку статьи' }).click();
       await expect(page.getByText('Предыдущая правка сохранена в Git. Новый текст остался в редакторе.')).toBeVisible();

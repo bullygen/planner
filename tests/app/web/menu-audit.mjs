@@ -14,6 +14,7 @@ page.setDefaultTimeout(7500);
 const btn=name=>page.getByRole('button',{name,exact:true});
 const tab=name=>page.getByRole('tab',{name,exact:true});
 const inspected=[];
+let testProject;
 const measurements={};
 const labelsToFix=new Map();
 async function inspect(location) {
@@ -58,6 +59,7 @@ try {
   const prepared=page.waitForResponse(r=>r.request().method()==='POST' && new URL(r.url()).pathname==='/api/v1/projects');
   await page.getByRole('dialog').getByRole('button',{name:new RegExp('^'+id+'\\.')}).click();
   const response=await prepared;assert.ok(response.ok(),await response.text());const example=await response.json();
+  testProject=example.project_id;
   await expect(btn('Вычисления')).toBeVisible();
   const branch=await readJson(page,'/api/v1/projects/'+example.project_id+'/branches/'+example.branch_id);
   assert.equal(branch.active_workflow,example.graph);
@@ -131,12 +133,11 @@ try {
   for(const name of ['Объекты','Запуск','Выполнение','Агент']){
     await tab(name).click();await inspect(name);
     if(name==='Агент'){
-      await page.getByLabel('Способ подключения').selectOption('external');
-      const settings=page.getByText('Настроить внешний клиент',{exact:true});
-      if(await settings.isVisible())await settings.click();
-      const client=page.getByRole('combobox',{name:'Внешний клиент',exact:true});
-      for(const value of ['Codex','Claude Code']){
-        await client.selectOption(value);
+      const client=page.getByLabel('Способ подключения');
+      const modes=['Codex Desktop','Claude Code','Open WebUI','Другой MCP-клиент'];
+      await expect(client.locator('option')).toHaveText(modes);
+      for(const value of modes){
+        await client.selectOption({label:value});
         await inspect('Подключение '+value);
       }
     }
@@ -247,10 +248,19 @@ try {
   await project.getByRole('button',{name:'Удалить проект',exact:true}).click();
   await confirm.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(project).toHaveCount(0);
+  testProject=null;
   await page.reload();
   await expect(page.getByRole('heading',{name:'Проекты APS'})).toBeVisible();
   await expect(project).toHaveCount(0);
   inspected.push('Удаление собственного проекта');
   console.log(JSON.stringify({example:id,inspected,measurements}));
   assert.equal(labelsToFix.size,0,[...labelsToFix].map(([label,where])=>where+', '+label).join('\n'));
-} finally {await browser.close();}
+} finally {
+  try{
+    if(testProject){
+      const {csrf_token}=await readJson(page,'/api/session');
+      const removed=await page.request.delete(root+'/api/v1/projects/'+encodeURIComponent(testProject),{headers:{'X-CSRF-Token':csrf_token}});
+      if(!removed.ok()&&removed.status()!==404)console.warn('Удаление тестовой копии',testProject,removed.status());
+    }
+  }finally{await browser.close();}
+}

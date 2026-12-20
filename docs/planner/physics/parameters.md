@@ -236,9 +236,9 @@ except PlannerError as error:
     assert error.code == '0854_PARAMETER_CONFLICT'
 ```
 
-## `registry_schema`, `registry_product`, `read_registry`
+## `registry_product`, `read_registry`
 
-`registry_schema()` возвращает независимую копию JSON Schema паспорта.
+`registry_product(registry).data_schema` содержит независимую копию JSON Schema паспорта.
 Она пригодна для проверки входного файла или построения формы. Изменение
 возвращённого словаря не меняет встроенную схему потребителя.
 
